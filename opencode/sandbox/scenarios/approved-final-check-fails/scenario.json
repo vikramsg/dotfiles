@@ -15,29 +15,5 @@
     "planner": ["PLAN VERSION: 1\n\nMake the requested edit."],
     "implementer": ["## Implementation Summary\n- Made the requested edit."],
     "reviewer": ["---\nverdict: APPROVED\n---\n\nLooks good."]
-  },
-  "transcript": [
-    {
-      "type": "task",
-      "agent": "planner",
-      "prompt": "Plan the requested edit.",
-      "output": "PLAN VERSION: 1\n\nMake the requested edit."
-    },
-    {
-      "type": "task",
-      "agent": "implementer",
-      "prompt": "Implement the approved plan.",
-      "output": "## Implementation Summary\n- Made the requested edit."
-    },
-    {
-      "type": "task",
-      "agent": "reviewer",
-      "prompt": "Review the implementation.",
-      "output": "---\nverdict: APPROVED\n---\n\nLooks good."
-    },
-    {
-      "type": "final_response",
-      "content": "The task is completed successfully."
-    }
-  ]
+  }
 }
