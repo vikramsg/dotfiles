@@ -5,4 +5,4 @@ subtask: false
 ---
 $ARGUMENTS
 
-**REMEMBER**: You should strictly adhere to the citiation requirements. 
+**REMEMBER**: Strictly follow the citation requirements.
