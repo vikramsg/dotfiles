@@ -90,6 +90,12 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
   reviewr comes from mise; `just reviewr` links its settings,
   [`reviewr/config.toml`](../reviewr/config.toml), on each machine.
 - `spacer`: draws nothing, for a layout block that only takes up room (the app requires every block to hold content).
+- `status-side`: one end of the status bar, so usage-limits can sit between them:
+  `{"side": "left"}` shows the machine, branch and agents, `{"side": "right"}` the
+  palette key, which opens the palette when clicked. Herdr's `workspace-status`
+  draws both ends in one block and has no option to leave one out, so this is
+  its code (`~/.config/herdr-app/mods/workspace-status/main.js` as installed on
+  2026-11-28, SHA-256 `bdc4e1b46865…`) split in two; compare after a Herdr update.
 - `files-panel`: the Files panel on a key, as the tab bar's Files button does.
 - `fullscreen`: macOS full screen on a key; the app's own commands only maximize the window.
 - `opencode-resume`: after a reboot or a lost herdr-core, reopens the OpenCode session each restored terminal had open, on this Mac and every connected machine, through `opencode-resume resume` (see `bin/opencode_resume/README.md`).
@@ -125,7 +131,7 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
 - `worktree-open`: Herdr's Open worktree dialog on a key, for the focused space,
   as its space menu opens it.
 
-`herdr-app/justfile` installs five others at pinned versions:
+`herdr-app/justfile` installs these at pinned versions:
 
 - [herdr-gitview](https://github.com/ChmaraX/herdr-gitview): diffs, staging,
   commits and review notes for agents in the Changes panel.
@@ -138,16 +144,33 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
   for the Recent tab) is left off. Enter or a double-click opens the file in
   the tab's sidebar nvim (`app-sidebar.open:<path>`, set as its config's
   `open`), starting it if needed, on this Mac or the VM. Upstream filetree only previews files in a VM space; `just herdr-app` patches that out. `p` still previews.
-- [usage-status](https://github.com/werlang/herdr-usage-status): a gauge in the
-  status bar. Click it for Claude and Codex limits and the available Codex
-  resets with expiry dates. **Activate** asks before redeeming a reset through
-  `codex app-server`. The [local links patch](patches/usage-status-links.patch)
-  adds [Claude Usage](https://claude.ai/settings/usage) and
-  [Codex Usage](https://chatgpt.com/settings/usage?tab=overview).
-  Readings and resets use the Mac's accounts, and links open in the Mac browser
-  even from a `vm-us` space. Nothing is installed on the VM. The mod reads local
-  sign-ins for usage; if Codex's token expires, sign in again with `codex login`.
 - [Terminal IDs](https://github.com/dendenlarin/herdr-terminal-ids): only its pane header, in place of Herdr's: the same program, folder, status and buttons, with the terminal's address (`t51`, or `vm-us/t51` for a VM terminal) beside the folder. Clicking the address copies it and shows `Address copied`. Its agents list is not used; the sidebar keeps Herdr's own. Its header follows Herdr 0.1.13's and always draws its border at the bottom, so it suits `main-copy`'s header at the top, not one moved to the bottom.
+- [usage-limits](https://github.com/nozikov/herdr-usage-limits): Claude Code's
+  and Codex's 5-hour and weekly limits, centered in the status bar, which `just
+  herdr-app` splits into thirds: Herdr's machine, branch and agents, the limits,
+  and the palette key (both ends drawn by `status-side`). Hover for every limit, the focused agent's
+  session, OpenCode's tokens today and over 7 days, and links to
+  [Claude Usage](https://claude.ai/settings/usage) and
+  [Codex Usage](https://chatgpt.com/settings/usage?tab=overview), which open in
+  the Mac's browser even from a `vm-us` space. Every 5 minutes it asks the
+  `claude` and `codex` CLIs for their limits (no prompt, so no tokens), and
+  reads OpenCode's database read-only. ⚙ in the hover panel picks what the bar
+  shows.
+- [Codex resets](https://github.com/carlosYoko/herdr-mods/tree/main/packages/codex-usage):
+  **Codex resets N** in the hover panel opens a dialog listing the banked
+  resets with their expiry. **Use…** picks one, and only **Confirm and use 1
+  reset** spends it, through `codex app-server`; a redeemed reset makes the bar
+  read Codex again. The count comes with the bar's Codex reading. Only the
+  dialog and its helper are installed, not the tab bar widget they ship with,
+  and nothing runs the package's installer. Claude has no reset here; its
+  usage page has any it offers.
+
+The [patches](patches/) center the bar, add the hover panel's links and resets,
+keep the helper beside the dialog and signal a redeemed reset. Readings and
+resets use this Mac's sign-ins, and nothing is installed on the VM; if Codex's
+token expires, sign in again with `codex login`. The install checks every mod
+before it changes `main-copy`, and leaves a status bar it doesn't recognize as
+it is.
 
 | Keys | Action |
 | --- | --- |
@@ -160,6 +183,7 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
 ```sh
 just --justfile herdr-app/justfile install    # reinstall the pinned versions
 just --justfile herdr-app/justfile uninstall  # stock Changes panel again
+just --justfile herdr-app/justfile test       # test the usage patches on the pinned sources (fetches them)
 ```
 
 `gitview.toml` is gitview's config, linked to
@@ -167,11 +191,11 @@ just --justfile herdr-app/justfile uninstall  # stock Changes panel again
 to 35% of the tab. The sidebar takes 40% of the width beside the right
 panel (weight 0.6667 against the panes' 1). Showing the sidebar sets both weights again, since the app rewrites them when the panel or sidebar is shown or hidden; a width dragged by hand lasts until the sidebar is next shown.
 
-To upgrade, change `gitview_version`, `space_ports_commit`, `filetree_commit`, `usage_status_commit` or `terminal_ids_commit`
+To upgrade, change `gitview_version`, `space_ports_commit`, `filetree_commit`, `usage_limits_commit`, `codex_usage_commit` or `terminal_ids_commit`
 in `herdr-app/justfile` and run `just herdr-app`, with the app open. Installed
 mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space
-Ports, filetree, usage-status and Terminal IDs are copied, not linked, because Herdr loads a linked mod's
-code but not its icons. gitview's installer clones Herdr's `main` layout as
+Ports, filetree, usage-limits, codex-resets and Terminal IDs are copied, not linked, because Herdr loads a linked mod's
+code but not its icons, and draws a linked usage-limits blank. gitview's installer clones Herdr's `main` layout as
 `main-copy`, Herdr's own layouts being read-only; Space Ports' step then
 puts it in place of `main-copy`'s spaces list, filetree's puts filetree in the
 Files tab, the app sidebar's adds its block and the hidden floating copy
@@ -210,7 +234,7 @@ The profile's home gets the main home's setup:
 | Item | In the profile's home |
 | --- | --- |
 | `settings.json`, `keys.json`, `themes/`, the mods in `herdr-app/mods/` | linked to this repository, so edits reach every window |
-| gitview, Space Ports, filetree, file-icons, usage-status and Terminal IDs | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
+| gitview, Space Ports, filetree, file-icons, usage-limits, codex-resets and Terminal IDs | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
 | `layouts/main-copy.json` | copied from the main home with the sidebar block hidden and empty, since the sidebar records which terminal it shows in the layout |
 | `shared.json` (mod state and the window's layout), `view.json`, `window.json`, `data/` | the window's own; a new profile starts on `main-copy` |
 | Machines (`hc machine ls` in the profile's session) | the main session's machines, each reached in a session of the profile's name there, so the profile's VM spaces are apart from the main window's |

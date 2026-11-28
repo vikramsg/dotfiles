@@ -1,0 +1,171 @@
+diff --git a/mods/usage-limits/main.js b/mods/usage-limits/main.js
+index 60c3ced..be7cc56 100644
+--- a/mods/usage-limits/main.js
++++ b/mods/usage-limits/main.js
+@@ -1,6 +1,7 @@
+ import { View } from "gpui-kit";
+ import { focused, theme, props, shared, setShared } from "herdr";
+ import { PROVIDERS } from "./providers/index.js";
++import codex from "./providers/codex.js";
+ import { KEY_PREFS, KEY_REFRESH, KEY_STATE, nowS, refreshCooling, states, viewActions } from "./actions.js";
+ import { runProviderHelper, readTerminalSession } from "./io/helpers.js";
+ import { PANEL, barModel, cardModel, chooseDensity, sessionNumbersWidth, wanted } from "./lib/view.js";
+@@ -15,6 +16,8 @@ const FETCH_EVERY_S = 5 * 60;
+ const NOT_INSTALLED_FETCH_EVERY_S = 60 * 60;
+ const TICK_MS = 60 * 1000;
+ const BAR_PADDING_W = 24;
++// codex-resets sets this when it redeems a reset.
++const KEY_CODEX_REDEEMED = "codex.reset.redeemedAt";
+ 
+ const sessionWanted = (prefs) => inPanel(prefs, "session") || prefs.sessionOnBar.length > 0;
+ 
+@@ -34,6 +37,7 @@ export default class UsageLimits extends View {
+     this.act = viewActions(this);
+     this.sessionWas = sessionWanted(this.prefs());
+     this.seenRefresh = shared(KEY_REFRESH) ?? 0;
++    this.seenRedeemed = shared(KEY_CODEX_REDEEMED) ?? 0;
+     this.tick(cx, true);
+     cx.timer.every(TICK_MS, (next) => this.tick(next, false));
+   }
+@@ -116,6 +120,15 @@ export default class UsageLimits extends View {
+     for (const p of want) this.fetch(p, cx);
+   }
+ 
++  // After a redeemed reset, read Codex once more. A reading already running may predate the
++  // reset, so wait for it: its end redraws this view and gets here again.
++  fetchAfterRedeem(cx) {
++    const redeemed = shared(KEY_CODEX_REDEEMED) ?? 0;
++    if (redeemed === this.seenRedeemed || this.fetching[codex.id]) return;
++    this.seenRedeemed = redeemed;
++    this.fetch(codex, cx);
++  }
++
+   drawPanel(t, prefs) {
+     const st = states();
+     const panel = cardModel(st, nowS(), PROVIDERS, prefs);
+@@ -133,6 +146,7 @@ export default class UsageLimits extends View {
+     const prefs = this.prefs();
+     this.followFocus(cx, prefs);
+     this.fetchNewlyWanted(cx, prefs);
++    this.fetchAfterRedeem(cx);
+     const t = theme();
+     const model = barModel(states(), prefs, nowS());
+     const numbers = sessionOnBar(this.session?.data, prefs);
+diff --git a/mods/usage-limits/providers/codex.js b/mods/usage-limits/providers/codex.js
+index 2d361ea..e1a3cbe 100644
+--- a/mods/usage-limits/providers/codex.js
++++ b/mods/usage-limits/providers/codex.js
+@@ -36,7 +36,8 @@ function fromRpc(result, now) {
+     return slotWindows(id, r.limitName, [["primary", r.primary], ["secondary", r.secondary]]);
+   });
+   const plan = result.rateLimits?.planType ?? byId[ids[0]]?.planType ?? null;
+-  return windows.length ? okReport(RPC_SOURCE, now, windows, plan) : errorReport(RPC_SOURCE, "No limits in Codex reply", now);
++  if (!windows.length) return errorReport(RPC_SOURCE, "No limits in Codex reply", now);
++  return { ...okReport(RPC_SOURCE, now, windows, plan), resets: result.rateLimitResetCredits?.availableCount ?? null };
+ }
+ 
+ function failingWithLoggedSnapshot(snap, now) {
+diff --git a/mods/usage-limits/test/stubs/host.mjs b/mods/usage-limits/test/stubs/host.mjs
+index f1e1afa..e2db839 100644
+--- a/mods/usage-limits/test/stubs/host.mjs
++++ b/mods/usage-limits/test/stubs/host.mjs
+@@ -2,7 +2,7 @@ const NODE = Symbol("node");
+ const STYLE_CALLBACKS = new Set(["hover"]);
+ const UNRECORDED = new Set(["when"]);
+ 
+-const fresh = () => ({ shared: {}, props: null, focused: null, exec: async () => ({ code: 1, stdout: "" }), execs: [], sets: [], ids: new Map() });
++const fresh = () => ({ shared: {}, props: null, focused: null, exec: async () => ({ code: 1, stdout: "" }), execs: [], sets: [], ids: new Map(), overlays: [], closed: [], notes: [] });
+ export const host = fresh();
+ export const resetHost = () => Object.assign(host, fresh());
+ 
+@@ -56,6 +56,13 @@ export const setShared = (key, value) => {
+   host.sets.push([key, value]);
+   host.shared[key] = value;
+ };
++export const openOverlay = (overlay) => {
++  host.overlays.push(overlay);
++  return `overlay-${host.overlays.length}`;
++};
++export const closeOverlay = (id) => { host.closed.push(id); };
++export const notify = (note) => { host.notes.push(note); };
++export const window = () => ({ platform: "macos" });
+ export const exec = (...args) => {
+   host.execs.push(args);
+   return host.exec(...args);
+diff --git a/mods/usage-limits/ui/bar.js b/mods/usage-limits/ui/bar.js
+index 0ea7f08..d445d28 100644
+--- a/mods/usage-limits/ui/bar.js
++++ b/mods/usage-limits/ui/bar.js
+@@ -51,7 +51,7 @@ function limitsTrigger({ model, numbers, density, onHover }, t) {
+ }
+ 
+ export function statusBar(bar, t) {
+-  return h_flex().id("root").size_full().px(12).items_center().justify_end().overflow_hidden()
++  return h_flex().id("root").size_full().px(12).items_center().justify_center().overflow_hidden()
+     .bg(t.chrome).when(bar.border !== false, (e) => e.border_t(1).border_color(t.border)).text_size(11.8).text_color(t.muted)
+     .on_size_change(bar.onResize)
+     .child(HoverCard.new("ul-panel").anchor("bottom_right").open_delay(PANEL_OPEN_DELAY_MS).close_delay(PANEL_CLOSE_DELAY_MS)
+diff --git a/mods/usage-limits/ui/panel.js b/mods/usage-limits/ui/panel.js
+index 61b530f..9ead8d6 100644
+--- a/mods/usage-limits/ui/panel.js
++++ b/mods/usage-limits/ui/panel.js
+@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
+ import { h_flex, v_flex } from "gpui-base";
+ import { SESSION_TITLE, iconButton, levelColor, rule, sessionNumberColor, usageBar } from "./kit.js";
+ import { limitsGroup, spendLine } from "./card.js";
++import { usageActions } from "./usage-actions.js";
+ import { inPanel } from "../lib/prefs.js";
+ 
+ const PANEL_W = 340;
+@@ -62,5 +63,5 @@ export function limitsPanel(model, session, panel) {
+     if (i > 0) body.child(rule(t));
+     body.child(g.kind === "spend" ? spendLine(g, t) : limitsGroup(g, model.arrows, panel));
+   });
+-  return body.child(rule(t)).child(footer(panel));
++  return body.child(rule(t)).child(usageActions(t)).child(footer(panel));
+ }
+diff --git a/mods/usage-limits/ui/usage-actions.js b/mods/usage-limits/ui/usage-actions.js
+new file mode 100644
+index 0000000..06bf1fa
+--- /dev/null
++++ b/mods/usage-limits/ui/usage-actions.js
+@@ -0,0 +1,39 @@
++import { div } from "gpui-kit";
++import { h_flex } from "gpui-base";
++import { exec, notify, openOverlay } from "herdr";
++import { states } from "../actions.js";
++import { NO_READING } from "./kit.js";
++
++const USAGE_PAGES = [
++  ["claude", "Claude Usage", "https://claude.ai/settings/usage"],
++  ["codex", "Codex Usage", "https://chatgpt.com/settings/usage?tab=overview"],
++];
++
++// Opened by the app, on this Mac, so the Mac's browser shows it even for a space on another machine.
++async function openPage(title, url) {
++  try {
++    const r = await exec("/usr/bin/open", [url]);
++    if (r.code !== 0) throw new Error((r.stderr ?? "").trim() || `open exited with code ${r.code}`);
++  } catch (error) {
++    notify({ title: `Could not open ${title}`, body: String(error?.message ?? error), level: "error" });
++  }
++}
++
++// The count comes with the Codex reading: the report when it worked, else the last good one.
++function codexResets() {
++  const st = states().codex;
++  const reading = st?.report?.status === "ok" ? st.report : st?.lastGood;
++  return reading?.resets ?? null;
++}
++
++const action = (id, text, t, onClick) => div().id(id).flex_none().px(4).py(2).rounded(4).cursor_pointer()
++  .text_size(11).text_color(t.accent).hover((s) => s.bg(t.hover)).on_click(() => onClick()).child(text);
++
++export function usageActions(t) {
++  const resets = codexResets();
++  return h_flex().gap(4).items_center()
++    .children(USAGE_PAGES.map(([id, title, url]) => action(`ul-page-${id}`, title, t, () => { void openPage(title, url); })))
++    .child(div().flex_1())
++    .child(action("ul-codex-resets", `Codex resets ${resets ?? NO_READING}`, t,
++      () => openOverlay({ mod: "codex-resets", kind: "dialog", width: 550, height: 540 })));
++}

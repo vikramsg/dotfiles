@@ -11,14 +11,16 @@ gitview_version := "v0.6.0"
 space_ports_commit := "b4c4e00d3efd48b9d070896d598421177818641a"
 # cybertron288/herdr-mods: only its filetree; no releases either.
 filetree_commit := "34e7c3348e954fd0a1147b846898db8c3e37e526"
-# werlang/herdr-usage-status: pin upstream and apply our usage links.
-usage_status_commit := "f9236d95976c095176ef4b4f7effc807bf9b4ea5"
+# nozikov/herdr-usage-limits: no releases either.
+usage_limits_commit := "aee21fbdd737c91921e90b4a84cd5abfdd4caeaf"
+# carlosYoko/herdr-mods: only its Codex resets dialog; no releases either.
+codex_usage_commit := "abcf4d27a5e3b1e3d76dfc48d4f5368d87218972"
 # dendenlarin/herdr-terminal-ids: no releases either; only its pane header is used.
 terminal_ids_commit := "1b7eaff0fb9af82793a6a20ca0b96d907f580003"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
 # Install or upgrade the pinned mods into the running app; gitview first, as it makes main-copy.
-install: && space-ports app-sidebar filetree usage-status terminal-ids
+install: && space-ports app-sidebar filetree usage-limits terminal-ids
     curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/{{gitview_version}}/install.sh | sh -s -- --app --version {{gitview_version}}
 
 # Copy Space Ports (Herdr's spaces list, with worktrees and branches, plus each space's
@@ -93,32 +95,72 @@ filetree:
     mv "$layout.tmp" "$layout"
     echo "filetree: shown in the panel's Files tab in main-copy"
 
-# Install the usage gauge with banked Codex resets and direct usage-page links.
-usage-status:
+# Install usage-limits (Claude Code's and Codex's 5-hour and weekly limits) and Codex's resets
+# dialog, and make main-copy's status bar Herdr's status, the limits centered, and the palette
+# hint on the right. Both mods are checked before either is installed, and the layout changes
+# last; a status bar these installers didn't make is left alone, and nothing is installed.
+usage-limits:
     #!/usr/bin/env bash
     set -euo pipefail
-    src="$(mktemp -d)"
-    trap 'rm -rf "$src"' EXIT
-    git -C "$src" init -q
-    git -C "$src" fetch -q --depth 1 https://github.com/werlang/herdr-usage-status.git "{{usage_status_commit}}"
-    git -C "$src" checkout -q FETCH_HEAD
-    git -C "$src" apply "{{justfile_directory()}}/patches/usage-status-links.patch"
-    mkdir -p "{{app_home}}/mods"
-    rsync -a --delete --exclude '.cache-*' --exclude __pycache__ "$src/mods/usage-status/" "{{app_home}}/mods/usage-status/"
-    herdr-app check "{{app_home}}/mods/usage-status"
     layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "usage-status: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
-    # The mod includes workspace status. Drop the old limits and spacer from the
-    # installer-owned row, leaving the rest of the user's layout alone.
-    jq '
-      walk(if type != "object" then .
-        elif .id? == "status" and .content.mod? == "workspace-status" then .content.mod = "usage-status"
-        elif .id? == "status-row" and any(.children[]?; .id == "usage-limits") then
-          .children |= map(select(.id != "usage-limits" and .id != "status-spacer"))
-        else . end)
-    ' "$layout" > "$layout.tmp"
+    [ -f "$layout" ] || { echo "usage-limits: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    [ -f "{{app_home}}/mods/status-side/main.js" ] || { echo "usage-limits: status-side is not in {{app_home}}/mods; run just herdr-app" >&2; exit 1; }
+    stage="$(mktemp -d)"
+    trap 'rm -rf "$stage"' EXIT
+    jq -f "{{justfile_directory()}}/status-row.jq" "$layout" > "$stage/main-copy.json"
+    just --justfile "{{justfile()}}" stage "$stage/home"
+    # A check runs each mod's init: usage-limits reads the limits, codex-resets lists the resets.
+    for mod in usage-limits codex-resets; do
+        HERDR_APP_HOME="$stage/home" herdr-app check "$stage/home/mods/$mod"
+    done
+    herdr-app check "{{app_home}}/mods/status-side"
+    for mod in usage-limits codex-resets; do
+        rsync -a --delete "$stage/home/mods/$mod/" "{{app_home}}/mods/$mod/"
+    done
+    cp "$stage/main-copy.json" "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "usage-status: in main-copy's status bar"
+    echo "usage-limits: in main-copy's status bar, with Codex resets in its panel"
+
+# Fetch usage-limits and carlosYoko's Codex resets dialog at their pins into the empty or new
+# folder `dir` (`src/`), apply this repository's patches, and lay both mods out in `mods/` as
+# installed. Writes nothing outside `dir`.
+stage dir:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir="{{dir}}"
+    [ -z "$(ls -A "$dir" 2>/dev/null)" ] || { echo "stage: $dir is not empty" >&2; exit 1; }
+    fetch() {
+        mkdir -p "$1"
+        git -C "$1" init -q
+        git -C "$1" fetch -q --depth 1 "$2" "$3"
+        git -C "$1" checkout -q FETCH_HEAD
+    }
+    fetch "$dir/src/usage-limits" https://github.com/nozikov/herdr-usage-limits.git "{{usage_limits_commit}}"
+    fetch "$dir/src/herdr-mods" https://github.com/carlosYoko/herdr-mods.git "{{codex_usage_commit}}"
+    git -C "$dir/src/usage-limits" apply "{{justfile_directory()}}/patches/usage-limits.patch"
+    git -C "$dir/src/herdr-mods" apply "{{justfile_directory()}}/patches/codex-resets.patch"
+    # Copied, not linked: Herdr draws a linked copy of usage-limits blank.
+    mkdir -p "$dir/mods/codex-resets"
+    rsync -a --delete --exclude test "$dir/src/usage-limits/mods/usage-limits/" "$dir/mods/usage-limits/"
+    # The dialog, the translations its installer copies beside it, and its helper, which
+    # upstream keeps in its tab bar widget (codex-quota, not installed here).
+    pkg="$dir/src/herdr-mods/packages/codex-usage"
+    cp "$pkg/mods/codex-resets/mod.json" "$pkg/mods/codex-resets/main.js" "$pkg/shared/i18n.js" \
+        "$pkg/mods/codex-quota/read-quota.cjs" "$pkg/mods/codex-quota/locale.cjs" "$dir/mods/codex-resets/"
+
+# Test the usage-limits and codex-resets patches on the pinned sources: both upstream suites,
+# then herdr-app/tests. Fetches from GitHub, so it is not part of `just python-tests`.
+test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    stage="$(mktemp -d)"
+    trap 'rm -rf "$stage"' EXIT
+    just --justfile "{{justfile()}}" stage "$stage"
+    # Skipped: upstream's recording of every frame main.js draws predates the panel's new row.
+    node --test --test-skip-pattern "main-snapshot" "$stage/src/usage-limits/mods/usage-limits/test/"*.test.js
+    node "$stage/src/herdr-mods/packages/codex-usage/mods/codex-quota/test-protocol.cjs"
+    USAGE_LIMITS="$stage/src/usage-limits/mods/usage-limits" CODEX_RESETS="$stage/mods/codex-resets" \
+        node --test "{{justfile_directory()}}/tests/"*.test.js
 
 # Copy Terminal IDs into the app and use its pane header in main-copy: Herdr's header with
 # the terminal's address beside the program and folder, copied on a click. The sidebar keeps
