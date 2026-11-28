@@ -165,8 +165,10 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
   and nothing runs the package's installer. Claude has no reset here; its
   usage page has any it offers.
 
-The [patches](patches/) center the bar, add the hover panel's links and resets,
-keep the helper beside the dialog and signal a redeemed reset. Readings and
+The [patches](patches/) center the bar, show `Usage` in place of its gauge
+icon when there is nothing to read (the hover panel then opens on Settings),
+add the links and resets below either panel, keep the helper beside the
+dialog and signal a redeemed reset. Readings and
 resets use this Mac's sign-ins, and nothing is installed on the VM; if Codex's
 token expires, sign in again with `codex login`. The install checks every mod
 before it changes `main-copy`, and leaves a status bar it doesn't recognize as

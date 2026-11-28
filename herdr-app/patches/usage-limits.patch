@@ -1,5 +1,5 @@
 diff --git a/mods/usage-limits/main.js b/mods/usage-limits/main.js
-index 60c3ced..be7cc56 100644
+index 60c3ced..963baac 100644
 --- a/mods/usage-limits/main.js
 +++ b/mods/usage-limits/main.js
 @@ -1,6 +1,7 @@
@@ -10,7 +10,14 @@ index 60c3ced..be7cc56 100644
  import { KEY_PREFS, KEY_REFRESH, KEY_STATE, nowS, refreshCooling, states, viewActions } from "./actions.js";
  import { runProviderHelper, readTerminalSession } from "./io/helpers.js";
  import { PANEL, barModel, cardModel, chooseDensity, sessionNumbersWidth, wanted } from "./lib/view.js";
-@@ -15,6 +16,8 @@ const FETCH_EVERY_S = 5 * 60;
+@@ -10,11 +11,15 @@ import { NEVER_FETCHED, crashedState, fetchedState } from "./lib/fetch-state.js"
+ import { statusBar } from "./ui/bar.js";
+ import { limitsPanel } from "./ui/panel.js";
+ import { settingsPanel } from "./ui/settings.js";
++import { rule } from "./ui/kit.js";
++import { usageActions } from "./ui/usage-actions.js";
+ 
+ const FETCH_EVERY_S = 5 * 60;
  const NOT_INSTALLED_FETCH_EVERY_S = 60 * 60;
  const TICK_MS = 60 * 1000;
  const BAR_PADDING_W = 24;
@@ -19,7 +26,7 @@ index 60c3ced..be7cc56 100644
  
  const sessionWanted = (prefs) => inPanel(prefs, "session") || prefs.sessionOnBar.length > 0;
  
-@@ -34,6 +37,7 @@ export default class UsageLimits extends View {
+@@ -34,6 +39,7 @@ export default class UsageLimits extends View {
      this.act = viewActions(this);
      this.sessionWas = sessionWanted(this.prefs());
      this.seenRefresh = shared(KEY_REFRESH) ?? 0;
@@ -27,7 +34,7 @@ index 60c3ced..be7cc56 100644
      this.tick(cx, true);
      cx.timer.every(TICK_MS, (next) => this.tick(next, false));
    }
-@@ -116,6 +120,15 @@ export default class UsageLimits extends View {
+@@ -116,6 +122,15 @@ export default class UsageLimits extends View {
      for (const p of want) this.fetch(p, cx);
    }
  
@@ -43,7 +50,17 @@ index 60c3ced..be7cc56 100644
    drawPanel(t, prefs) {
      const st = states();
      const panel = cardModel(st, nowS(), PROVIDERS, prefs);
-@@ -133,6 +146,7 @@ export default class UsageLimits extends View {
+@@ -126,13 +141,16 @@ export default class UsageLimits extends View {
+       t, act: this.act, prefs, hovered: this.hovered, cooling: refreshCooling(),
+       choosing: this.sessionChoosing, choices: this.sessionChoices, manual: this.sessionManual,
+     };
+-    return this.panel === PANEL.SETTINGS ? settingsPanel(!empty, st, draw) : limitsPanel(panel, session, draw);
++    const body = this.panel === PANEL.SETTINGS ? settingsPanel(!empty, st, draw) : limitsPanel(panel, session, draw);
++    // Below either panel: Settings is all there is to show when nothing has a reading.
++    return body.child(rule(t)).child(usageActions(t));
+   }
+ 
+   render(cx) {
      const prefs = this.prefs();
      this.followFocus(cx, prefs);
      this.fetchNewlyWanted(cx, prefs);
@@ -93,9 +110,27 @@ index f1e1afa..e2db839 100644
    host.execs.push(args);
    return host.exec(...args);
 diff --git a/mods/usage-limits/ui/bar.js b/mods/usage-limits/ui/bar.js
-index 0ea7f08..d445d28 100644
+index 0ea7f08..4aeb857 100644
 --- a/mods/usage-limits/ui/bar.js
 +++ b/mods/usage-limits/ui/bar.js
+@@ -1,6 +1,6 @@
+-import { div, svg } from "gpui-kit";
++import { div } from "gpui-kit";
+ import { HoverCard, h_flex } from "gpui-base";
+-import { DIMMED, divider, levelColor, limitNumberColor, modIcon, providerIcon, sessionNumberColor, usageBar } from "./kit.js";
++import { DIMMED, divider, levelColor, limitNumberColor, providerIcon, sessionNumberColor, usageBar } from "./kit.js";
+ import { DENSITY } from "../lib/view.js";
+ import { PANEL_CLOSE_DELAY_MS } from "../lib/mod.js";
+ 
+@@ -42,7 +42,7 @@ function limitsTrigger({ model, numbers, density, onHover }, t) {
+     content.child(sessionNumbers(numbers, t));
+     if (!model.empty) content.child(divider(t));
+   }
+-  if (model.empty) content.child(div().id("ul-empty").child(svg(modIcon("gauge")).size(14)));
++  if (model.empty) content.child(div().id("ul-empty").text_color(t.dim).child("Usage"));
+   model.groups.forEach((g, i) => {
+     if (i > 0) content.child(divider(t));
+     content.child(providerGroup(g, density, t));
 @@ -51,7 +51,7 @@ function limitsTrigger({ model, numbers, density, onHover }, t) {
  }
  
@@ -105,25 +140,6 @@ index 0ea7f08..d445d28 100644
      .bg(t.chrome).when(bar.border !== false, (e) => e.border_t(1).border_color(t.border)).text_size(11.8).text_color(t.muted)
      .on_size_change(bar.onResize)
      .child(HoverCard.new("ul-panel").anchor("bottom_right").open_delay(PANEL_OPEN_DELAY_MS).close_delay(PANEL_CLOSE_DELAY_MS)
-diff --git a/mods/usage-limits/ui/panel.js b/mods/usage-limits/ui/panel.js
-index 61b530f..9ead8d6 100644
---- a/mods/usage-limits/ui/panel.js
-+++ b/mods/usage-limits/ui/panel.js
-@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
- import { h_flex, v_flex } from "gpui-base";
- import { SESSION_TITLE, iconButton, levelColor, rule, sessionNumberColor, usageBar } from "./kit.js";
- import { limitsGroup, spendLine } from "./card.js";
-+import { usageActions } from "./usage-actions.js";
- import { inPanel } from "../lib/prefs.js";
- 
- const PANEL_W = 340;
-@@ -62,5 +63,5 @@ export function limitsPanel(model, session, panel) {
-     if (i > 0) body.child(rule(t));
-     body.child(g.kind === "spend" ? spendLine(g, t) : limitsGroup(g, model.arrows, panel));
-   });
--  return body.child(rule(t)).child(footer(panel));
-+  return body.child(rule(t)).child(usageActions(t)).child(footer(panel));
- }
 diff --git a/mods/usage-limits/ui/usage-actions.js b/mods/usage-limits/ui/usage-actions.js
 new file mode 100644
 index 0000000..06bf1fa

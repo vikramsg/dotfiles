@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 const from = (dir, file) => pathToFileURL(join(dir, file)).href;
 const { USAGE_LIMITS, CODEX_RESETS } = process.env;
 await import(from(USAGE_LIMITS, "test/stubs/hooks.mjs"));
-const { fakeCx, host, resetHost, settle } = await import(from(USAGE_LIMITS, "test/stubs/host.mjs"));
+const { fakeCx, host, nodeOf, resetHost, settle } = await import(from(USAGE_LIMITS, "test/stubs/host.mjs"));
 const { default: UsageLimits } = await import(from(USAGE_LIMITS, "main.js"));
 const { default: codex } = await import(from(USAGE_LIMITS, "providers/codex.js"));
 const { default: CodexResets } = await import(from(CODEX_RESETS, "main.js"));
@@ -58,12 +58,22 @@ async function bar() {
   await settle(cx);
   const draw = () => {
     host.ids.clear();
-    view.render(cx);
+    return nodeOf(view.render(cx));
   };
   draw();
   await settle(cx);
   return { cx, draw };
 }
+
+// A drawn element's recorded slot (the HoverCard's `trigger` or `content`), and what is in it.
+const slot = (node, name) => node.calls.find(([call]) => call === name)?.[1][0]
+  ?? node.calls.flatMap(([, args]) => args).filter((arg) => arg?.calls).map((child) => slot(child, name)).find(Boolean);
+function within(node) {
+  const nodes = [node];
+  for (const [, args] of node.calls) for (const arg of args.flat()) if (arg?.calls) nodes.push(...within(arg));
+  return nodes;
+}
+const ids = (node) => within(node).flatMap((n) => n.calls.filter(([call]) => call === "id").map(([, [id]]) => id));
 
 async function dialog() {
   const cx = fakeCx();
@@ -103,6 +113,29 @@ test("the popup opens the usage pages in this Mac's browser, also for a space on
   ]);
 
   press("ul-codex-resets", b.cx);
+  assert.deepEqual(host.overlays, [{ mod: "codex-resets", kind: "dialog", width: 550, height: 540 }]);
+});
+
+test("with no readings the bar shows text, not a gauge, and its popup, in Settings, still opens the pages and the dialog", async () => {
+  resetHost();
+  host.exec = async () => ({ code: 127, stdout: "" });
+  const b = await bar();
+  const drawn = b.draw();
+
+  const trigger = slot(drawn, "trigger");
+  assert.ok(within(trigger).every((n) => n.kind !== "svg" && n.kind !== "image"));
+  assert.ok(within(trigger).some((n) => n.calls.some(([call, [arg]]) => call === "child" && typeof arg === "string")));
+  const actions = ["ul-page-claude", "ul-page-codex", "ul-codex-resets"];
+  assert.deepEqual(ids(trigger).filter((id) => actions.includes(id)), []);
+  const popup = ids(slot(drawn, "content"));
+  assert.ok(popup.includes("opt-bars"), "the popup is the settings panel");
+  assert.deepEqual(popup.filter((id) => actions.includes(id)), actions);
+
+  host.exec = async () => ({ code: 0, stdout: "" });
+  for (const id of actions) press(id, b.cx);
+  await settle(b.cx);
+  assert.deepEqual(host.execs.filter(([bin]) => bin === "/usr/bin/open").map(([, [url]]) => url),
+    ["https://claude.ai/settings/usage", "https://chatgpt.com/settings/usage?tab=overview"]);
   assert.deepEqual(host.overlays, [{ mod: "codex-resets", kind: "dialog", width: 550, height: 540 }]);
 });
 
