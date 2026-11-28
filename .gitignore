@@ -37,3 +37,4 @@ bin/macflow/.build
 # Plan files
 .agents/plans/*
 .agents/implementation-notes/*
+.agents/research/*

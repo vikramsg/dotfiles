@@ -97,3 +97,7 @@ Keep `/Users/Shared/Screenshots` writable on both hosts; see `screenshot/README.
 - Reproduce first: when a TUI, popup, shortcut or terminal command misbehaves, drive it in a sibling tab with the `herdr` skill and read the screen before asking the user anything a pane can show.
 - Investigating and reproducing (reading code, running read-only commands, driving a test pane) is part of that discussion, not implementation.
 - Ask before stopping, restarting or creating Herdr servers and sessions.
+
+## Hygiene
+
+**Do Not** suggest or act upon creating a PR in any other repo besides this one.
