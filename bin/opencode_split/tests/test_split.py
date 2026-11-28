@@ -138,13 +138,62 @@ def test_two_calls_in_one_step_are_ambiguous(split):
         split.fork_boundary(messages, PROMPT)
 
 
-def test_other_commands_naming_the_script_are_not_runs(split):
+def test_looking_at_the_script_is_not_a_run(split):
     messages = newest_first(
         user("m1", PROMPT),
-        step("m2", "cat bin/opencode_split/split.py", "rg opencode-splitter"),
-        step("m3", "opencode-split", status="running"),
+        step("m2", "command -v opencode-split", "cat ~/.local/bin/opencode-split"),
+        step(
+            "m3", 'sed -n 1,5p "$(command -v opencode-split)"', "rg opencode-split bin"
+        ),
+        # In the same step as the run, too.
+        step("m4", "command -v opencode-split", "opencode-split", status="running"),
     )
     assert split.fork_boundary(messages, PROMPT) == "m1"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "opencode-split",
+        "~/.local/bin/opencode-split",
+        "cd /work && opencode-split",
+        "OPENCODE_SESSION_ID=ses_x opencode-split 2>&1",
+        "true; opencode-split",
+        "echo y | opencode-split",
+        "out=$(opencode-split)",
+        "ls\nopencode-split",
+    ],
+)
+def test_a_run_in_any_command_position_counts(split, command):
+    messages = newest_first(
+        user("m1", PROMPT),
+        step("m2", command),
+        step("m3", "opencode-split", status="running"),
+    )
+    with pytest.raises(RuntimeError, match="earlier opencode-split run"):
+        split.fork_boundary(messages, PROMPT)
+
+
+def test_split_with_arguments_is_the_boundary(split):
+    # OpenCode puts a command's arguments after its body and a blank line.
+    messages = newest_first(
+        user("m1", "earlier work"),
+        user("m2", f"{PROMPT}\n\nkeep working in the parent"),
+        step("m3", "opencode-split", status="running"),
+    )
+    assert split.fork_boundary(messages, PROMPT) == "m2"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [f"{PROMPT} now", f"{PROMPT}\nnow", f"Please: {PROMPT}", PROMPT.lower()],
+)
+def test_text_that_only_resembles_split_is_not_the_boundary(split, text):
+    messages = newest_first(
+        user("m1", text), step("m2", "opencode-split", status="running")
+    )
+    with pytest.raises(RuntimeError, match="no /split message"):
+        split.fork_boundary(messages, PROMPT)
 
 
 def test_the_command_file_runs_the_script(split):

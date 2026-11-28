@@ -21,8 +21,14 @@ DOC = "herdr-app"
 # The /split command, whose body OpenCode puts in the session as the user's message.
 COMMAND = Path(__file__).resolve().parents[2] / "opencode/commands/split.md"
 
-# A shell command that runs this script, by name or by path.
-CALL = re.compile(r"(?<![\w.-])opencode-split(?![\w.-])")
+# A shell command that runs this script, by name or by path, where a command starts: not
+# `command -v opencode-split` or `cat ~/.local/bin/opencode-split`, which only look at it.
+CALL = re.compile(
+    r"(?:^|[;&|(\n])\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:[^\s;&|()]*/)?opencode-split(?![\w.-])"
+)
+
+# A call still streaming has its arguments as raw JSON text.
+STREAMING_COMMAND = re.compile(r'"command"\s*:\s*"(.*)', re.DOTALL)
 
 
 def run_json(*argv):
@@ -64,15 +70,27 @@ def command_prompt():
     return text.strip()
 
 
+def is_split_message(text, prompt):
+    """Whether a user message's text is /split, with or without arguments.
+
+    OpenCode (v2.4.1) expands a command without $ARGUMENTS or $1 in its body to the body,
+    or, given arguments, to the body, a blank line and the arguments.
+    """
+    return text == prompt or text.startswith(prompt + "\n\n")
+
+
 def split_calls(message):
     """The message's tool calls whose shell command runs this script."""
     calls = []
     for part in message.get("content") or []:
         if part.get("type") != "tool":
             continue
-        # A call still streaming has its arguments as raw JSON text.
         args = (part.get("state") or {}).get("input")
-        command = args.get("command") if isinstance(args, dict) else args
+        if isinstance(args, dict):
+            command = args.get("command")
+        else:
+            streaming = STREAMING_COMMAND.search(str(args or ""))
+            command = streaming and streaming[1]
         if CALL.search(str(command or "")):
             calls.append(part)
     return calls
@@ -99,7 +117,9 @@ def fork_boundary(messages, prompt):
             raise RuntimeError(
                 "an earlier opencode-split run came after the last /split message; run /split again"
             )
-        if message.get("type") == "user" and message.get("text", "").strip() == prompt:
+        if message.get("type") == "user" and is_split_message(
+            message.get("text", ""), prompt
+        ):
             return message["id"]
     if not found:
         raise RuntimeError(
