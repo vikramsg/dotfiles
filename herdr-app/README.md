@@ -123,7 +123,7 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
 - `worktree-open`: Herdr's Open worktree dialog on a key, for the focused space,
   as its space menu opens it.
 
-`herdr-app/justfile` installs four others at pinned versions:
+`herdr-app/justfile` installs five others at pinned versions:
 
 - [herdr-gitview](https://github.com/ChmaraX/herdr-gitview): diffs, staging,
   commits and review notes for agents in the Changes panel.
@@ -145,6 +145,7 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
   Readings and resets use the Mac's accounts, and links open in the Mac browser
   even from a `vm-us` space. Nothing is installed on the VM. The mod reads local
   sign-ins for usage; if Codex's token expires, sign in again with `codex login`.
+- [Terminal IDs](https://github.com/dendenlarin/herdr-terminal-ids): only its pane header, in place of Herdr's: the same program, folder, status and buttons, with the terminal's address (`t51`, or `vm-us/t51` for a VM terminal) beside the folder. Clicking the address copies it and shows `Address copied`. Its agents list is not used; the sidebar keeps Herdr's own. Its header follows Herdr 0.1.13's and always draws its border at the bottom, so it suits `main-copy`'s header at the top, not one moved to the bottom.
 
 | Keys | Action |
 | --- | --- |
@@ -164,15 +165,15 @@ just --justfile herdr-app/justfile uninstall  # stock Changes panel again
 to 35% of the tab. The sidebar takes 40% of the width beside the right
 panel (weight 0.6667 against the panes' 1). Showing the sidebar sets both weights again, since the app rewrites them when the panel or sidebar is shown or hidden; a width dragged by hand lasts until the sidebar is next shown.
 
-To upgrade, change `gitview_version`, `space_ports_commit`, `filetree_commit` or `usage_status_commit`
+To upgrade, change `gitview_version`, `space_ports_commit`, `filetree_commit`, `usage_status_commit` or `terminal_ids_commit`
 in `herdr-app/justfile` and run `just herdr-app`, with the app open. Installed
 mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space
-Ports, filetree and usage-status are copied, not linked, because Herdr loads a linked mod's
+Ports, filetree, usage-status and Terminal IDs are copied, not linked, because Herdr loads a linked mod's
 code but not its icons. gitview's installer clones Herdr's `main` layout as
 `main-copy`, Herdr's own layouts being read-only; Space Ports' step then
 puts it in place of `main-copy`'s spaces list, filetree's puts filetree in the
-Files tab, and the app sidebar's adds its block and the hidden floating copy
-that takes its keys.
+Files tab, the app sidebar's adds its block and the hidden floating copy
+that takes its keys, and Terminal IDs' puts its header on the panes.
 
 gitview's installer adds its keys only where free, and replaces the `keys.json`
 symlink with a file while doing so. `just herdr-app` copies that file back to
@@ -207,7 +208,7 @@ The profile's home gets the main home's setup:
 | Item | In the profile's home |
 | --- | --- |
 | `settings.json`, `keys.json`, `themes/`, the mods in `herdr-app/mods/` | linked to this repository, so edits reach every window |
-| gitview, Space Ports, filetree, file-icons and usage-status | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
+| gitview, Space Ports, filetree, file-icons, usage-status and Terminal IDs | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
 | `layouts/main-copy.json` | copied from the main home with the sidebar block hidden and empty, since the sidebar records which terminal it shows in the layout |
 | `shared.json` (mod state and the window's layout), `view.json`, `window.json`, `data/` | the window's own; a new profile starts on `main-copy` |
 | Machines (`hc machine ls` in the profile's session) | the main session's machines, each reached in a session of the profile's name there, so the profile's VM spaces are apart from the main window's |
