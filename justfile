@@ -262,6 +262,10 @@ ghostty:
     ln -sfn {{justfile_directory()}}/ghostty/config ~/.config/ghostty/config
     @echo "Ghostty symlink created at ~/.config/ghostty/config -> {{justfile_directory()}}/ghostty/config"
 
+# Link the Rex config directory, then check and reload it on the local Rex server
+rex:
+    just --justfile "{{justfile_directory()}}/rex/justfile" link
+
 # Set up Zed symlink
 zed:
     @echo "Setting up Zed symlink..."
@@ -555,7 +559,7 @@ principles:
     echo "OpenCode principles skill symlinked at ~/.config/opencode/skills/principles -> {{justfile_directory()}}/skills/principles"
 
 # Set up all symlinks
-all: npm-global-bin nvim tmux herdr herdr-core herdr-app opencode ghostty zed screenshot lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile bin zsh lazygit ziggity pax harlequin-if-configured
+all: npm-global-bin nvim tmux herdr herdr-core herdr-app opencode ghostty rex zed screenshot lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile bin zsh lazygit ziggity pax harlequin-if-configured
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests
