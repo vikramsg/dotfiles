@@ -1,0 +1,286 @@
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).parents[1] / "split.py"
+PARENT = "ses_parent"
+FORK = "ses_fork"
+
+
+@pytest.fixture
+def split():
+    spec = importlib.util.spec_from_file_location("opencode_split", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PROMPT = "Run the split script"
+
+
+def user(id, text):
+    return {"id": id, "type": "user", "text": text}
+
+
+def step(id, *commands, status="completed"):
+    return {
+        "id": id,
+        "type": "assistant",
+        "content": [
+            {
+                "type": "tool",
+                "id": f"{id}-{n}",
+                "name": "shell",
+                "state": {"status": status, "input": {"command": command}},
+            }
+            for n, command in enumerate(commands)
+        ],
+    }
+
+
+def newest_first(*messages):
+    return list(reversed(messages))
+
+
+def test_boundary_is_the_split_message_of_the_running_call(split):
+    messages = newest_first(
+        user("m1", "earlier work"),
+        step("m2", "ls"),
+        user("m3", PROMPT),
+        step("m4", "opencode-split", status="running"),
+    )
+    assert split.fork_boundary(messages, PROMPT) == "m3"
+
+
+def test_user_input_after_split_is_not_the_boundary(split):
+    # Typed while the agent worked, and delivered between /split and its call.
+    messages = newest_first(
+        user("m1", "earlier work"),
+        user("m2", PROMPT),
+        user("m3", "unrelated follow-up"),
+        step("m4", "git status"),
+        step("m5", "~/.local/bin/opencode-split", status="running"),
+        user("m6", "typed while the script runs"),
+    )
+    assert split.fork_boundary(messages, PROMPT) == "m2"
+
+
+def test_an_earlier_split_does_not_take_the_place_of_this_one(split):
+    messages = newest_first(
+        user("m1", PROMPT),
+        step("m2", "opencode-split"),
+        user("m3", "more work"),
+        user("m4", PROMPT),
+        step("m5", "opencode-split", status="running"),
+    )
+    assert split.fork_boundary(messages, PROMPT) == "m4"
+
+
+def test_a_split_message_already_used_by_a_run_is_refused(split):
+    # The agent ran the script again without a new /split: the nearest /split message
+    # belongs to the earlier run, and forking before it would drop the work since.
+    messages = newest_first(
+        user("m1", PROMPT),
+        step("m2", "opencode-split"),
+        user("m3", "split again please"),
+        step("m4", "opencode-split", status="running"),
+    )
+    with pytest.raises(RuntimeError, match="earlier opencode-split run"):
+        split.fork_boundary(messages, PROMPT)
+
+
+def test_a_call_still_streaming_counts_as_a_run(split):
+    abandoned = {
+        "id": "m2",
+        "type": "assistant",
+        "content": [
+            {
+                "type": "tool",
+                "id": "t",
+                "name": "shell",
+                "state": {
+                    "status": "streaming",
+                    "input": '{"command": "opencode-split',
+                },
+            }
+        ],
+    }
+    messages = newest_first(
+        user("m1", PROMPT), abandoned, step("m3", "opencode-split", status="running")
+    )
+    with pytest.raises(RuntimeError, match="earlier opencode-split run"):
+        split.fork_boundary(messages, PROMPT)
+
+
+def test_without_a_running_call_there_is_no_boundary(split):
+    messages = newest_first(user("m1", PROMPT), step("m2", "opencode-split"))
+    with pytest.raises(RuntimeError, match="no running opencode-split call"):
+        split.fork_boundary(messages, PROMPT)
+
+
+def test_without_a_split_message_there_is_no_boundary(split):
+    messages = newest_first(
+        user("m1", "run opencode-split for me"),
+        step("m2", "opencode-split", status="running"),
+    )
+    with pytest.raises(RuntimeError, match="no /split message"):
+        split.fork_boundary(messages, PROMPT)
+
+
+def test_two_calls_in_one_step_are_ambiguous(split):
+    messages = newest_first(
+        user("m1", PROMPT),
+        step("m2", "opencode-split", "opencode-split", status="running"),
+    )
+    with pytest.raises(RuntimeError, match="more than one"):
+        split.fork_boundary(messages, PROMPT)
+
+
+def test_other_commands_naming_the_script_are_not_runs(split):
+    messages = newest_first(
+        user("m1", PROMPT),
+        step("m2", "cat bin/opencode_split/split.py", "rg opencode-splitter"),
+        step("m3", "opencode-split", status="running"),
+    )
+    assert split.fork_boundary(messages, PROMPT) == "m1"
+
+
+def test_the_command_file_runs_the_script(split):
+    # The script finds its /split message by the command file's body.
+    prompt = split.command_prompt()
+    assert not prompt.startswith("---")
+    assert split.CALL.search(prompt)
+
+
+class Fake:
+    """opencode and hc, recording each call in order."""
+
+    def __init__(self, pages):
+        self.pages = pages
+        self.calls = []
+        self.layout = {
+            "spaces": [
+                {
+                    "tabs": [
+                        {
+                            "root": {
+                                "type": "column",
+                                "children": [
+                                    {"type": "block", "content": {"terminal": "t1"}}
+                                ],
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+
+    def run_json(self, *argv):
+        self.calls.append(argv)
+        match argv:
+            case ("opencode", "api", "get", path):
+                query = path.partition("?")[2]
+                cursor = dict(p.split("=") for p in query.split("&")).get("cursor")
+                index = int(cursor) if cursor else 0
+                more = index + 1 < len(self.pages)
+                return {
+                    "data": self.pages[index],
+                    "cursor": {"next": str(index + 1) if more else None},
+                }
+            case ("opencode", "api", "post", path, "--data", _):
+                if path.endswith("/fork"):
+                    return {"data": {"id": FORK, "location": {"directory": "/work"}}}
+                return {"data": {}}
+            case ("hc", "run", *_):
+                return {"address": "t2"}
+            case ("hc", "get", *_):
+                return {"labels": {"where": "space / tab"}}
+        raise AssertionError(argv)
+
+    def rpc(self, method, params):
+        self.calls.append(("rpc", method))
+        if method == "doc.get":
+            return {"result": {"value": self.layout, "version": 1}}
+        return {"result": {}}
+
+
+@pytest.fixture
+def fake(split, monkeypatch, tmp_path):
+    command = tmp_path / "split.md"
+    command.write_text(f"---\ndescription: Split\n---\n\n{PROMPT}\n")
+    monkeypatch.setattr(split, "COMMAND", command)
+    monkeypatch.setenv("OPENCODE_SESSION_ID", PARENT)
+    monkeypatch.setenv("HC_TERMINAL_ID", "t1")
+
+    def install(pages):
+        fake = Fake(pages)
+        monkeypatch.setattr(split, "run_json", fake.run_json)
+        monkeypatch.setattr(split, "rpc", fake.rpc)
+        return fake
+
+    return install
+
+
+def test_split_forks_before_the_prompt_then_prompts_the_fork_before_its_pane(
+    split, fake
+):
+    # The /split message is on the second page of the parent's history.
+    fake = fake(
+        [
+            newest_first(
+                user("m3", "typed after /split"),
+                step("m4", "opencode-split", status="running"),
+            ),
+            newest_first(user("m1", "earlier work"), user("m2", PROMPT)),
+        ]
+    )
+    split.split()
+
+    posts = [c for c in fake.calls if c[:3] == ("opencode", "api", "post")]
+    assert posts[0][3] == f"/api/session/{PARENT}/fork"
+    assert json.loads(posts[0][5]) == {"before": "m2"}
+    assert posts[1][3] == f"/api/session/{FORK}/prompt"
+    assert PARENT in json.loads(posts[1][5])["text"]
+
+    def at(predicate):
+        return next(i for i, c in enumerate(fake.calls) if predicate(c))
+
+    fork = at(
+        lambda c: c[:4] == ("opencode", "api", "post", f"/api/session/{PARENT}/fork")
+    )
+    prompt = at(
+        lambda c: c[:4] == ("opencode", "api", "post", f"/api/session/{FORK}/prompt")
+    )
+    pane = at(lambda c: c[:2] == ("hc", "run"))
+    shown = at(lambda c: c == ("rpc", "doc.set"))
+    assert fork < prompt < pane < shown
+    assert ("opencode", "--session", FORK) == fake.calls[pane][-3:]
+
+
+def test_split_stops_reading_history_at_the_boundary(split, fake):
+    fake = fake(
+        [
+            newest_first(
+                user("m1", PROMPT), step("m2", "opencode-split", status="running")
+            ),
+            [user("m0", "older")],
+        ]
+    )
+    split.split()
+    assert sum(c[:3] == ("opencode", "api", "get") for c in fake.calls) == 1
+
+
+def test_split_without_a_boundary_forks_nothing(split, fake):
+    fake = fake(
+        [
+            newest_first(
+                user("m1", "hello"), step("m2", "opencode-split", status="running")
+            )
+        ]
+    )
+    with pytest.raises(RuntimeError):
+        split.split()
+    assert not [c for c in fake.calls if c[:3] == ("opencode", "api", "post")]
+    assert not [c for c in fake.calls if c[0] == "hc"]

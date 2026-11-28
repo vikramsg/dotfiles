@@ -19,4 +19,4 @@ dev = [
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
 pythonpath = ["bin/screenshot", "bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile"]
-testpaths = ["bin/screenshot/tests", "bin/lch/tests", "bin/opener_tunnel/tests", "bin/gh_stats/tests", "bin/ocost/tests", "bin/opencode_resume/tests", "bin/herdr_profile/tests", "tests/unit/scripts"]
+testpaths = ["bin/screenshot/tests", "bin/lch/tests", "bin/opener_tunnel/tests", "bin/gh_stats/tests", "bin/ocost/tests", "bin/opencode_resume/tests", "bin/herdr_profile/tests", "bin/opencode_split/tests", "tests/unit/scripts"]

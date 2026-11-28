@@ -7,13 +7,22 @@
 import argparse
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
+import urllib.parse
+from pathlib import Path
 
 # The Herdr app's layout document in herdr-core. It is the app's own format,
 # not a public API, so the script stops when its shape is not the one known.
 DOC = "herdr-app"
+
+# The /split command, whose body OpenCode puts in the session as the user's message.
+COMMAND = Path(__file__).resolve().parents[2] / "opencode/commands/split.md"
+
+# A shell command that runs this script, by name or by path.
+CALL = re.compile(r"(?<![\w.-])opencode-split(?![\w.-])")
 
 
 def run_json(*argv):
@@ -27,6 +36,76 @@ def run_json(*argv):
 
 def post(path, body):
     return run_json("opencode", "api", "post", path, "--data", json.dumps(body))["data"]
+
+
+def history(session_id):
+    """The session's messages, newest first, a page at a time."""
+    # In the path: `opencode api get` ignores query parameters given with --param.
+    query = {"order": "desc"}
+    while True:
+        page = run_json(
+            "opencode",
+            "api",
+            "get",
+            f"/api/session/{session_id}/message?{urllib.parse.urlencode(query)}",
+        )
+        yield from page["data"]
+        cursor = (page.get("cursor") or {}).get("next")
+        if not cursor or not page["data"]:
+            return
+        query = {"cursor": cursor}
+
+
+def command_prompt():
+    """The text of the user message /split puts in the session: the command file's body."""
+    text = COMMAND.read_text()
+    if text.startswith("---\n"):
+        text = text.split("\n---\n", 1)[1]
+    return text.strip()
+
+
+def split_calls(message):
+    """The message's tool calls whose shell command runs this script."""
+    calls = []
+    for part in message.get("content") or []:
+        if part.get("type") != "tool":
+            continue
+        # A call still streaming has its arguments as raw JSON text.
+        args = (part.get("state") or {}).get("input")
+        command = args.get("command") if isinstance(args, dict) else args
+        if CALL.search(str(command or "")):
+            calls.append(part)
+    return calls
+
+
+def fork_boundary(messages, prompt):
+    """The ID of the /split message that started this run, so the fork stops before it.
+
+    messages are the session's, newest first. This run is the one running call of this
+    script; its /split message is the nearest user message before it with the command's
+    text. A call of this script in between means that message started an earlier run.
+    """
+    found = False
+    for message in messages:
+        calls = split_calls(message)
+        if not found:
+            found = any(c["state"].get("status") == "running" for c in calls)
+            if found and len(calls) > 1:
+                raise RuntimeError(
+                    "more than one opencode-split call in one step; run /split again"
+                )
+            continue
+        if calls:
+            raise RuntimeError(
+                "an earlier opencode-split run came after the last /split message; run /split again"
+            )
+        if message.get("type") == "user" and message.get("text", "").strip() == prompt:
+            return message["id"]
+    if not found:
+        raise RuntimeError(
+            "no running opencode-split call in this session; run it through /split"
+        )
+    raise RuntimeError("no /split message before this run in the session")
 
 
 def rpc(method, params):
@@ -129,7 +208,10 @@ def split():
     if not parent_id or not terminal_id:
         raise RuntimeError("Run /split from an OpenCode session in a Herdr pane")
 
-    fork = post(f"/api/session/{parent_id}/fork", {})
+    # The fork ends before the /split message: without it, it would hold the parent's
+    # unfinished step and whatever came in after the user ran /split.
+    before = fork_boundary(history(parent_id), command_prompt())
+    fork = post(f"/api/session/{parent_id}/fork", {"before": before})
     fork_id = fork["id"]
     print(f"Forked OpenCode session: {fork_id}", flush=True)
 
