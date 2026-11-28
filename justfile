@@ -262,6 +262,33 @@ ghostty:
     ln -sfn {{justfile_directory()}}/ghostty/config ~/.config/ghostty/config
     @echo "Ghostty symlink created at ~/.config/ghostty/config -> {{justfile_directory()}}/ghostty/config"
 
+# Link the Rex config directory, then check and reload it on the local Rex server
+rex:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    SOURCE="{{justfile_directory()}}/rex"
+    TARGET="${XDG_CONFIG_HOME:-$HOME/.config}/rex"
+    mkdir -p "$(dirname "$TARGET")"
+    if [ -L "$TARGET" ] && [ "$(readlink "$TARGET")" = "$SOURCE" ]; then
+        :
+    elif [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
+        echo "ERROR: $TARGET exists and is not the managed symlink. Move or migrate it manually first."
+        exit 1
+    else
+        ln -s "$SOURCE" "$TARGET"
+    fi
+    echo "Rex config symlinked at $TARGET -> $SOURCE"
+    if ! command -v rex >/dev/null; then
+        echo "Rex is not installed; skipping config check and reload."
+        exit 0
+    fi
+    rex config check
+    if rex --autostart=false whoami >/dev/null 2>&1; then
+        rex config reload
+    else
+        echo "No Rex server is running; it reads the config when it starts."
+    fi
+
 # Set up Zed symlink
 zed:
     @echo "Setting up Zed symlink..."
@@ -555,7 +582,7 @@ principles:
     echo "OpenCode principles skill symlinked at ~/.config/opencode/skills/principles -> {{justfile_directory()}}/skills/principles"
 
 # Set up all symlinks
-all: npm-global-bin nvim tmux herdr herdr-core herdr-app opencode ghostty zed screenshot lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile bin zsh lazygit ziggity pax harlequin-if-configured
+all: npm-global-bin nvim tmux herdr herdr-core herdr-app opencode ghostty rex zed screenshot lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile bin zsh lazygit ziggity pax harlequin-if-configured
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests
