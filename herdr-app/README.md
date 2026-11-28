@@ -136,7 +136,15 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
   for the Recent tab) is left off. Enter or a double-click opens the file in
   the tab's sidebar nvim (`app-sidebar.open:<path>`, set as its config's
   `open`), starting it if needed, on this Mac or the VM. Upstream filetree only previews files in a VM space; `just herdr-app` patches that out. `p` still previews.
-- [usage-limits](https://github.com/nozikov/herdr-usage-limits): Claude Code's and Codex's 5-hour and weekly limits in the status bar, which `just herdr-app` splits into thirds: Herdr's own status, the limits (ending two thirds across), and the `spacer` mod; hover for every limit, the focused agent's session, and OpenCode's tokens today and over 7 days. Every 5 minutes it asks the `claude` and `codex` CLIs for their limits (no prompt, so no tokens), and reads OpenCode's database read-only. ⚙ in the hover panel picks what the bar shows.
+- [usage-status](https://github.com/werlang/herdr-usage-status): a gauge in the
+  status bar. Click it for Claude and Codex limits and the available Codex
+  resets with expiry dates. **Activate** asks before redeeming a reset through
+  `codex app-server`. The [local links patch](patches/usage-status-links.patch)
+  adds [Claude Usage](https://claude.ai/settings/usage) and
+  [Codex Usage](https://chatgpt.com/settings/usage?tab=overview).
+  Readings and resets use the Mac's accounts, and links open in the Mac browser
+  even from a `vm-us` space. Nothing is installed on the VM. The mod reads local
+  sign-ins for usage; if Codex's token expires, sign in again with `codex login`.
 
 | Keys | Action |
 | --- | --- |
@@ -156,11 +164,11 @@ just --justfile herdr-app/justfile uninstall  # stock Changes panel again
 to 35% of the tab. The sidebar takes 40% of the width beside the right
 panel (weight 0.6667 against the panes' 1). Showing the sidebar sets both weights again, since the app rewrites them when the panel or sidebar is shown or hidden; a width dragged by hand lasts until the sidebar is next shown.
 
-To upgrade, change `gitview_version`, `space_ports_commit`, `filetree_commit` or `usage_limits_commit`
+To upgrade, change `gitview_version`, `space_ports_commit`, `filetree_commit` or `usage_status_commit`
 in `herdr-app/justfile` and run `just herdr-app`, with the app open. Installed
 mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space
-Ports, filetree and usage-limits are copied, not linked, because Herdr loads a linked mod's
-code but not its icons, and draws a linked usage-limits blank. gitview's installer clones Herdr's `main` layout as
+Ports, filetree and usage-status are copied, not linked, because Herdr loads a linked mod's
+code but not its icons. gitview's installer clones Herdr's `main` layout as
 `main-copy`, Herdr's own layouts being read-only; Space Ports' step then
 puts it in place of `main-copy`'s spaces list, filetree's puts filetree in the
 Files tab, and the app sidebar's adds its block and the hidden floating copy
@@ -199,7 +207,7 @@ The profile's home gets the main home's setup:
 | Item | In the profile's home |
 | --- | --- |
 | `settings.json`, `keys.json`, `themes/`, the mods in `herdr-app/mods/` | linked to this repository, so edits reach every window |
-| gitview, Space Ports, filetree, file-icons and usage-limits | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
+| gitview, Space Ports, filetree, file-icons and usage-status | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
 | `layouts/main-copy.json` | copied from the main home with the sidebar block hidden and empty, since the sidebar records which terminal it shows in the layout |
 | `shared.json` (mod state and the window's layout), `view.json`, `window.json`, `data/` | the window's own; a new profile starts on `main-copy` |
 | Machines (`hc machine ls` in the profile's session) | the main session's machines, each reached in a session of the profile's name there, so the profile's VM spaces are apart from the main window's |
