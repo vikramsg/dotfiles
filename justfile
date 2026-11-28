@@ -264,30 +264,7 @@ ghostty:
 
 # Link the Rex config directory, then check and reload it on the local Rex server
 rex:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    SOURCE="{{justfile_directory()}}/rex"
-    TARGET="${XDG_CONFIG_HOME:-$HOME/.config}/rex"
-    mkdir -p "$(dirname "$TARGET")"
-    if [ -L "$TARGET" ] && [ "$(readlink "$TARGET")" = "$SOURCE" ]; then
-        :
-    elif [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
-        echo "ERROR: $TARGET exists and is not the managed symlink. Move or migrate it manually first."
-        exit 1
-    else
-        ln -s "$SOURCE" "$TARGET"
-    fi
-    echo "Rex config symlinked at $TARGET -> $SOURCE"
-    if ! command -v rex >/dev/null; then
-        echo "Rex is not installed; skipping config check and reload."
-        exit 0
-    fi
-    rex config check
-    if rex --autostart=false whoami >/dev/null 2>&1; then
-        rex config reload
-    else
-        echo "No Rex server is running; it reads the config when it starts."
-    fi
+    just --justfile "{{justfile_directory()}}/rex/justfile" link
 
 # Set up Zed symlink
 zed:
