@@ -21,14 +21,15 @@ DOC = "herdr-app"
 # The /split command, whose body OpenCode puts in the session as the user's message.
 COMMAND = Path(__file__).resolve().parents[2] / "opencode/commands/split.md"
 
-# A shell command that runs this script, by name or by path, where a command starts: not
-# `command -v opencode-split` or `cat ~/.local/bin/opencode-split`, which only look at it.
-CALL = re.compile(
-    r"(?:^|[;&|(\n])\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:[^\s;&|()]*/)?opencode-split(?![\w.-])"
-)
+# A run of this script is a shell command of the one shape /split asks for: the script on
+# its own, by name or by path, optionally after `command`. Anything else that names it,
+# such as `opencode-split --help`, a heredoc or `cd … && opencode-split`, is not a run.
+RUN = re.compile(r"\s*(?:command\s+)?(?:[\w.~/-]*/)?opencode-split\s*")
 
-# A call still streaming has its arguments as raw JSON text.
-STREAMING_COMMAND = re.compile(r'"command"\s*:\s*"(.*)', re.DOTALL)
+# A call still streaming has its arguments as raw JSON text, possibly cut short.
+STREAMING_COMMAND = re.compile(r'"command"\s*:\s*"((?:[^"\\]|\\.)*)')
+
+STANDALONE = "run it as `opencode-split` on its own, as /split shows"
 
 
 def run_json(*argv):
@@ -79,21 +80,28 @@ def is_split_message(text, prompt):
     return text == prompt or text.startswith(prompt + "\n\n")
 
 
+def tool_command(part):
+    """A tool call's shell command; for a call still streaming, as far as it has come."""
+    args = (part.get("state") or {}).get("input")
+    if isinstance(args, dict):
+        return str(args.get("command") or "")
+    streaming = STREAMING_COMMAND.search(str(args or ""))
+    return streaming[1] if streaming else ""
+
+
+def is_running(part):
+    # Only a call that has started: a streaming one may never run.
+    state = part.get("state") or {}
+    return state.get("status") == "running" and isinstance(state.get("input"), dict)
+
+
 def split_calls(message):
-    """The message's tool calls whose shell command runs this script."""
-    calls = []
-    for part in message.get("content") or []:
-        if part.get("type") != "tool":
-            continue
-        args = (part.get("state") or {}).get("input")
-        if isinstance(args, dict):
-            command = args.get("command")
-        else:
-            streaming = STREAMING_COMMAND.search(str(args or ""))
-            command = streaming and streaming[1]
-        if CALL.search(str(command or "")):
-            calls.append(part)
-    return calls
+    """The message's tool calls that run this script."""
+    return [
+        part
+        for part in message.get("content") or []
+        if part.get("type") == "tool" and RUN.fullmatch(tool_command(part))
+    ]
 
 
 def fork_boundary(messages, prompt):
@@ -107,10 +115,18 @@ def fork_boundary(messages, prompt):
     for message in messages:
         calls = split_calls(message)
         if not found:
-            found = any(c["state"].get("status") == "running" for c in calls)
+            found = any(is_running(c) for c in calls)
             if found and len(calls) > 1:
                 raise RuntimeError(
-                    "more than one opencode-split call in one step; run /split again"
+                    f"more than one opencode-split call in one step; {STANDALONE}, once"
+                )
+            if not found and any(
+                is_running(part) and "opencode-split" in tool_command(part)
+                for part in message.get("content") or []
+                if part.get("type") == "tool"
+            ):
+                raise RuntimeError(
+                    f"opencode-split ran inside another command; {STANDALONE}"
                 )
             continue
         if calls:
