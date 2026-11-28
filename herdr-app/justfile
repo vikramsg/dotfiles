@@ -13,10 +13,12 @@ space_ports_commit := "b4c4e00d3efd48b9d070896d598421177818641a"
 filetree_commit := "34e7c3348e954fd0a1147b846898db8c3e37e526"
 # werlang/herdr-usage-status: pin upstream and apply our usage links.
 usage_status_commit := "f9236d95976c095176ef4b4f7effc807bf9b4ea5"
+# dendenlarin/herdr-terminal-ids: no releases either; only its pane header is used.
+terminal_ids_commit := "1b7eaff0fb9af82793a6a20ca0b96d907f580003"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
 # Install or upgrade the pinned mods into the running app; gitview first, as it makes main-copy.
-install: && space-ports app-sidebar filetree usage-status
+install: && space-ports app-sidebar filetree usage-status terminal-ids
     curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/{{gitview_version}}/install.sh | sh -s -- --app --version {{gitview_version}}
 
 # Copy Space Ports (Herdr's spaces list, with worktrees and branches, plus each space's
@@ -117,6 +119,31 @@ usage-status:
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
     echo "usage-status: in main-copy's status bar"
+
+# Copy Terminal IDs into the app and use its pane header in main-copy: Herdr's header with
+# the terminal's address beside the program and folder, copied on a click. The sidebar keeps
+# Herdr's own agents list.
+terminal-ids:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    src="$(mktemp -d)"
+    trap 'rm -rf "$src"' EXIT
+    git -C "$src" init -q
+    git -C "$src" fetch -q --depth 1 https://github.com/dendenlarin/herdr-terminal-ids.git "{{terminal_ids_commit}}"
+    git -C "$src" checkout -q FETCH_HEAD
+    # mod.json first: the app docks a new mod folder that has none into the shown layout.
+    mod="{{app_home}}/mods/terminal-ids"
+    mkdir -p "$mod"
+    cp "$src/mods/terminal-ids/mod.json" "$mod/mod.json"
+    # Copied: Herdr loads a linked mod's code but not its icons.
+    rsync -a --delete "$src/mods/terminal-ids/" "$mod/"
+    herdr-app check "$mod"
+    layout="{{app_home}}/layouts/main-copy.json"
+    [ -f "$layout" ] || { echo "terminal-ids: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    # Only the header's content: its height, position and reveal stay main-copy's.
+    jq '(.. | objects | select(.content.tab? == "active") | .content.pane.header.content) = {mod: "terminal-ids", props: {role: "pane"}}' "$layout" > "$layout.tmp"
+    mv "$layout.tmp" "$layout"
+    echo "terminal-ids: pane headers in main-copy"
 
 # Remove it; the stock Changes panel comes back.
 uninstall:
