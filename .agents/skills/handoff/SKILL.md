@@ -86,7 +86,18 @@ The worker has only this text, so besides what the recipe adds, it states:
     - commit or push to `main`
     - start other agents, spaces or Herdr sessions
 
-Do not `hc wait` for the worker: its report arrives as a new message.
+The report the worker sends with its return address is the source of truth for its result: it arrives as a new message. Do not block on the worker while you wait for it.
+
+### Watch the worker's status
+
+`worktree new` starts the worker's terminals with `--no-parent`, so `hc` does not tell you when the worker blocks, errors or exits, and a worker in that state cannot send its report. For a second signal, send the brief with `hc send --wait`, or run `hc wait <opencode address>` once the brief is delivered, in your shell tool's background mode so you stay reachable. Never sleep or poll.
+
+The wait returns a status, not a report:
+
+- `reason: timeout` is a check-in, not a failure: wait again while the worker is still working.
+- `reason: message`: a message for you ended the wait. Handle it and wait again if needed.
+- `blocked`, `error`, an exit, or a finished turn with no report from the worker: [read its screen](references/session-diagnostics.md#read-the-screen) and diagnose as **Trouble** under [Coordinate](#coordinate) describes.
+- A report that arrives is the result, whatever the wait returned.
 
 ## Report
 

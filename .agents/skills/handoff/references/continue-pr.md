@@ -33,7 +33,7 @@ git -C <worktree> range-diff origin/<base> origin/<b> HEAD # after a rebase
 ```
 
 - Each item the brief listed is addressed, and nothing else changed.
-- After a rebase, read every hunk where a conflict was resolved.
+- After a rebase, read every hunk where a conflict was resolved. `range-diff` shows a commit the old head does not have only by its title, not its patch: read each such added commit with `git -C <worktree> show <commit>`.
 - The commit the checks ran on is `git -C <worktree> rev-parse HEAD`, and `git -C <worktree> status` shows no edits outside it. Otherwise have the worker run the checks again.
 
 After the push, confirm `gh pr checks <n>` passes before reporting the work to the user as done.
