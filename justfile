@@ -502,11 +502,11 @@ git-doctor:
             echo "ERROR: Missing private Git identity file at $IDENTITY_FILE"; \
             exit 1; \
         fi; \
-        if ! git config --global --get user.name > /dev/null; then \
+        if ! git config --global --includes --get user.name > /dev/null; then \
             echo "ERROR: Git user.name is not configured."; \
             exit 1; \
         fi; \
-        if ! git config --global --get user.email > /dev/null; then \
+        if ! git config --global --includes --get user.email > /dev/null; then \
             echo "ERROR: Git user.email is not configured."; \
             exit 1; \
         fi; \
