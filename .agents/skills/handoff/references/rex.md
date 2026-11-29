@@ -15,10 +15,11 @@ Rex and OpenCode both have "sessions". Keep these apart and use these names in e
 | `worker_session_id` | OpenCode session of the worker's conversation, e.g. `ses_…` | `opencode --session`, the OpenCode API |
 | `coordinator_session_id` | your OpenCode session: `$OPENCODE_SESSION_ID` in your environment | the return address |
 
-Rex commands take only `rex_*` and `*_block_id` values; the OpenCode API takes only `*_session_id` values. An OpenCode session ID never goes into `rex wait`, `rex capture` or `rex … close`.
+Rex commands take only `rex_session_id`, `rex_window_id`, `worker_block_id` and `shell_block_id`; the OpenCode API takes only `worker_session_id` and `coordinator_session_id`. An OpenCode session ID never goes into `rex wait`, `rex capture` or `rex … close`.
 
 ## Check
 
+- Load the `opencode` skill: every step below uses its CLI and API.
 - `REX_BLOCK` names a live block: `rex capture -b "$REX_BLOCK" --trim >/dev/null` succeeds.
 - `OPENCODE_SESSION_ID` is set, and `opencode api get "/api/session/$OPENCODE_SESSION_ID"` returns it: this is the OpenCode service the worker will report through. Set `coordinator_session_id=$OPENCODE_SESSION_ID`.
 - `jq` is on `PATH`.
@@ -31,7 +32,7 @@ The installed manuals are the authority for flags: `rex <command> -h`, and `open
 
 Run each step from where you are, never `cd`.
 
-1. **Worktree path.** List the repository's worktrees with `git worktree list --porcelain`. Pick an absolute path `<worktree>` next to its existing worktrees, such as `<their parent folder>/<b>`; when it has none, use `<repository parent folder>/<repository name>.worktrees/<b>`. The path must not exist, and no listed worktree may have `branch refs/heads/<b>`. Write the path into the brief.
+1. **Worktree path.** List the repository's worktrees with `git worktree list --porcelain`. Pick an absolute path `<worktree>` next to its existing worktrees, such as `<their parent folder>/<b>`. The list always includes the checkout you are in; when it lists no other worktree to sit next to, use `<repository parent folder>/<repository name>.worktrees/<b>`. The path must not exist, and no listed worktree may have `branch refs/heads/<b>`. Write the path into the brief.
 2. **Worktree.**
     - **New:** `git symbolic-ref --short refs/remotes/origin/HEAD` names the default branch as `origin/<default>`. `git show-ref --verify --quiet refs/heads/<b>` must fail; if `<b>` exists, ask the user. Then:
 
@@ -52,12 +53,19 @@ Run each step from where you are, never `cd`.
 
    ```sh
    rex_session_id=$(rex session inspect "$REX_BLOCK" --json | jq -er '.session_id')
-   rex window new -s "$rex_session_id" <b> --cwd <worktree> --focus=false --keep-open --shell none --json \
-     -- "$(command -v opencode)" --session "$worker_session_id"
+   window_json=$(rex window new -s "$rex_session_id" <b> --cwd <worktree> --focus=false --keep-open --shell none --json \
+     -- "$(command -v opencode)" --session "$worker_session_id")
+   rex_window_id=$(jq -er '.window_id' <<<"$window_json")
+   worker_block_id=$(jq -er '.block_ids[0]' <<<"$window_json")
    ```
 
-   The JSON gives `rex_window_id` and `worker_block_id`.
-5. **Shell.** `rex split -b "$worker_block_id" --split below --ratio 30 --focus=false --cwd <worktree> --label shell --json` gives `shell_block_id`.
+5. **Shell.**
+
+   ```sh
+   split_json=$(rex split -b "$worker_block_id" --split below --ratio 30 --focus=false --cwd <worktree> --label shell --json)
+   shell_block_id=$(jq -er '.block_ids[0]' <<<"$split_json")
+   ```
+
 6. **Ready.** `rex capture -b "$worker_block_id" --trim | tail` shows the OpenCode prompt with the worktree and branch, and `opencode api get "/api/session/$worker_session_id" | jq .data.location` shows `<worktree>`.
 
 Report the worktree path, `rex_window_id`, `worker_block_id`, `shell_block_id` and `worker_session_id`.
@@ -94,19 +102,19 @@ It returns once the message is queued, not when the worker has read it. `steer` 
 
 ## Watch status
 
-Once the brief is delivered, start two waits in your shell tool's background mode:
+Once the brief is delivered, start two waits as separate background commands of your shell tool, so you stay reachable. In OpenCode's shell tool that is `background: true`; its `timeout` (default 120000 ms, two minutes) stops a background command when it expires. That timeout is the check-in interval.
 
-- `opencode api post "/api/experimental/session/$worker_session_id/wait"`, with the shell tool's timeout set to a check-in interval such as 30 minutes. It returns when the worker's agent stops running, and at once when it is already idle.
-- `rex wait "$worker_block_id" --json`, without a timeout. It returns only when OpenCode exits in that block, not when the agent is idle or ready.
+- **Idle wait:** `opencode api post "/api/experimental/session/$worker_session_id/wait"`. It returns when the worker's agent stops running, and at once when it is already idle.
+- **Exit wait:** `rex wait "$worker_block_id" --json`. It returns only when OpenCode exits in that block, writing the event that ended the wait as JSON; it does not return when the agent is idle or ready.
 
-Each returns a status, not a report:
+Each result is a status, not a report. First tell whether the command finished or your shell tool stopped it at its timeout (OpenCode's shell tool reports the timeout; the command then exits with 143 and prints nothing):
 
 - **A report arrives:** it is the result, whatever the waits returned.
-- **The idle wait times out:** a check-in, not a failure. The agent is still running, which includes waiting on a permission or a question. [Read the screen](#read-the-screen) and check `/permission` and `/form` as [session diagnostics](session-diagnostics.md) describes; tell the user what a pending request asks. Then start the idle wait again.
-- **The idle wait returns without a report:** look once at the worker's inbox and latest messages, as [session diagnostics](session-diagnostics.md) describes, and at its screen. A message still in the inbox, or no new reply since the brief, means the wait ran before the worker started: start the idle wait again once you see it running, from the screen or a new message, not straight away. A finished turn with no report is **Trouble**.
-- **`rex wait` returns:** OpenCode exited. Read the screen and diagnose as **Trouble** under [Coordinate](../SKILL.md#coordinate).
+- **Either wait stopped at its timeout:** a check-in. It proves neither that the worker is still running nor that it exited. Look once at its current state: [read the screen](#read-the-screen), and check whether it is running, its last outcome, and pending permissions and questions as [session diagnostics](session-diagnostics.md) describes. Tell the user what a pending request asks. Start that wait again only while the state still needs it: the idle wait while the worker is running, the exit wait while OpenCode still shows in `worker_block_id`.
+- **The idle wait returns without a report:** look once at the worker's state as above, and at its inbox. If the brief is still in the inbox and the session's `time.busy` is older than the brief, the wait ran before the worker started: start the idle wait again once the screen or `/api/session/active` shows it running, not straight away. If the session's `outcome` is `failed` or `interrupted`, or the screen shows an error, that is **Trouble**, not a late start. A finished turn with no report is **Trouble** too.
+- **The exit wait returns with its JSON:** OpenCode exited. Read the screen and diagnose as **Trouble** under [Coordinate](../SKILL.md#coordinate).
 
-Never restart a wait only because it returned idle again: that is polling. Keep `rex wait` running until you stop or remove the worker.
+Never start a wait again only because it returned idle again: that is polling. Keep the exit wait armed until you stop or remove the worker.
 
 ## Read the screen
 

@@ -7,6 +7,8 @@ These checks find out why a worker stopped responding, shows an error, or was re
 Load the `opencode` skill and use its troubleshooting. You need the worker's OpenCode session ID, `<worker_session_id>`: Rex has it from launch, and the [Herdr](herdr.md#read-the-screen) backend finds it from the session list.
 
 ```sh
+opencode api get /api/session/active | jq '.data["<worker_session_id>"]'   # {"type":"running"} while running, null when idle
+opencode api get /api/session/<worker_session_id> | jq '.data | {outcome, time}'   # last run's outcome: succeeded, failed or interrupted; time.busy and time.idle are when it last started and stopped (epoch ms)
 opencode api get /api/session/<worker_session_id>/permission   # pending permission requests
 opencode api get /api/session/<worker_session_id>/form         # pending questions
 opencode api get /api/session/<worker_session_id>/inbox        # messages not yet delivered to the agent
