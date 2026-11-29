@@ -87,7 +87,10 @@ bind("ctrl+space", "pane.send_key", { key = "ctrl+space" })
 -- Without the prefix
 rex.bind("cmd+b", "client.sidebar.toggle")
 for _, direction in ipairs({ "left", "down", "up", "right" }) do
-  rex.bind("ctrl+cmd+" .. direction, "pane.focus", { direction = direction })
+  -- Bind the per-direction actions so the command palette shows these keys,
+  -- and drop Rex's Alt+Cmd+arrow defaults so they are the only ones listed.
+  rex.unbind("alt+cmd+" .. direction)
+  rex.bind("ctrl+cmd+" .. direction, "pane.focus." .. direction)
 end
 for key, direction in pairs(directions) do
   rex.bind("ctrl+cmd+" .. key, "pane.resize", { direction = direction })
