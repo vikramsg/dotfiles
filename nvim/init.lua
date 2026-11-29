@@ -62,10 +62,41 @@
 --
 -- File navigation
 --   gf : Go to File, if a filepath is available as text, for eg. in markdown
---
--- Markdown Renderer:
---   <leader>mp : Open viewer window on focused markdown file
---   Cmd + q : Close viewer
+------------------------------------------------------------------------------
+-- PLUGINS
+------------------------------------------------------------------------------
+-- | Plugin                         | What it does                                              |
+-- |--------------------------------|-----------------------------------------------------------|
+-- | lazy.nvim                      | Plugin manager; installs and loads everything below       |
+-- | snacks.nvim                    | Pickers, explorer, terminal, LazyGit, rename, notifier    |
+-- | codediff.nvim                  | Side-by-side Git diff review (:CodeDiff, <leader>gd/gD)   |
+-- | gitsigns.nvim                  | Git change signs against main, hunk navigation/preview    |
+-- | noice.nvim                     | Floating command line and messages                        |
+-- | nui.nvim                       | UI components used by noice.nvim                          |
+-- | inc-rename.nvim                | LSP rename with a live preview (<leader>rn)               |
+-- | tokyonight.nvim                | Colorscheme (tokyonight-night)                            |
+-- | todo-comments.nvim             | Highlights TODO, FIXME, NOTE and similar in comments      |
+-- | plenary.nvim                   | Lua helpers used by todo-comments.nvim                    |
+-- | guess-indent.nvim              | Detects each file's indent width and style on open        |
+-- | nvim-treesitter                | Parsers for syntax highlighting and indentation           |
+-- | nvim-lspconfig                 | Language server setup (ruff, ty, ts_ls, lua_ls)           |
+-- | mason.nvim                     | Installs language servers and tools                       |
+-- | mason-lspconfig.nvim           | Bridges mason.nvim and nvim-lspconfig                     |
+-- | mason-tool-installer.nvim      | Keeps the listed servers and formatters installed         |
+-- | fidget.nvim                    | Shows LSP progress in the corner                          |
+-- | conform.nvim                   | Formats on save (stylua, ruff, oxfmt)                     |
+-- | nvim-cmp                       | Autocompletion menu (off by default, <leader>a)           |
+-- | cmp-nvim-lsp                   | LSP completion source and capabilities for nvim-cmp       |
+-- | cmp-path                       | File path completion source                               |
+-- | cmp-nvim-lsp-signature-help    | Function signature hints while typing arguments           |
+-- | LuaSnip                        | Snippet engine for nvim-cmp                               |
+-- | cmp_luasnip                    | LuaSnip completion source                                 |
+-- | vim-tmux-navigator             | <C-h/j/k/l> across splits, tmux and Herdr panes           |
+-- | herdr-nvim                     | Herdr sidebar and agent code annotations                  |
+-- | lualine.nvim                   | Statusline with branch, numbered buffers, AC toggle       |
+-- | nvim-web-devicons              | File icons for lualine and pickers                        |
+-- | nvim-autopairs                 | Auto-closes brackets and quotes                           |
+-- | Comment.nvim                   | gc / gcc to comment lines and selections                  |
 ------------------------------------------------------------------------------
 
 -- hacky way to ignore the vim global warnings issue
