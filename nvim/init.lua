@@ -28,6 +28,7 @@
 --   <leader>hp : Preview the hunk under the cursor in a popup (gitsigns)
 --   <leader>hi : Preview the hunk under the cursor inline (gitsigns)
 --   <leader>lg : LazyGit (Floating terminal)
+--   <leader>lz : Ziggity (Floating terminal)
 --   <leader>rF : Rename current file with LSP updates
 --   In CodeDiff review: B toggles working-tree/branch, X discards a hunk, gf edits
 --   CodeDiff: [/] navigate hunks; Space jf/jF navigate files; t layout; gc compact
@@ -815,6 +816,14 @@ require("lazy").setup({
 					Snacks.lazygit()
 				end,
 				desc = "LazyGit",
+			},
+			{
+				"<leader>lz",
+				function()
+					-- Same floating window as LazyGit. Ziggity reads ZIGGITY_CONFIG from ~/.zshenv.
+					Snacks.terminal("ziggity", { win = { style = "lazygit" } })
+				end,
+				desc = "Ziggity",
 			},
 			{
 				"<C-t>",
