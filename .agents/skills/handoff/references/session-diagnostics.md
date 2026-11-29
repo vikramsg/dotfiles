@@ -1,23 +1,19 @@
 # Diagnose a worker session
 
-These checks find out why a worker stopped responding, shows an error, or was reported blocked, errored or exited by `hc`. They cover diagnosis only: instructions to the worker always go through `hc send`, never through `opencode`. Ask the user before restarting the OpenCode service, deleting a session or killing the worker's terminals: the service also runs the user's other sessions.
-
-## Read the screen
-
-```sh
-hc get <opencode address>
-hc read <opencode address> --lines 0 | grep -v '^\s*$' | tail -40
-```
-
-A permission or trust prompt on the screen is waiting for an answer: tell the user what it asks.
+These checks find out why a worker stopped responding, shows an error, or was reported blocked, errored or exited. Read its screen first with the backend's **Read the screen** ([Herdr](herdr.md#read-the-screen), [Rex](rex.md#read-the-screen)). They cover diagnosis only: instructions to the worker always go through the backend's **Send**. Ask the user before restarting the OpenCode service, deleting a session or killing the worker's terminals: the service also runs the user's other sessions.
 
 ## Inspect the OpenCode session
 
-Load the `opencode` skill and use its troubleshooting. To find the worker's session, list the project's sessions from a checkout of the repository and pick the one whose `directory` is the worker's worktree path:
+Load the `opencode` skill and use its troubleshooting. You need the worker's OpenCode session ID, `<worker_session_id>`: Rex has it from launch, and the [Herdr](herdr.md#read-the-screen) backend finds it from the session list.
 
 ```sh
-opencode session list -n 20 --format json
-opencode session export <session id> --sanitize
+opencode api get /api/session/active | jq '.data["<worker_session_id>"]'   # {"type":"running"} while running, null when idle
+opencode api get /api/session/<worker_session_id> | jq '.data | {outcome, time}'   # outcome of the last run that stopped (succeeded, failed or interrupted), unchanged while a new run is active; time.busy and time.idle are when it last started and stopped (epoch ms); outcome and both times are absent before the first run
+opencode api get /api/session/<worker_session_id>/permission   # pending permission requests
+opencode api get /api/session/<worker_session_id>/form         # pending questions
+opencode api get /api/session/<worker_session_id>/inbox        # messages not yet delivered to the agent
+opencode api get '/api/session/<worker_session_id>/message?limit=5&order=desc'   # latest messages
+opencode session export <worker_session_id> --sanitize
 ```
 
-The export shows the last tool calls and any provider error.
+A pending permission or question waits for an answer: tell the user what it asks. The export shows the last tool calls and any provider error.
