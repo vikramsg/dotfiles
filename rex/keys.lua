@@ -92,6 +92,18 @@ for _, direction in ipairs({ "left", "down", "up", "right" }) do
   rex.unbind("alt+cmd+" .. direction)
   rex.bind("ctrl+cmd+" .. direction, "pane.focus." .. direction)
 end
+-- Rex has no per-direction resize actions, so define them to list these keys
+-- in the command palette. Holding the key keeps resizing.
 for key, direction in pairs(directions) do
-  rex.bind("ctrl+cmd+" .. key, "pane.resize", { direction = direction })
+  local name = "pane_resize_" .. direction
+  rex.action{
+    name = name,
+    title = "Resize Pane " .. direction:sub(1, 1):upper() .. direction:sub(2),
+    category = "Pane",
+    repeats = true,
+    run = function()
+      rex.client.queue("pane.resize", { direction = direction })
+    end,
+  }
+  rex.bind("ctrl+cmd+" .. key, name)
 end
