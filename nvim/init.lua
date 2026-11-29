@@ -882,6 +882,7 @@ require("lazy").setup({
 		dependencies = {
 			"MunifTanjim/nui.nvim",
 		},
+		opts = {},
 	},
 
 	-- Colorscheme - Look at kickstart.nvim/init.lua for more config help.
@@ -1353,5 +1354,3 @@ require("lazy").setup({
 }, { performance = { rtp = { paths = { config_dir } } } })
 
 require("config.editor_wrapping").setup()
-
-require("noice").setup({})
