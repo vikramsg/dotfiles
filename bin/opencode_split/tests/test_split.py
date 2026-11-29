@@ -1,179 +1,363 @@
 import io
 import json
 import subprocess
-import urllib.parse
 from pathlib import Path
 
 import pytest
 import split
 from pydantic import TypeAdapter, ValidationError
 
-PARENT = "ses_parent"
-FORK = "ses_fork"
-OPENCODE = Path("/usr/local/bin/opencode")
+
+class FakeShell:
+    """A ShellClient that answers each command with its queued outputs, in order, and
+    records every call with its input. A queued string is a successful run's output."""
+
+    def __init__(self, outputs):
+        self.outputs = outputs
+        self.calls = []
+
+    def run(self, argv, *, input=None, timeout=None):
+        self.calls.append((tuple(argv), input))
+        queued = self.outputs.get(tuple(argv))
+        if not queued:
+            raise AssertionError(f"unexpected command: {argv}")
+        output = queued.pop(0)
+        if isinstance(output, subprocess.CompletedProcess):
+            return output
+        return subprocess.CompletedProcess(argv, 0, stdout=output, stderr="")
 
 
-def user(id, text):
-    return {"id": id, "type": "user", "text": text, "time": {}}
+# --- Where the fork ends ----------------------------------------------------------------
 
 
-def call(command, status):
-    state = {"status": status, "input": {"command": command}}
-    if status == "streaming":
-        state["input"] = json.dumps(state["input"])
-    return {"type": "tool", "id": "t", "name": "shell", "state": state, "time": {}}
-
-
-def step(id, *commands, status="completed", parts=()):
-    return {
-        "id": id,
-        "type": "assistant",
-        "content": [
-            {"type": "reasoning", "text": "…"},
-            *(call(command, status) for command in commands),
-            *parts,
-        ],
-    }
-
-
-def history(*oldest_first):
-    """The messages as OpenCode returns them: newest first, parsed at the boundary."""
-    return TypeAdapter(list[split.Message]).validate_python(
-        list(reversed(oldest_first))
-    )
-
-
-@pytest.fixture
-def prompt():
-    return split.CommandPrompt(body="Run the split script")
-
-
-def test_boundary_is_the_split_message_of_the_running_call(prompt):
-    messages = history(
-        user("m1", "earlier work"),
-        step("m2", "ls"),
-        user("m3", prompt.body),
-        step("m4", "opencode-split", status="running"),
-    )
+def test_boundary_is_the_split_message_of_the_running_call():
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m4",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "opencode-split"}
+                    ),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m3", text="Run the split script"),
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Finished(status="completed", input={"command": "ls"}),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m1", text="earlier work"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     assert split.fork_boundary(messages, prompt) == "m3"
 
 
-def test_user_input_after_split_is_not_the_boundary(prompt):
+def test_user_input_after_split_is_not_the_boundary():
     # Typed while the agent worked, and delivered between /split and its call.
-    messages = history(
-        user("m1", "earlier work"),
-        user("m2", prompt.body),
-        user("m3", "unrelated follow-up"),
-        {"id": "m3b", "type": "idle"},
-        step("m4", "git status"),
-        step("m5", "~/.local/bin/opencode-split", status="running"),
-        user("m6", "typed while the script runs"),
-    )
+    messages = [
+        split.UserMessage(type="user", id="m6", text="typed while the script runs"),
+        split.AssistantMessage(
+            type="assistant",
+            id="m5",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running",
+                        input={"command": "~/.local/bin/opencode-split"},
+                    ),
+                )
+            ],
+        ),
+        split.AssistantMessage(
+            type="assistant",
+            id="m4",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Finished(
+                        status="completed", input={"command": "git status"}
+                    ),
+                )
+            ],
+        ),
+        split.OtherMessage(type="idle", id="m3b"),
+        split.UserMessage(type="user", id="m3", text="unrelated follow-up"),
+        split.UserMessage(type="user", id="m2", text="Run the split script"),
+        split.UserMessage(type="user", id="m1", text="earlier work"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     assert split.fork_boundary(messages, prompt) == "m2"
 
 
-def test_an_earlier_split_does_not_take_the_place_of_this_one(prompt):
-    messages = history(
-        user("m1", prompt.body),
-        step("m2", "opencode-split"),
-        user("m3", "more work"),
-        user("m4", prompt.body),
-        step("m5", "opencode-split", status="running"),
-    )
+def test_an_earlier_split_does_not_take_the_place_of_this_one():
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m5",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "opencode-split"}
+                    ),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m4", text="Run the split script"),
+        split.UserMessage(type="user", id="m3", text="more work"),
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Finished(
+                        status="completed", input={"command": "opencode-split"}
+                    ),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m1", text="Run the split script"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     assert split.fork_boundary(messages, prompt) == "m4"
 
 
-def test_a_split_message_already_used_by_a_run_is_refused(prompt):
+def test_a_split_message_already_used_by_a_run_is_refused():
     # The agent ran the script again without a new /split: the nearest /split message
     # belongs to the earlier run, and forking before it would drop the work since.
-    messages = history(
-        user("m1", prompt.body),
-        step("m2", "opencode-split"),
-        user("m3", "split again please"),
-        step("m4", "opencode-split", status="running"),
-    )
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m4",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "opencode-split"}
+                    ),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m3", text="split again please"),
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Finished(
+                        status="completed", input={"command": "opencode-split"}
+                    ),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m1", text="Run the split script"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     with pytest.raises(RuntimeError, match="earlier opencode-split run"):
         split.fork_boundary(messages, prompt)
 
 
-def test_a_call_still_streaming_counts_as_a_run(prompt):
-    abandoned = step(
-        "m2",
-        parts=[
-            {
-                **call("x", "streaming"),
-                "state": {
-                    "status": "streaming",
-                    "input": '{"command": "opencode-split',
-                },
-            }
-        ],
-    )
-    messages = history(
-        user("m1", prompt.body),
-        abandoned,
-        step("m3", "opencode-split", status="running"),
-    )
+def test_a_call_still_streaming_counts_as_a_run():
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m3",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "opencode-split"}
+                    ),
+                )
+            ],
+        ),
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Streaming(
+                        status="streaming", input='{"command": "opencode-split'
+                    ),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m1", text="Run the split script"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     with pytest.raises(RuntimeError, match="earlier opencode-split run"):
         split.fork_boundary(messages, prompt)
 
 
-@pytest.mark.parametrize("status", ["streaming", "completed", "error"])
-def test_a_call_that_is_not_running_is_not_this_run(prompt, status):
-    messages = history(
-        user("m1", prompt.body), step("m2", "opencode-split", status=status)
-    )
+@pytest.mark.parametrize(
+    "state",
+    [
+        split.Streaming(status="streaming", input='{"command": "opencode-split"}'),
+        split.Finished(status="completed", input={"command": "opencode-split"}),
+        split.Finished(status="error", input={"command": "opencode-split"}),
+    ],
+)
+def test_a_call_that_is_not_running_is_not_this_run(state):
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[split.ToolPart(type="tool", state=state)],
+        ),
+        split.UserMessage(type="user", id="m1", text="Run the split script"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     with pytest.raises(RuntimeError, match="no running opencode-split call"):
         split.fork_boundary(messages, prompt)
 
 
-def test_without_a_split_message_there_is_no_boundary(prompt):
-    messages = history(
-        user("m1", "run opencode-split for me"),
-        step("m2", "opencode-split", status="running"),
-    )
+def test_without_a_split_message_there_is_no_boundary():
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "opencode-split"}
+                    ),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m1", text="run opencode-split for me"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     with pytest.raises(RuntimeError, match="no /split message"):
         split.fork_boundary(messages, prompt)
 
 
-def test_two_calls_in_one_step_are_ambiguous(prompt):
-    messages = history(
-        user("m1", prompt.body),
-        step("m2", "opencode-split", "opencode-split", status="running"),
-    )
+def test_two_calls_in_one_step_are_ambiguous():
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "opencode-split"}
+                    ),
+                ),
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "opencode-split"}
+                    ),
+                ),
+            ],
+        ),
+        split.UserMessage(type="user", id="m1", text="Run the split script"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     with pytest.raises(RuntimeError, match="more than one"):
         split.fork_boundary(messages, prompt)
 
 
-def test_looking_at_the_script_is_not_a_run(prompt):
-    messages = history(
-        user("m1", prompt.body),
-        step("m2", "command -v opencode-split", "cat ~/.local/bin/opencode-split"),
-        step(
-            "m3", 'sed -n 1,5p "$(command -v opencode-split)"', "rg opencode-split bin"
-        ),
+def test_looking_at_the_script_is_not_a_run():
+    messages = [
         # In the same step as the run, too.
-        step("m4", "command -v opencode-split", "opencode-split", status="running"),
-    )
+        split.AssistantMessage(
+            type="assistant",
+            id="m3",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "command -v opencode-split"}
+                    ),
+                ),
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "opencode-split"}
+                    ),
+                ),
+            ],
+        ),
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Finished(
+                        status="completed",
+                        input={"command": 'sed -n 1,5p "$(command -v opencode-split)"'},
+                    ),
+                ),
+                split.ToolPart(
+                    type="tool",
+                    state=split.Finished(
+                        status="completed",
+                        input={"command": "cat ~/.local/bin/opencode-split"},
+                    ),
+                ),
+            ],
+        ),
+        split.UserMessage(type="user", id="m1", text="Run the split script"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     assert split.fork_boundary(messages, prompt) == "m1"
 
 
-RUNS = [
-    "opencode-split",
-    "~/.local/bin/opencode-split",
-    "/Users/me/.local/bin/opencode-split",
-    "command opencode-split",
-    "opencode-split\n",
-]
-
-
-@pytest.mark.parametrize("command", RUNS)
-def test_an_earlier_run_in_the_supported_shape_counts(prompt, command):
-    messages = history(
-        user("m1", prompt.body),
-        step("m2", command),
-        step("m3", "opencode-split", status="running"),
-    )
+@pytest.mark.parametrize(
+    "command",
+    [
+        "opencode-split",
+        "~/.local/bin/opencode-split",
+        "/Users/me/.local/bin/opencode-split",
+        "command opencode-split",
+        "opencode-split\n",
+    ],
+)
+def test_an_earlier_run_in_the_supported_shape_counts(command):
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m3",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "opencode-split"}
+                    ),
+                )
+            ],
+        ),
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Finished(
+                        status="completed", input={"command": command}
+                    ),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m1", text="Run the split script"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     with pytest.raises(RuntimeError, match="earlier opencode-split run"):
         split.fork_boundary(messages, prompt)
 
@@ -188,18 +372,63 @@ def test_an_earlier_run_in_the_supported_shape_counts(prompt, command):
         "command -v opencode-split",
     ],
 )
-def test_other_commands_naming_the_script_are_not_earlier_runs(prompt, command):
-    messages = history(
-        user("m1", prompt.body),
-        step("m2", command),
-        step("m3", "opencode-split", status="running"),
-    )
+def test_other_commands_naming_the_script_are_not_earlier_runs(command):
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m3",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "opencode-split"}
+                    ),
+                )
+            ],
+        ),
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Finished(
+                        status="completed", input={"command": command}
+                    ),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m1", text="Run the split script"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     assert split.fork_boundary(messages, prompt) == "m1"
 
 
-@pytest.mark.parametrize("command", RUNS)
-def test_this_run_in_the_supported_shape_is_found(prompt, command):
-    messages = history(user("m1", prompt.body), step("m2", command, status="running"))
+@pytest.mark.parametrize(
+    "command",
+    [
+        "opencode-split",
+        "~/.local/bin/opencode-split",
+        "/Users/me/.local/bin/opencode-split",
+        "command opencode-split",
+        "opencode-split\n",
+    ],
+)
+def test_this_run_in_the_supported_shape_is_found(command):
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(status="running", input={"command": command}),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m1", text="Run the split script"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     assert split.fork_boundary(messages, prompt) == "m1"
 
 
@@ -211,44 +440,89 @@ def test_this_run_in_the_supported_shape_is_found(prompt, command):
         "opencode-split | tee log",
     ],
 )
-def test_this_run_inside_another_command_is_refused(prompt, command):
-    messages = history(user("m1", prompt.body), step("m2", command, status="running"))
+def test_this_run_inside_another_command_is_refused(command):
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(status="running", input={"command": command}),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m1", text="Run the split script"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     with pytest.raises(RuntimeError, match="on its own"):
         split.fork_boundary(messages, prompt)
 
 
-def test_split_with_arguments_is_the_boundary(prompt):
+def test_split_with_arguments_is_the_boundary():
     # OpenCode puts a command's arguments after its body and a blank line.
-    messages = history(
-        user("m1", "earlier work"),
-        user("m2", f"{prompt.body}\n\nkeep working in the parent"),
-        step("m3", "opencode-split", status="running"),
-    )
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m3",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "opencode-split"}
+                    ),
+                )
+            ],
+        ),
+        split.UserMessage(
+            type="user", id="m2", text="Run the split script\n\nkeep working"
+        ),
+        split.UserMessage(type="user", id="m1", text="earlier work"),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
     assert split.fork_boundary(messages, prompt) == "m2"
 
 
-@pytest.mark.parametrize("suffix", [" now", "\nnow"])
-def test_text_that_only_resembles_split_is_not_the_boundary(prompt, suffix):
-    for text in (prompt.body + suffix, f"Please: {prompt.body}", prompt.body.lower()):
-        messages = history(
-            user("m1", text), step("m2", "opencode-split", status="running")
-        )
-        with pytest.raises(RuntimeError, match="no /split message"):
-            split.fork_boundary(messages, prompt)
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Run the split script now",
+        "Run the split script\nnow",
+        "Please: Run the split script",
+        "run the split script",
+    ],
+)
+def test_text_that_only_resembles_split_is_not_the_boundary(text):
+    messages = [
+        split.AssistantMessage(
+            type="assistant",
+            id="m2",
+            content=[
+                split.ToolPart(
+                    type="tool",
+                    state=split.Running(
+                        status="running", input={"command": "opencode-split"}
+                    ),
+                )
+            ],
+        ),
+        split.UserMessage(type="user", id="m1", text=text),
+    ]
+    prompt = split.CommandPrompt(body="Run the split script")
+    with pytest.raises(RuntimeError, match="no /split message"):
+        split.fork_boundary(messages, prompt)
 
 
 def test_a_tool_state_outside_opencodes_schema_is_refused():
     with pytest.raises(ValidationError):
-        history(
-            step(
-                "m1",
-                parts=[
-                    {
-                        **call("ls", "running"),
-                        "state": {"status": "running", "input": "{}"},
-                    }
+        TypeAdapter(split.Message).validate_python(
+            {
+                "type": "assistant",
+                "id": "m1",
+                "content": [
+                    {"type": "tool", "state": {"status": "running", "input": "{}"}}
                 ],
-            )
+            }
         )
 
 
@@ -260,185 +534,475 @@ def test_the_command_file_runs_the_script():
     )
     prompt = split.CommandPrompt.from_command_file(command_file.read_text())
     assert not prompt.body.startswith("---")
-    assert split.ScriptUse.RUNS in map(
-        split.ToolState.script_use, prompt.body.splitlines()
-    )
+    lines = prompt.body.splitlines()
+    assert split.ScriptUse.RUNS in map(split.ToolState.script_use, lines)
+
+
+# --- Which pane OpenCode runs in --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("environment", "pane"),
+    [
+        ({"hc_terminal_id": "t1"}, split.HerdrPane(hc_terminal_id="t1")),
+        ({"rex_block": "block:b1"}, split.RexPane(rex_block="block:b1")),
+        (
+            {"rex_block": "block:b1", "term_program": "rex"},
+            split.RexPane(rex_block="block:b1"),
+        ),
+        # Both IDs: one was inherited from the outer app; TERM_PROGRAM names the inner.
+        (
+            {"hc_terminal_id": "t1", "rex_block": "block:b1", "term_program": "rex"},
+            split.RexPane(rex_block="block:b1"),
+        ),
+        (
+            {
+                "hc_terminal_id": "t1",
+                "rex_block": "block:b1",
+                "term_program": "ghostty",
+            },
+            split.HerdrPane(hc_terminal_id="t1"),
+        ),
+        (
+            {"hc_terminal_id": "t1", "rex_block": "block:b1"},
+            split.HerdrPane(hc_terminal_id="t1"),
+        ),
+    ],
+)
+def test_the_pane_is_the_one_the_environment_describes(environment, pane):
+    assert TypeAdapter(split.Pane).validate_python(environment) == pane
+
+
+@pytest.mark.parametrize("environment", [{}, {"term_program": "rex"}])
+def test_outside_herdr_and_rex_there_is_no_pane(environment):
+    with pytest.raises(ValidationError):
+        TypeAdapter(split.Pane).validate_python(environment)
 
 
 # --- A whole run, against fake commands ------------------------------------------------
 
 
-class FakeShell(split.Shell):
-    """opencode, hc and rex as the script runs them, recording each call in order."""
-
-    def __init__(self, pages, layout=None):
-        self.pages = pages
-        self.layout = layout or {
-            "spaces": [
-                {"tabs": [{"root": {"type": "column", "children": [terminal("t1")]}}]}
-            ]
-        }
-        self.calls = []
-
-    def run(self, argv, input=None, timeout=None):
-        self.calls.append(tuple(argv))
-        if argv == ["hc", "connect"]:
-            stdout = "\n".join(json.dumps(reply) for reply in self.rpc(input))
-        else:
-            stdout = json.dumps(self.reply(argv))
-        return subprocess.CompletedProcess(argv, 0, stdout=stdout, stderr="")
-
-    def rpc(self, input):
-        request = json.loads(input.splitlines()[1])
-        self.calls.append(("rpc", request["method"]))
-        if request["method"] == "doc.get":
-            return [
-                {"id": 0, "result": {}},
-                {"id": 1, "result": {"value": self.layout, "version": 1}},
-            ]
-        self.layout = request["params"]["value"]
-        return [{"id": 0, "result": {}}, {"id": 1, "result": {}}]
-
-    def reply(self, argv):
-        match argv:
-            case [opencode, "api", "get", path] if opencode == str(OPENCODE):
-                cursor = urllib.parse.parse_qs(urllib.parse.urlparse(path).query).get(
-                    "cursor"
+def test_in_herdr_the_fork_is_prompted_before_its_pane_is_shown():
+    opencode = "/usr/local/bin/opencode"
+    wait = "You were forked from OpenCode session ses_parent. Stop and wait for instructions."
+    layout = {
+        "spaces": [
+            {
+                "tabs": [
+                    {
+                        "root": {
+                            "type": "column",
+                            "children": [
+                                {"type": "block", "content": {"terminal": "t1"}}
+                            ],
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+    shell = FakeShell(
+        {
+            # The /split message is on the second page of the parent's history.
+            (opencode, "api", "get", "/api/session/ses_parent/message?order=desc"): [
+                json.dumps(
+                    {
+                        "data": [
+                            {"type": "user", "id": "m4", "text": "typed after /split"},
+                            {
+                                "type": "assistant",
+                                "id": "m3",
+                                "content": [
+                                    {
+                                        "type": "tool",
+                                        "state": {
+                                            "status": "running",
+                                            "input": {"command": "opencode-split"},
+                                        },
+                                    }
+                                ],
+                            },
+                        ],
+                        "cursor": {"next": "c2"},
+                    }
                 )
-                index = int(cursor[0]) if cursor else 0
-                more = index + 1 < len(self.pages)
-                return {
-                    "data": self.pages[index],
-                    "cursor": {"next": str(index + 1) if more else None},
-                }
-            case [opencode, "api", "post", path, "--data", _] if opencode == str(
-                OPENCODE
-            ):
-                if path.endswith("/fork"):
-                    return {
+            ],
+            (opencode, "api", "get", "/api/session/ses_parent/message?cursor=c2"): [
+                json.dumps(
+                    {
+                        "data": [
+                            {
+                                "type": "user",
+                                "id": "m2",
+                                "text": "Run the split script",
+                            },
+                            {"type": "user", "id": "m1", "text": "earlier work"},
+                        ],
+                        "cursor": {"next": None},
+                    }
+                )
+            ],
+            (
+                opencode,
+                "api",
+                "post",
+                "/api/session/ses_parent/fork",
+                "--data",
+                '{"before": "m2"}',
+            ): [
+                json.dumps(
+                    {
                         "data": {
-                            "id": FORK,
+                            "id": "ses_fork",
                             "location": {"directory": "/work", "project": "p"},
                         }
                     }
-                return {"data": {}}
-            case ["hc", "run", *_]:
-                return {"address": "t2"}
-            case ["hc", "kill" | "rm", _]:
-                return {}
-            case ["hc", "get", "--json", "t1"]:
-                return {"labels": {"where": "space / tab"}}
-            case ["rex", "split", *_]:
-                return {"block_ids": ["block:new"], "window_id": None}
-            case ["rex", "block", "inspect", "block:b1", "--json"]:
-                return {"block": {"block_id": "block:b1", "window_id": "window:w2"}}
-            case ["rex", "session", "inspect", "block:b1", "--json"]:
-                return {
-                    "label": "dotfiles",
-                    "windows": [
-                        {"window_id": "window:w1", "label": "Shell"},
-                        {"window_id": "window:w2", "label": "Agents"},
-                    ],
-                }
-        raise AssertionError(argv)
-
-    def index(self, predicate):
-        return next(i for i, c in enumerate(self.calls) if predicate(c))
-
-    def posts(self):
-        return [c for c in self.calls if c[1:3] == ("api", "post")]
-
-
-def terminal(id, **fields):
-    return {"type": "block", "content": {"terminal": id}, **fields}
-
-
-def run(shell, pane, prompt):
-    out = io.StringIO()
-    placement = split.split(
-        PARENT, pane, split.OpenCode(shell, OPENCODE), shell, prompt, out
-    )
-    return placement, out.getvalue()
-
-
-def split_page(prompt):
-    return list(
-        reversed(
-            [user("m1", prompt.body), step("m2", "opencode-split", status="running")]
-        )
-    )
-
-
-def herdr():
-    return split.HerdrPane(hc_terminal_id="t1")
-
-
-def rex():
-    return split.RexPane(rex_block="block:b1", term_program="rex")
-
-
-def test_in_herdr_the_fork_is_prompted_before_its_pane_is_shown(prompt):
-    # The /split message is on the second page of the parent's history.
-    shell = FakeShell(
-        [
-            list(
-                reversed(
-                    [
-                        user("m3", "typed after /split"),
-                        step("m4", "opencode-split", status="running"),
-                    ]
                 )
-            ),
-            list(reversed([user("m1", "earlier work"), user("m2", prompt.body)])),
-        ]
+            ],
+            (
+                opencode,
+                "api",
+                "post",
+                "/api/session/ses_fork/prompt",
+                "--data",
+                json.dumps({"text": wait}),
+            ): [json.dumps({"data": {}})],
+            (
+                "hc",
+                "run",
+                "--json",
+                "--bg",
+                "--keep",
+                "--no-parent",
+                "--cwd",
+                "/work",
+                "--",
+                opencode,
+                "--session",
+                "ses_fork",
+            ): [json.dumps({"address": "t2"})],
+            ("hc", "connect"): [
+                '{"id": 0, "result": {}}\n'
+                + json.dumps({"id": 1, "result": {"value": layout, "version": 7}}),
+                '{"id": 0, "result": {}}\n{"id": 1, "result": {}}',
+            ],
+            ("hc", "get", "--json", "t1"): [
+                json.dumps({"labels": {"where": "space / tab"}})
+            ],
+        }
     )
-    placement, out = run(shell, herdr(), prompt)
+    out = io.StringIO()
 
-    fork, ask = shell.posts()
-    assert fork[3] == f"/api/session/{PARENT}/fork"
-    assert json.loads(fork[5]) == {"before": "m2"}
-    assert ask[3] == f"/api/session/{FORK}/prompt"
-    assert PARENT in json.loads(ask[5])["text"]
+    placement = split.split(
+        parent_id="ses_parent",
+        pane=split.HerdrPane(hc_terminal_id="t1"),
+        shell=shell,
+        opencode=Path(opencode),
+        prompt=split.CommandPrompt(body="Run the split script"),
+        out=out,
+    )
 
-    asked = shell.index(lambda c: c == ask)
-    started = shell.index(lambda c: c[:2] == ("hc", "run"))
-    shown = shell.index(lambda c: c == ("rpc", "doc.set"))
-    assert asked < started < shown
-    assert shell.calls[started][-3:] == (str(OPENCODE), "--session", FORK)
-    assert out == f"Forked OpenCode session: {FORK}\n"
+    commands = [argv[:4] for argv, _ in shell.calls]
+    assert commands.index(
+        (opencode, "api", "post", "/api/session/ses_fork/prompt")
+    ) < commands.index(("hc", "run", "--json", "--bg"))
+    get, put = [
+        json.loads(input.splitlines()[1])
+        for argv, input in shell.calls
+        if argv == ("hc", "connect")
+    ]
+    assert get["method"] == "doc.get"
+    assert get["params"] == {"name": "herdr-app"}
+    assert put["method"] == "doc.set"
+    assert put["params"]["version"] == 7
+    row = put["params"]["value"]["spaces"][0]["tabs"][0]["root"]["children"][0]
+    assert row["type"] == "row"
+    assert [child["content"] for child in row["children"]] == [
+        {"terminal": "t1"},
+        {"terminal": "t2"},
+    ]
+    assert out.getvalue() == "Forked OpenCode session: ses_fork\n"
     assert str(placement) == "Placed t2 right of t1 in space / tab"
 
 
-def test_split_stops_reading_history_at_the_boundary(prompt):
-    shell = FakeShell([split_page(prompt), [user("m0", "older")]])
-    run(shell, herdr(), prompt)
-    assert sum(c[1:3] == ("api", "get") for c in shell.calls) == 1
-
-
-@pytest.mark.parametrize("pane", [herdr, rex])
-@pytest.mark.parametrize(
-    ("text", "command"), [("hello", "opencode-split"), (None, "cd / && opencode-split")]
-)
-def test_split_without_a_boundary_forks_nothing(prompt, pane, text, command):
+def test_history_stops_fetching_and_parsing_at_the_boundary():
+    opencode = "/usr/local/bin/opencode"
     shell = FakeShell(
-        [
-            list(
-                reversed(
-                    [
-                        user("m1", text or prompt.body),
-                        step("m2", command, status="running"),
-                    ]
+        {
+            (opencode, "api", "get", "/api/session/ses_parent/message?order=desc"): [
+                json.dumps(
+                    {
+                        "data": [
+                            {
+                                "type": "assistant",
+                                "id": "m2",
+                                "content": [
+                                    {
+                                        "type": "tool",
+                                        "state": {
+                                            "status": "running",
+                                            "input": {"command": "opencode-split"},
+                                        },
+                                    }
+                                ],
+                            },
+                            {
+                                "type": "user",
+                                "id": "m1",
+                                "text": "Run the split script",
+                            },
+                            # Older than the boundary, and in no shape OpenCode sends.
+                            {"type": "unknown", "id": "m0"},
+                        ],
+                        "cursor": {"next": "c2"},
+                    }
                 )
-            )
-        ]
+            ],
+        }
     )
-    with pytest.raises(RuntimeError):
-        run(shell, pane(), prompt)
-    assert not shell.posts()
-    assert all(c[0] not in ("hc", "rex") for c in shell.calls)
+    messages = split.history(shell, opencode=Path(opencode), session_id="ses_parent")
+    prompt = split.CommandPrompt(body="Run the split script")
+    assert split.fork_boundary(messages, prompt) == "m1"
+    assert len(shell.calls) == 1
 
 
-def test_in_herdr_a_pane_in_a_column_becomes_a_row_with_the_fork(prompt):
+@pytest.mark.parametrize(
+    "pane", [split.HerdrPane(hc_terminal_id="t1"), split.RexPane(rex_block="block:b1")]
+)
+def test_split_without_a_boundary_forks_nothing(pane):
+    opencode = "/usr/local/bin/opencode"
+    shell = FakeShell(
+        {
+            (opencode, "api", "get", "/api/session/ses_parent/message?order=desc"): [
+                json.dumps(
+                    {
+                        "data": [
+                            {
+                                "type": "assistant",
+                                "id": "m2",
+                                "content": [
+                                    {
+                                        "type": "tool",
+                                        "state": {
+                                            "status": "running",
+                                            "input": {
+                                                "command": "cd / && opencode-split"
+                                            },
+                                        },
+                                    }
+                                ],
+                            },
+                            {
+                                "type": "user",
+                                "id": "m1",
+                                "text": "Run the split script",
+                            },
+                        ],
+                        "cursor": {"next": None},
+                    }
+                )
+            ],
+        }
+    )
+    with pytest.raises(RuntimeError, match="on its own"):
+        split.split(
+            parent_id="ses_parent",
+            pane=pane,
+            shell=shell,
+            opencode=Path(opencode),
+            prompt=split.CommandPrompt(body="Run the split script"),
+            out=io.StringIO(),
+        )
+    assert [argv[1:3] for argv, _ in shell.calls] == [("api", "get")]
+
+
+def test_a_fork_whose_prompt_fails_is_not_placed():
+    opencode = "/usr/local/bin/opencode"
+    wait = "You were forked from OpenCode session ses_parent. Stop and wait for instructions."
+    shell = FakeShell(
+        {
+            (opencode, "api", "get", "/api/session/ses_parent/message?order=desc"): [
+                json.dumps(
+                    {
+                        "data": [
+                            {
+                                "type": "assistant",
+                                "id": "m2",
+                                "content": [
+                                    {
+                                        "type": "tool",
+                                        "state": {
+                                            "status": "running",
+                                            "input": {"command": "opencode-split"},
+                                        },
+                                    }
+                                ],
+                            },
+                            {
+                                "type": "user",
+                                "id": "m1",
+                                "text": "Run the split script",
+                            },
+                        ],
+                        "cursor": {"next": None},
+                    }
+                )
+            ],
+            (
+                opencode,
+                "api",
+                "post",
+                "/api/session/ses_parent/fork",
+                "--data",
+                '{"before": "m1"}',
+            ): [
+                json.dumps(
+                    {
+                        "data": {
+                            "id": "ses_fork",
+                            "location": {"directory": "/work", "project": "p"},
+                        }
+                    }
+                )
+            ],
+            (
+                opencode,
+                "api",
+                "post",
+                "/api/session/ses_fork/prompt",
+                "--data",
+                json.dumps({"text": wait}),
+            ): [subprocess.CompletedProcess([], 1, stdout="", stderr="HTTP 500")],
+        }
+    )
+    out = io.StringIO()
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        split.split(
+            parent_id="ses_parent",
+            pane=split.RexPane(rex_block="block:b1"),
+            shell=shell,
+            opencode=Path(opencode),
+            prompt=split.CommandPrompt(body="Run the split script"),
+            out=out,
+        )
+    # The fork exists, so its ID is reported, but no pane shows it.
+    assert out.getvalue() == "Forked OpenCode session: ses_fork\n"
+    assert all(argv[0] not in ("hc", "rex") for argv, _ in shell.calls)
+
+
+def test_in_rex_the_fork_opens_in_a_block_right_of_the_caller():
+    opencode = "/usr/local/bin/opencode"
+    wait = "You were forked from OpenCode session ses_parent. Stop and wait for instructions."
+    rex_split = (
+        "rex", "split", "--json", "-b", "block:b1", "--split", "right", "--focus=false", "--keep-open",
+        "--cwd", "/work", "--shell", "none", "--", opencode, "--session", "ses_fork",
+    )  # fmt: skip
+    shell = FakeShell(
+        {
+            (opencode, "api", "get", "/api/session/ses_parent/message?order=desc"): [
+                json.dumps(
+                    {
+                        "data": [
+                            {
+                                "type": "assistant",
+                                "id": "m2",
+                                "content": [
+                                    {
+                                        "type": "tool",
+                                        "state": {
+                                            "status": "running",
+                                            "input": {"command": "opencode-split"},
+                                        },
+                                    }
+                                ],
+                            },
+                            {
+                                "type": "user",
+                                "id": "m1",
+                                "text": "Run the split script",
+                            },
+                        ],
+                        "cursor": {"next": None},
+                    }
+                )
+            ],
+            (
+                opencode,
+                "api",
+                "post",
+                "/api/session/ses_parent/fork",
+                "--data",
+                '{"before": "m1"}',
+            ): [
+                json.dumps(
+                    {
+                        "data": {
+                            "id": "ses_fork",
+                            "location": {"directory": "/work", "project": "p"},
+                        }
+                    }
+                )
+            ],
+            (
+                opencode,
+                "api",
+                "post",
+                "/api/session/ses_fork/prompt",
+                "--data",
+                json.dumps({"text": wait}),
+            ): [json.dumps({"data": {}})],
+            rex_split: [json.dumps({"block_ids": ["block:new"], "window_id": None})],
+            ("rex", "block", "inspect", "block:b1", "--json"): [
+                json.dumps(
+                    {"block": {"block_id": "block:b1", "window_id": "window:w2"}}
+                )
+            ],
+            ("rex", "session", "inspect", "block:b1", "--json"): [
+                json.dumps(
+                    {
+                        "label": "dotfiles",
+                        "windows": [
+                            {"window_id": "window:w1", "label": "Shell"},
+                            {"window_id": "window:w2", "label": "Agents"},
+                        ],
+                    }
+                )
+            ],
+        }
+    )
+
+    placement = split.split(
+        parent_id="ses_parent",
+        pane=split.RexPane(rex_block="block:b1"),
+        shell=shell,
+        opencode=Path(opencode),
+        prompt=split.CommandPrompt(body="Run the split script"),
+        out=io.StringIO(),
+    )
+
+    commands = [argv for argv, _ in shell.calls]
+    assert (
+        commands.index(rex_split)
+        == commands.index(
+            (
+                opencode,
+                "api",
+                "post",
+                "/api/session/ses_fork/prompt",
+                "--data",
+                json.dumps({"text": wait}),
+            )
+        )
+        + 1
+    )
+    assert all(argv[0] != "hc" for argv in commands)
+    assert str(placement) == "Placed block:new right of block:b1 in dotfiles / Agents"
+
+
+# --- Herdr's layout -----------------------------------------------------------------
+
+
+def test_in_herdr_a_pane_in_a_column_becomes_a_row_with_the_fork():
     layout = {
         "theme": "kept",
         "spaces": [
@@ -448,8 +1012,12 @@ def test_in_herdr_a_pane_in_a_column_becomes_a_row_with_the_fork(prompt):
                         "root": {
                             "type": "column",
                             "children": [
-                                terminal("t0"),
-                                terminal("t1", size={"weight": 3}),
+                                {"type": "block", "content": {"terminal": "t0"}},
+                                {
+                                    "type": "block",
+                                    "content": {"terminal": "t1"},
+                                    "size": {"weight": 3},
+                                },
                             ],
                         }
                     }
@@ -457,20 +1025,32 @@ def test_in_herdr_a_pane_in_a_column_becomes_a_row_with_the_fork(prompt):
             }
         ],
     }
-    shell = FakeShell([split_page(prompt)], layout)
-    run(shell, herdr(), prompt)
+    shell = FakeShell(
+        {
+            ("hc", "connect"): [
+                '{"id": 0, "result": {}}\n'
+                + json.dumps({"id": 1, "result": {"value": layout, "version": 1}}),
+                '{"id": 0, "result": {}}\n{"id": 1, "result": {}}',
+            ],
+        }
+    )
 
-    assert shell.layout["theme"] == "kept"
-    above, row = shell.layout["spaces"][0]["tabs"][0]["root"]["children"]
-    assert above == terminal("t0")
+    split.show_in_herdr_layout(
+        shell, pane=split.HerdrPane(hc_terminal_id="t1"), new="t2"
+    )
+
+    written = json.loads(shell.calls[1][1].splitlines()[1])["params"]["value"]
+    assert written["theme"] == "kept"
+    above, row = written["spaces"][0]["tabs"][0]["root"]["children"]
+    assert above == {"type": "block", "content": {"terminal": "t0"}}
     assert row["type"] == "row"
     assert row["size"] == {"weight": 3}
     caller, fork = row["children"]
-    assert caller == terminal("t1")
+    assert caller == {"type": "block", "content": {"terminal": "t1"}}
     assert fork["content"] == {"terminal": "t2"}
 
 
-def test_in_herdr_a_pane_in_a_row_shares_its_width_with_the_fork(prompt):
+def test_in_herdr_a_pane_in_a_row_shares_its_width_with_the_fork():
     layout = {
         "spaces": [
             {
@@ -478,88 +1058,153 @@ def test_in_herdr_a_pane_in_a_row_shares_its_width_with_the_fork(prompt):
                     {
                         "root": {
                             "type": "row",
-                            "children": [terminal("t1"), terminal("t3")],
+                            "children": [
+                                {"type": "block", "content": {"terminal": "t1"}},
+                                {"type": "block", "content": {"terminal": "t3"}},
+                            ],
                         }
                     }
                 ]
             }
         ]
     }
-    shell = FakeShell([split_page(prompt)], layout)
-    run(shell, herdr(), prompt)
+    shell = FakeShell(
+        {
+            ("hc", "connect"): [
+                '{"id": 0, "result": {}}\n'
+                + json.dumps({"id": 1, "result": {"value": layout, "version": 1}}),
+                '{"id": 0, "result": {}}\n{"id": 1, "result": {}}',
+            ],
+        }
+    )
 
-    caller, fork, right = shell.layout["spaces"][0]["tabs"][0]["root"]["children"]
-    assert caller == terminal("t1", size={"weight": 0.5})
-    assert fork["content"] == {"terminal": "t2"} and fork["size"] == {"weight": 0.5}
-    assert right == terminal("t3")
+    split.show_in_herdr_layout(
+        shell, pane=split.HerdrPane(hc_terminal_id="t1"), new="t2"
+    )
+
+    written = json.loads(shell.calls[1][1].splitlines()[1])["params"]["value"]
+    caller, fork, right = written["spaces"][0]["tabs"][0]["root"]["children"]
+    assert caller == {
+        "type": "block",
+        "content": {"terminal": "t1"},
+        "size": {"weight": 0.5},
+    }
+    assert fork["content"] == {"terminal": "t2"}
+    assert fork["size"] == {"weight": 0.5}
+    assert right == {"type": "block", "content": {"terminal": "t3"}}
 
 
-def test_in_herdr_the_only_pane_in_a_tab_becomes_a_row_with_the_fork(prompt):
-    layout = {"spaces": [{"tabs": [{"root": terminal("t1")}]}]}
-    shell = FakeShell([split_page(prompt)], layout)
-    run(shell, herdr(), prompt)
+def test_in_herdr_the_only_pane_in_a_tab_becomes_a_row_with_the_fork():
+    layout = {
+        "spaces": [
+            {"tabs": [{"root": {"type": "block", "content": {"terminal": "t1"}}}]}
+        ]
+    }
+    shell = FakeShell(
+        {
+            ("hc", "connect"): [
+                '{"id": 0, "result": {}}\n'
+                + json.dumps({"id": 1, "result": {"value": layout, "version": 1}}),
+                '{"id": 0, "result": {}}\n{"id": 1, "result": {}}',
+            ],
+        }
+    )
 
-    root = shell.layout["spaces"][0]["tabs"][0]["root"]
+    split.show_in_herdr_layout(
+        shell, pane=split.HerdrPane(hc_terminal_id="t1"), new="t2"
+    )
+
+    root = json.loads(shell.calls[1][1].splitlines()[1])["params"]["value"]["spaces"][
+        0
+    ]["tabs"][0]["root"]
     assert root["type"] == "row"
     caller, fork = root["children"]
-    assert caller == terminal("t1")
+    assert caller == {"type": "block", "content": {"terminal": "t1"}}
     assert fork["content"] == {"terminal": "t2"}
 
 
-def test_in_herdr_a_terminal_the_layout_does_not_show_is_ended(prompt):
-    layout = {"spaces": [{"tabs": [{"root": terminal("t9")}]}]}
-    shell = FakeShell([split_page(prompt)], layout)
+def test_in_herdr_a_conflicting_write_is_retried_on_the_new_version():
+    layout = {
+        "spaces": [
+            {"tabs": [{"root": {"type": "block", "content": {"terminal": "t1"}}}]}
+        ]
+    }
+    shell = FakeShell(
+        {
+            ("hc", "connect"): [
+                '{"id": 0, "result": {}}\n'
+                + json.dumps({"id": 1, "result": {"value": layout, "version": 1}}),
+                '{"id": 0, "result": {}}\n{"id": 1, "error": {"code": 1, "data": {"kind": "conflict"}}}',
+                '{"id": 0, "result": {}}\n'
+                + json.dumps({"id": 1, "result": {"value": layout, "version": 2}}),
+                '{"id": 0, "result": {}}\n{"id": 1, "result": {}}',
+            ],
+        }
+    )
+
+    split.show_in_herdr_layout(
+        shell, pane=split.HerdrPane(hc_terminal_id="t1"), new="t2"
+    )
+
+    requests = [json.loads(input.splitlines()[1]) for _, input in shell.calls]
+    assert [r["method"] for r in requests] == [
+        "doc.get",
+        "doc.set",
+        "doc.get",
+        "doc.set",
+    ]
+    assert [r["params"]["version"] for r in requests if r["method"] == "doc.set"] == [
+        1,
+        2,
+    ]
+
+
+def test_in_herdr_a_terminal_the_layout_does_not_show_is_ended():
+    opencode = "/usr/local/bin/opencode"
+    layout = {
+        "spaces": [
+            {"tabs": [{"root": {"type": "block", "content": {"terminal": "t9"}}}]}
+        ]
+    }
+    shell = FakeShell(
+        {
+            (
+                "hc",
+                "run",
+                "--json",
+                "--bg",
+                "--keep",
+                "--no-parent",
+                "--cwd",
+                "/work",
+                "--",
+                opencode,
+                "--session",
+                "ses_fork",
+            ): [json.dumps({"address": "t2"})],
+            ("hc", "connect"): [
+                '{"id": 0, "result": {}}\n'
+                + json.dumps({"id": 1, "result": {"value": layout, "version": 1}})
+            ],
+            ("hc", "kill", "t2"): [""],
+            ("hc", "rm", "t2"): [""],
+        }
+    )
+    fork = split.PromptedFork(
+        fork=split.Fork.model_validate(
+            {"id": "ses_fork", "location": {"directory": "/work"}}
+        )
+    )
+
     with pytest.raises(RuntimeError, match="no pane in the app"):
-        run(shell, herdr(), prompt)
-    assert shell.calls[-2:] == [("hc", "kill", "t2"), ("hc", "rm", "t2")]
+        split.place_in_herdr(
+            shell,
+            pane=split.HerdrPane(hc_terminal_id="t1"),
+            fork=fork,
+            opencode=Path(opencode),
+        )
 
-
-def test_in_rex_the_fork_opens_in_a_block_right_of_the_caller(prompt):
-    shell = FakeShell([split_page(prompt)])
-    placement, _ = run(shell, rex(), prompt)
-
-    ask = shell.posts()[1]
-    asked = shell.index(lambda c: c == ask)
-    started = shell.index(lambda c: c[:2] == ("rex", "split"))
-    assert asked < started
-
-    argv = list(shell.calls[started])
-    options, command = argv[: argv.index("--")], argv[argv.index("--") + 1 :]
-    assert command == [str(OPENCODE), "--session", FORK]
-    assert options[options.index("-b") + 1] == "block:b1"
-    assert options[options.index("--split") + 1] == "right"
-    assert options[options.index("--cwd") + 1] == "/work"
-    assert options[options.index("--shell") + 1] == "none"
-    assert "--focus=false" in options
-    # Herdr needs neither its terminal nor its layout document.
-    assert all(c[0] not in ("hc", "rpc") for c in shell.calls)
-    assert str(placement) == "Placed block:new right of block:b1 in dotfiles / Agents"
-
-
-@pytest.mark.parametrize(
-    ("environment", "pane"),
-    [
-        ({"hc_terminal_id": "t1"}, herdr),
-        ({"rex_block": "block:b1", "term_program": "rex"}, rex),
-        # Both IDs: one was inherited from the outer app; TERM_PROGRAM names the inner one.
-        ({"hc_terminal_id": "t1", "rex_block": "block:b1", "term_program": "rex"}, rex),
-        (
-            {
-                "hc_terminal_id": "t1",
-                "rex_block": "block:b1",
-                "term_program": "ghostty",
-            },
-            herdr,
-        ),
-    ],
-)
-def test_the_pane_is_the_one_the_environment_describes(environment, pane):
-    assert TypeAdapter(split.Pane).validate_python(environment) == pane()
-
-
-@pytest.mark.parametrize(
-    "environment", [{}, {"rex_block": "block:b1"}, {"term_program": "rex"}]
-)
-def test_outside_herdr_and_rex_there_is_no_pane(environment):
-    with pytest.raises(ValidationError):
-        TypeAdapter(split.Pane).validate_python(environment)
+    assert [argv for argv, _ in shell.calls[-2:]] == [
+        ("hc", "kill", "t2"),
+        ("hc", "rm", "t2"),
+    ]
