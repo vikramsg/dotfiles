@@ -72,8 +72,8 @@ Summarize merged pull requests by week, repository, or both using the authentica
 ## opener-tunnel and xdg-open
 
 Run `just opener-tunnel` on the Mac to install the config-driven listener and
-LCH service. The service uses the existing private `vm` SSH alias and keeps the
-live SSH process inspectable in tmux. The VM-side `xdg-open` wrapper continues
+LCH service. The service uses the existing private `vm` SSH alias and writes the
+SSH process's output to its LCH logs. The VM-side `xdg-open` wrapper continues
 to send one newline-terminated URL to `~/.opener.sock` and requires the Mac's
 success acknowledgement before returning success.
 
@@ -83,7 +83,7 @@ See `bin/opener_tunnel/README.md` and `opener_tunnel/config.toml`.
 
 ## pbcopy
 
-Writes `stdin` as an OSC 52 clipboard sequence to the active terminal (`stdout` when it is a TTY, or `/dev/tty` otherwise), and exits non-zero when no terminal is attached. On local macOS sessions outside Herdr and SSH, it delegates to `/usr/bin/pbcopy`.
+Writes `stdin` as an OSC 52 clipboard sequence to the active terminal (`stdout` when it is a TTY, or `/dev/tty` otherwise), and exits non-zero when no terminal is attached. On local macOS sessions outside SSH, it delegates to `/usr/bin/pbcopy`.
 
 Install into `~/.local/bin/pbcopy` with `just bin` so tools like `herdr-reviewr` that probe `pbcopy` before `xclip` forward clipboard copies through Herdr's terminal clipboard on headless Linux VMs.
 

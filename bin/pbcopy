@@ -8,7 +8,7 @@ set -euo pipefail
 # pbcopy in ~/.local/bin makes herdr-reviewr select it first and write OSC 52 to
 # the pane PTY so Herdr forwards the copy to the attached client.
 
-if [[ "${OSTYPE:-}" == darwin* && "${HERDR_ENV:-}" != "1" && -z "${SSH_CONNECTION:-}" ]]; then
+if [[ "${OSTYPE:-}" == darwin* && -z "${SSH_CONNECTION:-}" ]]; then
     exec /usr/bin/pbcopy "$@"
 fi
 

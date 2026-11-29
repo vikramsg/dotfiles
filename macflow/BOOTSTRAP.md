@@ -163,15 +163,12 @@ service restart and verification steps.
 Verify the configured workflows after the command checks pass:
 
 1. Press `cmd + shift + 1` and confirm Ghostty fills the usable screen.
-2. Press `cmd + shift + 2` and confirm Zed fills the usable screen.
-3. Press `cmd + shift + 3` and confirm Ghostty is left and Zed is right.
-4. Press `cmd + shift + 4` and confirm Zed is left and Ghostty is right.
-5. Press `cmd + shift + h` and confirm the screenshot shelf opens.
-6. Drag a shelf thumbnail into Finder or another application and confirm the
+2. Press `cmd + shift + h` and confirm the screenshot shelf opens.
+3. Drag a shelf thumbnail into Finder or another application and confirm the
    original file remains in the screenshot directory.
-7. Close the shelf with Escape and confirm focus returns to the previously
+4. Close the shelf with Escape and confirm focus returns to the previously
    active window.
-8. Create a screenshot and confirm the automatic transient preview appears.
+5. Create a screenshot and confirm the automatic transient preview appears.
 
 ## Preserve the Permission Identity
 

@@ -1,4 +1,4 @@
-# Mods for the Herdr app, pinned like the herdr CLI in mise/config.toml.
+# Mods for the Herdr app, pinned like the tools in mise/config.toml.
 #
 # The installer downloads the release's prebuilt bundle, checks it against its
 # SHA-256 and installs its mods into the running app, so run these with the app

@@ -119,16 +119,6 @@ reaches the active terminal rather than the background service. `cli.json`
 loads it explicitly because the current V2 beta does not activate it through
 global `plugins/tui` auto-discovery in this symlinked configuration layout.
 
-The Herdr integration is also stored in this plugin tree.
-`tui/herdr-tui-session-v2.ts` reports the selected session and its lifecycle
-from the local terminal. Herdr 0.8.2 generates a legacy server plugin that is
-not compatible with OpenCode V2, so this repository uses only the adapted TUI
-plugin. Lifecycle reporting belongs to the TUI because the V2 background
-service is shared by multiple terminal clients and cannot associate an event
-with one Herdr pane. Do not run `herdr integration install opencode` without
-checking whether Herdr has added native OpenCode V2 support; until then,
-`herdr integration status` reports this custom integration as `not installed`.
-
 The previous V1 implementations are archived under `.archive/opencode/v1/plugins-v1/`, with plugin tests under `.archive/opencode/tests/`. These paths are relative to the repository root and are outside OpenCode 2's automatic plugin discovery path.
 
 ## Favorite Models

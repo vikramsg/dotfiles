@@ -5,10 +5,6 @@
 export const APPS = {
   // Listens where `app-sidebar.open:<path>` sends files (a stale socket of the tab's is removed).
   nvim: 'rm -f "$APP_SIDEBAR_SOCK"; exec nvim --listen "$APP_SIDEBAR_SOCK"',
-  // The terminal Herdr's reviewr plugin, run on its own with its config. Its
-  // install folder comes from `herdr plugin list`: updates install elsewhere.
-  reviewr: [
-    `root=$(herdr plugin list --json | jq -r '.result.plugins[] | select(.plugin_id == "persiyanov.reviewr") | .plugin_root')`,
-    `HERDR_PLUGIN_ID=persiyanov.reviewr HERDR_PLUGIN_CONFIG_DIR="$(herdr plugin config-dir persiyanov.reviewr)" exec "$root/bin/herdr-reviewr"`,
-  ].join(" && "),
+  // reviewr from mise, with the config `just reviewr` links into ~/.config/reviewr.
+  reviewr: 'HERDR_PLUGIN_CONFIG_DIR="$HOME/.config/reviewr" exec herdr-reviewr',
 };

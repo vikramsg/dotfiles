@@ -12,9 +12,7 @@ Start `nvim` for the first time, and `lazy` should automatically setup.
 
 - `Space + wh`: Move focus to the window on the left.
 - `Space + wl`: Move focus to the window on the right.
-- `Ctrl + h/j/k/l`: Move between Neovim splits, crossing into an adjacent Herdr
-  pane at a split edge. Inside tmux, the existing `vim-tmux-navigator` behavior
-  is preserved; outside either multiplexer, the keys move only between splits.
+- `Ctrl + h/j/k/l`: Move between Neovim splits.
 
 ### Snacks Explorer
 
@@ -109,23 +107,14 @@ nvim --headless -u init.lua "+lua require('tests.run').run()" +qa
 
 ## Remote issues
 
-1. `ruff`
-
-Zed cannot find `ruff` if it is setup as LSP but you are going to a remote session.
-So first, make sure to duplicate the `settings.json` onto the remote session. 
-Next, and this is annoying, make sure to start `zed` from a folder
-where `ruff` is part of the `venv`. 
-Otherwise, it mysteriously refuses to start `ruff` even though it maybe globally available. 
-
-2. Clipboard / Copy-Paste
+1. Clipboard / Copy-Paste
 
 If copy-paste stops working on a remote VM (e.g., after SSH changes that break X11 forwarding), Neovim might try to use `xclip` and fail.
-The config is set to use **OSC 52** by default when `$SSH_CONNECTION`, `$TMUX`, `$HERDR_ENV` or `$HC_TERMINAL_ID` (Herdr app terminals) is set, and on any Linux host without `$DISPLAY` or `$WAYLAND_DISPLAY`. This allows the terminal to handle the clipboard directly.
+The config is set to use **OSC 52** by default when `$SSH_CONNECTION` or `$HC_TERMINAL_ID` (Herdr app terminals) is set, and on any Linux host without `$DISPLAY` or `$WAYLAND_DISPLAY`. This allows the terminal to handle the clipboard directly.
 If no clipboard provider is found at all, Neovim warns at startup that yanks stay inside Neovim.
 
 If you experience issues:
 - Ensure your terminal emulator supports OSC 52.
-- If inside `tmux`, ensure `set -g set-clipboard on` is in `tmux.conf`.
 - Restart Neovim.
 
 ## Config init 

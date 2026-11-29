@@ -87,10 +87,6 @@ The checked-in shortcuts are:
 | Shortcut | Action |
 | --- | --- |
 | Cmd+Shift+1 | Maximize Ghostty |
-| Cmd+Shift+2 | Maximize Zed |
-| Cmd+Shift+3 | Ghostty left, Zed right; focus Ghostty |
-| Cmd+Shift+4 | Zed left, Ghostty right; focus Zed |
 
-These reserve macOS's usual Cmd+Shift+3/4 screenshot chords. Cmd+Shift+5 still
-opens the native screenshot controls. Your bindings may differ; consult the
+Cmd+Shift+3/4/5 stay macOS's native screenshot chords. Your bindings may differ; consult the
 active JSON before sending a shortcut.

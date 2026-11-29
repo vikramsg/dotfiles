@@ -20,19 +20,10 @@ brew "gh"
 # Parse Herdr API responses in shell scripts.
 brew "jq"
 
-# Shows current git branch/status directly in tmux status line.
-brew "gitmux"
-
-# Terminal multiplexer.
-brew "tmux"
-
-# Build Rust-based Herdr plugins, such as herdr-navigator.
-brew "rust"
-
 # `cat` replacement used in terminal workflows for readable file previews.
 brew "mcat"
 
-# Terminal Markdown previewer used by the tmux and Herdr popups.
+# Terminal Markdown previewer used by the Herdr app's Markdown tab.
 brew "leaf-markdown-viewer"
 
 brew "zoxide"

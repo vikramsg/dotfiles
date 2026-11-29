@@ -1,11 +1,7 @@
-import shutil
-import subprocess
+import sys
 import threading
-import uuid
 
-import pytest
-
-from opener_tunnel.supervisor import Supervisor, TmuxController
+from opener_tunnel.supervisor import Supervisor
 
 
 class FakeServer:
@@ -24,122 +20,67 @@ class FakeServer:
         self.closed = True
 
 
-class FakeTmux:
-    def __init__(self) -> None:
-        self.states = iter([True, False])
-        self.started = False
-        self.cleaned = False
+class FakeTunnel:
+    """A child process that runs for `running_polls` polls, then exits with 255."""
 
-    def start(self) -> None:
-        self.started = True
+    def __init__(self, running_polls: int) -> None:
+        self.running_polls = running_polls
+        self.terminated = False
+        self.waited = False
 
-    def exists(self) -> bool:
-        return next(self.states)
+    def poll(self) -> int | None:
+        if self.terminated:
+            return -15
+        if self.running_polls > 0:
+            self.running_polls -= 1
+            return None
+        return 255
 
-    def cleanup(self) -> None:
-        self.cleaned = True
+    def terminate(self) -> None:
+        self.terminated = True
+
+    def wait(self) -> int:
+        self.waited = True
+        return -15
 
 
-def test_session_disappearance_makes_supervisor_exit_and_cleanup():
+def test_tunnel_exit_makes_supervisor_exit_and_close_the_listener():
     server = FakeServer()
-    tmux = FakeTmux()
+    tunnel = FakeTunnel(running_polls=1)
+    started: list[list[str]] = []
 
-    result = Supervisor(server, tmux, threading.Event()).run()
+    def start_process(command: list[str]) -> FakeTunnel:
+        started.append(command)
+        return tunnel
+
+    result = Supervisor(
+        server, ["ssh", "-N", "vm"], threading.Event(), start_process=start_process
+    ).run()
 
     assert result == 1
+    assert started == [["ssh", "-N", "vm"]]
     assert server.started and server.closed
-    assert tmux.started and tmux.cleaned
+    assert not tunnel.terminated
 
 
-def test_stop_request_cleans_owned_resources():
+def test_stop_request_terminates_and_waits_for_the_tunnel():
     server = FakeServer()
-    tmux = FakeTmux()
+    tunnel = FakeTunnel(running_polls=100)
     stop_event = threading.Event()
     stop_event.set()
 
-    result = Supervisor(server, tmux, stop_event).run()
+    result = Supervisor(server, ["ssh"], stop_event, start_process=lambda _: tunnel).run()
 
     assert result == 0
     assert server.started and server.closed
-    assert tmux.started and tmux.cleaned
+    assert tunnel.terminated and tunnel.waited
 
 
-def test_tmux_uses_configured_argv_and_records_created_id():
-    calls: list[list[str]] = []
+def test_real_tunnel_process_exit_is_reported():
+    server = FakeServer()
+    command = [sys.executable, "-c", "raise SystemExit(3)"]
 
-    def fake_run(command: list[str], **kwargs):
-        calls.append(command)
-        if "has-session" in command:
-            return subprocess.CompletedProcess(command, 1, stdout="", stderr="")
-        if "new-session" in command:
-            return subprocess.CompletedProcess(command, 0, stdout="$9\n", stderr="")
-        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+    result = Supervisor(server, command, threading.Event(), poll_interval=0.01).run()
 
-    tmux = TmuxController(
-        "configured-session",
-        ["tmux", "-L", "configured-server"],
-        ["process", "--flag", "value with spaces"],
-        run_command=fake_run,
-    )
-
-    tmux.start()
-    tmux.cleanup()
-
-    assert calls[1] == [
-        "tmux",
-        "-L",
-        "configured-server",
-        "new-session",
-        "-d",
-        "-P",
-        "-F",
-        "#{session_id}",
-        "-s",
-        "configured-session",
-        "exec process --flag 'value with spaces'",
-    ]
-    assert calls[2] == [
-        "tmux",
-        "-L",
-        "configured-server",
-        "kill-session",
-        "-t",
-        "$9",
-    ]
-
-
-def test_tmux_refuses_preexisting_named_session():
-    def fake_run(command: list[str], **kwargs):
-        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-
-    tmux = TmuxController("existing", ["tmux"], ["process"], run_command=fake_run)
-
-    with pytest.raises(RuntimeError, match="refusing ownership"):
-        tmux.start()
-    assert tmux.session_id is None
-
-
-@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux is unavailable")
-def test_isolated_tmux_session_ends_when_fake_process_exits(tmp_path):
-    tmux_executable = shutil.which("tmux")
-    assert tmux_executable is not None
-    server_name = f"opener-test-{uuid.uuid4().hex}"
-    session_name = f"opener-test-{uuid.uuid4().hex}"
-    fake_process = tmp_path / "fake-process"
-    fake_process.write_text("#!/bin/sh\nexit 0\n")
-    fake_process.chmod(0o755)
-    controller = TmuxController(
-        session_name,
-        [tmux_executable, "-L", server_name, "-f", "/dev/null"],
-        [str(fake_process)],
-    )
-
-    try:
-        controller.start()
-        for _attempt in range(100):
-            if not controller.exists():
-                break
-            threading.Event().wait(0.01)
-        assert not controller.exists()
-    finally:
-        controller.cleanup()
+    assert result == 1
+    assert server.closed

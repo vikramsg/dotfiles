@@ -11,19 +11,6 @@ Host vm vm.*
     # If any port forward cannot bind on reconnect, fail hard and let autossh restart.
     ExitOnForwardFailure yes
 
-Host vm.mx
-    # -d detaches ghost clients left behind by stale SSH sessions.
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t mx
-
-Host vm.mx-worktree
-    # -d detaches ghost clients left behind by stale SSH sessions.
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t mx-worktree
-
-Host vm.mx-wt2
-    # -d detaches ghost clients left behind by stale SSH sessions.
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t mx-wt2
-
-
 Host vm.dotfiles
     # Forwarding OWNER profile: only one active SSH session should bind these local ports.
     # If multiple tabs try to own the same LocalForward ports, ssh will fail with:
@@ -39,17 +26,6 @@ Host vm.dotfiles
     LocalForward 54321 localhost:54321
     LocalForward 54323 localhost:54323
 
-    # -d detaches ghost clients left behind by stale SSH sessions.
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t dotfiles
-
-Host vm.kunda
-    # -d detaches ghost clients left behind by stale SSH sessions.
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t kunda
-
-Host vm.btop
-    # -d detaches ghost clients left behind by stale SSH sessions.
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t btop
-
 Host vm-us vm-us.*
     RequestTTY yes
     # Remove stale local UNIX sockets during reconnects.
@@ -62,27 +38,3 @@ Host vm-us vm-us.*
     ServerAliveCountMax 3
     # If any port forward cannot bind on reconnect, fail hard and let autossh restart.
     ExitOnForwardFailure yes
-
-Host vm-us.mx
-    # -d detaches ghost clients left behind by stale SSH sessions.
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t mx
-
-Host vm-us.mx-worktree
-    # -d detaches ghost clients left behind by stale SSH sessions.
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t mx-worktree
-
-Host vm-us.mx-wt2
-    # -d detaches ghost clients left behind by stale SSH sessions.
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t mx-wt2
-
-Host vm-us.dotfiles
-    # -d detaches ghost clients left behind by stale SSH sessions.
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t dotfiles
-
-Host vm-us.kunda
-    # -d detaches ghost clients left behind by stale SSH sessions.
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t knda
-
-Host vm-us.btop
-    # -d detaches ghost clients left behind by stale SSH sessions.
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t btop

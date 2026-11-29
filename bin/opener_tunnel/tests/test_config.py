@@ -20,8 +20,6 @@ def test_loads_commented_repository_config(monkeypatch, tmp_path):
 
     assert config.socket_path == tmp_path / ".opener.sock"
     assert config.browser.command == ("open",)
-    assert config.tmux.session == "lch-opener-tunnel"
-    assert config.tmux.command == ("tmux",)
     assert config.ssh.command == "ssh"
     assert config.vm.host == "vm-us"
     assert config.vm.socket_path == "/home/vikram_orbio_earth/.opener.sock"
@@ -35,10 +33,6 @@ socket_path = "~/local.sock"
 
 [browser]
 command = ["browser", "--new"]
-
-[tmux]
-session = "test-tunnel"
-command = ["tmux", "-L", "test-server"]
 
 [ssh]
 command = "test-ssh"
@@ -82,9 +76,6 @@ def test_default_config_path(monkeypatch, tmp_path):
 socket_path = "~/socket"
 [browser]
 command = []
-[tmux]
-session = "session"
-command = ["tmux"]
 [ssh]
 command = "ssh"
 args = []

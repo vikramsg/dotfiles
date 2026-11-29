@@ -11,7 +11,7 @@
 --   <leader><Right>: Next buffer
 --   <leader><Tab>  : Toggle alternate buffer
 --   <leader>wh/wl  : Move focus to the left/right window
---   <C-h,j,k,l>    : Navigate between splits when not intercepted by the terminal multiplexer
+--   <C-h,j,k,l>    : Navigate between splits
 --   <C-t>          : Toggle Terminal
 --   <leader>d      : Delete without yanking
 --   <leader>f      : Find files, including hidden ones (Snacks); saving formats via Conform
@@ -90,8 +90,6 @@
 -- | mason-tool-installer.nvim      | Keeps the listed servers and formatters installed         |
 -- | fidget.nvim                    | Shows LSP progress in the corner                          |
 -- | conform.nvim                   | Formats on save (stylua, ruff, oxfmt)                     |
--- | vim-tmux-navigator             | <C-h/j/k/l> across splits, tmux and Herdr panes           |
--- | herdr-nvim                     | Herdr sidebar and agent code annotations                  |
 -- | lualine.nvim                   | Statusline with branch and numbered buffers               |
 -- | nvim-web-devicons              | File icons for lualine and pickers                        |
 -- | nvim-autopairs                 | Auto-closes brackets and quotes                           |
@@ -114,23 +112,22 @@ vim.o.tabstop = 4
 vim.o.swapfile = false
 vim.o.writebackup = false
 vim.o.undofile = true
-vim.o.cmdheight = 0 -- Remove gap between statusline and tmux
+vim.o.cmdheight = 0 -- Remove gap between statusline and the terminal edge
 vim.o.exrc = true -- Load project-local .nvim.lua/.nvimrc/.exrc (trusted via :trust)
 -- Sync clipboard between OS and Neovim.
--- Use OSC 52 for remote clipboard support (works over SSH/Tmux)
+-- Use OSC 52 for remote clipboard support (works over SSH)
 -- This avoids issues with broken xclip/x11 forwarding
 vim.schedule(function()
 	vim.opt.clipboard = "unnamedplus"
-	-- Herdr panes are spawned by the long-lived Herdr server, so they may not
-	-- carry SSH_CONNECTION from the current SSH client. Treat HERDR_ENV as its
-	-- own trigger, otherwise Neovim falls back to the host's pbcopy and the
-	-- yank never reaches the terminal's clipboard. The Herdr app's herdr-core
-	-- terminals set HC_TERMINAL_ID instead of HERDR_ENV.
-	local in_herdr = vim.env.HERDR_ENV == "1" or vim.env.HC_TERMINAL_ID ~= nil
+	-- Herdr app terminals are spawned by the long-lived herdr-core, so they may
+	-- not carry SSH_CONNECTION from the current SSH client. Treat HC_TERMINAL_ID
+	-- as its own trigger, otherwise Neovim falls back to the host's pbcopy and
+	-- the yank never reaches the terminal's clipboard.
+	local in_herdr = vim.env.HC_TERMINAL_ID ~= nil
 	-- Without an X11 or Wayland display, xclip and wl-copy fail on every yank,
 	-- so a headless Linux host always uses OSC 52 even when no variable above is set.
 	local headless_linux = vim.fn.has("linux") == 1 and vim.env.DISPLAY == nil and vim.env.WAYLAND_DISPLAY == nil
-	if vim.fn.exists("$SSH_CONNECTION") == 1 or vim.fn.exists("$TMUX") == 1 or in_herdr or headless_linux then
+	if vim.fn.exists("$SSH_CONNECTION") == 1 or in_herdr or headless_linux then
 		local osc52 = require("vim.ui.clipboard.osc52")
 		local clipboard = {
 			name = "OSC 52",
@@ -198,7 +195,11 @@ for i = 1, 9 do
 	end, { desc = "Jump to visual buffer " .. i })
 end
 
--- Split-navigation fallbacks not owned by dotfiles.nav-wrap below.
+-- Split navigation
+vim.keymap.set("n", "<C-h>", "<C-w>h", { desc = "Move focus to the left window" })
+vim.keymap.set("n", "<C-j>", "<C-w>j", { desc = "Move focus to the lower window" })
+vim.keymap.set("n", "<C-k>", "<C-w>k", { desc = "Move focus to the upper window" })
+vim.keymap.set("n", "<C-l>", "<C-w>l", { desc = "Move focus to the right window" })
 vim.keymap.set("n", "<leader>wh", "<C-w><C-h>", { desc = "Move focus to the left window" })
 vim.keymap.set("n", "<leader>wl", "<C-w><C-l>", { desc = "Move focus to the right window" })
 -- Does not seem to work
@@ -213,7 +214,7 @@ vim.keymap.set({ "n", "v", "i" }, "<Select>", "$", { desc = "Go to end of line" 
 -- Paste over selection without overwriting register
 vim.keymap.set("x", "p", "P", { desc = "Paste without overwriting register" })
 
--- Prevent Ghostty/KKP <D-c> from falling back to plain `c` outside tmux
+-- Prevent Ghostty/KKP <D-c> from falling back to plain `c`
 vim.keymap.set("n", "<D-c>", [[:<C-u>normal! "+yy<CR>]], { desc = "Copy line to system clipboard" })
 vim.keymap.set("x", "<D-c>", [[:<C-u>normal! "+y<CR>]], { desc = "Copy selection to system clipboard" })
 
@@ -244,9 +245,9 @@ vim.api.nvim_create_autocmd("TextYankPost", {
 	end,
 })
 
--- Automatically equalize splits when terminal window resizes (e.g. tmux zoom)
+-- Automatically equalize splits when terminal window resizes (e.g. a pane zoom)
 vim.api.nvim_create_autocmd("VimResized", {
-	desc = "Automatically equalize splits when terminal window resizes (e.g. tmux zoom)",
+	desc = "Automatically equalize splits when terminal window resizes (e.g. a pane zoom)",
 	group = vim.api.nvim_create_augroup("resize_splits", { clear = true }),
 	callback = function()
 		local current_tab = vim.api.nvim_get_current_tabpage()
@@ -1322,29 +1323,6 @@ require("lazy").setup({
 				typescriptreact = { "oxfmt" },
 			},
 		},
-	},
-
-	-- Seamless Vim split, tmux pane, and Herdr pane navigation.
-	{
-		"christoomey/vim-tmux-navigator",
-		lazy = false,
-		-- Loaded here so it runs after the plugin's own maps: inside Herdr the
-		-- adapter wins <C-h/j/k/l>; outside Herdr the tmux plugin keeps them.
-		config = function()
-			dofile(vim.fn.expand("~/.config/herdr-nav-wrap/editor/nvim.lua"))
-		end,
-		init = function()
-			-- The adapter owns <C-h/j/k/l>. This plugin stays installed because
-			-- the adapter delegates tmux to its :TmuxNavigate* commands.
-			vim.g.tmux_navigator_no_mappings = 1
-		end,
-	},
-
-	-- nvim sidebar and agent code annotations. The Herdr plugin
-	-- (chmarax.herdr-nvim) provides the sidebar pane and file picker.
-	{
-		"ChmaraX/herdr-nvim",
-		opts = {},
 	},
 
 	-- Statusline with git branch

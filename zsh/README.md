@@ -23,34 +23,9 @@ fi
 
 This refreshes that shell and its future child processes, not an already-running GUI, server, or reviewr process. Do not save an old editor buffer for `~/.zshenv` after migration; reopen it to load the managed contents.
 
-## Herdr shortcuts
-
-Run `herdr-dot` to attach to the `dot` session with a separate saved-machine list. The shortcut sets `XDG_STATE_HOME` to `$HOME/.local/state/herdr-session-dot` for that Herdr client only; other clients keep their existing machine list. It uses the same Herdr configuration and `dot` server.
-
-New interactive shells load the shortcut automatically. In an existing shell, run:
-
-```sh
-alias herdr-dot='XDG_STATE_HOME="$HOME/.local/state/herdr-session-dot" herdr session attach dot'
-```
-
-On macOS, with Sheprd already running, use `sheprd-window <session>` to open another window for a local session:
-
-```sh
-sheprd-window dot
-sheprd-window default
-```
-
-This function takes exactly one session name, not other Sheprd CLI subcommands. It runs the installed app bundle's `window new --session` command and leaves existing windows unchanged. Unlike `herdr-dot`, it does not isolate the saved-machine list or apply a device filter. See [separate GUI windows](../herdr/README.md#separate-windows-per-session) for the underlying command and Local sidebar filter.
-
-New interactive shells load the function automatically. To load it in an existing shell:
-
-```sh
-source ~/.zsh_script
-```
-
 ## Login shell
 
-Use Zsh as the account's login shell so remote SSH commands, including Herdr server startup, inherit these settings. Setting Herdr's `terminal.default_shell` only selects the shell inside panes; it does not change the account's login shell.
+Use Zsh as the account's login shell so remote SSH commands, including herdr-core startup, inherit these settings. Setting herdr-core's `shell` only selects the shell inside its terminals; it does not change the account's login shell.
 
 On Linux, check and change the account shell with:
 
@@ -59,7 +34,7 @@ getent passwd "$USER"
 chsh -s /bin/zsh
 ```
 
-New SSH connections use the new shell. Existing shells and Herdr servers retain their environment. Restart a Herdr server only when it is safe to end its pane processes; detaching and reattaching does not refresh its environment.
+New SSH connections use the new shell. Existing shells and herdr-core retain their environment. Restart herdr-core only when it is safe to end its terminal processes; detaching and reattaching does not refresh its environment.
 
 ## Google OS Login VM
 
@@ -71,6 +46,6 @@ Bash therefore stays the VM account shell. `just zsh` adds this hook to the top 
 . "$HOME/.zshenv"
 ```
 
-Bash reads `.bashrc` for SSH remote commands. The hook makes remote Herdr startup inherit the same `PATH` (including mise shims) and editor exports without loading interactive Zsh plugins. The rest of `.bashrc` stays host-local; the recipe leaves the file alone when the hook line is already present anywhere in it, so check that an existing hook sits before the early return.
+Bash reads `.bashrc` for SSH remote commands. The hook makes remote herdr-core startup inherit the same `PATH` (including mise shims) and editor exports without loading interactive Zsh plugins. The rest of `.bashrc` stays host-local; the recipe leaves the file alone when the hook line is already present anywhere in it, so check that an existing hook sits before the early return.
 
 Processes launched directly by a service manager do not read `.zshenv`; set their editor environment in the service configuration if they need an editor.
