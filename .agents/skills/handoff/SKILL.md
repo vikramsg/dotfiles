@@ -69,7 +69,7 @@ The worker has only this text, so besides what the recipe adds, it states:
 - its worktree path and branch, that it is the only one writing in its worktree, and that you only read it
 - to write anything longer than a few lines, such as a design or research notes, to an uncommitted file under `.agents/plans/` or `.agents/research/` in its worktree (both are gitignored), and send a short summary with the path
 - the literal command of the backend's **Return address**, and to report with it at each checkpoint, when done and when stuck, and to keep answering in its own pane as usual
-- that you review its work before it pushes, so it does not start a `reviewer` subagent or any other reviewer of its own
+- that you review its work before it pushes
 - what it must not do unless the user authorised that specific step for this task:
     - change the live install: run the root `justfile`'s install and link recipes or `just install` in `skills/`, or edit the installed config they link to, such as files under `~/.config`
     - start, stop or restart `lch` services, Herdr or Rex servers or sessions, or the OpenCode service
