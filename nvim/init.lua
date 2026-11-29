@@ -632,6 +632,28 @@ require("lazy").setup({
 			terminal = { enabled = true },
 			lazygit = { enabled = true },
 			notifier = { enabled = true },
+			styles = {
+				-- The LazyGit and Ziggity floats. Leaving one with <C-w> or the mouse would leave it
+				-- drawn over the window the cursor went to, so it hides instead; its program keeps
+				-- running and <leader>lg / <leader>lz shows it again.
+				lazygit = {
+					on_win = function(win)
+						-- In the window's own augroup, which Snacks deletes when it hides the window.
+						vim.api.nvim_create_autocmd("WinLeave", {
+							group = win.augroup,
+							buffer = win.buf,
+							callback = function()
+								if vim.api.nvim_get_current_win() == win.win then
+									-- Closing a window while Neovim leaves it is not allowed, so hide just after.
+									vim.schedule(function()
+										win:hide()
+									end)
+								end
+							end,
+						})
+					end,
+				},
+			},
 		},
 		keys = {
 			{
