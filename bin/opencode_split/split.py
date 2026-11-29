@@ -22,16 +22,16 @@ import urllib.parse
 from collections.abc import Iterable, Iterator
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, ClassVar, Literal, Protocol, TextIO
+from typing import Annotated, Any, Literal, Protocol, TextIO
 
 from pydantic import (
     AliasPath,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     TypeAdapter,
     ValidationError,
-    field_validator,
     model_validator,
 )
 from pydantic_settings import BaseSettings
@@ -85,65 +85,50 @@ class ScriptUse(StrEnum):
     NAMES = "names"
     ABSENT = "absent"
 
-
-class ToolState(BaseModel):
-    """A tool call's state, with its shell command classified as it is parsed."""
-
-    RUN: ClassVar[re.Pattern[str]] = re.compile(
-        r"\s*(?:command\s+)?(?:[\w.~/-]*/)?opencode-split\s*"
-    )
+    @classmethod
+    def from_command(cls, command: object) -> ScriptUse:
+        text = str(command)
+        if re.fullmatch(r"\s*(?:command\s+)?(?:[\w.~/-]*/)?opencode-split\s*", text):
+            return cls.RUNS
+        if "opencode-split" in text:
+            return cls.NAMES
+        return cls.ABSENT
 
     @classmethod
-    def script_use(cls, command: str) -> ScriptUse:
-        if cls.RUN.fullmatch(command):
-            return ScriptUse.RUNS
-        if "opencode-split" in command:
-            return ScriptUse.NAMES
-        return ScriptUse.ABSENT
-
-
-class Streaming(ToolState):
-    """A call whose arguments are still arriving, as raw JSON text that may be cut short."""
-
-    COMMAND: ClassVar[re.Pattern[str]] = re.compile(
-        r'"command"\s*:\s*"((?:[^"\\]|\\.)*)'
-    )
-
-    status: Literal["streaming"]
-    script: ScriptUse = Field(validation_alias="input")
-
-    @field_validator("script", mode="before")
-    @classmethod
-    def _from_raw_input(cls, raw: object) -> ScriptUse:
+    def from_streaming_input(cls, raw: object) -> ScriptUse:
+        """From a call's arguments while they still arrive, as raw JSON text that may be
+        cut short: the command as far as it has come."""
         if not isinstance(raw, str):
             # Pydantic reports a ValueError as this variant not matching; a TypeError
             # would escape validation.
             raise ValueError("a streaming call's input is JSON text")  # noqa: TRY004
-        # The command as far as it has arrived.
-        found = cls.COMMAND.search(raw)
-        return cls.script_use(found[1] if found else "")
+        found = re.search(r'"command"\s*:\s*"((?:[^"\\]|\\.)*)', raw)
+        return cls.from_command(found[1] if found else "")
 
 
-class Called(ToolState):
-    """A call that has all its arguments."""
+class Streaming(BaseModel):
+    """A call whose arguments are still arriving."""
 
+    status: Literal["streaming"]
+    script: Annotated[ScriptUse, BeforeValidator(ScriptUse.from_streaming_input)] = (
+        Field(validation_alias="input")
+    )
+
+
+class Running(BaseModel):
+    status: Literal["running"]
     input: dict[str, Any]
-    script: ScriptUse = Field(
+    script: Annotated[ScriptUse, BeforeValidator(ScriptUse.from_command)] = Field(
         ScriptUse.ABSENT, validation_alias=AliasPath("input", "command")
     )
 
-    @field_validator("script", mode="before")
-    @classmethod
-    def _from_command(cls, command: object) -> ScriptUse:
-        return cls.script_use(str(command))
 
-
-class Running(Called):
-    status: Literal["running"]
-
-
-class Finished(Called):
+class Finished(BaseModel):
     status: Literal["completed", "error"]
+    input: dict[str, Any]
+    script: Annotated[ScriptUse, BeforeValidator(ScriptUse.from_command)] = Field(
+        ScriptUse.ABSENT, validation_alias=AliasPath("input", "command")
+    )
 
 
 class ToolPart(BaseModel):
@@ -265,7 +250,7 @@ class Fork(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     id: str
-    directory: str = Field(validation_alias=AliasPath("location", "directory"))
+    directory: Path = Field(validation_alias=AliasPath("location", "directory"))
 
 
 class PromptedFork(BaseModel):
@@ -562,7 +547,7 @@ def place_in_herdr(
         ["hc", "run", "--json", "--bg", "--keep", "--no-parent"]
         + [
             "--cwd",
-            fork.fork.directory,
+            str(fork.fork.directory),
             "--",
             str(opencode),
             "--session",
@@ -618,7 +603,7 @@ def place_in_rex(
     split = run_json(
         shell,
         ["rex", "split", "--json", "-b", pane.rex_block, "--split", "right"]
-        + ["--focus=false", "--keep-open", "--cwd", fork.fork.directory]
+        + ["--focus=false", "--keep-open", "--cwd", str(fork.fork.directory)]
         # Start the command directly; its first word is already an absolute path.
         + ["--shell", "none", "--", str(opencode), "--session", fork.fork.id],
     )
@@ -669,10 +654,9 @@ class Settings(BaseSettings):
     hc_terminal_id: str | None = None
     rex_block: str | None = None
     term_program: str | None = None
-    # The /split command, whose body OpenCode puts in the session as the user's message.
-    opencode_split_command: Path = (
-        Path(__file__).resolve().parents[2] / "opencode/commands/split.md"
-    )
+    # The /split command, whose body OpenCode puts in the session as the user's message;
+    # main() finds the repo's copy when this is unset.
+    opencode_split_command: Path | None = None
 
 
 def main() -> None:
@@ -691,9 +675,11 @@ def main() -> None:
     if not opencode:
         sys.exit("/split: opencode is not on PATH")
     try:
-        prompt = CommandPrompt.from_command_file(
-            settings.opencode_split_command.read_text()
+        command_file = (
+            settings.opencode_split_command
+            or Path(__file__).resolve().parents[2] / "opencode/commands/split.md"
         )
+        prompt = CommandPrompt.from_command_file(command_file.read_text())
         placement = split(
             parent_id=settings.opencode_session_id,
             pane=pane,

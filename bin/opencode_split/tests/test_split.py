@@ -12,11 +12,16 @@ class FakeShell:
     """A ShellClient that answers each command with its queued outputs, in order, and
     records every call with its input. A queued string is a successful run's output."""
 
-    def __init__(self, outputs):
+    def __init__(
+        self,
+        outputs: dict[tuple[str, ...], list[str | subprocess.CompletedProcess[str]]],
+    ) -> None:
         self.outputs = outputs
-        self.calls = []
+        self.calls: list[tuple[tuple[str, ...], str | None]] = []
 
-    def run(self, argv, *, input=None, timeout=None):
+    def run(
+        self, argv: list[str], *, input: str | None = None, timeout: float | None = None
+    ) -> subprocess.CompletedProcess[str]:
         self.calls.append((tuple(argv), input))
         queued = self.outputs.get(tuple(argv))
         if not queued:
@@ -205,9 +210,9 @@ def test_a_call_still_streaming_counts_as_a_run():
 @pytest.mark.parametrize(
     "state",
     [
-        split.Streaming(status="streaming", input='{"command": "opencode-split"}'),
-        split.Finished(status="completed", input={"command": "opencode-split"}),
-        split.Finished(status="error", input={"command": "opencode-split"}),
+        {"status": "streaming", "input": '{"command": "opencode-split"}'},
+        {"status": "completed", "input": {"command": "opencode-split"}},
+        {"status": "error", "input": {"command": "opencode-split"}},
     ],
 )
 def test_a_call_that_is_not_running_is_not_this_run(state):
@@ -215,7 +220,7 @@ def test_a_call_that_is_not_running_is_not_this_run(state):
         split.AssistantMessage(
             type="assistant",
             id="m2",
-            content=[split.ToolPart(type="tool", state=state)],
+            content=[split.ToolPart.model_validate({"type": "tool", "state": state})],
         ),
         split.UserMessage(type="user", id="m1", text="Run the split script"),
     ]
@@ -535,42 +540,37 @@ def test_the_command_file_runs_the_script():
     prompt = split.CommandPrompt.from_command_file(command_file.read_text())
     assert not prompt.body.startswith("---")
     lines = prompt.body.splitlines()
-    assert split.ScriptUse.RUNS in map(split.ToolState.script_use, lines)
+    assert split.ScriptUse.RUNS in map(split.ScriptUse.from_command, lines)
 
 
 # --- Which pane OpenCode runs in --------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("environment", "pane"),
+    "environment",
     [
-        ({"hc_terminal_id": "t1"}, split.HerdrPane(hc_terminal_id="t1")),
-        ({"rex_block": "block:b1"}, split.RexPane(rex_block="block:b1")),
-        (
-            {"rex_block": "block:b1", "term_program": "rex"},
-            split.RexPane(rex_block="block:b1"),
-        ),
+        {"rex_block": "block:b1"},
+        {"rex_block": "block:b1", "term_program": "ghostty"},
         # Both IDs: one was inherited from the outer app; TERM_PROGRAM names the inner.
-        (
-            {"hc_terminal_id": "t1", "rex_block": "block:b1", "term_program": "rex"},
-            split.RexPane(rex_block="block:b1"),
-        ),
-        (
-            {
-                "hc_terminal_id": "t1",
-                "rex_block": "block:b1",
-                "term_program": "ghostty",
-            },
-            split.HerdrPane(hc_terminal_id="t1"),
-        ),
-        (
-            {"hc_terminal_id": "t1", "rex_block": "block:b1"},
-            split.HerdrPane(hc_terminal_id="t1"),
-        ),
+        {"hc_terminal_id": "t1", "rex_block": "block:b1", "term_program": "rex"},
     ],
 )
-def test_the_pane_is_the_one_the_environment_describes(environment, pane):
-    assert TypeAdapter(split.Pane).validate_python(environment) == pane
+def test_the_environment_names_a_rex_pane(environment):
+    pane = TypeAdapter(split.Pane).validate_python(environment)
+    assert pane == split.RexPane(rex_block="block:b1")
+
+
+@pytest.mark.parametrize(
+    "environment",
+    [
+        {"hc_terminal_id": "t1"},
+        {"hc_terminal_id": "t1", "rex_block": "block:b1", "term_program": "ghostty"},
+        {"hc_terminal_id": "t1", "rex_block": "block:b1"},
+    ],
+)
+def test_the_environment_names_a_herdr_pane(environment):
+    pane = TypeAdapter(split.Pane).validate_python(environment)
+    assert pane == split.HerdrPane(hc_terminal_id="t1")
 
 
 @pytest.mark.parametrize("environment", [{}, {"term_program": "rex"}])
@@ -767,9 +767,9 @@ def test_history_stops_fetching_and_parsing_at_the_boundary():
 
 
 @pytest.mark.parametrize(
-    "pane", [split.HerdrPane(hc_terminal_id="t1"), split.RexPane(rex_block="block:b1")]
+    "environment", [{"hc_terminal_id": "t1"}, {"rex_block": "block:b1"}]
 )
-def test_split_without_a_boundary_forks_nothing(pane):
+def test_split_without_a_boundary_forks_nothing(environment):
     opencode = "/usr/local/bin/opencode"
     shell = FakeShell(
         {
@@ -807,7 +807,7 @@ def test_split_without_a_boundary_forks_nothing(pane):
     with pytest.raises(RuntimeError, match="on its own"):
         split.split(
             parent_id="ses_parent",
-            pane=pane,
+            pane=TypeAdapter(split.Pane).validate_python(environment),
             shell=shell,
             opencode=Path(opencode),
             prompt=split.CommandPrompt(body="Run the split script"),
