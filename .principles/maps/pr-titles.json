@@ -1,5 +1,5 @@
 {
-  "description": "PR titles must follow single-line 'scope: summary' format with an explicit allowed scope, and all changes must go through pull requests.",
+  "description": "PR titles must follow single-line Conventional Commits 'type(scope): summary' format with an allowed type and an optional free-form tool scope, and all changes must go through pull requests.",
   "members": [
     {
       "path": ".github/workflows/pr-title.yml",
@@ -8,15 +8,15 @@
     {
       "path": "AGENTS.md",
       "section": "Pull Request Titles",
-      "role": "states the allowed PR title scopes, single-line format, and PR-only rule"
+      "role": "states the allowed PR title types, optional scope format, single-line format, and PR-only rule"
     },
     {
       "path": "scripts/validate_pr_title.py",
-      "role": "validates PR title formatting and explicit scope list"
+      "role": "validates PR title formatting, the allowed type list, and the scope character set"
     },
     {
       "path": "tests/unit/scripts/test_validate_pr_title.py",
-      "role": "tests the exact PR title scope allowlist, formatting validation, and CI workflow wiring",
+      "role": "tests the exact PR title type allowlist, scope and formatting validation, and CI workflow wiring",
       "check": "uv run pytest tests/unit/scripts/test_validate_pr_title.py"
     }
   ],

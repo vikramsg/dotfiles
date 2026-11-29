@@ -43,18 +43,12 @@ When editing `justfile` recipes in this repo:
 
 ## Pull Request Titles
 
-Pull request titles must use `scope: summary` with one of these explicit scopes:
+Pull request titles use Conventional Commits: `type(scope): summary` or `type: summary`.
 
-- `chore`
-- `ghostty`
-- `git`
-- `herdr`
-- `lch`
-- `macflow`
-- `nvim`
-- `opencode`
-- `screenshot`
-- `terraform`
+- Type (required): one of `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`.
+- Scope (optional): the tool, binary or config the change is about, in lowercase letters, digits, `-`, `_` or `.`,
+  for example `feat(rex): …`, `fix(opener_tunnel): …` or `chore(nvim): …`. Any such name is allowed, so new tools need no CI change.
+- The breaking-change marker `!` is not used.
 
 The summary must be non-empty and the title must not contain leading, trailing, or multiline whitespace.
 
