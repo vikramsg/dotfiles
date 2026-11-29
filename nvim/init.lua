@@ -53,11 +53,18 @@
 --     .        : Toggle hidden files
 --
 -- LSP (Code Intelligence):
---   gd : Go to Definition
---   gr : Go to References
---   gI : Go to Implementation
---   rn : Rename variable
---   K  : Hover documentation
+--   gd         : Go to Definition (Snacks)
+--   grr        : References (Snacks)
+--   gri        : Implementations (Snacks)
+--   grt        : Type definition (Snacks)
+--   gO         : Document symbols (Snacks)
+--   <leader>ws : Workspace symbols (Snacks)
+--   gD         : Go to Declaration
+--   grn        : Rename symbol (Neovim default)
+--   gra        : Code action (Neovim default)
+--   K          : Hover documentation (Neovim default)
+--   <C-s>      : Signature help in insert mode (Neovim default)
+--   <leader>th : Toggle inlay hints
 --
 -- File navigation
 --   gf : Go to File, if a filepath is available as text, for eg. in markdown
@@ -72,15 +79,13 @@
 -- | gitsigns.nvim                  | Git change signs against main, hunk navigation/preview    |
 -- | noice.nvim                     | Floating command line and messages                        |
 -- | nui.nvim                       | UI components used by noice.nvim                          |
--- | inc-rename.nvim                | LSP rename with a live preview (<leader>rn)               |
 -- | tokyonight.nvim                | Colorscheme (tokyonight-night)                            |
 -- | todo-comments.nvim             | Highlights TODO, FIXME, NOTE and similar in comments      |
 -- | plenary.nvim                   | Lua helpers used by todo-comments.nvim                    |
 -- | guess-indent.nvim              | Detects each file's indent width and style on open        |
 -- | nvim-treesitter                | Parsers for syntax highlighting and indentation           |
--- | nvim-lspconfig                 | Language server setup (ruff, ty, ts_ls, lua_ls)           |
+-- | nvim-lspconfig                 | Default server configs (cmd, filetypes, root markers)     |
 -- | mason.nvim                     | Installs language servers and tools                       |
--- | mason-lspconfig.nvim           | Bridges mason.nvim and nvim-lspconfig                     |
 -- | mason-tool-installer.nvim      | Keeps the listed servers and formatters installed         |
 -- | fidget.nvim                    | Shows LSP progress in the corner                          |
 -- | conform.nvim                   | Formats on save (stylua, ruff, oxfmt)                     |
@@ -877,9 +882,7 @@ require("lazy").setup({
 		dependencies = {
 			"MunifTanjim/nui.nvim",
 		},
-	},
-	{
-		"smjonas/inc-rename.nvim",
+		opts = {},
 	},
 
 	-- Colorscheme - Look at kickstart.nvim/init.lua for more config help.
@@ -1005,7 +1008,6 @@ require("lazy").setup({
 			-- Automatically install LSPs and related tools to stdpath for Neovim
 			-- Mason is the packages manager for lsp. It installs the required servers, for example pyright etc.
 			{ "williamboman/mason.nvim", opts = {} },
-			"williamboman/mason-lspconfig.nvim",
 			"WhoIsSethDaniel/mason-tool-installer.nvim",
 
 			-- Useful status updates for LSP.
@@ -1021,15 +1023,9 @@ require("lazy").setup({
 			vim.api.nvim_create_autocmd("LspAttach", {
 				group = vim.api.nvim_create_augroup("kickstart-lsp-attach", { clear = true }),
 				callback = function(event)
-					-- NOTE: Remember that Lua is a real programming language, and as such it is possible
-					-- to define small helper and utility functions so you don't have to repeat yourself.
-					--
-					-- In this case, we create a function that lets us more easily define mappings specific
-					-- for LSP related items. It sets the mode, buffer and description for us each time.
-					local map = function(keys, func, desc, mode, opts)
-						mode = mode or "n"
-						opts = vim.tbl_extend("force", { buffer = event.buf, desc = "LSP: " .. desc }, opts or {})
-						vim.keymap.set(mode, keys, func, opts)
+					-- Normal-mode, buffer-local LSP mappings with an "LSP: " description prefix.
+					local map = function(keys, func, desc)
+						vim.keymap.set("n", keys, func, { buffer = event.buf, desc = "LSP: " .. desc })
 					end
 
 					-- Jump to the definition of the word under your cursor.
@@ -1039,41 +1035,30 @@ require("lazy").setup({
 						Snacks.picker.lsp_definitions()
 					end, "[G]oto [D]efinition")
 
-					-- Find references for the word under your cursor.
-					map("gr", function()
+					-- Neovim's default LSP keys (grr, gri, grt, gO) open the quickfix list;
+					-- these buffer-local maps keep the same keys but open Snacks pickers.
+					-- grn (rename), gra (code action), K and insert-mode <C-s> stay native.
+					map("grr", function()
 						Snacks.picker.lsp_references()
-					end, "[G]oto [R]eferences")
+					end, "References")
 
-					-- Jump to the implementation of the word under your cursor.
-					--  Useful when your language has ways of declaring types without an actual implementation.
-					map("gI", function()
+					map("gri", function()
 						Snacks.picker.lsp_implementations()
-					end, "[G]oto [I]mplementation")
+					end, "Implementations")
 
-					-- Jump to the type of the word under your cursor.
-					--  Useful when you're not sure what type a variable is and you want to see
-					--  the definition of its *type*, not where it was *defined*.
-					map("<leader>D", function()
+					map("grt", function()
 						Snacks.picker.lsp_type_definitions()
-					end, "Type [D]efinition")
+					end, "Type definition")
 
-					-- Fuzzy find all the symbols in your current document.
-					--  Symbols are things like variables, functions, types, etc.
-					map("<leader>ds", function()
+					map("gO", function()
 						Snacks.picker.lsp_symbols()
-					end, "[D]ocument [S]ymbols")
+					end, "Document symbols")
 
 					-- Fuzzy find all the symbols in your current workspace.
 					--  Similar to document symbols, except searches over your entire project.
 					map("<leader>ws", function()
 						Snacks.picker.lsp_workspace_symbols()
 					end, "[W]orkspace [S]ymbols")
-
-					-- Rename the variable under your cursor.
-					--  Most Language Servers support renaming across files, etc.
-					map("<leader>rn", function()
-						return ":IncRename " .. vim.fn.expand("<cword>")
-					end, "[R]e[n]ame", "n", { expr = true })
 
 					-- FIXME: Add missing import - dedicated keybinding for import suggestions
 					-- This is enabled for ty but does not seem to work
@@ -1082,33 +1067,13 @@ require("lazy").setup({
 					--  For example, in C this would take you to the header.
 					map("gD", vim.lsp.buf.declaration, "[G]oto [D]eclaration")
 
-					-- This function resolves a difference between neovim nightly (version 0.11) and stable (version 0.10)
-					---@param client vim.lsp.Client
-					---@param method vim.lsp.protocol.Method
-					---@param bufnr? integer some lsp support methods only in specific files
-					---@return boolean
-					local function client_supports_method(client, method, bufnr)
-						if vim.fn.has("nvim-0.11") == 1 then
-							return client:supports_method(method, bufnr)
-						else
-							return client.supports_method(method, { bufnr = bufnr })
-						end
-					end
-
 					-- The following two autocommands are used to highlight references of the
 					-- word under your cursor when your cursor rests there for a little while.
 					--    See `:help CursorHold` for information about when this is executed
 					--
 					-- When you move your cursor, the highlights will be cleared (the second autocommand).
 					local client = vim.lsp.get_client_by_id(event.data.client_id)
-					if
-						client
-						and client_supports_method(
-							client,
-							vim.lsp.protocol.Methods.textDocument_documentHighlight,
-							event.buf
-						)
-					then
+					if client and client:supports_method("textDocument/documentHighlight", event.buf) then
 						local highlight_augroup =
 							vim.api.nvim_create_augroup("kickstart-lsp-highlight", { clear = false })
 						vim.api.nvim_create_autocmd({ "CursorHold", "CursorHoldI" }, {
@@ -1136,10 +1101,7 @@ require("lazy").setup({
 					-- code, if the language server you are using supports them
 					--
 					-- This may be unwanted, since they displace some of your code
-					if
-						client
-						and client_supports_method(client, vim.lsp.protocol.Methods.textDocument_inlayHint, event.buf)
-					then
+					if client and client:supports_method("textDocument/inlayHint", event.buf) then
 						map("<leader>th", function()
 							vim.lsp.inlay_hint.enable(not vim.lsp.inlay_hint.is_enabled({ bufnr = event.buf }))
 						end, "[T]oggle Inlay [H]ints")
@@ -1172,17 +1134,21 @@ require("lazy").setup({
 				},
 			})
 
-			-- Tell servers which LSP features this client supports, adding file-rename
-			-- notifications so Snacks' rename updates imports.
-			local capabilities = vim.lsp.protocol.make_client_capabilities()
-			capabilities.workspace = capabilities.workspace or {}
-			capabilities.workspace.fileOperations = {
-				didRename = true,
-				willRename = true,
-			}
+			-- Neovim already sends its default capabilities; add file-rename
+			-- notifications for every server so Snacks' rename updates imports.
+			vim.lsp.config("*", {
+				capabilities = {
+					workspace = {
+						fileOperations = {
+							didRename = true,
+							willRename = true,
+						},
+					},
+				},
+			})
 
-			-- Enable the following language servers
-			--  Feel free to add/remove any LSPs that you want here. They will automatically be installed.
+			-- Language servers to enable. To add one, also add its Mason package
+			-- to mason-tool-installer's `ensure_installed` below so it gets installed.
 			--
 			local servers = {
 				-- clangd = {},
@@ -1227,36 +1193,24 @@ require("lazy").setup({
 				},
 			}
 
-			-- Ensure the servers and tools above are installed
-			--
-			-- To check the current status of installed tools and/or manually install
-			-- other tools, you can run
-			--    :Mason
-			--
-			-- You can press `g?` for help in this menu.
-			--
-			-- `mason` had to be setup earlier: to configure its options see the
-			-- `dependencies` table for `nvim-lspconfig` above.
-			--
-			-- You can add other tools here that you want Mason to install
-			-- for you, so that they are available from within Neovim.
-			local ensure_installed = vim.tbl_keys(servers or {})
-			vim.list_extend(ensure_installed, {
-				"stylua", -- Used to format Lua code
-				"oxfmt", -- Formatter for JS/TS/JSON
+			-- Install the servers above and the formatters, by Mason package name
+			-- (these differ from the server names for ts_ls and lua_ls; see :Mason).
+			require("mason-tool-installer").setup({
+				ensure_installed = {
+					"ruff",
+					"ty",
+					"typescript-language-server",
+					"lua-language-server",
+					"stylua", -- Used to format Lua code
+					"oxfmt", -- Formatter for JS/TS/JSON
+				},
+				integrations = { ["mason-lspconfig"] = false },
 			})
-			require("mason-tool-installer").setup({ ensure_installed = ensure_installed })
 
 			for server_name, server in pairs(servers) do
-				server.capabilities = vim.tbl_deep_extend("force", {}, capabilities, server.capabilities or {})
 				vim.lsp.config(server_name, server)
 				vim.lsp.enable(server_name)
 			end
-
-			require("mason-lspconfig").setup({
-				ensure_installed = {}, -- explicitly set to an empty table (Kickstart populates installs via mason-tool-installer)
-				automatic_enable = false,
-			})
 		end,
 	},
 
@@ -1384,20 +1338,3 @@ require("lazy").setup({
 }, { performance = { rtp = { paths = { config_dir } } } })
 
 require("config.editor_wrapping").setup()
-
-require("noice").setup({
-	presets = {
-		inc_rename = true,
-	},
-	cmdline = {
-		format = {
-			IncRename = { icon = "󰑕" },
-		},
-	},
-})
-
-require("inc_rename").setup({
-	post_hook = function()
-		vim.cmd("silent! wa")
-	end,
-})
