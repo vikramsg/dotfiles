@@ -492,6 +492,18 @@ def test_in_herdr_a_pane_in_a_row_shares_its_width_with_the_fork(prompt):
     assert right == terminal("t3")
 
 
+def test_in_herdr_the_only_pane_in_a_tab_becomes_a_row_with_the_fork(prompt):
+    layout = {"spaces": [{"tabs": [{"root": terminal("t1")}]}]}
+    shell = FakeShell([split_page(prompt)], layout)
+    run(shell, herdr(), prompt)
+
+    root = shell.layout["spaces"][0]["tabs"][0]["root"]
+    assert root["type"] == "row"
+    caller, fork = root["children"]
+    assert caller == terminal("t1")
+    assert fork["content"] == {"terminal": "t2"}
+
+
 def test_in_herdr_a_terminal_the_layout_does_not_show_is_ended(prompt):
     layout = {"spaces": [{"tabs": [{"root": terminal("t9")}]}]}
     shell = FakeShell([split_page(prompt)], layout)
