@@ -2,21 +2,22 @@
 
 Opens URLs from the remote VM in the Mac's browser; see "Opening VM links in the Mac browser" in the root README for how the pieces fit together.
 
-`opener-tunnel` owns the Mac-side browser socket and the tmux-visible SSH
-process. LCH owns only the native LaunchAgent lifecycle.
+`opener-tunnel` owns the Mac-side browser socket and the SSH tunnel process.
+LCH owns the native LaunchAgent lifecycle: launchd restarts the service when it
+exits.
 
 ```text
 launchd
   `-- LCH service: lch-opener-tunnel
       `-- opener-tunnel run
           |-- configured Unix socket listener
-          `-- tmux session: lch-opener-tunnel
-              `-- only pane: exec <configured SSH argv>
+          `-- child process: <configured SSH argv>
 ```
 
-Ghostty may attach as an optional tmux client, but no Ghostty tab must remain
-open. Service lifecycle events go to the LCH-managed stdout/stderr logs. SSH
-verbose output remains only in tmux pane history.
+The SSH tunnel is a direct child process. When it exits, `opener-tunnel run`
+exits with status 1 and launchd's `KeepAlive` starts the service again. When the
+service is stopped, it terminates the tunnel and waits for it. Service lifecycle
+events and SSH's own output both go to the LCH-managed stdout/stderr logs.
 
 ## Request delivery
 
@@ -37,7 +38,6 @@ requires another network round trip. Browser dispatch is limited to 5 seconds.
 ```bash
 just opener-tunnel
 lch logs lch-opener-tunnel --follow
-tmux attach -t lch-opener-tunnel
 ```
 
 Configuration is repo-managed at `opener_tunnel/config.toml` and symlinked to

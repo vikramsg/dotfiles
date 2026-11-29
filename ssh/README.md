@@ -160,10 +160,9 @@ Fix:
 
 ### Browser tunnel unavailable
 
-On the Mac, reinstall with `just opener-tunnel`, inspect service lifecycle with
-`lch logs lch-opener-tunnel --follow`, and inspect live SSH output with
-`tmux attach -t lch-opener-tunnel`. The setup does not modify private SSH
-configuration.
+On the Mac, reinstall with `just opener-tunnel` and inspect the service and its
+SSH output with `lch logs lch-opener-tunnel --follow`. The setup does not modify
+private SSH configuration.
 
 ### Applied successfully but `clientaliveinterval` is still 120
 

@@ -15,12 +15,6 @@ class BrowserConfig:
 
 
 @dataclass(frozen=True)
-class TmuxConfig:
-    session: str
-    command: tuple[str, ...]
-
-
-@dataclass(frozen=True)
 class SshConfig:
     command: str
     args: tuple[str, ...]
@@ -36,7 +30,6 @@ class VmConfig:
 class OpenerTunnelConfig:
     socket_path: Path
     browser: BrowserConfig
-    tmux: TmuxConfig
     ssh: SshConfig
     vm: VmConfig
 
@@ -61,17 +54,12 @@ def load_config(config_file: Path | None = None) -> OpenerTunnelConfig:
 
     socket_path = Path(_required_string(data, "socket_path")).expanduser()
     browser = _required_table(data, "browser")
-    tmux = _required_table(data, "tmux")
     ssh = _required_table(data, "ssh")
     vm = _required_table(data, "vm")
     return OpenerTunnelConfig(
         socket_path=socket_path,
         browser=BrowserConfig(
             command=_required_argv(browser, "command", setting="browser.command")
-        ),
-        tmux=TmuxConfig(
-            session=_required_string(tmux, "session", setting="tmux.session"),
-            command=_required_argv(tmux, "command", setting="tmux.command"),
         ),
         ssh=SshConfig(
             command=_required_string(ssh, "command", setting="ssh.command"),
