@@ -248,10 +248,6 @@ vim.api.nvim_create_autocmd("VimResized", {
 	desc = "Automatically equalize splits when terminal window resizes (e.g. tmux zoom)",
 	group = vim.api.nvim_create_augroup("resize_splits", { clear = true }),
 	callback = function()
-		-- With cmdheight=0, Neovim can hand rows gained in a resize to the command line
-		-- (seen as cmdheight=36 next to the fixed-height Snacks terminal), leaving the
-		-- bottom of the screen blank. Restore it before rebalancing the splits.
-		vim.o.cmdheight = 0
 		local current_tab = vim.api.nvim_get_current_tabpage()
 		vim.cmd("tabdo wincmd =")
 		vim.api.nvim_set_current_tabpage(current_tab)
@@ -480,6 +476,38 @@ local function refresh_snacks_explorer_git_status_after_index_write()
 	end
 end
 
+---Replacement for Snacks.win:equalize() (snacks.nvim 882c996, lua/snacks/win.lua:781-801) that
+---only resizes splits stacked with this one. Upstream groups every split with the same
+---relative/position, so opening the <C-t> terminal ("right") also resized the explorer box
+---("right", but side by side): `:horizontal resize floor(lines / 2)` on two full-height windows,
+---and Vim gave the freed rows to the command line (cmdheight 0 -> 36, bottom half blank).
+---@param self snacks.win
+local function snacks_equalize_stacked(self)
+	if self:is_floating() or not self:win_valid() then
+		return
+	end
+	local vertical = self.opts.position == "left" or self.opts.position == "right"
+	-- Stacked left/right splits share a screen column; stacked top/bottom splits share a row.
+	local axis = vertical and 2 or 1
+	local origin = vim.fn.win_screenpos(self.win)[axis]
+	local stacked = vim.tbl_filter(function(win)
+		local meta = vim.w[win].snacks_win
+		return meta
+			and meta.relative == self.opts.relative
+			and meta.position == self.opts.position
+			and vim.fn.win_screenpos(win)[axis] == origin
+	end, vim.api.nvim_tabpage_list_wins(0))
+	if #stacked <= 1 then
+		return
+	end
+	local size = math.floor(self:parent_size()[vertical and "height" or "width"] / #stacked)
+	for _, win in ipairs(stacked) do
+		vim.api.nvim_win_call(win, function()
+			vim.cmd(("%s resize %s"):format(vertical and "horizontal" or "vertical", size))
+		end)
+	end
+end
+
 require("lazy").setup({
 	{
 		"folke/snacks.nvim",
@@ -492,6 +520,8 @@ require("lazy").setup({
 			require("snacks.picker.actions").toggle_explorer_width = toggle_snacks_explorer_width
 			require("snacks.picker.actions").toggle_explorer_hidden = toggle_snacks_explorer_hidden
 			require("snacks.picker.actions").toggle_files_hidden_and_ignored = toggle_snacks_files_hidden_and_ignored
+			-- Instances look methods up on the snacks.win module, so this covers every window.
+			require("snacks.win").equalize = snacks_equalize_stacked
 			require("snacks").setup(opts)
 
 			local group = vim.api.nvim_create_augroup("dotfiles-snacks-explorer-git-refresh", { clear = true })
