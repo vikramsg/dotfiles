@@ -36,6 +36,7 @@
 -- Without the prefix
 --   Cmd+B                        show or hide the tab sidebar
 --   Ctrl+Cmd+Left/Down/Up/Right  focus the pane in that direction
+--   Ctrl+Cmd+H/J/K/L             resize left / down / up / right
 
 local prefix = "ctrl+space"
 
@@ -87,4 +88,7 @@ bind("ctrl+space", "pane.send_key", { key = "ctrl+space" })
 rex.bind("cmd+b", "client.sidebar.toggle")
 for _, direction in ipairs({ "left", "down", "up", "right" }) do
   rex.bind("ctrl+cmd+" .. direction, "pane.focus", { direction = direction })
+end
+for key, direction in pairs(directions) do
+  rex.bind("ctrl+cmd+" .. key, "pane.resize", { direction = direction })
 end
