@@ -20,6 +20,7 @@ import subprocess
 import sys
 import urllib.parse
 from collections.abc import Iterable, Iterator
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal, TextIO
 
@@ -30,6 +31,7 @@ from pydantic import (
     Field,
     TypeAdapter,
     ValidationError,
+    field_validator,
 )
 from pydantic_settings import BaseSettings
 
@@ -63,7 +65,35 @@ class Shell:
 # --- OpenCode ---------------------------------------------------------------------------
 
 
-class Streaming(BaseModel):
+class ScriptUse(StrEnum):
+    """What a tool call's shell command does with this script."""
+
+    # The one shape /split asks for: the script on its own, by name or by path,
+    # optionally after `command`.
+    RUNS = "runs"
+    # Anything else that names it, such as `opencode-split --help`, a heredoc or
+    # `cd … && opencode-split`.
+    NAMES = "names"
+    ABSENT = "absent"
+
+
+class ToolState(BaseModel):
+    """A tool call's state, with its shell command classified as it is parsed."""
+
+    RUN: ClassVar[re.Pattern[str]] = re.compile(
+        r"\s*(?:command\s+)?(?:[\w.~/-]*/)?opencode-split\s*"
+    )
+
+    @classmethod
+    def script_use(cls, command: str) -> ScriptUse:
+        if cls.RUN.fullmatch(command):
+            return ScriptUse.RUNS
+        if "opencode-split" in command:
+            return ScriptUse.NAMES
+        return ScriptUse.ABSENT
+
+
+class Streaming(ToolState):
     """A call whose arguments are still arriving, as raw JSON text that may be cut short."""
 
     COMMAND: ClassVar[re.Pattern[str]] = re.compile(
@@ -71,21 +101,32 @@ class Streaming(BaseModel):
     )
 
     status: Literal["streaming"]
-    input: str
+    script: ScriptUse = Field(validation_alias="input")
 
-    def command(self) -> str:
-        """The shell command as far as it has arrived."""
-        found = self.COMMAND.search(self.input)
-        return found[1] if found else ""
+    @field_validator("script", mode="before")
+    @classmethod
+    def _from_raw_input(cls, raw: object) -> ScriptUse:
+        if not isinstance(raw, str):
+            # Pydantic reports a ValueError as this variant not matching; a TypeError
+            # would escape validation.
+            raise ValueError("a streaming call's input is JSON text")  # noqa: TRY004
+        # The command as far as it has arrived.
+        found = cls.COMMAND.search(raw)
+        return cls.script_use(found[1] if found else "")
 
 
-class Called(BaseModel):
+class Called(ToolState):
     """A call that has all its arguments."""
 
     input: dict[str, Any]
+    script: ScriptUse = Field(
+        ScriptUse.ABSENT, validation_alias=AliasPath("input", "command")
+    )
 
-    def command(self) -> str:
-        return str(self.input.get("command") or "")
+    @field_validator("script", mode="before")
+    @classmethod
+    def _from_command(cls, command: object) -> ScriptUse:
+        return cls.script_use(str(command))
 
 
 class Running(Called):
@@ -97,21 +138,8 @@ class Finished(Called):
 
 
 class ToolPart(BaseModel):
-    # A run of this script is a shell command of the one shape /split asks for: the script
-    # on its own, by name or by path, optionally after `command`. Anything else that names
-    # it, such as `opencode-split --help`, a heredoc or `cd … && opencode-split`, is not.
-    RUN: ClassVar[re.Pattern[str]] = re.compile(
-        r"\s*(?:command\s+)?(?:[\w.~/-]*/)?opencode-split\s*"
-    )
-
     type: Literal["tool"]
     state: Streaming | Running | Finished
-
-    def runs_split(self) -> bool:
-        return self.RUN.fullmatch(self.state.command()) is not None
-
-    def is_running(self) -> bool:
-        return isinstance(self.state, Running)
 
 
 class OtherPart(BaseModel):
@@ -131,8 +159,12 @@ class AssistantMessage(BaseModel):
     id: str
     content: list[ToolPart | OtherPart]
 
-    def tool_calls(self) -> list[ToolPart]:
-        return [part for part in self.content if isinstance(part, ToolPart)]
+    def tool_calls(self) -> list[Streaming | Running | Finished]:
+        return [part.state for part in self.content if isinstance(part, ToolPart)]
+
+    def script_runs(self) -> int:
+        """How many of the step's calls, in any state, run this script."""
+        return sum(call.script is ScriptUse.RUNS for call in self.tool_calls())
 
 
 class OtherMessage(BaseModel):
@@ -262,23 +294,18 @@ def fork_boundary(messages: Iterable[Message], prompt: CommandPrompt) -> str:
     for message in messages:
         match message:
             case AssistantMessage() if this_run is None:
-                runs = [call for call in message.tool_calls() if call.runs_split()]
-                if any(call.is_running() for call in runs):
-                    if len(runs) > 1:
+                running = [c for c in message.tool_calls() if isinstance(c, Running)]
+                if any(call.script is ScriptUse.RUNS for call in running):
+                    if message.script_runs() > 1:
                         raise RuntimeError(
                             f"more than one opencode-split call in one step; {standalone}, once"
                         )
                     this_run = message.id
-                elif any(
-                    call.is_running() and "opencode-split" in call.state.command()
-                    for call in message.tool_calls()
-                ):
+                elif any(call.script is ScriptUse.NAMES for call in running):
                     raise RuntimeError(
                         f"opencode-split ran inside another command; {standalone}"
                     )
-            case AssistantMessage() if any(
-                call.runs_split() for call in message.tool_calls()
-            ):
+            case AssistantMessage() if message.script_runs():
                 raise RuntimeError(
                     "an earlier opencode-split run came after the last /split message; run /split again"
                 )

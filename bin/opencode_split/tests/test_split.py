@@ -260,7 +260,9 @@ def test_the_command_file_runs_the_script():
     )
     prompt = split.CommandPrompt.from_command_file(command_file.read_text())
     assert not prompt.body.startswith("---")
-    assert any(split.ToolPart.RUN.fullmatch(line) for line in prompt.body.splitlines())
+    assert split.ScriptUse.RUNS in map(
+        split.ToolState.script_use, prompt.body.splitlines()
+    )
 
 
 # --- A whole run, against fake commands ------------------------------------------------
