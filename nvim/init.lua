@@ -15,7 +15,7 @@
 --   <C-t>          : Toggle Terminal
 --   <leader>d      : Delete without yanking
 --   <leader>a      : Toggle Autocomplete (nvim-cmp)
---   <leader>f      : Format current buffer (Conform)
+--   <leader>f      : Find files, including hidden ones (Snacks); saving formats via Conform
 --   <leader>cp     : Copy absolute path of current file to clipboard
 --   gt     		: Navigate through tabs
 --
@@ -58,7 +58,6 @@
 --   gr : Go to References
 --   gI : Go to Implementation
 --   rn : Rename variable
---   ca : Code Action
 --   K  : Hover documentation
 --
 -- File navigation
@@ -609,6 +608,32 @@ require("lazy").setup({
 				desc = "Search Keymaps",
 			},
 			{
+				"<leader>f",
+				function()
+					-- Show dotfiles and git-ignored files, minus dependency, cache and build folders.
+					Snacks.picker.files({
+						hidden = true,
+						ignored = true,
+						exclude = {
+							"node_modules",
+							".venv",
+							"venv",
+							"__pycache__",
+							".mypy_cache",
+							".pytest_cache",
+							".ruff_cache",
+							".DS_Store",
+							"dist",
+							"build",
+							".next",
+							"target",
+							".terraform",
+						},
+					})
+				end,
+				desc = "Find Files",
+			},
+			{
 				"<leader>sf",
 				function()
 					Snacks.picker.files()
@@ -1036,13 +1061,6 @@ require("lazy").setup({
 						return ":IncRename " .. vim.fn.expand("<cword>")
 					end, "[R]e[n]ame", "n", { expr = true })
 
-					-- Execute a code action, usually your cursor needs to be on top of an error
-					-- or a suggestion from your LSP for this to activate.
-					map("<leader>ca", vim.lsp.buf.code_action, "[C]ode [A]ction", { "n", "x" })
-
-					-- Alternative mapping in case the above doesn't work
-					map("<M-]>777;CmdDot", vim.lsp.buf.code_action, "Code Action (Leader+.)", { "n", "x" })
-
 					-- FIXME: Add missing import - dedicated keybinding for import suggestions
 					-- This is enabled for ty but does not seem to work
 
@@ -1235,16 +1253,6 @@ require("lazy").setup({
 		"stevearc/conform.nvim",
 		event = { "BufWritePre" },
 		cmd = { "ConformInfo" },
-		keys = {
-			{
-				"<leader>f",
-				function()
-					require("conform").format({ async = true, lsp_format = "fallback" })
-				end,
-				mode = "",
-				desc = "[F]ormat buffer",
-			},
-		},
 		opts = {
 			notify_on_error = false,
 			format_on_save = function(bufnr)
