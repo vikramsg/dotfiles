@@ -659,6 +659,8 @@ require("lazy").setup({
 							".next",
 							"target",
 							".terraform",
+							".build",
+							".archive",
 						},
 					})
 				end,
