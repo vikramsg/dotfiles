@@ -248,6 +248,10 @@ vim.api.nvim_create_autocmd("VimResized", {
 	desc = "Automatically equalize splits when terminal window resizes (e.g. tmux zoom)",
 	group = vim.api.nvim_create_augroup("resize_splits", { clear = true }),
 	callback = function()
+		-- With cmdheight=0, Neovim can hand rows gained in a resize to the command line
+		-- (seen as cmdheight=36 next to the fixed-height Snacks terminal), leaving the
+		-- bottom of the screen blank. Restore it before rebalancing the splits.
+		vim.o.cmdheight = 0
 		local current_tab = vim.api.nvim_get_current_tabpage()
 		vim.cmd("tabdo wincmd =")
 		vim.api.nvim_set_current_tabpage(current_tab)
