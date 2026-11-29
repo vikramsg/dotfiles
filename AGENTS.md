@@ -1,3 +1,5 @@
+Before writing code, read [docs/anti-patterns.md](docs/anti-patterns.md): new and changed code avoids those anti-patterns even where the surrounding code uses them.
+
 ## Config
 
 This repo contains all settings for
