@@ -7,7 +7,6 @@ members = [
     "dotfiles-tools",
     "gh-stats",
     "herdr-profile",
-    "herdr-sidebar",
     "lch",
     "ocost",
     "opencode-resume",
@@ -133,11 +132,6 @@ dev = [
     { name = "ruff" },
     { name = "ty" },
 ]
-
-[[package]]
-name = "herdr-sidebar"
-version = "0.1.0"
-source = { virtual = "bin/herdr_sidebar" }
 
 [[package]]
 name = "httpcore2"

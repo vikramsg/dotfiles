@@ -4,7 +4,7 @@
 # lines other shells need to load them.
 
 # Load the shared environment from Bash, the account shell on the OS Login VM.
-# Bash reads ~/.bashrc for SSH remote commands, such as starting a Herdr server,
+# Bash reads ~/.bashrc for SSH remote commands, such as starting herdr-core,
 # so the hook goes at the top, before the file's non-interactive early return.
 # ~/.bashrc stays host-local; only the hook line is managed.
 link-bash-env:

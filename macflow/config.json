@@ -9,9 +9,6 @@
   "applications": {
     "ghostty": {
       "bundle_id": "com.mitchellh.ghostty"
-    },
-    "zed": {
-      "bundle_id": "dev.zed.Zed"
     }
   },
   "layouts": {
@@ -19,27 +16,6 @@
       "type": "maximize",
       "applications": ["ghostty"],
       "focus": "ghostty"
-    },
-    "zed_full": {
-      "type": "maximize",
-      "applications": ["zed"],
-      "focus": "zed"
-    },
-    "ghostty_zed": {
-      "type": "columns",
-      "applications": ["ghostty", "zed"],
-      "ratios": [0.5, 0.5],
-      "target_screen_application": "ghostty",
-      "focus": "ghostty",
-      "gap": 8
-    },
-    "zed_ghostty": {
-      "type": "columns",
-      "applications": ["zed", "ghostty"],
-      "ratios": [0.5, 0.5],
-      "target_screen_application": "ghostty",
-      "focus": "zed",
-      "gap": 8
     }
   },
   "shelves": {
@@ -109,24 +85,6 @@
       "key": "1",
       "scope": "global",
       "action": { "type": "apply_layout", "layout": "ghostty_full" }
-    },
-    {
-      "modifiers": ["cmd", "shift"],
-      "key": "2",
-      "scope": "global",
-      "action": { "type": "apply_layout", "layout": "zed_full" }
-    },
-    {
-      "modifiers": ["cmd", "shift"],
-      "key": "3",
-      "scope": "global",
-      "action": { "type": "apply_layout", "layout": "ghostty_zed" }
-    },
-    {
-      "modifiers": ["cmd", "shift"],
-      "key": "4",
-      "scope": "global",
-      "action": { "type": "apply_layout", "layout": "zed_ghostty" }
     },
     {
       "modifiers": ["cmd", "shift"],

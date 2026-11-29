@@ -8,5 +8,11 @@ These tools are retained as inactive source snapshots. They are not installed or
 - `bin/lc`: archived launcher.
 - `router-battery-check/`: router battery monitor.
 - `opencode/`: legacy OpenCode configuration, sandbox harnesses, package manifests, MCP configuration, and plugin tests.
+- `herdr/`: Herdr CLI and Sheprd configuration, plugin declarations and the `dotfiles.nav-wrap` plugin. The Herdr app (`herdr-app/`) and herdr-core (`herdr-core/`) stay active; reviewr's settings moved to `reviewr/`.
+- `bin/herdr_sidebar/`: Herdr CLI plugin that docked reviewr as a sidebar.
+- `tmux/`: tmux configuration, theme and the tmux terminal-testing skill.
+- `harlequin/`: Harlequin configuration example; a local `harlequin/config.toml` with credentials is ignored in both places.
+- `vscode/`: VS Code keybindings, and in `vscode/workspace/` the repository's former `.vscode/` workspace settings.
+- `zed/`: Zed settings, keymap and notes.
 
 Paths in archived tool documentation and build files describe their former active layout. Review them before reactivating a tool; do not run archived installation recipes against the current configuration.

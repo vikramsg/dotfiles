@@ -3,7 +3,7 @@
 if [ -d /home/linuxbrew/.linuxbrew/bin ]; then
     export PATH="/home/linuxbrew/.linuxbrew/bin:$PATH"
 fi
-# Cargo-installed tools such as uv, which Herdr plugin actions run through the server's PATH.
+# Cargo-installed tools such as uv.
 if [ -d "$HOME/.cargo/bin" ]; then
     export PATH="$HOME/.cargo/bin:$PATH"
 fi

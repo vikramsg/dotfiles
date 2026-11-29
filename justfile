@@ -47,19 +47,6 @@ nvim:
     ln -sfn {{justfile_directory()}}/nvim ~/.config/nvim
     @echo "Neovim symlink created at ~/.config/nvim -> {{justfile_directory()}}/nvim"
 
-# Set up Tmux symlink
-tmux:
-    @echo "Setting up Tmux symlink..."
-    mkdir -p ~/.config
-    ln -sfn {{justfile_directory()}}/tmux ~/.config/tmux
-    @echo "Tmux symlink created at ~/.config/tmux -> {{justfile_directory()}}/tmux"
-    @if [ ! -d ~/.tmux/plugins/tpm ]; then \
-        echo "Installing Tmux Plugin Manager (TPM)..."; \
-        git clone https://github.com/tmux-plugins/tpm ~/.tmux/plugins/tpm; \
-    else \
-        echo "TPM is already installed."; \
-    fi
-
 # Install mise and link the shared global tool configuration.
 mise:
     #!/usr/bin/env bash
@@ -82,39 +69,11 @@ mise:
     fi
     mise install
 
-# Set up Herdr config symlink while preserving its runtime directory
-herdr: mise
-    @CONFIG_FILE="{{justfile_directory()}}/herdr/config.toml"; \
-        CONFIG_DIR="$HOME/.config/herdr"; \
-        TARGET="$CONFIG_DIR/config.toml"; \
-        echo "Herdr config source: $CONFIG_FILE"; \
-        echo "Herdr config target: $TARGET"; \
-        mkdir -p "$HOME/.config"; \
-        if [ -L "$CONFIG_DIR" ]; then \
-            echo "ERROR: $CONFIG_DIR is a symlink; Herdr requires a normal runtime directory."; \
-            exit 1; \
-        elif [ -e "$CONFIG_DIR" ] && [ ! -d "$CONFIG_DIR" ]; then \
-            echo "ERROR: $CONFIG_DIR exists and is not a directory."; \
-            exit 1; \
-        fi; \
-        mkdir -p "$CONFIG_DIR"; \
-        if [ -L "$TARGET" ]; then \
-            CURRENT_TARGET="$(readlink "$TARGET")"; \
-            if [ "$CURRENT_TARGET" != "$CONFIG_FILE" ]; then \
-                echo "ERROR: $TARGET is a symlink to $CURRENT_TARGET, not the managed config."; \
-                exit 1; \
-            fi; \
-        elif [ -e "$TARGET" ]; then \
-            echo "ERROR: $TARGET exists and is not the managed symlink."; \
-            echo "Move or migrate it manually before running this recipe."; \
-            exit 1; \
-        else \
-            ln -s "$CONFIG_FILE" "$TARGET"; \
-        fi; \
-        echo "Herdr config symlink created at $TARGET -> $CONFIG_FILE"
-    @if [ "$(uname)" = "Darwin" ]; then \
-        SOURCE="{{justfile_directory()}}/herdr/config-gpui.local.toml"; \
-        TARGET="$HOME/.config/herdr/config-gpui.local.toml"; \
+# Link reviewr's config; mise installs reviewr, which the Herdr app's sidebar runs on every machine
+reviewr: mise
+    @SOURCE="{{justfile_directory()}}/reviewr/config.toml"; \
+        TARGET="$HOME/.config/reviewr/config.toml"; \
+        mkdir -p "$(dirname "$TARGET")"; \
         if [ -L "$TARGET" ] && [ "$(readlink "$TARGET")" = "$SOURCE" ]; then \
             :; \
         elif [ -e "$TARGET" ] || [ -L "$TARGET" ]; then \
@@ -123,22 +82,7 @@ herdr: mise
         else \
             ln -s "$SOURCE" "$TARGET"; \
         fi; \
-    fi
-    @SOURCE="{{justfile_directory()}}/herdr/navigator.toml"; \
-        CONFIG_DIR="$HOME/.config/herdr/plugins/config/herdr-navigator"; \
-        TARGET="$CONFIG_DIR/config.toml"; \
-        mkdir -p "$CONFIG_DIR"; \
-        if [ -L "$TARGET" ] && [ "$(readlink "$TARGET")" = "$SOURCE" ]; then \
-            :; \
-        elif [ -e "$TARGET" ] || [ -L "$TARGET" ]; then \
-            echo "ERROR: $TARGET exists and is not the managed symlink. Move or migrate it manually first."; \
-            exit 1; \
-        else \
-            ln -s "$SOURCE" "$TARGET"; \
-        fi
-    PATH="$HOME/.local/bin:$PATH" mise exec -- just --justfile "{{justfile_directory()}}/herdr/plugin/nav_wrap/justfile" link
-    PATH="$HOME/.local/bin:$PATH" mise exec -- just --justfile "{{justfile_directory()}}/bin/herdr_sidebar/justfile" link
-    PATH="$HOME/.local/bin:$PATH" mise exec -- just --justfile "{{justfile_directory()}}/herdr/justfile" link-reviewr-config install integrations
+        echo "reviewr config symlinked at $TARGET -> $SOURCE"
 
 # Link herdr-core's settings; the core runs the Herdr app's terminals on every machine
 herdr-core:
@@ -265,15 +209,6 @@ ghostty:
 # Link the Rex config directory, then check and reload it on the local Rex server
 rex:
     just --justfile "{{justfile_directory()}}/rex/justfile" link
-
-# Set up Zed symlink
-zed:
-    @echo "Setting up Zed symlink..."
-    mkdir -p ~/.config/zed
-    ln -sfn {{justfile_directory()}}/zed/settings.json ~/.config/zed/settings.json
-    ln -sfn {{justfile_directory()}}/zed/keymap.json ~/.config/zed/keymap.json
-    @echo "Zed settings symlink created at ~/.config/zed/settings.json -> {{justfile_directory()}}/zed/settings.json"
-    @echo "Zed keymap symlink created at ~/.config/zed/keymap.json -> {{justfile_directory()}}/zed/keymap.json"
 
 # Verify independently owned screenshot paths before installing either tool.
 [private]
@@ -434,7 +369,7 @@ zsh:
     @echo "starship.toml symlink created at ~/.config/starship.toml -> {{justfile_directory()}}/zsh/starship.toml"
     @if [ "$(uname)" = "Linux" ]; then \
         if command -v loginctl >/dev/null 2>&1; then \
-            echo "Linux detected: Enabling systemd lingering to preserve background processes (like tmux) across SSH disconnects..."; \
+            echo "Linux detected: Enabling systemd lingering to preserve background processes (like herdr-core) across SSH disconnects..."; \
             loginctl enable-linger $USER; \
             echo "Check current status by doing - loginctl show-user \$USER --property=Linger"; \
         fi \
@@ -514,28 +449,6 @@ git-doctor:
         echo "Git push.default and branch.autoSetupMerge are correct."; \
         echo "Git identity resolves without printing PII."
 
-
-# Set up Harlequin symlink
-harlequin:
-    @echo "Setting up Harlequin symlink..."
-    mkdir -p ~/.config/harlequin
-    @if [ ! -f {{justfile_directory()}}/harlequin/config.toml ]; then \
-        echo "Missing local Harlequin config: {{justfile_directory()}}/harlequin/config.toml"; \
-        echo "Create it from harlequin/config.example.toml and fill in local credentials."; \
-        exit 1; \
-    fi
-    ln -sfn {{justfile_directory()}}/harlequin/config.toml ~/.config/harlequin/config.toml
-    @echo "Harlequin symlink created at ~/.config/harlequin/config.toml -> {{justfile_directory()}}/harlequin/config.toml"
-
-# Keep `all` usable when the intentionally untracked local credentials are absent.
-[private]
-harlequin-if-configured:
-    @if [ -f "{{justfile_directory()}}/harlequin/config.toml" ]; then \
-        just --justfile "{{justfile()}}" harlequin; \
-    else \
-        echo "Skipping Harlequin: create harlequin/config.toml from config.example.toml to enable it."; \
-    fi
-
 # Install the principles CLI (on mise ruby@3.4), wrapper binary, and OpenCode skill
 principles:
     #!/usr/bin/env bash
@@ -559,8 +472,213 @@ principles:
     echo "OpenCode principles skill symlinked at ~/.config/opencode/skills/principles -> {{justfile_directory()}}/skills/principles"
 
 # Set up all symlinks
-all: npm-global-bin nvim tmux herdr herdr-core herdr-app opencode ghostty rex zed screenshot lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile bin zsh lazygit ziggity pax harlequin-if-configured
+all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex screenshot lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile bin zsh lazygit ziggity pax
     @echo "All dotfiles symlinked successfully!"
+
+# FIXME: remove once this has run on every machine (Mac and vm-us)
+# Undo what the archived tmux, herdr, zed and harlequin recipes installed on this machine,
+# then remove dangling links into this checkout or the old Experiments conf. Run it from
+# the checkout the links point to, after `just opener-tunnel` on the Mac. Safe to rerun.
+cleanup-archived:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    REPO="{{justfile_directory()}}"
+    OLD_CONF="$HOME/Projects/Experiments/Experiments/conf"
+    FAILED=0
+    removed() { echo "removed $1"; }
+    skipped() { echo "skipped $1: $2"; }
+    failed() { echo "failed $1: $2"; FAILED=1; }
+
+    # Removes the link at $1 only when it points exactly at $2.
+    remove_link() {
+        if [ -L "$1" ]; then
+            if [ "$(readlink "$1")" = "$2" ]; then
+                if rm "$1"; then removed "$1"; else failed "$1" "rm failed"; fi
+            else
+                skipped "$1" "points to $(readlink "$1")"
+            fi
+        elif [ -e "$1" ]; then
+            skipped "$1" "not a symlink, left in place"
+        else
+            skipped "$1" "absent"
+        fi
+    }
+
+    tmux_has_sessions() { command -v tmux >/dev/null && tmux ls >/dev/null 2>&1; }
+
+    echo "== 1. leftover opener-tunnel tmux session"
+    TMUX_BLOCKED=0
+    if ! command -v tmux >/dev/null; then
+        skipped "tmux session lch-opener-tunnel" "tmux not installed"
+    elif ! tmux has-session -t "=lch-opener-tunnel" 2>/dev/null; then
+        skipped "tmux session lch-opener-tunnel" "not running"
+    else
+        SUPERVISOR="$(find "$(uv tool dir 2>/dev/null || echo /nonexistent)/opener-tunnel" -path '*/opener_tunnel/supervisor.py' 2>/dev/null | head -n 1)"
+        if [ -n "$SUPERVISOR" ] && grep -q TmuxController "$SUPERVISOR"; then
+            failed "tmux session lch-opener-tunnel" "the installed opener-tunnel still uses tmux; run just opener-tunnel first, then rerun"
+            TMUX_BLOCKED=1
+        elif tmux kill-session -t "=lch-opener-tunnel"; then
+            removed "tmux session lch-opener-tunnel"
+        else
+            failed "tmux session lch-opener-tunnel" "kill-session failed"
+        fi
+    fi
+
+    echo "== 2. Herdr CLI plugins, integration and binary"
+    # The repo no longer pins the CLI in mise, so its shim may not resolve: use the install path.
+    HERDR=""
+    if command -v mise >/dev/null; then
+        HERDR_DIR="$(mise ls --installed --json github:herdrdev/herdr 2>/dev/null | jq -r '.[0].install_path // empty' 2>/dev/null)"
+        if [ -n "$HERDR_DIR" ] && [ -x "$HERDR_DIR/herdr" ]; then HERDR="$HERDR_DIR/herdr"; fi
+    fi
+    if [ -z "$HERDR" ] && command -v herdr >/dev/null && herdr --version >/dev/null 2>&1; then
+        HERDR="$(command -v herdr)"
+    fi
+    if [ -z "$HERDR" ]; then
+        skipped "Herdr CLI plugins and integration" "Herdr CLI not installed"
+    elif ! PLUGINS="$("$HERDR" plugin list --json 2>/dev/null)"; then
+        failed "Herdr CLI plugins" "herdr plugin list failed"
+    else
+        for ID in dotfiles.nav-wrap dotfiles.herdr-sidebar; do
+            if printf '%s' "$PLUGINS" | jq -e --arg id "$ID" '.result.plugins[] | select(.plugin_id == $id)' >/dev/null; then
+                if "$HERDR" plugin unlink "$ID"; then removed "Herdr plugin link $ID"; else failed "Herdr plugin link $ID" "unlink failed"; fi
+            else
+                skipped "Herdr plugin link $ID" "not registered"
+            fi
+        done
+        IDS="$(printf '%s' "$PLUGINS" | jq -r '.result.plugins[] | select(.plugin_id == "chmarax.herdr-nvim" or .plugin_id == "persiyanov.reviewr" or (.source.owner // "" | ascii_downcase) + "/" + (.source.repo // "" | ascii_downcase) == "thanhdat77/herdr-navigator") | .plugin_id')"
+        if [ -z "$IDS" ]; then
+            skipped "Herdr plugins herdr-nvim, reviewr, herdr-navigator" "not installed"
+        fi
+        for ID in $IDS; do
+            if "$HERDR" plugin uninstall "$ID"; then removed "Herdr plugin $ID"; else failed "Herdr plugin $ID" "uninstall failed"; fi
+        done
+        if "$HERDR" integration status 2>/dev/null | grep -q '^opencode: installed'; then
+            if "$HERDR" integration uninstall opencode; then removed "Herdr OpenCode integration"; else failed "Herdr OpenCode integration" "uninstall failed"; fi
+        else
+            skipped "Herdr OpenCode integration" "not installed"
+        fi
+    fi
+    # Reviewr's plugin build linked its binary here; mise now provides herdr-reviewr.
+    LINK="$HOME/.local/bin/herdr-reviewr"
+    if [ -L "$LINK" ]; then
+        case "$(readlink "$LINK")" in
+            "$HOME/.config/herdr/plugins/"*) if rm "$LINK"; then removed "$LINK"; else failed "$LINK" "rm failed"; fi ;;
+            *) skipped "$LINK" "points to $(readlink "$LINK")" ;;
+        esac
+    else
+        skipped "$LINK" "absent or not a symlink"
+    fi
+    HERDR_SERVERS="$(ps -axo pid=,command= | awk '$2 ~ /(^|\/)herdr$/ && / server( |$)/')"
+    if ! command -v mise >/dev/null || ! mise ls --installed --json github:herdrdev/herdr 2>/dev/null | jq -e 'length > 0' >/dev/null 2>&1; then
+        skipped "mise github:herdrdev/herdr" "not installed by mise"
+    elif [ -n "$HERDR_SERVERS" ]; then
+        failed "mise github:herdrdev/herdr" "Herdr CLI servers are running; stop them, then rerun:"
+        printf '    %s\n' "$HERDR_SERVERS"
+    elif mise uninstall --all github:herdrdev/herdr; then
+        removed "mise github:herdrdev/herdr"
+    else
+        failed "mise github:herdrdev/herdr" "mise uninstall failed"
+    fi
+    echo "note: ~/.config/herdr is left in place; the Herdr app's gitview config lives there"
+
+    echo "== 3. links created by the archived recipes"
+    remove_link "$HOME/.config/tmux" "$REPO/tmux"
+    remove_link "$HOME/.config/herdr/config.toml" "$REPO/herdr/config.toml"
+    if [ "$(uname)" = "Darwin" ]; then
+        remove_link "$HOME/.config/herdr/config-gpui.local.toml" "$REPO/herdr/config-gpui.local.toml"
+    fi
+    remove_link "$HOME/.config/herdr/plugins/config/herdr-navigator/config.toml" "$REPO/herdr/navigator.toml"
+    remove_link "$HOME/.config/herdr/plugins/config/persiyanov.reviewr/config.toml" "$REPO/herdr/reviewr.toml"
+    remove_link "$HOME/.config/herdr-nav-wrap" "$REPO/herdr/plugin/nav_wrap"
+    remove_link "$HOME/.config/herdr-sidebar" "$REPO/bin/herdr_sidebar"
+    remove_link "$HOME/.config/zed/settings.json" "$REPO/zed/settings.json"
+    remove_link "$HOME/.config/zed/keymap.json" "$REPO/zed/keymap.json"
+    remove_link "$HOME/.config/harlequin/config.toml" "$REPO/harlequin/config.toml"
+    if [ -f "$REPO/harlequin/config.toml" ]; then
+        echo "note: Harlequin credentials left at $REPO/harlequin/config.toml"
+    fi
+
+    echo "== 4. installs"
+    if ! command -v brew >/dev/null; then
+        for BREW in /opt/homebrew/bin/brew /home/linuxbrew/.linuxbrew/bin/brew /usr/local/bin/brew; do
+            if [ -x "$BREW" ]; then eval "$("$BREW" shellenv)"; break; fi
+        done
+    fi
+    if ! command -v brew >/dev/null; then
+        skipped "brew gitmux and tmux" "brew not installed"
+    else
+        if brew list --formula gitmux >/dev/null 2>&1; then
+            if brew uninstall gitmux; then removed "brew gitmux"; else failed "brew gitmux" "uninstall failed"; fi
+        else
+            skipped "brew gitmux" "not installed"
+        fi
+        if ! brew list --formula tmux >/dev/null 2>&1; then
+            if command -v tmux >/dev/null; then
+                skipped "tmux" "$(command -v tmux) was not installed by brew, left in place"
+            else
+                skipped "brew tmux" "not installed"
+            fi
+        elif [ "$TMUX_BLOCKED" = 1 ]; then
+            skipped "brew tmux" "the opener-tunnel session is still owned by the old service (step 1)"
+        elif tmux_has_sessions; then
+            failed "brew tmux" "tmux sessions are running; end them, then rerun:"
+            tmux ls | sed 's/^/    /'
+        elif brew uninstall tmux; then
+            removed "brew tmux"
+        else
+            failed "brew tmux" "uninstall failed"
+        fi
+    fi
+    PLUGIN_DIR="$HOME/.tmux/plugins"
+    TPM_NAMES="tpm tmux-sensible tmux-resurrect tmux-continuum tmux vim-tmux-navigator"
+    for NAME in $TPM_NAMES; do
+        DIR="$PLUGIN_DIR/$NAME"
+        if [ -d "$DIR" ] && [ ! -L "$DIR" ] && [ -e "$DIR/.git" ]; then
+            if rm -rf "$DIR"; then removed "$DIR"; else failed "$DIR" "rm failed"; fi
+        elif [ -e "$DIR" ] || [ -L "$DIR" ]; then
+            skipped "$DIR" "not a TPM git checkout, left in place"
+        else
+            skipped "$DIR" "absent"
+        fi
+    done
+    if [ -d "$PLUGIN_DIR" ] && [ ! -L "$PLUGIN_DIR" ]; then
+        if rmdir "$PLUGIN_DIR" 2>/dev/null; then
+            removed "$PLUGIN_DIR"
+        else
+            for ENTRY in "$PLUGIN_DIR"/* "$PLUGIN_DIR"/.[!.]*; do
+                case " $TPM_NAMES " in *" $(basename "$ENTRY") "*) continue ;; esac
+                if [ -e "$ENTRY" ] || [ -L "$ENTRY" ]; then skipped "$ENTRY" "not installed by the tmux recipe, left in place"; fi
+            done
+        fi
+    fi
+    if [ -e "$HOME/.tmux/resurrect" ]; then
+        skipped "$HOME/.tmux/resurrect" "saved tmux sessions, left in place"
+    fi
+    echo "note: not uninstalled: rust, Zed.app, VS Code.app, Sheprd.app, ~/.local/bin/zed"
+
+    echo "== 5. dangling links into this checkout or the old Experiments conf"
+    for SPEC in "$HOME:1" "$HOME/.config:3" "$HOME/.local/bin:1"; do
+        DIR="${SPEC%:*}"
+        DEPTH="${SPEC##*:}"
+        [ -d "$DIR" ] || continue
+        while IFS= read -r LINK; do
+            # Anything that still resolves is never touched.
+            [ -e "$LINK" ] && continue
+            TARGET="$(readlink "$LINK")"
+            case "$TARGET" in
+                "$REPO/"* | "$OLD_CONF/"*)
+                    if rm "$LINK"; then removed "$LINK (dangling -> $TARGET)"; else failed "$LINK" "rm failed"; fi
+                    ;;
+                *) skipped "$LINK" "dangling, points to $TARGET outside this checkout" ;;
+            esac
+        done < <(find -P "$DIR" -mindepth 1 -maxdepth "$DEPTH" -type l 2>/dev/null)
+    done
+
+    if [ "$FAILED" = 1 ]; then
+        echo "Some steps failed; see the failed lines above."
+        exit 1
+    fi
 
 # Run Python tests
 python-tests:

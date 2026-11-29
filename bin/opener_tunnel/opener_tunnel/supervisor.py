@@ -1,5 +1,4 @@
 import logging
-import shlex
 import signal
 import subprocess
 import threading
@@ -12,100 +11,47 @@ from opener_tunnel.server import UnixSocketServer
 LOGGER = logging.getLogger(__name__)
 
 
-class TmuxController:
-    def __init__(
-        self,
-        session_name: str,
-        tmux_command: Sequence[str],
-        process_command: Sequence[str],
-        *,
-        run_command: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
-    ) -> None:
-        self.session_name = session_name
-        self.tmux_command = list(tmux_command)
-        self.process_command = list(process_command)
-        self.run_command = run_command
-        self.session_id: str | None = None
-
-    def start(self) -> None:
-        if self._session_exists(f"={self.session_name}"):
-            raise RuntimeError(
-                f"tmux session {self.session_name!r} already exists; refusing ownership"
-            )
-        pane_command = "exec " + shlex.join(self.process_command)
-        result = self.run_command(
-            [
-                *self.tmux_command,
-                "new-session",
-                "-d",
-                "-P",
-                "-F",
-                "#{session_id}",
-                "-s",
-                self.session_name,
-                pane_command,
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        self.session_id = result.stdout.strip()
-        if not self.session_id:
-            raise RuntimeError("tmux did not return the created session ID")
-        LOGGER.info("tmux session created")
-
-    def exists(self) -> bool:
-        return self.session_id is not None and self._session_exists(self.session_id)
-
-    def cleanup(self) -> None:
-        if self.session_id is None:
-            return
-        self.run_command(
-            [*self.tmux_command, "kill-session", "-t", self.session_id],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.session_id = None
-
-    def _session_exists(self, target: str) -> bool:
-        result = self.run_command(
-            [*self.tmux_command, "has-session", "-t", target],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        return result.returncode == 0
-
-
 class Supervisor:
+    """Run the socket listener while the SSH tunnel runs as a child process.
+
+    The tunnel's output goes to this process's stdout/stderr, which lch logs. When
+    the tunnel exits, run() returns 1 so that launchd's KeepAlive restarts the service.
+    """
+
     def __init__(
         self,
         server: UnixSocketServer,
-        tmux: TmuxController,
+        tunnel_command: Sequence[str],
         stop_event: threading.Event,
         *,
+        start_process: Callable[[list[str]], subprocess.Popen] = subprocess.Popen,
         poll_interval: float = 0.25,
     ) -> None:
         self.server = server
-        self.tmux = tmux
+        self.tunnel_command = list(tunnel_command)
         self.stop_event = stop_event
+        self.start_process = start_process
         self.poll_interval = poll_interval
 
     def run(self) -> int:
+        tunnel: subprocess.Popen | None = None
         try:
             self.server.start()
             LOGGER.info("socket listener started")
-            self.tmux.start()
+            tunnel = self.start_process(self.tunnel_command)
+            LOGGER.info("ssh tunnel started")
             while not self.stop_event.is_set():
-                if not self.tmux.exists():
-                    LOGGER.warning("tmux session disappeared")
+                exit_code = tunnel.poll()
+                if exit_code is not None:
+                    LOGGER.warning("ssh tunnel exited with code %s", exit_code)
                     return 1
                 self.server.accept_once(timeout=self.poll_interval)
             return 0
         finally:
             LOGGER.info("cleanup started")
-            self.tmux.cleanup()
+            if tunnel is not None and tunnel.poll() is None:
+                tunnel.terminate()
+                tunnel.wait()
             self.server.close()
             LOGGER.info("cleanup completed")
 

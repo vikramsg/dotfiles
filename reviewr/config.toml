@@ -1,3 +1,5 @@
+# reviewr, installed by mise and run by the Herdr app's sidebar with
+# HERDR_PLUGIN_CONFIG_DIR=~/.config/reviewr. `just reviewr` links this file there.
 theme = "catppuccin"
 
 # On the headless VM, system xdg-open cannot reach the Mac browser. Reviewr's

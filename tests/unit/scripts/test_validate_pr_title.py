@@ -21,8 +21,6 @@ EXPECTED_SCOPES = (
     "opencode",
     "screenshot",
     "terraform",
-    "tmux",
-    "zed",
 )
 
 

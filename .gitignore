@@ -16,8 +16,10 @@ __pycache__
 .agents/data
 .agents/reviews
 
-# Local Harlequin database client config may contain secrets.
+# Local Harlequin database client config may contain secrets. Harlequin is
+# archived, but older checkouts may still hold this untracked file.
 harlequin/config.toml
+.archive/harlequin/config.toml
 
 # Daemon tokens are local; keep the documented example.
 .archive/bin/ocint/config/daemon.env

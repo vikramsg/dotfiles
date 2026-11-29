@@ -4,10 +4,9 @@ Before writing code, read [docs/anti-patterns.md](docs/anti-patterns.md): new an
 
 This repo contains all settings for
 
-1. tmux
-2. NeoVim
-3. Ghostty 
-4. OpenCode
+1. NeoVim
+2. Ghostty
+3. OpenCode
     - [OpenCode Github](https://github.com/anomalyco/opencode)
 
 
@@ -56,8 +55,6 @@ Pull request titles must use `scope: summary` with one of these explicit scopes:
 - `opencode`
 - `screenshot`
 - `terraform`
-- `tmux`
-- `zed`
 
 The summary must be non-empty and the title must not contain leading, trailing, or multiline whitespace.
 
