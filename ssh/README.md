@@ -6,17 +6,14 @@ SSH config is matched top-to-bottom. For each key, the first value that matches 
 
 Use this pattern:
 
-- Put specific aliases first (`vm.dotfiles`, `vm.kunda`).
+- Put specific aliases first (`vm.dotfiles`).
 - Put shared base rules after (`vm`, `vm.*`).
 
 Example:
 
 ```ssh-config
 Host vm.dotfiles
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t dotfiles
-
-Host vm.kunda
-    RemoteCommand /home/linuxbrew/.linuxbrew/bin/tmux a -d -t kunda
+    LocalForward 5173 localhost:5173
 
 Host vm vm.*
     RequestTTY yes
@@ -33,7 +30,7 @@ Host vm vm.*
 - `IdentityFile`: private key path used for auth.
 - `IdentitiesOnly yes`: forces SSH to use only configured identities.
 - `RequestTTY yes`: asks for interactive TTY.
-- `RemoteCommand`: command run after login (for example tmux attach).
+- `RemoteCommand`: command run after login instead of a shell.
 - `LocalForward`: local port -> remote destination tunnel.
 - `RemoteForward`: remote port/socket -> local destination tunnel.
 - `ExitOnForwardFailure yes`: fail early if any configured forward cannot bind.
@@ -114,7 +111,7 @@ sudo sshd -T | rg 'clientaliveinterval|clientalivecountmax|streamlocalbindunlink
 
 ## Systemd and Long-Lived Sessions
 
-For tmux/session persistence on many Linux servers:
+For long-lived processes such as herdr-core on many Linux servers:
 
 ```bash
 loginctl enable-linger $USER
@@ -135,7 +132,7 @@ env AUTOSSH_POLL=30 AUTOSSH_GATETIME=0 autossh -M 0 vm.dotfiles
 - Non-owner connections (clear inherited forwards):
 
 ```sh
-env AUTOSSH_POLL=30 AUTOSSH_GATETIME=0 autossh -M 0 -o ClearAllForwardings=yes vm.kunda
+env AUTOSSH_POLL=30 AUTOSSH_GATETIME=0 autossh -M 0 -o ClearAllForwardings=yes vm
 ```
 
 Shared alias behavior is defined in `ssh/config.vm.shared`.
@@ -191,10 +188,6 @@ Interpretation:
 - Each port appears twice (`127.0.0.1` and `[::1]`) because SSH listens on IPv4 + IPv6 loopback.
 - `LISTEN` means local tunnel endpoints are active.
 
-### Reconnected but tmux looks wrong
-
-Use `tmux a -d -t <session>` so stale clients are detached on reconnect.
-
 ---
 
 ## Quick Command Reference
@@ -204,7 +197,7 @@ Use `tmux a -d -t <session>` so stale clients are detached on reconnect.
 env AUTOSSH_POLL=30 AUTOSSH_GATETIME=0 autossh -M 0 vm.dotfiles
 
 # Non-owner interactive session
-env AUTOSSH_POLL=30 AUTOSSH_GATETIME=0 autossh -M 0 -o ClearAllForwardings=yes vm.kunda
+env AUTOSSH_POLL=30 AUTOSSH_GATETIME=0 autossh -M 0 -o ClearAllForwardings=yes vm
 
 # Inspect local forwarded port ownership
 lsof -nP -iTCP:5173,8080,8081,19876,54321,54323 -sTCP:LISTEN
@@ -212,6 +205,6 @@ lsof -nP -iTCP:5173,8080,8081,19876,54321,54323 -sTCP:LISTEN
 # Apply remote sshd resilience settings (run on remote VM)
 just setup-ssh-forwarding
 
-# Keep tmux/session processes alive across disconnects (run on remote VM)
+# Keep long-lived processes alive across disconnects (run on remote VM)
 loginctl enable-linger $USER
 ```

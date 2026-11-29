@@ -7,9 +7,8 @@ sets `/Users/Shared/Screenshots` as its save location.
 
 ```bash
 cmd + shift + 1 # Maximize Ghostty
-cmd + shift + 2 # Maximize Zed
-cmd + shift + 3 # Ghostty left, Zed right
-cmd + shift + 4 # Zed left, Ghostty right
+cmd + shift + 3 # Native full-screen screenshot
+cmd + shift + 4 # Native area screenshot
 cmd + shift + 5 # Open native screenshot controls
 cmd + shift + h # Open the draggable screenshot shelf
 ```

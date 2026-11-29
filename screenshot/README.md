@@ -47,7 +47,6 @@ For shell shortcuts, run `just zsh` to symlink `zsh/.zsh_script` to `~/.zsh_scri
 - `ss ls`
 - `ss <index>`
 - `ss cp <dest>`
-- `vm-tab`
 
 ## Format
 

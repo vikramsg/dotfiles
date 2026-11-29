@@ -1,7 +1,7 @@
 # Herdr app
 
 The Herdr app (`herdr-app`) is Herdr's desktop window. It runs on its own core,
-`hc`, separate from the `herdr` CLI and Sheprd setup in [`herdr/`](../herdr/README.md):
+`hc`, separate from the archived `herdr` CLI and Sheprd setup in [`.archive/herdr/`](../.archive/herdr/README.md):
 it does not read `config.toml`, its plugins or its prefix keys, and it has its
 own spaces and terminals.
 
@@ -29,7 +29,7 @@ good version running and writes the reason to `settings.error` or `keys.error`.
 
 ## Settings
 
-`settings.json` carries over what maps directly from `herdr/`:
+`settings.json` carries over what maps directly from the archived `herdr/`:
 
 | Herdr app | From |
 | --- | --- |
@@ -87,6 +87,8 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
   sidebar. The apps are in `mods/app-sidebar/apps.js`: add one there and bind a
   key to `app-sidebar.toggle:<name>`. While the sidebar shows nvim on this Mac,
   gitview's Enter opens files in it; on the VM gitview opens its own nvim.
+  reviewr comes from mise; `just reviewr` links its settings,
+  [`reviewr/config.toml`](../reviewr/config.toml), on each machine.
 - `spacer`: draws nothing, for a layout block that only takes up room (the app requires every block to hold content).
 - `files-panel`: the Files panel on a key, as the tab bar's Files button does.
 - `fullscreen`: macOS full screen on a key; the app's own commands only maximize the window.
@@ -220,9 +222,9 @@ The profile's home gets the main home's setup:
 - `prefix+;` (last pane), `prefix+Tab` (Navigator jump back), `prefix+[`
   (copy mode), `prefix+d` (detach) and `prefix+q` (reload): the app has no
   equivalent command; it reloads its files by itself.
-- `Ctrl+H/J/K/L` across Neovim splits: `dotfiles.nav-wrap` drives the `herdr`
-  CLI. The app's `pane.go` does not know about Neovim, so binding these keys to
-  it would break split movement inside Neovim.
+- `Ctrl+H/J/K/L` across Neovim splits: the archived `dotfiles.nav-wrap` drove
+  the `herdr` CLI. The app's `pane.go` does not know about Neovim, so binding
+  these keys to it would break split movement inside Neovim.
 - Pane resize keys: the app has no pane resize command; drag the divider.
-- Reviewr and Navigator, and the tab bar's branch and host segments: these
-  would need app mods. gitview covers most of Reviewr.
+- Navigator, and the tab bar's branch and host segments: these would need app
+  mods. Reviewr runs in the `app-sidebar` instead of as a Herdr plugin.

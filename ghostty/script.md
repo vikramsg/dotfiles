@@ -1,6 +1,6 @@
 # Ghostty AppleScript Notes
 
-This document explains how AppleScript works with Ghostty on macOS and how to open tabs that attach to remote tmux sessions.
+This document explains how AppleScript works with Ghostty on macOS and how to open one tab per SSH host.
 
 ## What Ghostty Exposes
 
@@ -30,24 +30,23 @@ Do not rely on terminal title escape sequences (`\033]0;...\007`) in this repo. 
 
 Use one surface configuration per tab to launch the command you want, then immediately set the tab title with `set_tab_title`.
 
-## Example: Open One Tab Per tmux Session
+## Example: Open One Tab Per SSH Host
 
 ```bash
 osascript <<'EOF'
-set sessions to {"frontend", "backend", "db"}
-set vmHost to "vm"
+set hosts to {"vm", "vm.dotfiles", "vm-us"}
 
 tell application "Ghostty"
     activate
 
     set win to new window
 
-    repeat with sessionName in sessions
+    repeat with hostName in hosts
         set cfg to new surface configuration
-        set command of cfg to "ssh " & vmHost & " -t tmux new-session -A -s " & sessionName
+        set command of cfg to "ssh " & hostName
 
         set newTab to new tab in win with configuration cfg
-        perform action ("set_tab_title:" & sessionName) on focused terminal of newTab
+        perform action ("set_tab_title:" & hostName) on focused terminal of newTab
     end repeat
 end tell
 EOF
@@ -56,9 +55,9 @@ EOF
 ## How the Example Works
 
 - `new surface configuration` creates per-tab launch configuration.
-- `command of cfg` launches `ssh -t ... tmux new-session -A -s <name>`.
+- `command of cfg` launches `ssh <host>`.
 - `new tab in win with configuration cfg` returns the created tab.
-- `perform action ("set_tab_title:" & sessionName) on focused terminal of newTab` applies the native tab title override.
+- `perform action ("set_tab_title:" & hostName) on focused terminal of newTab` applies the native tab title override.
 
 ## Notes
 
@@ -70,7 +69,7 @@ EOF
 
 - `osascript -e 'tell application "Ghostty" to get version'` prints Ghostty's app version.
 - `osascript /path/to/script` runs the script.
-- The example opens one tab per tmux session and names tabs via `set_tab_title`.
+- The example opens one tab per SSH host and names tabs via `set_tab_title`.
 
 ## Sources
 
