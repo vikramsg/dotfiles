@@ -1,5 +1,5 @@
 ---
-description: Fork this OpenCode session into a Herdr pane on the right
+description: Fork this OpenCode session into a Herdr or Rex pane on the right
 ---
 
 Run this in the current session's shell:

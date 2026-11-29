@@ -3,4 +3,4 @@ install directory=(env("HOME") / ".local/bin"):
     ln -sfn "{{justfile_directory()}}/split.py" "{{directory}}/opencode-split"
 
 test:
-    uv run --no-project --with pytest pytest "{{justfile_directory()}}/tests"
+    uv run --no-project --with pytest --with 'pydantic>=2.7' --with 'pydantic-settings>=2.3' pytest "{{justfile_directory()}}/tests"
