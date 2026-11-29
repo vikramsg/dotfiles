@@ -8,7 +8,7 @@ Load the `opencode` skill and use its troubleshooting. You need the worker's Ope
 
 ```sh
 opencode api get /api/session/active | jq '.data["<worker_session_id>"]'   # {"type":"running"} while running, null when idle
-opencode api get /api/session/<worker_session_id> | jq '.data | {outcome, time}'   # last run's outcome: succeeded, failed or interrupted; time.busy and time.idle are when it last started and stopped (epoch ms)
+opencode api get /api/session/<worker_session_id> | jq '.data | {outcome, time}'   # outcome of the last run that stopped (succeeded, failed or interrupted), unchanged while a new run is active; time.busy and time.idle are when it last started and stopped (epoch ms); outcome and both times are absent before the first run
 opencode api get /api/session/<worker_session_id>/permission   # pending permission requests
 opencode api get /api/session/<worker_session_id>/form         # pending questions
 opencode api get /api/session/<worker_session_id>/inbox        # messages not yet delivered to the agent

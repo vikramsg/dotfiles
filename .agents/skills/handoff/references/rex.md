@@ -107,12 +107,16 @@ Once the brief is delivered, start two waits as separate background commands of 
 - **Idle wait:** `opencode api post "/api/experimental/session/$worker_session_id/wait"`. It returns when the worker's agent stops running, and at once when it is already idle.
 - **Exit wait:** `rex wait "$worker_block_id" --json`. It returns only when OpenCode exits in that block, writing the event that ended the wait as JSON; it does not return when the agent is idle or ready.
 
-Each result is a status, not a report. First tell whether the command finished or your shell tool stopped it at its timeout (OpenCode's shell tool reports the timeout; the command then exits with 143 and prints nothing):
+Each result is a status, not a report. First tell whether the command finished or your shell tool stopped it at its timeout: go by the tool's own timeout notice, not by the command's exit status or output.
 
 - **A report arrives:** it is the result, whatever the waits returned.
 - **Either wait stopped at its timeout:** a check-in. It proves neither that the worker is still running nor that it exited. Look once at its current state: [read the screen](#read-the-screen), and check whether it is running, its last outcome, and pending permissions and questions as [session diagnostics](session-diagnostics.md) describes. Tell the user what a pending request asks. Start that wait again only while the state still needs it: the idle wait while the worker is running, the exit wait while OpenCode still shows in `worker_block_id`.
-- **The idle wait returns without a report:** look once at the worker's state as above, and at its inbox. If the brief is still in the inbox and the session's `time.busy` is older than the brief, the wait ran before the worker started: start the idle wait again once the screen or `/api/session/active` shows it running, not straight away. If the session's `outcome` is `failed` or `interrupted`, or the screen shows an error, that is **Trouble**, not a late start. A finished turn with no report is **Trouble** too.
+- **The idle wait returns without a report:** look once at the worker's state as above, and at its inbox. `/api/session/active` decides whether it is running now; `outcome` belongs to the last run that stopped, and stays at that value while a new run is active.
+    - **Running now:** the wait ran before the worker started. Start the idle wait again; a stale `failed` or `interrupted` from an earlier run is not **Trouble**.
+    - **Not running, brief still in the inbox, and `time.busy` absent or older than the brief:** the worker has not started yet. Start the idle wait again once the screen or `/api/session/active` shows it running, not straight away.
+    - **Not running, and the brief was delivered:** the run for this brief stopped. Its `time.idle` is after the brief; `outcome` `failed` or `interrupted`, an error on the screen, or a finished turn with no report is **Trouble**.
 - **The exit wait returns with its JSON:** OpenCode exited. Read the screen and diagnose as **Trouble** under [Coordinate](../SKILL.md#coordinate).
+- **The exit wait fails without that JSON**, such as a connection or command error: it says nothing about the worker. Read the screen and `rex block inspect "$worker_block_id"` before deciding, and start it again while OpenCode still shows in the block.
 
 Never start a wait again only because it returned idle again: that is polling. Keep the exit wait armed until you stop or remove the worker.
 
