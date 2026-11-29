@@ -16,7 +16,6 @@
 -- Tabs
 --   prefix c          new tab
 --   prefix 1..9       go to tab 1..9
---   prefix n / p      next / previous tab
 --   prefix ,          rename the tab
 --
 -- Sessions
@@ -35,8 +34,10 @@
 --
 -- Without the prefix
 --   Cmd+B                        show or hide the tab sidebar
+--   Cmd+G                        open Ziggity in a new tab, in the pane's directory
 --   Ctrl+Cmd+Left/Down/Up/Right  focus the pane in that direction
 --   Ctrl+Cmd+H/J/K/L             resize left / down / up / right
+--   Ctrl+Cmd+Shift+Up / Down     previous / next tab
 
 local prefix = "ctrl+space"
 
@@ -66,8 +67,6 @@ bind("c", "client.tab.new")
 for index = 1, 9 do
   bind(tostring(index), "client.tab.goto", { index = index })
 end
-bind("n", "client.tab.next")
-bind("p", "client.tab.previous")
 bind(",", "client.tab.rename")
 
 -- Sessions
@@ -86,6 +85,36 @@ bind("ctrl+space", "pane.send_key", { key = "ctrl+space" })
 
 -- Without the prefix
 rex.bind("cmd+b", "client.sidebar.toggle")
+-- Rex has no action that runs a command in a new tab, so open a window whose
+-- only terminal runs Ziggity. The terminal closes when Ziggity exits, and the
+-- window with it. It starts in the directory of the focused pane's foreground
+-- program, or in the home directory when that pane isn't a terminal.
+rex.action{
+  name = "ziggity",
+  title = "Open Ziggity",
+  category = "Tab",
+  run = function()
+    local process = rex.block.call("com.superlogical.terminal", "process") or {}
+    local foreground = process.foreground or {}
+    local _, err = rex.session.new_window{
+      window_label = "Ziggity",
+      layout = rex.layout.block{
+        flavor = "com.superlogical.terminal.shell",
+        options = {
+          cwd = foreground.cwd,
+          -- The Rex server's PATH lacks mise's shims, so start Ziggity from a
+          -- login zsh, which sets PATH and ZIGGITY_CONFIG.
+          command = { "/bin/zsh", "-lc", "exec ziggity" },
+        },
+      },
+    }
+    if err then
+      error(err)
+    end
+  end,
+}
+rex.bind("cmd+g", "ziggity")
+
 for _, direction in ipairs({ "left", "down", "up", "right" }) do
   -- Bind the per-direction actions so the command palette shows these keys,
   -- and drop Rex's Alt+Cmd+arrow defaults so they are the only ones listed.
@@ -107,3 +136,6 @@ for key, direction in pairs(directions) do
   }
   rex.bind("ctrl+cmd+" .. key, name)
 end
+
+rex.bind("ctrl+cmd+shift+up", "client.tab.previous")
+rex.bind("ctrl+cmd+shift+down", "client.tab.next")
