@@ -67,6 +67,10 @@ Changes are shown relative to the local `main` branch, so lines already committe
 - `Space`: To stage
 - `c` to commit
 
+### Ziggity
+
+- `Space + lz`: Open Ziggity in the same floating window as LazyGit.
+
 ### Mac issues
 
 To bind keys with things like `Cmd`, we need to do a 2 step process. 

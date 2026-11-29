@@ -14,9 +14,6 @@ brew "rg"
 # Modern ls replacement used by your shell/dotfiles experience.
 brew "eza"
 
-# Lazygit
-brew "lazygit"
-
 # GitHub CLI used by repository and pull-request workflows.
 brew "gh"
 
