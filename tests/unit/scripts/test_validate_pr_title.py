@@ -8,33 +8,35 @@ SPEC = importlib.util.spec_from_file_location("validate_pr_title", SCRIPT_PATH)
 assert SPEC is not None and SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
-SCOPES = MODULE.SCOPES
+TitleType = MODULE.TitleType
 validate_pr_title = MODULE.validate_pr_title
-EXPECTED_SCOPES = (
+EXPECTED_TYPES = (
+    "build",
     "chore",
-    "ghostty",
-    "git",
-    "herdr",
-    "lch",
-    "macflow",
-    "nvim",
-    "opencode",
-    "screenshot",
-    "terraform",
+    "ci",
+    "docs",
+    "feat",
+    "fix",
+    "perf",
+    "refactor",
+    "revert",
+    "style",
+    "test",
 )
 
 
-def test_scope_allowlist_is_exact() -> None:
-    # GIVEN the agreed repository scope policy
+def test_type_allowlist_is_exact() -> None:
+    # GIVEN the agreed Conventional Commits types
     # WHEN the implementation allowlist is inspected
     # THEN additions and removals both fail this contract
-    assert SCOPES == EXPECTED_SCOPES
+    assert tuple(TitleType) == EXPECTED_TYPES
 
 
-@pytest.mark.parametrize("scope", EXPECTED_SCOPES)
-def test_all_allowed_scopes_are_accepted(scope: str) -> None:
-    # GIVEN an explicitly allowed scope
-    title = f"{scope}: useful summary"
+@pytest.mark.parametrize("title_type", EXPECTED_TYPES)
+@pytest.mark.parametrize("scope", ["", "(ziggity)", "(opener_tunnel)", "(lch-sync)", "(v2.1)"])
+def test_allowed_types_are_accepted_with_and_without_scope(title_type: str, scope: str) -> None:
+    # GIVEN an allowed type with no scope or a free-form tool scope
+    title = f"{title_type}{scope}: useful summary"
 
     # WHEN the title is validated
     error = validate_pr_title(title)
@@ -46,17 +48,26 @@ def test_all_allowed_scopes_are_accepted(scope: str) -> None:
 @pytest.mark.parametrize(
     "title",
     [
-        "docs: summary",
-        "LCH: summary",
-        "lch:summary",
-        "lch: ",
-        " lch: summary",
-        "lch: summary ",
-        "lch: first\nsecond",
+        "lch: summary",
+        "feature: summary",
+        "Fix: summary",
+        "chore(): summary",
+        "chore(Rex): summary",
+        "chore(rex tab): summary",
+        "chore(rex/tab): summary",
+        "chore(rex: summary",
+        "chore (rex): summary",
+        "feat(rex)!: summary",
+        "chore:summary",
+        "chore: ",
+        "chore(rex): ",
+        " chore: summary",
+        "chore: summary ",
+        "chore: first\nsecond",
     ],
 )
 def test_invalid_titles_are_rejected(title: str) -> None:
-    # GIVEN a title outside the exact convention
+    # GIVEN a title outside the convention
     # WHEN the title is validated
     error = validate_pr_title(title)
 
@@ -66,7 +77,7 @@ def test_invalid_titles_are_rejected(title: str) -> None:
 
 def test_shell_syntax_is_inert_title_data() -> None:
     # GIVEN shell syntax in an otherwise valid summary
-    title = "lch: preserve $(touch /tmp/nope); $HOME"
+    title = "fix(lch): preserve $(touch /tmp/nope); $HOME"
 
     # WHEN the title is validated
     error = validate_pr_title(title)

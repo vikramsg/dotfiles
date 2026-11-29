@@ -12,7 +12,7 @@ The brief adds:
 - which checks to run: those the instructions of the repository and of each package the change touches name, such as `AGENTS.md` and a `bin/<tool>/justfile`, and to say what it could not verify, such as behaviour that only shows after install or on the other machine
 - the commit message
 - to commit, report the commits, the results of the checks and the commit they ran on, and not push until told
-- once told to push: push the branch, open the PR in this repository with `gh pr create` against the default branch, never a PR in another repository, titled `scope: summary` as AGENTS.md's "Pull Request Titles" requires, and report the PR when `gh pr checks <n>` passes or a check fails
+- once told to push: push the branch, open the PR in this repository with `gh pr create` against the default branch, never a PR in another repository, titled `type(scope): summary` as AGENTS.md's "Pull Request Titles" requires, and report the PR when `gh pr checks <n>` passes or a check fails
 
 ## Review the design
 
