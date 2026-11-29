@@ -7,6 +7,7 @@ import pytest
 SCRIPT = Path(__file__).parents[1] / "split.py"
 PARENT = "ses_parent"
 FORK = "ses_fork"
+OPENCODE = "/usr/local/bin/opencode"
 
 
 @pytest.fixture
@@ -307,6 +308,18 @@ class Fake:
                 return {"address": "t2"}
             case ("hc", "get", *_):
                 return {"labels": {"where": "space / tab"}}
+            case ("rex", "split", *_):
+                return {"block_ids": ["block:new"], "window_id": None}
+            case ("rex", "block", "inspect", "block:b1", "--json"):
+                return {"block": {"block_id": "block:b1", "window_id": "window:w2"}}
+            case ("rex", "session", "inspect", "block:b1", "--json"):
+                return {
+                    "label": "dotfiles",
+                    "windows": [
+                        {"window_id": "window:w1", "label": "Shell"},
+                        {"window_id": "window:w2", "label": "Agents"},
+                    ],
+                }
         raise AssertionError(argv)
 
     def rpc(self, method, params):
@@ -321,8 +334,12 @@ def fake(split, monkeypatch, tmp_path):
     command = tmp_path / "split.md"
     command.write_text(f"---\ndescription: Split\n---\n\n{PROMPT}\n")
     monkeypatch.setattr(split, "COMMAND", command)
+    monkeypatch.setattr(split.shutil, "which", lambda name: OPENCODE)
     monkeypatch.setenv("OPENCODE_SESSION_ID", PARENT)
+    # Herdr by default; the shell running these tests may itself be in Rex.
     monkeypatch.setenv("HC_TERMINAL_ID", "t1")
+    monkeypatch.delenv("REX_BLOCK", raising=False)
+    monkeypatch.delenv("TERM_PROGRAM", raising=False)
 
     def install(pages):
         fake = Fake(pages)
@@ -366,7 +383,7 @@ def test_split_forks_before_the_prompt_then_prompts_the_fork_before_its_pane(
     pane = at(lambda c: c[:2] == ("hc", "run"))
     shown = at(lambda c: c == ("rpc", "doc.set"))
     assert fork < prompt < pane < shown
-    assert ("opencode", "--session", FORK) == fake.calls[pane][-3:]
+    assert (OPENCODE, "--session", FORK) == fake.calls[pane][-3:]
 
 
 def test_split_stops_reading_history_at_the_boundary(split, fake):
@@ -398,4 +415,74 @@ def test_split_without_a_boundary_forks_nothing(split, fake, messages):
     with pytest.raises(RuntimeError):
         split.split()
     assert not [c for c in fake.calls if c[:3] == ("opencode", "api", "post")]
-    assert not [c for c in fake.calls if c[0] == "hc"]
+    assert not [c for c in fake.calls if c[0] in ("hc", "rex")]
+
+
+SPLIT_STEP = [
+    newest_first(user("m1", PROMPT), step("m2", "opencode-split", status="running"))
+]
+
+
+def in_rex(monkeypatch):
+    monkeypatch.delenv("HC_TERMINAL_ID")
+    monkeypatch.setenv("REX_BLOCK", "block:b1")
+
+
+def test_in_rex_the_fork_opens_in_a_block_right_of_the_caller(
+    split, fake, monkeypatch, capsys
+):
+    in_rex(monkeypatch)
+    fake = fake(SPLIT_STEP)
+    split.split()
+
+    def at(predicate):
+        return next(i for i, c in enumerate(fake.calls) if predicate(c))
+
+    prompt = at(
+        lambda c: c[:4] == ("opencode", "api", "post", f"/api/session/{FORK}/prompt")
+    )
+    pane = at(lambda c: c[:2] == ("rex", "split"))
+    assert prompt < pane
+
+    argv = list(fake.calls[pane])
+    options, command = argv[: argv.index("--")], argv[argv.index("--") + 1 :]
+    assert command == [OPENCODE, "--session", FORK]
+    assert options[options.index("-b") + 1] == "block:b1"
+    assert options[options.index("--split") + 1] == "right"
+    assert options[options.index("--cwd") + 1] == "/work"
+    assert options[options.index("--shell") + 1] == "none"
+    assert "--focus=false" in options
+    # Herdr needs neither its terminal nor its layout document.
+    assert not [c for c in fake.calls if c[0] in ("hc", "rpc")]
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Placed block:new right of block:b1 in dotfiles / Agents"
+    )
+
+
+@pytest.mark.parametrize(
+    ("env", "kind"),
+    [
+        ({"HC_TERMINAL_ID": "t1"}, "herdr"),
+        ({"REX_BLOCK": "block:b1"}, "rex"),
+        # Both set: an outer multiplexer's ID was inherited; TERM_PROGRAM names the inner.
+        (
+            {"HC_TERMINAL_ID": "t1", "REX_BLOCK": "block:b1", "TERM_PROGRAM": "rex"},
+            "rex",
+        ),
+        ({"HC_TERMINAL_ID": "t1", "REX_BLOCK": "block:b1"}, "herdr"),
+    ],
+)
+def test_the_pane_kind_comes_from_the_environment(split, monkeypatch, env, kind):
+    for name in ("HC_TERMINAL_ID", "REX_BLOCK", "TERM_PROGRAM"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    assert split.pane_from(split.Env()).kind == kind
+
+
+def test_outside_herdr_and_rex_nothing_is_forked(split, fake, monkeypatch):
+    monkeypatch.delenv("HC_TERMINAL_ID")
+    fake = fake(SPLIT_STEP)
+    with pytest.raises(RuntimeError, match="Herdr or Rex pane"):
+        split.split()
+    assert not fake.calls

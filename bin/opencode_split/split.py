@@ -1,18 +1,29 @@
 #!/usr/bin/env -S uv run --no-project --script
 # /// script
-# requires-python = ">=3.10"
-# dependencies = []
+# requires-python = ">=3.14"
+# dependencies = ["pydantic>=2.7", "pydantic-settings>=2.3"]
 # ///
+"""Fork the current OpenCode session into a pane to the right, in Herdr or Rex.
+
+A run moves through states, each its own type, so a step can only follow the one before
+it: Requested (where to fork from and which pane to split) -> Forked (the fork exists) ->
+Prompted (the fork waits for instructions) -> Placed (a pane on the right shows it).
+"""
 
 import argparse
 import json
-import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import urllib.parse
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The Herdr app's layout document in herdr-core. It is the app's own format,
 # not a public API, so the script stops when its shape is not the one known.
@@ -30,6 +41,76 @@ RUN = re.compile(r"\s*(?:command\s+)?(?:[\w.~/-]*/)?opencode-split\s*")
 STREAMING_COMMAND = re.compile(r'"command"\s*:\s*"((?:[^"\\]|\\.)*)')
 
 STANDALONE = "run it as `opencode-split` on its own, as /split shows"
+
+
+class Model(BaseModel):
+    """Data read from a tool's JSON: unknown fields are ignored."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+
+class Env(BaseSettings):
+    """What the calling shell says about where it runs."""
+
+    model_config = SettingsConfigDict(extra="ignore")
+
+    opencode_session_id: str | None = None
+    hc_terminal_id: str | None = None
+    rex_block: str | None = None
+    term_program: str | None = None
+
+
+# --- OpenCode ---------------------------------------------------------------------------
+
+
+class ToolState(Model):
+    status: str | None = None
+    # A started call's arguments; a call still streaming has them as raw JSON text.
+    input: dict | str | None = None
+
+
+class Part(Model):
+    type: str | None = None
+    state: ToolState = ToolState()
+
+    def command(self):
+        """A tool call's shell command; for a call still streaming, as far as it has come."""
+        if isinstance(self.state.input, dict):
+            return str(self.state.input.get("command") or "")
+        streaming = STREAMING_COMMAND.search(str(self.state.input or ""))
+        return streaming[1] if streaming else ""
+
+    def is_running(self):
+        # Only a call that has started: a streaming one may never run.
+        return self.state.status == "running" and isinstance(self.state.input, dict)
+
+    def is_split_call(self):
+        return self.type == "tool" and RUN.fullmatch(self.command()) is not None
+
+
+class Message(Model):
+    id: str
+    type: str | None = None
+    text: str = ""
+    content: list[Part] = Field(default_factory=list)
+
+    @field_validator("content", mode="before")
+    @classmethod
+    def _none_is_empty(cls, value):
+        return value or []
+
+    def split_calls(self):
+        """The message's tool calls that run this script."""
+        return [part for part in self.content if part.is_split_call()]
+
+
+class Location(Model):
+    directory: str
+
+
+class Session(Model):
+    id: str
+    location: Location
 
 
 def run_json(*argv):
@@ -80,50 +161,28 @@ def is_split_message(text, prompt):
     return text == prompt or text.startswith(prompt + "\n\n")
 
 
-def tool_command(part):
-    """A tool call's shell command; for a call still streaming, as far as it has come."""
-    args = (part.get("state") or {}).get("input")
-    if isinstance(args, dict):
-        return str(args.get("command") or "")
-    streaming = STREAMING_COMMAND.search(str(args or ""))
-    return streaming[1] if streaming else ""
-
-
-def is_running(part):
-    # Only a call that has started: a streaming one may never run.
-    state = part.get("state") or {}
-    return state.get("status") == "running" and isinstance(state.get("input"), dict)
-
-
-def split_calls(message):
-    """The message's tool calls that run this script."""
-    return [
-        part
-        for part in message.get("content") or []
-        if part.get("type") == "tool" and RUN.fullmatch(tool_command(part))
-    ]
-
-
-def fork_boundary(messages, prompt):
+def fork_boundary(messages: Iterable[dict], prompt):
     """The ID of the /split message that started this run, so the fork stops before it.
 
-    messages are the session's, newest first. This run is the one running call of this
-    script; its /split message is the nearest user message before it with the command's
-    text. A call of this script in between means that message started an earlier run.
+    messages are the session's, newest first, read only as far as needed. This run is the
+    one running call of this script; its /split message is the nearest user message
+    before it with the command's text. A call of this script in between means that
+    message started an earlier run.
     """
     found = False
-    for message in messages:
-        calls = split_calls(message)
+    for message in map(Message.model_validate, messages):
+        calls = message.split_calls()
         if not found:
-            found = any(is_running(c) for c in calls)
+            found = any(call.is_running() for call in calls)
             if found and len(calls) > 1:
                 raise RuntimeError(
                     f"more than one opencode-split call in one step; {STANDALONE}, once"
                 )
             if not found and any(
-                is_running(part) and "opencode-split" in tool_command(part)
-                for part in message.get("content") or []
-                if part.get("type") == "tool"
+                part.type == "tool"
+                and part.is_running()
+                and "opencode-split" in part.command()
+                for part in message.content
             ):
                 raise RuntimeError(
                     f"opencode-split ran inside another command; {STANDALONE}"
@@ -133,15 +192,23 @@ def fork_boundary(messages, prompt):
             raise RuntimeError(
                 "an earlier opencode-split run came after the last /split message; run /split again"
             )
-        if message.get("type") == "user" and is_split_message(
-            message.get("text", ""), prompt
-        ):
-            return message["id"]
+        if message.type == "user" and is_split_message(message.text, prompt):
+            return message.id
     if not found:
         raise RuntimeError(
             "no running opencode-split call in this session; run it through /split"
         )
     raise RuntimeError("no /split message before this run in the session")
+
+
+# --- Panes ------------------------------------------------------------------------------
+
+
+class Placement(Model):
+    """The pane a split created, and where its tab is, as the user would name it."""
+
+    pane: str
+    where: str
 
 
 def rpc(method, params):
@@ -165,6 +232,8 @@ def rpc(method, params):
     raise RuntimeError(f"hc connect gave no reply to {method}: {result.stderr.strip()}")
 
 
+# The layout document stays plain dicts: the script writes it back whole, including the
+# fields it doesn't know, and it is the app's private format rather than a contract.
 def find_block(node, terminal_id, parent=None):
     """Returns the block showing terminal_id and its parent split."""
     if node.get("type") == "block":
@@ -238,64 +307,208 @@ def show_right_of(terminal_id, new_terminal_id):
     raise RuntimeError(f"doc.set {DOC} kept losing to other writes: {put.get('error')}")
 
 
-def split():
-    parent_id = os.environ.get("OPENCODE_SESSION_ID")
-    terminal_id = os.environ.get("HC_TERMINAL_ID")
-    if not parent_id or not terminal_id:
-        raise RuntimeError("Run /split from an OpenCode session in a Herdr pane")
+class HcTerminal(Model):
+    address: str
 
-    # The fork ends before the /split message: without it, it would hold the parent's
-    # unfinished step and whatever came in after the user ran /split.
-    before = fork_boundary(history(parent_id), command_prompt())
-    fork = post(f"/api/session/{parent_id}/fork", {"before": before})
-    fork_id = fork["id"]
-    print(f"Forked OpenCode session: {fork_id}", flush=True)
 
-    # Submit this before the pane accepts the user's first instruction.
-    post(
-        f"/api/session/{fork_id}/prompt",
-        {
-            "text": f"You were forked from OpenCode session {parent_id}. Stop and wait for instructions."
-        },
-    )
-    # Unlabelled, so the app does not place it after the tab's last pane;
-    # the app labels it once the layout shows it.
-    new_terminal_id = run_json(
-        "hc",
-        "run",
-        "--json",
-        "--bg",
-        "--keep",
-        "--no-parent",
-        "--cwd",
-        fork["location"]["directory"],
-        "--",
-        "opencode",
-        "--session",
-        fork_id,
-    )["address"]
-    # A terminal the layout doesn't show would keep running hidden, so end it
-    # on any failure, including Ctrl-C.
-    try:
-        show_right_of(terminal_id, new_terminal_id)
-    except BaseException:
-        for action in ("kill", "rm"):
-            subprocess.run(
-                ["hc", action, new_terminal_id], capture_output=True, check=False
+class HcLabels(Model):
+    labels: dict[str, str] = Field(default_factory=dict)
+
+
+class HerdrPane(Model):
+    """A Herdr terminal. Herdr starts the fork's terminal, then the script edits the
+    app's layout to show it right of this one."""
+
+    kind: Literal["herdr"] = "herdr"
+    terminal_id: str
+
+    def place_right(self, cwd, argv) -> Placement:
+        # Unlabelled, so the app does not place it after the tab's last pane;
+        # the app labels it once the layout shows it.
+        new = HcTerminal.model_validate(
+            run_json(
+                "hc",
+                "run",
+                "--json",
+                "--bg",
+                "--keep",
+                "--no-parent",
+                "--cwd",
+                cwd,
+                "--",
+                *argv,
             )
-        raise
-    # OpenCode gives the shell HC_TERMINAL_ID from one of the windows showing
-    # this session, not necessarily the one in view, so say where the pane went.
-    # The app names the space and tab in the `where` label of the panes it shows.
-    where = run_json("hc", "get", "--json", terminal_id)["labels"].get("where")
-    print(
-        f"Placed {new_terminal_id} right of {terminal_id} in {where or 'an unlabelled tab'}"
-    )
+        ).address
+        # A terminal the layout doesn't show would keep running hidden, so end it
+        # on any failure, including Ctrl-C.
+        try:
+            show_right_of(self.terminal_id, new)
+        except BaseException:
+            for action in ("kill", "rm"):
+                subprocess.run(["hc", action, new], capture_output=True, check=False)
+            raise
+        # OpenCode gives the shell HC_TERMINAL_ID from one of the windows showing
+        # this session, not necessarily the one in view, so say where the pane went.
+        # The app names the space and tab in the `where` label of the panes it shows.
+        where = HcLabels.model_validate(
+            run_json("hc", "get", "--json", self.terminal_id)
+        ).labels.get("where")
+        return Placement(pane=new, where=where or "an unlabelled tab")
+
+
+class RexSplit(Model):
+    block_ids: list[str] = Field(min_length=1)
+
+
+class RexBlock(Model):
+    window_id: str
+
+
+class RexBlockInfo(Model):
+    block: RexBlock
+
+
+class RexWindow(Model):
+    window_id: str
+    label: str = ""
+
+
+class RexSession(Model):
+    label: str = ""
+    windows: list[RexWindow] = Field(default_factory=list)
+
+
+class RexPane(Model):
+    """A Rex block. Rex creates and places the new block in one step, so a failure
+    leaves no hidden terminal behind."""
+
+    kind: Literal["rex"] = "rex"
+    block_id: str
+
+    def place_right(self, cwd, argv) -> Placement:
+        new = RexSplit.model_validate(
+            run_json(
+                "rex",
+                "split",
+                "--json",
+                "-b",
+                self.block_id,
+                "--split",
+                "right",
+                "--focus=false",
+                "--keep-open",
+                # Start the command directly; argv[0] is already an absolute path.
+                "--shell",
+                "none",
+                "--cwd",
+                cwd,
+                "--",
+                *argv,
+            )
+        ).block_ids[0]
+        # A full block ID also names its session, so it can stand for the session.
+        window = RexBlockInfo.model_validate(
+            run_json("rex", "block", "inspect", self.block_id, "--json")
+        ).block.window_id
+        session = RexSession.model_validate(
+            run_json("rex", "session", "inspect", self.block_id, "--json")
+        )
+        tab = next((w.label for w in session.windows if w.window_id == window), "")
+        where = " / ".join(filter(None, [session.label, tab]))
+        return Placement(pane=new, where=where or "an unlabelled tab")
+
+
+Pane = Annotated[HerdrPane | RexPane, Field(discriminator="kind")]
+
+
+def pane_from(env: Env) -> Pane:
+    """The pane OpenCode runs in. A shell normally has only one of the two IDs; with
+    both, inherited from an outer multiplexer, TERM_PROGRAM names the inner one."""
+    if env.rex_block and (not env.hc_terminal_id or env.term_program == "rex"):
+        return RexPane(block_id=env.rex_block)
+    if env.hc_terminal_id:
+        return HerdrPane(terminal_id=env.hc_terminal_id)
+    raise RuntimeError("Run /split from an OpenCode session in a Herdr or Rex pane")
+
+
+# --- The run, as type states ------------------------------------------------------------
+
+
+class Requested(Model):
+    parent_id: str
+    pane: Pane
+
+    @classmethod
+    def from_env(cls, env: Env) -> Requested:
+        if not env.opencode_session_id:
+            raise RuntimeError("Run /split from an OpenCode session")
+        return cls(parent_id=env.opencode_session_id, pane=pane_from(env))
+
+    def fork(self) -> Forked:
+        # The fork ends before the /split message: without it, it would hold the parent's
+        # unfinished step and whatever came in after the user ran /split.
+        before = fork_boundary(history(self.parent_id), command_prompt())
+        fork = Session.model_validate(
+            post(f"/api/session/{self.parent_id}/fork", {"before": before})
+        )
+        print(f"Forked OpenCode session: {fork.id}", flush=True)
+        return Forked(parent_id=self.parent_id, pane=self.pane, fork=fork)
+
+
+class Forked(Model):
+    parent_id: str
+    pane: Pane
+    fork: Session
+
+    def prompt(self) -> Prompted:
+        # Submit this before the pane accepts the user's first instruction.
+        post(
+            f"/api/session/{self.fork.id}/prompt",
+            {
+                "text": f"You were forked from OpenCode session {self.parent_id}. Stop and wait for instructions."
+            },
+        )
+        return Prompted(parent_id=self.parent_id, pane=self.pane, fork=self.fork)
+
+
+class Prompted(Model):
+    # Not a Forked subclass, so a prompted run has no prompt() to call again.
+    parent_id: str
+    pane: Pane
+    fork: Session
+
+    def place(self) -> Placed:
+        opencode = shutil.which("opencode")
+        if not opencode:
+            raise RuntimeError("opencode is not on PATH")
+        placement = self.pane.place_right(
+            self.fork.location.directory, [opencode, "--session", self.fork.id]
+        )
+        return Placed(pane=self.pane, placement=placement)
+
+
+class Placed(Model):
+    pane: Pane
+    placement: Placement
+
+    def report(self):
+        anchor = (
+            self.pane.terminal_id
+            if isinstance(self.pane, HerdrPane)
+            else self.pane.block_id
+        )
+        print(
+            f"Placed {self.placement.pane} right of {anchor} in {self.placement.where}"
+        )
+
+
+def split():
+    Requested.from_env(Env()).fork().prompt().place().report()
 
 
 if __name__ == "__main__":
     argparse.ArgumentParser(
-        description="Fork the current OpenCode session into a Herdr pane to the right."
+        description="Fork the current OpenCode session into a pane to the right, in Herdr or Rex."
     ).parse_args()
     try:
         split()
@@ -305,6 +518,7 @@ if __name__ == "__main__":
         TypeError,
         ValueError,
         KeyError,
+        ValidationError,
         subprocess.TimeoutExpired,
     ) as error:
         sys.exit(f"/split: {error}")

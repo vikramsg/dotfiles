@@ -4,9 +4,9 @@ The root `just opencode` recipe links this directory to `~/.config/opencode/comm
 
 ## /split
 
-Install with `just opencode`, then run `/split` in an OpenCode session inside a Herdr tab. It forks the current conversation in the same working directory, reports the new session ID, and tells the fork to wait for instructions.
+Install with `just opencode`, then run `/split` in an OpenCode session inside a Herdr or Rex pane. It forks the current conversation in the same working directory, reports the new session ID, and tells the fork to wait for instructions. The fork opens in a new pane to the right of the one OpenCode started in, taking half its width, without moving focus.
 
-The Herdr app adds the fork to the right of the last pane in the same tab, not necessarily beside the pane where you ran `/split`. The command uses `uv`, `opencode` with its shared local service, and `hc` on the machine running OpenCode. No desktop socket forwarding is needed.
+The script tells the two apart from the shell's environment: `HC_TERMINAL_ID` means Herdr and `REX_BLOCK` means Rex. If both are set, `TERM_PROGRAM=rex` picks Rex. In Herdr it starts the terminal with `hc` and edits the app's layout to place it; in Rex, `rex split` does both. It uses `uv`, `opencode` with its shared local service, and `hc` or `rex` on the machine running OpenCode. No desktop socket forwarding is needed.
 
 ## /retro
 

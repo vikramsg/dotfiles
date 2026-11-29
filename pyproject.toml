@@ -14,6 +14,8 @@ package = false
 [dependency-groups]
 dev = [
     "pytest",
+    # bin/opencode_split is a uv script, not a workspace member; its tests import it.
+    "pydantic-settings>=2.3",
 ]
 
 [tool.pytest.ini_options]
