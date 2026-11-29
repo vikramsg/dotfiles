@@ -32,6 +32,11 @@
 --   prefix q          reload this config
 --   prefix ?          command palette
 --   prefix Ctrl+Space send Ctrl+Space to the terminal
+--
+-- Without the prefix
+--   Cmd+B                        show or hide the tab sidebar
+--   Ctrl+Cmd+Left/Down/Up/Right  focus the pane in that direction
+--   Ctrl+Cmd+H/J/K/L             resize left / down / up / right
 
 local prefix = "ctrl+space"
 
@@ -78,3 +83,27 @@ bind("shift+p", "pane.paste")
 bind("q", "client.config.reload")
 bind("shift+/", "client.palette.toggle")
 bind("ctrl+space", "pane.send_key", { key = "ctrl+space" })
+
+-- Without the prefix
+rex.bind("cmd+b", "client.sidebar.toggle")
+for _, direction in ipairs({ "left", "down", "up", "right" }) do
+  -- Bind the per-direction actions so the command palette shows these keys,
+  -- and drop Rex's Alt+Cmd+arrow defaults so they are the only ones listed.
+  rex.unbind("alt+cmd+" .. direction)
+  rex.bind("ctrl+cmd+" .. direction, "pane.focus." .. direction)
+end
+-- Rex has no per-direction resize actions, so define them to list these keys
+-- in the command palette. Holding the key keeps resizing.
+for key, direction in pairs(directions) do
+  local name = "pane_resize_" .. direction
+  rex.action{
+    name = name,
+    title = "Resize Pane " .. direction:sub(1, 1):upper() .. direction:sub(2),
+    category = "Pane",
+    repeats = true,
+    run = function()
+      rex.client.queue("pane.resize", { direction = direction })
+    end,
+  }
+  rex.bind("ctrl+cmd+" .. key, name)
+end
