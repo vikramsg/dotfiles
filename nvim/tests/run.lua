@@ -2,8 +2,8 @@ local M = {}
 
 local specs = {
 	"tests.editor_wrapping_spec",
-	-- Verifies a resize puts cmdheight back to 0 so the screen bottom isn't left blank.
-	"tests.resize_cmdheight_spec",
+	-- Verifies Snacks equalizes only stacked splits, so side-by-side ones don't grow cmdheight.
+	"tests.snacks_equalize_spec",
 	-- Exercises CodeDiff's working-tree default and review-mode toggle in a real Git repository.
 	"tests.codediff_review_spec",
 	-- Verifies the ty LSP configuration and startup command for Python files.
