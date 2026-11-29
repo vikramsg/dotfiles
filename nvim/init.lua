@@ -1023,15 +1023,9 @@ require("lazy").setup({
 			vim.api.nvim_create_autocmd("LspAttach", {
 				group = vim.api.nvim_create_augroup("kickstart-lsp-attach", { clear = true }),
 				callback = function(event)
-					-- NOTE: Remember that Lua is a real programming language, and as such it is possible
-					-- to define small helper and utility functions so you don't have to repeat yourself.
-					--
-					-- In this case, we create a function that lets us more easily define mappings specific
-					-- for LSP related items. It sets the mode, buffer and description for us each time.
-					local map = function(keys, func, desc, mode, opts)
-						mode = mode or "n"
-						opts = vim.tbl_extend("force", { buffer = event.buf, desc = "LSP: " .. desc }, opts or {})
-						vim.keymap.set(mode, keys, func, opts)
+					-- Normal-mode, buffer-local LSP mappings with an "LSP: " description prefix.
+					local map = function(keys, func, desc)
+						vim.keymap.set("n", keys, func, { buffer = event.buf, desc = "LSP: " .. desc })
 					end
 
 					-- Jump to the definition of the word under your cursor.
@@ -1153,8 +1147,8 @@ require("lazy").setup({
 				},
 			})
 
-			-- Enable the following language servers
-			--  Feel free to add/remove any LSPs that you want here. They will automatically be installed.
+			-- Language servers to enable. To add one, also add its Mason package
+			-- to mason-tool-installer's `ensure_installed` below so it gets installed.
 			--
 			local servers = {
 				-- clangd = {},
@@ -1199,18 +1193,8 @@ require("lazy").setup({
 				},
 			}
 
-			-- Ensure the servers and tools above are installed
-			--
-			-- To check the current status of installed tools and/or manually install
-			-- other tools, you can run
-			--    :Mason
-			--
-			-- You can press `g?` for help in this menu.
-			--
-			-- `mason` had to be setup earlier: to configure its options see the
-			-- `dependencies` table for `nvim-lspconfig` above.
-			--
-			-- Mason package names, which differ from the server names above for ts_ls and lua_ls.
+			-- Install the servers above and the formatters, by Mason package name
+			-- (these differ from the server names for ts_ls and lua_ls; see :Mason).
 			require("mason-tool-installer").setup({
 				ensure_installed = {
 					"ruff",
