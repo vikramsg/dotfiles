@@ -14,8 +14,7 @@
 --   <C-h,j,k,l>    : Navigate between splits when not intercepted by the terminal multiplexer
 --   <C-t>          : Toggle Terminal
 --   <leader>d      : Delete without yanking
---   <leader>a      : Toggle Autocomplete (nvim-cmp)
---   <leader>f      : Format current buffer (Conform)
+--   <leader>f      : Find files, including hidden ones (Snacks); saving formats via Conform
 --   <leader>cp     : Copy absolute path of current file to clipboard
 --   gt     		: Navigate through tabs
 --
@@ -58,15 +57,39 @@
 --   gr : Go to References
 --   gI : Go to Implementation
 --   rn : Rename variable
---   ca : Code Action
 --   K  : Hover documentation
 --
 -- File navigation
 --   gf : Go to File, if a filepath is available as text, for eg. in markdown
---
--- Markdown Renderer:
---   <leader>mp : Open viewer window on focused markdown file
---   Cmd + q : Close viewer
+------------------------------------------------------------------------------
+-- PLUGINS
+------------------------------------------------------------------------------
+-- | Plugin                         | What it does                                              |
+-- |--------------------------------|-----------------------------------------------------------|
+-- | lazy.nvim                      | Plugin manager; installs and loads everything below       |
+-- | snacks.nvim                    | Pickers, explorer, terminal, LazyGit, rename, notifier    |
+-- | codediff.nvim                  | Side-by-side Git diff review (:CodeDiff, <leader>gd/gD)   |
+-- | gitsigns.nvim                  | Git change signs against main, hunk navigation/preview    |
+-- | noice.nvim                     | Floating command line and messages                        |
+-- | nui.nvim                       | UI components used by noice.nvim                          |
+-- | inc-rename.nvim                | LSP rename with a live preview (<leader>rn)               |
+-- | tokyonight.nvim                | Colorscheme (tokyonight-night)                            |
+-- | todo-comments.nvim             | Highlights TODO, FIXME, NOTE and similar in comments      |
+-- | plenary.nvim                   | Lua helpers used by todo-comments.nvim                    |
+-- | guess-indent.nvim              | Detects each file's indent width and style on open        |
+-- | nvim-treesitter                | Parsers for syntax highlighting and indentation           |
+-- | nvim-lspconfig                 | Language server setup (ruff, ty, ts_ls, lua_ls)           |
+-- | mason.nvim                     | Installs language servers and tools                       |
+-- | mason-lspconfig.nvim           | Bridges mason.nvim and nvim-lspconfig                     |
+-- | mason-tool-installer.nvim      | Keeps the listed servers and formatters installed         |
+-- | fidget.nvim                    | Shows LSP progress in the corner                          |
+-- | conform.nvim                   | Formats on save (stylua, ruff, oxfmt)                     |
+-- | vim-tmux-navigator             | <C-h/j/k/l> across splits, tmux and Herdr panes           |
+-- | herdr-nvim                     | Herdr sidebar and agent code annotations                  |
+-- | lualine.nvim                   | Statusline with branch and numbered buffers               |
+-- | nvim-web-devicons              | File icons for lualine and pickers                        |
+-- | nvim-autopairs                 | Auto-closes brackets and quotes                           |
+-- | Comment.nvim                   | gc / gcc to comment lines and selections                  |
 ------------------------------------------------------------------------------
 
 -- hacky way to ignore the vim global warnings issue
@@ -225,15 +248,6 @@ vim.api.nvim_create_autocmd("VimResized", {
 		vim.api.nvim_set_current_tabpage(current_tab)
 	end,
 })
-
-------------------------------------------------------------------------------
--- Toggle autocomplete
-------------------------------------------------------------------------------
--- initialize global var to false -> nvim-cmp turned off per default
--- Go look at nvim-cmp setup to see how this is used
-vim.g.cmptoggle = false
-
-vim.keymap.set("n", "<leader>a", "<cmd>lua vim.g.cmptoggle = not vim.g.cmptoggle<CR>", { desc = "toggle nvim-cmp" })
 
 ------------------------------------------------------------------------------
 -- Plugins
@@ -609,6 +623,34 @@ require("lazy").setup({
 				desc = "Search Keymaps",
 			},
 			{
+				"<leader>f",
+				function()
+					-- Show dotfiles and git-ignored files, minus dependency, cache and build folders.
+					Snacks.picker.files({
+						hidden = true,
+						ignored = true,
+						exclude = {
+							"node_modules",
+							".venv",
+							"venv",
+							"__pycache__",
+							".mypy_cache",
+							".pytest_cache",
+							".ruff_cache",
+							".DS_Store",
+							"dist",
+							"build",
+							".next",
+							"target",
+							".terraform",
+							".build",
+							".archive",
+						},
+					})
+				end,
+				desc = "Find Files",
+			},
+			{
 				"<leader>sf",
 				function()
 					Snacks.picker.files()
@@ -968,9 +1010,6 @@ require("lazy").setup({
 
 			-- Useful status updates for LSP.
 			{ "j-hui/fidget.nvim", opts = {} },
-
-			-- Allows extra capabilities provided by nvim-cmp
-			"hrsh7th/cmp-nvim-lsp",
 		},
 		config = function()
 			-- LSP provides Neovim with features like:
@@ -1035,13 +1074,6 @@ require("lazy").setup({
 					map("<leader>rn", function()
 						return ":IncRename " .. vim.fn.expand("<cword>")
 					end, "[R]e[n]ame", "n", { expr = true })
-
-					-- Execute a code action, usually your cursor needs to be on top of an error
-					-- or a suggestion from your LSP for this to activate.
-					map("<leader>ca", vim.lsp.buf.code_action, "[C]ode [A]ction", { "n", "x" })
-
-					-- Alternative mapping in case the above doesn't work
-					map("<M-]>777;CmdDot", vim.lsp.buf.code_action, "Code Action (Leader+.)", { "n", "x" })
 
 					-- FIXME: Add missing import - dedicated keybinding for import suggestions
 					-- This is enabled for ty but does not seem to work
@@ -1140,12 +1172,9 @@ require("lazy").setup({
 				},
 			})
 
-			-- LSP servers and clients are able to communicate to each other what features they support.
-			--  By default, Neovim doesn't support everything that is in the LSP specification.
-			--  When you add nvim-cmp, luasnip, etc. Neovim now has *more* capabilities.
-			--  So, we create new capabilities with nvim cmp, and then broadcast that to the servers.
+			-- Tell servers which LSP features this client supports, adding file-rename
+			-- notifications so Snacks' rename updates imports.
 			local capabilities = vim.lsp.protocol.make_client_capabilities()
-			capabilities = vim.tbl_deep_extend("force", capabilities, require("cmp_nvim_lsp").default_capabilities())
 			capabilities.workspace = capabilities.workspace or {}
 			capabilities.workspace.fileOperations = {
 				didRename = true,
@@ -1235,16 +1264,6 @@ require("lazy").setup({
 		"stevearc/conform.nvim",
 		event = { "BufWritePre" },
 		cmd = { "ConformInfo" },
-		keys = {
-			{
-				"<leader>f",
-				function()
-					require("conform").format({ async = true, lsp_format = "fallback" })
-				end,
-				mode = "",
-				desc = "[F]ormat buffer",
-			},
-		},
 		opts = {
 			notify_on_error = false,
 			format_on_save = function(bufnr)
@@ -1286,109 +1305,6 @@ require("lazy").setup({
 		},
 	},
 
-	{ -- Autocompletion
-		"hrsh7th/nvim-cmp",
-		event = "InsertEnter",
-		dependencies = {
-			-- Snippet Engine & its associated nvim-cmp source
-			{
-				"L3MON4D3/LuaSnip",
-				build = (function()
-					-- Build Step is needed for regex support in snippets.
-					-- This step is not supported in many windows environments.
-					-- Remove the below condition to re-enable on windows.
-					if vim.fn.has("win32") == 1 or vim.fn.executable("make") == 0 then
-						return
-					end
-					return "make install_jsregexp"
-				end)(),
-				dependencies = {
-					-- `friendly-snippets` contains a variety of premade snippets.
-					--    See the README about individual language/framework/plugin snippets:
-					--    https://github.com/rafamadriz/friendly-snippets
-					-- {
-					--   'rafamadriz/friendly-snippets',
-					--   config = function()
-					--     require('luasnip.loaders.from_vscode').lazy_load()
-					--   end,
-					-- },
-				},
-			},
-			"saadparwaiz1/cmp_luasnip",
-
-			-- Adds other completion capabilities.
-			--  nvim-cmp does not ship with all sources by default. They are split
-			--  into multiple repos for maintenance purposes.
-			"hrsh7th/cmp-nvim-lsp",
-			"hrsh7th/cmp-path",
-			"hrsh7th/cmp-nvim-lsp-signature-help",
-		},
-		config = function()
-			-- See `:help cmp`
-			local cmp = require("cmp")
-			local luasnip = require("luasnip")
-			luasnip.config.setup({})
-
-			cmp.setup({
-				enabled = function()
-					return vim.g.cmptoggle
-				end,
-
-				snippet = {
-					expand = function(args)
-						luasnip.lsp_expand(args.body)
-					end,
-				},
-				-- Make completions less aggressive.
-				-- Start completions only after 2 entries, and only show 10 at a time.
-				completion = {
-					completeopt = "menu,menuone,noinsert",
-					keyword_length = 2,
-				},
-				performance = {
-					max_view_entries = 10,
-				},
-
-				-- For an understanding of why these mappings were
-				-- chosen, you will need to read `:help ins-completion`
-				--
-				-- No, but seriously. Please read `:help ins-completion`, it is really good!
-				mapping = cmp.mapping.preset.insert({
-					-- Scroll the documentation window [b]ack / [f]orward
-					["<C-b>"] = cmp.mapping.scroll_docs(-4),
-					["<C-f>"] = cmp.mapping.scroll_docs(4),
-
-					-- If you prefer more traditional completion keymaps,
-					-- you can uncomment the following lines
-					["<CR>"] = cmp.mapping.confirm({ select = true }),
-					["<Tab>"] = cmp.mapping.select_next_item(),
-					["<S-Tab>"] = cmp.mapping.select_prev_item(),
-
-					-- Manually trigger a completion from nvim-cmp.
-					--  Generally you don't need this, because nvim-cmp will display
-					--  completions whenever it has completion options available.
-					["<C-Space>"] = cmp.mapping.complete({}),
-
-					-- For more advanced Luasnip keymaps (e.g. selecting choice nodes, expansion) see:
-					--    https://github.com/L3MON4D3/LuaSnip?tab=readme-ov-file#keymaps
-				}),
-				sources = {
-					{
-						name = "lazydev",
-						-- set group index to 0 to skip loading LuaLS completions as lazydev recommends it
-						group_index = 0,
-					},
-					-- These are the sources from which autocompletions work
-					{ name = "nvim_lsp" },
-
-					{ name = "luasnip" },
-					{ name = "path" },
-					{ name = "nvim_lsp_signature_help" },
-				},
-			})
-		end,
-	},
-
 	-- Seamless Vim split, tmux pane, and Herdr pane navigation.
 	{
 		"christoomey/vim-tmux-navigator",
@@ -1428,16 +1344,8 @@ require("lazy").setup({
 							mode = 2, -- Shows buffer index + buffer name
 						},
 					},
-					lualine_x = {
-						{
-							function()
-								return vim.g.cmptoggle and "AC:ON" or "AC:OFF"
-							end,
-							color = function()
-								return vim.g.cmptoggle and { fg = "#00ff00" } or { fg = "#ff0000" }
-							end,
-						},
-					},
+					-- Empty, so lualine doesn't fill it with its default encoding/format/type.
+					lualine_x = {},
 				},
 				-- Display persistent shortcut hints in explorer statuslines.
 				-- This explicitly shows the [e] hint without needing to open the help menu
