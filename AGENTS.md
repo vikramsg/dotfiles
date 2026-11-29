@@ -102,4 +102,4 @@ Keep `/Users/Shared/Screenshots` writable on both hosts; see `screenshot/README.
 
 ## Hygiene
 
-**Do Not** suggest or act upon creating a PR in any other repo besides this one.
+- **Do Not** offer, suggest or act upon creating an issues or PR in any other repo besides this one.
