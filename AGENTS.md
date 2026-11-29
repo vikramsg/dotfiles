@@ -23,6 +23,10 @@ Only interact with their default locations to debug if the config is not correct
 - `skills/` holds global OpenCode skills, linked into `~/.config/opencode/skills/` and used from any repository: keep them free of this repository's paths, tools and workflows. Skills for working on this repository go in `.agents/skills/`.
 - Run every Python script through uv: a standalone script starts with `#!/usr/bin/env -S uv run --no-project --script` and inline `# /// script` metadata (see `bin/opencode_split/split.py`); never `#!/usr/bin/env python3`.
 
+## Anti-patterns
+
+Before writing code, read [docs/anti-patterns.md](docs/anti-patterns.md): new and changed code avoids them even where the surrounding code uses them.
+
 ## Testing
 
 ###  Avoid change-detection tests
