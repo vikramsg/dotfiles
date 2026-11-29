@@ -57,10 +57,13 @@ end
 
 function M.run()
 	require("lazy").load({ plugins = { "codediff.nvim" } })
+	-- Resolve symlinks (macOS /var -> /private/var) so paths match the Git roots CodeDiff reports.
 	local root = vim.fn.tempname()
 	assert(vim.fn.mkdir(root, "p") == 1)
+	root = vim.uv.fs_realpath(root)
 	local other_root = vim.fn.tempname()
 	assert(vim.fn.mkdir(other_root, "p") == 1)
+	other_root = vim.uv.fs_realpath(other_root)
 	local original_cwd = vim.fn.getcwd()
 	local original_hidden = vim.o.hidden
 	local original_tab = vim.api.nvim_get_current_tabpage()
