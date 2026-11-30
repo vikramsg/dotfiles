@@ -1,12 +1,13 @@
 // What the picker lists: agent sessions (tabs with an agent), each once, in groups:
 // - Active: an agent working, then Needs you: one blocked.
 // - Recent spaces: the other sessions in the five spaces with a session you opened last
-//   (space-history's record), leaving out the one you are in; by when you opened the space.
-//   Which five doesn't depend on what their sessions are doing or on the query.
+//   (space-history's record), leaving out the one you are in; space by space, the one opened
+//   last first. Which five doesn't depend on what their sessions are doing or on the query.
 // - Recent agents: the rest.
-// Within a group, finished while you weren't looking first, then newest agent change first.
-// A session only moves between groups as its agents change state, so the selection can follow
-// it. Ziggity reports a status of its own (OSC 7501, app "ziggity"), so Herdr counts it as an
+// Within Active, Needs you, Recent agents and each recent space: finished while you weren't
+// looking first, then newest agent change first.
+// A session moves between groups when its agents change state or you open another space, but
+// stays listed, so the selection (kept by tab) follows it. Ziggity reports a status of its own (OSC 7501, app "ziggity"), so Herdr counts it as an
 // agent, and neither its program table nor `program.agent` can say otherwise; it is left out
 // here, and so are tabs with nothing else.
 // With `query`, only sessions whose space, tab or agent names contain it are listed.
