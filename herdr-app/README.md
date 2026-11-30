@@ -101,10 +101,10 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
 - `session-picker`: Go to… on `Cmd+P`, in place of Herdr's `picker`, on this
   Mac and the VM. Top to bottom: **Active** (tabs with an agent working), then
   **Needs you**; **Recent spaces**, the five spaces you opened last (from
-  `space-history`), leaving out the one you are in and those listed above; and
-  **Recent agents**, the other tabs with an agent in spaces not listed above
-  (finished while you weren't looking first, then idle). Tabs go newest agent
-  change first. Ziggity reports a status of its own, so Herdr counts it as an
+  `space-history`), leaving out the one you are in; and **Recent agents**, the
+  other tabs with an agent (finished while you weren't looking first, then
+  idle). Tabs go newest agent change first, and each is in one of Active, Needs
+  you and Recent agents whether or not its space is a recent space. Ziggity reports a status of its own, so Herdr counts it as an
   agent; its tabs are left out, as are tabs with no agent. Typing filters by
   space, tab or agent name; the new tab and new space rows stay at the end. A
   copy of the shipped `picker` (`~/.config/herdr-app/mods/picker/main.js` as

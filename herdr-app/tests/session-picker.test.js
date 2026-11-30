@@ -38,7 +38,7 @@ test("working sessions come first, then blocked, then finished and idle ones, ne
   ]);
 });
 
-test("recent spaces sit between the waiting sessions and the other agents, and each space shows once", () => {
+test("recent spaces sit between the waiting sessions and the other agents, which keep every tab", () => {
   const groups = sessionGroups(host({
     here: { 1: [["opencode", "idle", 9]] },
     busy: { 1: [["opencode", "working", 1]] },
@@ -49,24 +49,29 @@ test("recent spaces sit between the waiting sessions and the other agents, and e
   }), { opened: { here: 500, busy: 400, shell: 300, older: 100, newer: 200, gone: 600 }, here: "here", query: "" });
   assert.deepEqual(listed(groups), [
     ["Active", ["busy 1"]],
-    ["Recent spaces", ["shell", "newer", "older"]],
-    ["Recent agents", ["here 1", "unopened 1"]],
+    ["Recent spaces", ["busy", "shell", "newer", "older"]],
+    ["Recent agents", ["newer 1", "here 1", "older 1", "unopened 1", "newer 2"]],
   ]);
-  assert.equal(groups[1].rows[1].status, "done");
+  assert.equal(groups[1].rows[2].status, "done");
 });
 
-test("typing finds a tab by its name even in a space listed above it", () => {
+test("a tab stays listed as its agent finishes, in a space you opened", () => {
+  const options = { opened: { app: 100 }, here: null, query: "" };
+  const tabs = (status) => listed(sessionGroups(host({ app: { 1: [["opencode", status, 1]] } }), options));
+  assert.deepEqual(tabs("working"), [["Active", ["app 1"]], ["Recent spaces", ["app"]]]);
+  assert.deepEqual(tabs("done"), [["Recent spaces", ["app"]], ["Recent agents", ["app 1"]]]);
+});
+
+test("typing finds a tab by its own name, also when its space's name matches", () => {
   const layout = {
-    app: { "fix-login": [["opencode", "done", 1]], 2: [["opencode", "idle", 2]] },
-    busy: { 1: [["opencode", "working", 3]], "fix-login-ui": [["opencode", "idle", 4]] },
+    "fix-login": { "fix-login": [["opencode", "idle", 1]], 2: [["opencode", "idle", 2]] },
+    busy: { 1: [["opencode", "working", 3]], "fix-login-ui": [["opencode", "done", 4]] },
+    other: { 1: [["opencode", "idle", 5]] },
   };
-  const opened = { app: 200, busy: 100 };
-  assert.deepEqual(listed(sessionGroups(host(layout), { opened, here: null, query: "" })), [
-    ["Active", ["busy 1"]],
-    ["Recent spaces", ["app"]],
-  ]);
-  assert.deepEqual(listed(sessionGroups(host(layout), { opened, here: null, query: "FIX-LOGIN" })), [
-    ["Recent agents", ["app fix-login", "busy fix-login-ui"]],
+  const groups = sessionGroups(host(layout), { opened: { "fix-login": 200, busy: 100 }, here: null, query: "FIX-LOGIN" });
+  assert.deepEqual(listed(groups), [
+    ["Recent spaces", ["fix-login"]],
+    ["Recent agents", ["busy fix-login-ui", "fix-login 2", "fix-login fix-login"]],
   ]);
 });
 
