@@ -639,9 +639,12 @@ def test_outside_herdr_and_rex_there_is_no_pane(environment):
 # --- A whole run, against fake commands ------------------------------------------------
 
 
-def test_in_herdr_the_fork_is_prompted_before_its_pane_is_shown():
+def test_in_herdr_the_fork_is_told_both_terminals_before_its_pane_is_shown():
     opencode = "/usr/local/bin/opencode"
-    wait = "You were forked from OpenCode session ses_parent. Stop and wait for instructions."
+    wait = (
+        "You were forked from OpenCode session ses_parent in Herdr terminal t1. "
+        "You run in Herdr terminal t2. Stop and wait for instructions."
+    )
     layout = {
         "spaces": [
             {
@@ -722,7 +725,7 @@ def test_in_herdr_the_fork_is_prompted_before_its_pane_is_shown():
                 "post",
                 "/api/session/ses_fork/prompt",
                 "--data",
-                json.dumps({"text": wait}),
+                json.dumps({"text": wait, "resume": True}),
             ): [json.dumps({"data": {}})],
             (
                 "hc",
@@ -759,10 +762,15 @@ def test_in_herdr_the_fork_is_prompted_before_its_pane_is_shown():
         out=out,
     )
 
+    # Started where no pane shows it, so its address is known before the message, and
+    # shown only after OpenCode admitted the message.
     commands = [argv[:4] for argv, _ in shell.calls]
+    assert commands.index(("hc", "run", "--json", "--bg")) < commands.index(
+        (opencode, "api", "post", "/api/session/ses_fork/prompt")
+    )
     assert commands.index(
         (opencode, "api", "post", "/api/session/ses_fork/prompt")
-    ) < commands.index(("hc", "run", "--json", "--bg"))
+    ) < len(commands) - 1 - commands[::-1].index(("hc", "connect"))
     get, put = [
         json.loads(input.splitlines()[1])
         for argv, input in shell.calls
@@ -873,9 +881,12 @@ def test_split_without_a_boundary_forks_nothing(environment):
     assert [argv[1:3] for argv, _ in shell.calls] == [("api", "get")]
 
 
-def test_a_fork_whose_prompt_fails_is_not_placed():
+def test_in_rex_a_fork_whose_wait_message_fails_is_not_placed():
     opencode = "/usr/local/bin/opencode"
-    wait = "You were forked from OpenCode session ses_parent. Stop and wait for instructions."
+    wait = (
+        "You were forked from OpenCode session ses_parent in Rex block block:b1. "
+        "Stop and wait for instructions."
+    )
     shell = FakeShell(
         {
             (opencode, "api", "get", "/api/session/ses_parent/message?order=desc"): [
@@ -928,7 +939,7 @@ def test_a_fork_whose_prompt_fails_is_not_placed():
                 "post",
                 "/api/session/ses_fork/prompt",
                 "--data",
-                json.dumps({"text": wait}),
+                json.dumps({"text": wait, "resume": True}),
             ): [subprocess.CompletedProcess([], 1, stdout="", stderr="HTTP 500")],
         }
     )
@@ -949,7 +960,18 @@ def test_a_fork_whose_prompt_fails_is_not_placed():
 
 def test_in_rex_the_fork_opens_in_a_block_right_of_the_caller():
     opencode = "/usr/local/bin/opencode"
-    wait = "You were forked from OpenCode session ses_parent. Stop and wait for instructions."
+    wait = (
+        "You were forked from OpenCode session ses_parent in Rex block block:b1. "
+        "Stop and wait for instructions."
+    )
+    prompt = (opencode, "api", "post", "/api/session/ses_fork/prompt", "--data")
+    told_to_wait = (*prompt, json.dumps({"text": wait, "resume": True}))
+    # Rex gives the block's ID only once the block is shown, so its ID follows as a
+    # message that starts no turn.
+    told_its_block = (
+        *prompt,
+        json.dumps({"text": "You run in Rex block block:new.", "resume": False}),
+    )
     rex_split = (
         "rex", "split", "--json", "-b", "block:b1", "--split", "right", "--focus=false", "--keep-open",
         "--cwd", "/work", "--shell", "none", "--", opencode, "--session", "ses_fork",
@@ -1000,14 +1022,8 @@ def test_in_rex_the_fork_opens_in_a_block_right_of_the_caller():
                     }
                 )
             ],
-            (
-                opencode,
-                "api",
-                "post",
-                "/api/session/ses_fork/prompt",
-                "--data",
-                json.dumps({"text": wait}),
-            ): [json.dumps({"data": {}})],
+            told_to_wait: [json.dumps({"data": {}})],
+            told_its_block: [json.dumps({"data": {}})],
             rex_split: [json.dumps({"block_ids": ["block:new"], "window_id": None})],
             ("rex", "block", "inspect", "block:b1", "--json"): [
                 json.dumps(
@@ -1038,20 +1054,8 @@ def test_in_rex_the_fork_opens_in_a_block_right_of_the_caller():
     )
 
     commands = [argv for argv, _ in shell.calls]
-    assert (
-        commands.index(rex_split)
-        == commands.index(
-            (
-                opencode,
-                "api",
-                "post",
-                "/api/session/ses_fork/prompt",
-                "--data",
-                json.dumps({"text": wait}),
-            )
-        )
-        + 1
-    )
+    assert commands.index(told_to_wait) + 1 == commands.index(rex_split)
+    assert commands.index(rex_split) + 1 == commands.index(told_its_block)
     assert all(argv[0] != "hc" for argv in commands)
     assert str(placement) == "Placed block:new right of block:b1 in dotfiles / Agents"
 
@@ -1216,8 +1220,21 @@ def test_in_herdr_a_conflicting_write_is_retried_on_the_new_version():
     ]
 
 
-def test_in_herdr_a_terminal_the_layout_does_not_show_is_ended():
+@pytest.mark.parametrize(
+    ("admitted", "error"),
+    [
+        # The message is admitted, but t1 has no pane to place the fork beside.
+        (json.dumps({"data": {}}), "no pane in the app"),
+        # OpenCode refuses the message, so the terminal is never shown.
+        (subprocess.CompletedProcess([], 1, stdout="", stderr="HTTP 500"), "HTTP 500"),
+    ],
+)
+def test_in_herdr_a_terminal_the_layout_does_not_show_is_ended(admitted, error):
     opencode = "/usr/local/bin/opencode"
+    wait = (
+        "You were forked from OpenCode session ses_parent in Herdr terminal t1. "
+        "You run in Herdr terminal t2. Stop and wait for instructions."
+    )
     layout = {
         "spaces": [
             {"tabs": [{"root": {"type": "block", "content": {"terminal": "t9"}}}]}
@@ -1239,6 +1256,14 @@ def test_in_herdr_a_terminal_the_layout_does_not_show_is_ended():
                 "--session",
                 "ses_fork",
             ): [json.dumps({"address": "t2"})],
+            (
+                opencode,
+                "api",
+                "post",
+                "/api/session/ses_fork/prompt",
+                "--data",
+                json.dumps({"text": wait, "resume": True}),
+            ): [admitted],
             ("hc", "connect"): [
                 '{"id": 0, "result": {}}\n'
                 + json.dumps({"id": 1, "result": {"value": layout, "version": 1}})
@@ -1247,17 +1272,16 @@ def test_in_herdr_a_terminal_the_layout_does_not_show_is_ended():
             ("hc", "rm", "t2"): [""],
         }
     )
-    fork = split.PromptedFork(
-        fork=split.Fork.model_validate(
-            {"id": "ses_fork", "location": {"directory": "/work"}}
-        )
+    fork = split.Fork.model_validate(
+        {"id": "ses_fork", "location": {"directory": "/work"}}
     )
 
-    with pytest.raises(RuntimeError, match="no pane in the app"):
+    with pytest.raises(RuntimeError, match=error):
         split.place_in_herdr(
             shell,
             pane=split.HerdrPane(hc_terminal_id="t1"),
             fork=fork,
+            parent_id="ses_parent",
             opencode=Path(opencode),
         )
 

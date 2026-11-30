@@ -2,7 +2,8 @@
 
 Inner to outer: a ShellClient runs every command; the models parse what the commands
 return where it enters; fork_boundary finds where the fork ends; the OpenCode functions
-fork the session and prompt the fork; place_in_herdr and place_in_rex show it; split()
+fork the session and add messages to the fork; place_in_herdr and place_in_rex tell the
+fork where it came from and runs, in the order each app allows, and show it; split()
 runs those steps in order; main() alone reads the settings and PATH, and reads /split's
 command file from the settings or where OpenCode's config discovery finds it.
 """
@@ -310,15 +311,6 @@ class Fork(BaseModel):
     directory: Path = Field(validation_alias=AliasPath("location", "directory"))
 
 
-class PromptedFork(BaseModel):
-    """A fork whose wait-for-instructions message OpenCode accepted. Only this can be
-    shown in a pane, so the user can't type into the fork before that message."""
-
-    model_config = ConfigDict(frozen=True)
-
-    fork: Fork
-
-
 class MessagePage(BaseModel):
     # Each message is parsed only when it is read, so history stops parsing at the
     # boundary as well as fetching.
@@ -354,16 +346,15 @@ def fork_session(
     return Fork.model_validate(reply["data"])
 
 
-def send_wait_prompt(
-    shell: ShellClient, *, opencode: Path, fork: Fork, parent_id: str
-) -> PromptedFork:
-    text = f"You were forked from OpenCode session {parent_id}. Stop and wait for instructions."
+def admit_message(
+    shell: ShellClient, *, opencode: Path, fork: Fork, text: str, resume: bool
+) -> None:
+    """Adds a user message to the fork. OpenCode admits it and returns without waiting
+    for a reply; with resume false it starts no turn, and the fork reads the message
+    with the next one."""
+    body = json.dumps({"text": text, "resume": resume})
     path = f"/api/session/{fork.id}/prompt"
-    run_json(
-        shell,
-        [str(opencode), "api", "post", path, "--data", json.dumps({"text": text})],
-    )
-    return PromptedFork(fork=fork)
+    run_json(shell, [str(opencode), "api", "post", path, "--data", body])
 
 
 # --- Panes ------------------------------------------------------------------------------
@@ -593,10 +584,12 @@ class HcTerminal(BaseModel):
 
 
 def place_in_herdr(
-    shell: ShellClient, *, pane: HerdrPane, fork: PromptedFork, opencode: Path
+    shell: ShellClient, *, pane: HerdrPane, fork: Fork, parent_id: str, opencode: Path
 ) -> Placement:
-    """Herdr starts the fork's terminal, then the app's layout is edited to show it right
-    of pane. A terminal the layout doesn't show is ended."""
+    """Herdr starts the fork's terminal where no pane shows it, the fork is told where it
+    came from and runs, and then the app's layout is edited to show it right of pane, so
+    the user can't type into the fork before that message. A terminal the layout doesn't
+    show is ended."""
     # Unlabelled, so the app does not place it after the tab's last pane;
     # the app labels it once the layout shows it.
     started = run_json(
@@ -604,17 +597,26 @@ def place_in_herdr(
         ["hc", "run", "--json", "--bg", "--keep", "--no-parent"]
         + [
             "--cwd",
-            str(fork.fork.directory),
+            str(fork.directory),
             "--",
             str(opencode),
             "--session",
-            fork.fork.id,
+            fork.id,
         ],
     )
     new = HcStarted.model_validate(started).address
     # A terminal the layout doesn't show would keep running hidden, so end it
     # on any failure, including Ctrl-C.
     try:
+        admit_message(
+            shell,
+            opencode=opencode,
+            fork=fork,
+            text=f"You were forked from OpenCode session {parent_id} in Herdr terminal "
+            f"{pane.hc_terminal_id}. You run in Herdr terminal {new}. "
+            "Stop and wait for instructions.",
+            resume=True,
+        )
         show_in_herdr_layout(shell, pane=pane, new=new)
     except BaseException:
         for action in ("kill", "rm"):
@@ -653,18 +655,36 @@ class RexSession(BaseModel):
 
 
 def place_in_rex(
-    shell: ShellClient, *, pane: RexPane, fork: PromptedFork, opencode: Path
+    shell: ShellClient, *, pane: RexPane, fork: Fork, parent_id: str, opencode: Path
 ) -> Placement:
-    """Rex creates and places the new block in one step. If naming its tab fails after
-    that, the block stays open and the error says why."""
+    """Rex creates and shows the new block in one step, and only then gives its ID. So the
+    fork is told to wait before the block exists, and its block ID follows as a message
+    that starts no turn; input the user sends in between can arrive before it. If that
+    message or naming the block's tab fails, the block stays open and the error says
+    why."""
+    admit_message(
+        shell,
+        opencode=opencode,
+        fork=fork,
+        text=f"You were forked from OpenCode session {parent_id} in Rex block "
+        f"{pane.rex_block}. Stop and wait for instructions.",
+        resume=True,
+    )
     split = run_json(
         shell,
         ["rex", "split", "--json", "-b", pane.rex_block, "--split", "right"]
-        + ["--focus=false", "--keep-open", "--cwd", str(fork.fork.directory)]
+        + ["--focus=false", "--keep-open", "--cwd", str(fork.directory)]
         # Start the command directly; its first word is already an absolute path.
-        + ["--shell", "none", "--", str(opencode), "--session", fork.fork.id],
+        + ["--shell", "none", "--", str(opencode), "--session", fork.id],
     )
     new = RexSplit.model_validate(split).new
+    admit_message(
+        shell,
+        opencode=opencode,
+        fork=fork,
+        text=f"You run in Rex block {new}.",
+        resume=False,
+    )
     block = run_json(shell, ["rex", "block", "inspect", pane.rex_block, "--json"])
     # A full block ID also names its session, so it can stand for the session.
     session = run_json(shell, ["rex", "session", "inspect", pane.rex_block, "--json"])
@@ -686,22 +706,23 @@ def split(
     prompt: CommandPrompt,
     out: TextIO,
 ) -> Placement:
-    """Forks the session before its /split message, prompts the fork, and shows it right
-    of pane. A failure after the fork leaves the fork in OpenCode; its ID is written to
-    out first, so the user can still open it."""
+    """Forks the session before its /split message and shows the fork right of pane, which
+    tells the fork where it came from and runs. A failure after the fork leaves the fork in
+    OpenCode; its ID is written to out first, so the user can still open it."""
     before = fork_boundary(
         history(shell, opencode=opencode, session_id=parent_id), prompt
     )
     fork = fork_session(shell, opencode=opencode, parent_id=parent_id, before=before)
     print(f"Forked OpenCode session: {fork.id}", file=out, flush=True)
-    prompted = send_wait_prompt(
-        shell, opencode=opencode, fork=fork, parent_id=parent_id
-    )
     match pane:
         case RexPane():
-            return place_in_rex(shell, pane=pane, fork=prompted, opencode=opencode)
+            return place_in_rex(
+                shell, pane=pane, fork=fork, parent_id=parent_id, opencode=opencode
+            )
         case HerdrPane():
-            return place_in_herdr(shell, pane=pane, fork=prompted, opencode=opencode)
+            return place_in_herdr(
+                shell, pane=pane, fork=fork, parent_id=parent_id, opencode=opencode
+            )
 
 
 class Settings(BaseSettings):
