@@ -21,7 +21,6 @@ function host(layout, terminals = []) {
 }
 
 const listed = (groups) => groups.map((g) => [g.title, g.rows.map((r) => (r.kind === "visit" ? r.w.name : `${r.w.name} ${r.ctx.name}`))]);
-const none = { opened: {}, here: null };
 
 test("working sessions come first, then blocked, then finished and idle ones, newest first", () => {
   const groups = sessionGroups(host({
@@ -31,7 +30,7 @@ test("working sessions come first, then blocked, then finished and idle ones, ne
     delta: { 1: [["opencode", "idle", 7]] },
     epsilon: { 1: [["opencode", "done", 4]] },
     zeta: { 1: [["opencode", "working", 6]] },
-  }), none);
+  }), { opened: {}, here: null, query: "" });
   assert.deepEqual(listed(groups), [
     ["Active", ["zeta 1", "beta 1"]],
     ["Needs you", ["gamma 1"]],
@@ -47,7 +46,7 @@ test("recent spaces sit between the waiting sessions and the other agents, and e
     older: { 1: [["opencode", "idle", 8]] },
     newer: { 1: [["opencode", "done", 2]], 2: [["opencode", "idle", 3]] },
     unopened: { 1: [["opencode", "idle", 5]] },
-  }), { opened: { here: 500, busy: 400, shell: 300, older: 100, newer: 200, gone: 600 }, here: "here" });
+  }), { opened: { here: 500, busy: 400, shell: 300, older: 100, newer: 200, gone: 600 }, here: "here", query: "" });
   assert.deepEqual(listed(groups), [
     ["Active", ["busy 1"]],
     ["Recent spaces", ["shell", "newer", "older"]],
@@ -56,11 +55,26 @@ test("recent spaces sit between the waiting sessions and the other agents, and e
   assert.equal(groups[1].rows[1].status, "done");
 });
 
+test("typing finds a tab by its name even in a space listed above it", () => {
+  const layout = {
+    app: { "fix-login": [["opencode", "done", 1]], 2: [["opencode", "idle", 2]] },
+    busy: { 1: [["opencode", "working", 3]], "fix-login-ui": [["opencode", "idle", 4]] },
+  };
+  const opened = { app: 200, busy: 100 };
+  assert.deepEqual(listed(sessionGroups(host(layout), { opened, here: null, query: "" })), [
+    ["Active", ["busy 1"]],
+    ["Recent spaces", ["app"]],
+  ]);
+  assert.deepEqual(listed(sessionGroups(host(layout), { opened, here: null, query: "FIX-LOGIN" })), [
+    ["Recent agents", ["app fix-login", "busy fix-login-ui"]],
+  ]);
+});
+
 test("only the five spaces opened last are recent spaces", () => {
   const names = ["s1", "s2", "s3", "s4", "s5", "s6"];
   const groups = sessionGroups(
     host(Object.fromEntries(names.map((n) => [n, { 1: [] }]))),
-    { opened: Object.fromEntries(names.map((n, i) => [n, i])), here: null },
+    { opened: Object.fromEntries(names.map((n, i) => [n, i])), here: null, query: "" },
   );
   assert.deepEqual(listed(groups), [["Recent spaces", ["s6", "s5", "s4", "s3", "s2"]]]);
 });
@@ -70,7 +84,7 @@ test("Ziggity is no agent: its tabs are left out and it never makes a tab active
     zig: { 1: [["ziggity", "working", 9]] },
     mixed: { 1: [["opencode", "idle", 1], ["ziggity", "working", 8]], Ziggity: [["ziggity", "working", 7]] },
     shell: { 1: [] },
-  }), none);
+  }), { opened: {}, here: null, query: "" });
   assert.deepEqual(listed(groups), [["Recent agents", ["mixed 1"]]]);
   assert.deepEqual(groups[0].rows[0].mine.map((a) => a.app), ["opencode"]);
 });
@@ -83,7 +97,7 @@ test("a tab takes the status of its most pressing agent and counts their live su
       { address: "grandchild", parent: "child", state: "live" },
       { address: "gone", parent: "mixed/1/1", state: "finished" },
     ],
-  ), none);
+  ), { opened: {}, here: null, query: "" });
   assert.deepEqual(listed(groups), [["Active", ["mixed 1"]]]);
   assert.equal(groups[0].rows[0].team, 2);
 });

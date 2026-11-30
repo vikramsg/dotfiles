@@ -89,14 +89,11 @@ export default class Picker extends View {
   }
 
   rows() {
-    const f = this.filter.toLowerCase();
     const out = [];
-    const groups = sessionGroups({ spaces, agents, terminals }, { opened: shared("space-history.opened") ?? {}, here: focused()?.space ?? null });
-    for (const g of groups) {
-      const shown = g.rows.filter((r) => !f || [r.w.name, r.ctx?.name ?? "", ...r.mine.map((a) => a.program.name)].join(" ").toLowerCase().includes(f));
-      if (!shown.length) continue;
+    const opened = shared("space-history.opened") ?? {};
+    for (const g of sessionGroups({ spaces, agents, terminals }, { opened, here: focused()?.space ?? null, query: this.filter })) {
       out.push({ kind: "head", title: g.title });
-      out.push(...shown);
+      out.push(...g.rows);
     }
     out.push({ kind: "new" });
     out.push({ kind: "space", machine: null });
