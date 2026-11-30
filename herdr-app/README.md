@@ -106,8 +106,12 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
   are left out, as are tabs with no agent. Typing filters by space, tab or agent
   name; the new tab and new space rows stay at the end. A copy of the shipped
   `picker` (`~/.config/herdr-app/mods/picker/main.js` as installed by Herdr
-  0.1.18): the order and rows are in `sessions.js` and `rows()`, the rest is
-  Herdr's; compare after a Herdr update.
+  0.1.18). Ours: `sessions.js` (which tabs, in what order), the section heads
+  and session rows in `rows()` and `render()`, and the selection kept by row
+  (`key()`, `at()`, the key, wheel and submit handlers) so it stays on its
+  session as sessions move; the "earlier" fold is dropped. The space colors,
+  avatars, scrolling strip and new tab / new space rows are Herdr's; compare
+  after a Herdr update.
 - `opencode-resume`: after a reboot or a lost herdr-core, reopens the OpenCode session each restored terminal had open, on this Mac and every connected machine, through `opencode-resume resume` (see `bin/opencode_resume/README.md`).
 - `worktree-new`: the New worktree dialog on `prefix+n`, for the focused space,
   in the focused pane's folder. Unlike Herdr's own, new branches start from
