@@ -5,51 +5,44 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 
-const from = (dir, file) => pathToFileURL(join(dir, file)).href;
-const { USAGE_LIMITS, CODEX_RESETS } = process.env;
-await import(from(USAGE_LIMITS, "test/stubs/hooks.mjs"));
-const { fakeCx, host, nodeOf, resetHost, settle } = await import(from(USAGE_LIMITS, "test/stubs/host.mjs"));
-const { default: UsageLimits } = await import(from(USAGE_LIMITS, "main.js"));
-const { default: codex } = await import(from(USAGE_LIMITS, "providers/codex.js"));
-const { default: CodexResets } = await import(from(CODEX_RESETS, "main.js"));
+await import(`${process.env.USAGE_LIMITS}/test/stubs/hooks.mjs`);
+const { fakeCx, host, nodeOf, resetHost, settle, setShared, shared } = await import(`${process.env.USAGE_LIMITS}/test/stubs/host.mjs`);
+const { default: UsageLimits } = await import(`${process.env.USAGE_LIMITS}/main.js`);
+const { default: codex } = await import(`${process.env.USAGE_LIMITS}/providers/codex.js`);
+const { default: CodexResets } = await import(`${process.env.CODEX_RESETS}/main.js`);
 
-const NOW_S = Math.floor(Date.now() / 1000);
-const HELPER = "/app/mods/codex-resets/read-quota.cjs";
-const REDEEMED = "codex.reset.redeemedAt";
-const ok = (value) => ({ code: 0, stdout: typeof value === "string" ? value : JSON.stringify(value) });
-
-const limits = { primary: { usedPercent: 90, windowDurationMins: 300, resetsAt: NOW_S + 3600 }, secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: NOW_S + 86400 }, planType: "plus" };
-const codexReply = (resets) => JSON.stringify({ id: 2, result: { rateLimits: limits, rateLimitResetCredits: { availableCount: resets } } });
-const credit = (id, days) => ({ id, type: "codexRateLimits", status: "available", expires_at: NOW_S + days * 86400, title: "Full reset", description: null });
-
-// The account: the bar's helper and the dialog's, answering from one count of resets.
-function account({ outcome = "reset" } = {}) {
-  const state = { resets: 5, held: null };
-  host.exec = async (bin, args) => {
+// The Codex account both helpers ask: the bar's reading and the dialog's helper answer from one
+// count of resets, and the account records what each asked. While `held` is a list, readings
+// wait in it until the test answers them.
+function fakeAccount({ outcome = "reset" } = {}) {
+  const nowS = Math.floor(Date.now() / 1000);
+  const account = { resets: 5, held: null, codexReads: 0, helperArgs: [] };
+  account.exec = async (bin, args) => {
     if (bin === "/bin/zsh") {
+      account.helperArgs.push(args.slice(3));
       if (args.includes("--consume")) {
-        if (outcome === "reset") state.resets -= 1;
-        return ok({ outcome });
+        if (outcome === "reset") account.resets -= 1;
+        return { code: 0, stdout: JSON.stringify({ outcome }) };
       }
-      return ok({ timestamp: new Date().toISOString(), resets_available: state.resets, reset_credits: [credit("later", 9), credit("sooner", 2)] });
+      return { code: 0, stdout: JSON.stringify({ timestamp: new Date().toISOString(), resets_available: account.resets, reset_credits: [
+        { id: "later", type: "codexRateLimits", status: "available", expires_at: nowS + 9 * 86400, title: "Full reset", description: null },
+        { id: "sooner", type: "codexRateLimits", status: "available", expires_at: nowS + 2 * 86400, title: "Full reset", description: null },
+      ] }) };
     }
-    if (args[0].endsWith("/codex-limits.sh")) {
-      const reply = ok(codexReply(state.resets));
-      return state.held ? new Promise((answer) => state.held.push(() => answer(reply))) : reply;
+    if (bin === "sh" && args[0].endsWith("/codex-limits.sh")) {
+      account.codexReads += 1;
+      const reply = { code: 0, stdout: JSON.stringify({ id: 2, result: {
+        rateLimits: { primary: { usedPercent: 90, windowDurationMins: 300, resetsAt: nowS + 3600 }, secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: nowS + 86400 }, planType: "plus" },
+        rateLimitResetCredits: { availableCount: account.resets },
+      } }) };
+      return account.held ? new Promise((answer) => account.held.push(() => answer(reply))) : reply;
     }
+    if (bin === "/usr/bin/open") return { code: 0, stdout: "" };
     return { code: 127, stdout: "" };
   };
-  return state;
+  return account;
 }
-
-const codexReads = () => host.execs.filter(([, args]) => args[0]?.endsWith?.("/codex-limits.sh")).length;
-const helperRuns = () => host.execs.filter(([bin]) => bin === "/bin/zsh").map(([, args]) => args.slice(3));
-const text = (id) => host.ids.get(id).calls.find(([name]) => name === "child")[1][0];
-const press = (id, cx) => host.ids.get(id).handlers.on_click({}, cx);
-const shared = (key) => host.shared[key] ?? null;
 
 async function bar() {
   const cx = fakeCx();
@@ -65,16 +58,6 @@ async function bar() {
   return { cx, draw };
 }
 
-// A drawn element's recorded slot (the HoverCard's `trigger` or `content`), and what is in it.
-const slot = (node, name) => node.calls.find(([call]) => call === name)?.[1][0]
-  ?? node.calls.flatMap(([, args]) => args).filter((arg) => arg?.calls).map((child) => slot(child, name)).find(Boolean);
-function within(node) {
-  const nodes = [node];
-  for (const [, args] of node.calls) for (const arg of args.flat()) if (arg?.calls) nodes.push(...within(arg));
-  return nodes;
-}
-const ids = (node) => within(node).flatMap((n) => n.calls.filter(([call]) => call === "id").map(([, [id]]) => id));
-
 async function dialog() {
   const cx = fakeCx();
   const view = new CodexResets();
@@ -89,50 +72,54 @@ async function dialog() {
 }
 
 test("the Codex reading carries the available resets; a reading from the session log has none", () => {
-  assert.equal(codex.parse(codexReply(5), NOW_S).resets, 5);
-  const noCredits = JSON.stringify({ id: 2, result: { rateLimits: limits } });
-  assert.equal(codex.parse(noCredits, NOW_S).resets, null);
-  const snapshot = { timestamp: new Date().toISOString(), payload: { rate_limits: { primary: { used_percent: 10, window_minutes: 300, resets_at: NOW_S + 60 } } } };
-  const logged = codex.parse(JSON.stringify({ snapshot }), NOW_S);
-  assert.equal(logged.fallback.resets, undefined);
+  const nowS = Math.floor(Date.now() / 1000);
+  const rateLimits = { primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: nowS + 60 } };
+  assert.equal(codex.parse(JSON.stringify({ id: 2, result: { rateLimits, rateLimitResetCredits: { availableCount: 5 } } }), nowS).resets, 5);
+  assert.equal(codex.parse(JSON.stringify({ id: 2, result: { rateLimits } }), nowS).resets, null);
+  const snapshot = { timestamp: new Date().toISOString(), payload: { rate_limits: { primary: { used_percent: 10, window_minutes: 300, resets_at: nowS + 60 } } } };
+  assert.equal(codex.parse(JSON.stringify({ snapshot }), nowS).fallback.resets, undefined);
 });
 
 test("the popup opens the usage pages in this Mac's browser, also for a space on the VM, and the resets dialog", async () => {
-  resetHost();
-  account();
-  host.focused = { space: { machine: "vm-us" } };
+  const account = fakeAccount();
+  resetHost({ exec: account.exec, focused: { space: { machine: "vm-us" } } });
   const b = await bar();
-  assert.equal(text("ul-codex-resets"), "Codex resets 5");
+  assert.equal(host.ids.get("ul-codex-resets").calls.find(([call]) => call === "child")[1][0], "Codex resets 5");
 
-  press("ul-page-claude", b.cx);
-  press("ul-page-codex", b.cx);
+  host.ids.get("ul-page-claude").handlers.on_click({}, b.cx);
+  host.ids.get("ul-page-codex").handlers.on_click({}, b.cx);
   await settle(b.cx);
   assert.deepEqual(host.execs.filter(([bin]) => bin === "/usr/bin/open"), [
     ["/usr/bin/open", ["https://claude.ai/settings/usage"]],
     ["/usr/bin/open", ["https://chatgpt.com/settings/usage?tab=overview"]],
   ]);
 
-  press("ul-codex-resets", b.cx);
+  host.ids.get("ul-codex-resets").handlers.on_click({}, b.cx);
   assert.deepEqual(host.overlays, [{ mod: "codex-resets", kind: "dialog", width: 550, height: 540 }]);
 });
 
 test("with no readings the bar shows text, not a gauge, and its popup, in Settings, still opens the pages and the dialog", async () => {
-  resetHost();
-  host.exec = async () => ({ code: 127, stdout: "" });
+  resetHost({ exec: async (bin) => ({ code: bin === "/usr/bin/open" ? 0 : 127, stdout: "" }) });
   const b = await bar();
-  const drawn = b.draw();
-
-  const trigger = slot(drawn, "trigger");
-  assert.ok(within(trigger).every((n) => n.kind !== "svg" && n.kind !== "image"));
-  assert.ok(within(trigger).some((n) => n.calls.some(([call, [arg]]) => call === "child" && typeof arg === "string")));
+  const card = b.draw().calls.find(([call]) => call === "child")[1][0];
+  // Every element drawn inside `node`, the node included.
+  function within(node) {
+    const nodes = [node];
+    for (const [, args] of node.calls) for (const arg of args.flat()) if (arg?.calls) nodes.push(...within(arg));
+    return nodes;
+  }
+  const trigger = within(card.calls.find(([call]) => call === "trigger")[1][0]);
+  const triggerIds = trigger.flatMap((n) => n.calls.filter(([call]) => call === "id").map(([, [id]]) => id));
+  const popupIds = within(card.calls.find(([call]) => call === "content")[1][0]).flatMap((n) => n.calls.filter(([call]) => call === "id").map(([, [id]]) => id));
   const actions = ["ul-page-claude", "ul-page-codex", "ul-codex-resets"];
-  assert.deepEqual(ids(trigger).filter((id) => actions.includes(id)), []);
-  const popup = ids(slot(drawn, "content"));
-  assert.ok(popup.includes("opt-bars"), "the popup is the settings panel");
-  assert.deepEqual(popup.filter((id) => actions.includes(id)), actions);
 
-  host.exec = async () => ({ code: 0, stdout: "" });
-  for (const id of actions) press(id, b.cx);
+  assert.ok(trigger.every((n) => n.kind !== "svg" && n.kind !== "image"));
+  assert.ok(trigger.some((n) => n.calls.some(([call, [arg]]) => call === "child" && typeof arg === "string")));
+  assert.deepEqual(triggerIds.filter((id) => actions.includes(id)), []);
+  assert.ok(popupIds.includes("opt-bars"), "the popup is the settings panel");
+  assert.deepEqual(popupIds.filter((id) => actions.includes(id)), actions);
+
+  for (const id of actions) host.ids.get(id).handlers.on_click({}, b.cx);
   await settle(b.cx);
   assert.deepEqual(host.execs.filter(([bin]) => bin === "/usr/bin/open").map(([, [url]]) => url),
     ["https://claude.ai/settings/usage", "https://chatgpt.com/settings/usage?tab=overview"]);
@@ -140,113 +127,111 @@ test("with no readings the bar shows text, not a gauge, and its popup, in Settin
 });
 
 test("a page that doesn't open says so", async () => {
-  resetHost();
-  account();
+  resetHost({ exec: async () => ({ code: 1, stdout: "", stderr: "no browser" }) });
   const b = await bar();
-  host.exec = async () => ({ code: 1, stdout: "", stderr: "no browser" });
-  press("ul-page-claude", b.cx);
+  host.ids.get("ul-page-claude").handlers.on_click({}, b.cx);
   await new Promise(setImmediate);
   assert.deepEqual(host.notes, [{ title: "Could not open Claude Usage", body: "no browser", level: "error" }]);
 });
 
 test("opening the dialog, choosing a reset and cancelling spends nothing and reads Codex no more", async () => {
-  resetHost();
-  account();
+  const account = fakeAccount();
+  resetHost({ exec: account.exec });
   const b = await bar();
-  const before = codexReads();
+  const readsBefore = account.codexReads;
 
   const d = await dialog();
-  assert.deepEqual(helperRuns(), [[HELPER, "--details"]]);
+  assert.deepEqual(account.helperArgs, [["/app/mods/codex-resets/read-quota.cjs", "--details"]]);
   assert.deepEqual([...host.ids.keys()].filter((id) => id.startsWith("select-")), ["select-sooner", "select-later"]);
 
-  press("select-sooner", d.cx);
+  host.ids.get("select-sooner").handlers.on_click({}, d.cx);
   d.draw();
-  press("cancel-reset", d.cx);
+  host.ids.get("cancel-reset").handlers.on_click({}, d.cx);
   await settle(d.cx);
-  press("refresh-resets", d.cx);
+  host.ids.get("refresh-resets").handlers.on_click({}, d.cx);
   await settle(d.cx);
 
-  assert.ok(!helperRuns().some((args) => args.includes("--consume")));
-  assert.equal(shared(REDEEMED), null);
+  assert.ok(!account.helperArgs.some((args) => args.includes("--consume")));
+  assert.equal(shared("codex.reset.redeemedAt"), null);
   b.draw();
   await settle(b.cx);
-  assert.equal(codexReads(), before);
+  assert.equal(account.codexReads, readsBefore);
 });
 
 test("a confirmed reset is redeemed once, then the bar reads Codex once and shows the new count", async () => {
-  resetHost();
-  account();
+  const account = fakeAccount();
+  resetHost({ exec: account.exec });
   const b = await bar();
-  const before = codexReads();
+  const readsBefore = account.codexReads;
 
   const d = await dialog();
-  press("select-sooner", d.cx);
+  host.ids.get("select-sooner").handlers.on_click({}, d.cx);
   d.draw();
-  press("confirm-reset", d.cx);
+  host.ids.get("confirm-reset").handlers.on_click({}, d.cx);
   await settle(d.cx);
 
-  const consumes = helperRuns().filter((args) => args.includes("--consume"));
+  const consumes = account.helperArgs.filter((args) => args.includes("--consume"));
   assert.equal(consumes.length, 1);
-  assert.deepEqual(consumes[0].slice(0, 5), [HELPER, "--consume", "--confirmed", "--credit", "sooner"]);
+  assert.deepEqual(consumes[0].slice(0, 5), ["/app/mods/codex-resets/read-quota.cjs", "--consume", "--confirmed", "--credit", "sooner"]);
   assert.equal(consumes[0][5], "--idempotency-key");
   assert.match(consumes[0][6], /^[a-zA-Z0-9-]{16,120}$/);
-  assert.deepEqual(helperRuns().at(-1), [HELPER, "--details"]);
+  assert.deepEqual(account.helperArgs.at(-1), ["/app/mods/codex-resets/read-quota.cjs", "--details"]);
 
   b.draw();
   await settle(b.cx);
   b.draw();
   await settle(b.cx);
-  assert.equal(codexReads(), before + 1);
-  assert.equal(text("ul-codex-resets"), "Codex resets 4");
+  assert.equal(account.codexReads, readsBefore + 1);
+  assert.equal(host.ids.get("ul-codex-resets").calls.find(([call]) => call === "child")[1][0], "Codex resets 4");
 });
 
 test("a redemption that resets nothing leaves the bar alone", async () => {
-  resetHost();
-  account({ outcome: "nothingToReset" });
+  const account = fakeAccount({ outcome: "nothingToReset" });
+  resetHost({ exec: account.exec });
   const b = await bar();
-  const before = codexReads();
+  const readsBefore = account.codexReads;
 
   const d = await dialog();
-  press("select-sooner", d.cx);
+  host.ids.get("select-sooner").handlers.on_click({}, d.cx);
   d.draw();
-  press("confirm-reset", d.cx);
+  host.ids.get("confirm-reset").handlers.on_click({}, d.cx);
   await settle(d.cx);
 
-  assert.equal(shared(REDEEMED), null);
+  assert.equal(shared("codex.reset.redeemedAt"), null);
   b.draw();
   await settle(b.cx);
-  assert.equal(codexReads(), before);
+  assert.equal(account.codexReads, readsBefore);
 });
 
 test("a reset during a Codex reading is read again after it, so the older reading isn't the last", async () => {
-  resetHost();
-  const state = account();
+  const account = fakeAccount();
+  resetHost({ exec: account.exec });
   const b = await bar();
-  const before = codexReads();
+  const readsBefore = account.codexReads;
 
-  state.held = [];
-  host.shared["usage-limits.refresh"] = Date.now();
+  account.held = [];
+  setShared("usage-limits.refresh", Date.now());
   b.draw();
-  assert.equal(codexReads(), before + 1);
+  assert.equal(account.codexReads, readsBefore + 1);
 
   const d = await dialog();
-  press("select-sooner", d.cx);
+  host.ids.get("select-sooner").handlers.on_click({}, d.cx);
   d.draw();
-  press("confirm-reset", d.cx);
+  host.ids.get("confirm-reset").handlers.on_click({}, d.cx);
   await settle(d.cx);
   b.draw();
-  assert.equal(codexReads(), before + 1, "no second reading while the first runs");
+  assert.equal(account.codexReads, readsBefore + 1, "no second reading while the first runs");
 
-  state.held.shift()();
+  account.held.shift()();
   await settle(b.cx);
   b.draw();
-  assert.equal(codexReads(), before + 2, "read again once the first ended");
-  assert.equal(text("ul-codex-resets"), "Codex resets 5", "the first reading started before the reset");
+  assert.equal(account.codexReads, readsBefore + 2, "read again once the first ended");
+  assert.equal(host.ids.get("ul-codex-resets").calls.find(([call]) => call === "child")[1][0], "Codex resets 5", "the first reading started before the reset");
 
-  state.held.shift()();
+  account.held.shift()();
   await settle(b.cx);
   b.draw();
   await settle(b.cx);
-  assert.equal(codexReads(), before + 2);
-  assert.equal(text("ul-codex-resets"), "Codex resets 4");
+  assert.equal(account.codexReads, readsBefore + 2);
+  assert.equal(host.ids.get("ul-codex-resets").calls.find(([call]) => call === "child")[1][0], "Codex resets 4");
 });

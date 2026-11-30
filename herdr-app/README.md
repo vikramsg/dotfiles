@@ -93,9 +93,9 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
 - `status-side`: one end of the status bar, so usage-limits can sit between them:
   `{"side": "left"}` shows the machine, branch and agents, `{"side": "right"}` the
   palette key, which opens the palette when clicked. Herdr's `workspace-status`
-  draws both ends in one block and has no option to leave one out, so this is
-  its code (`~/.config/herdr-app/mods/workspace-status/main.js` as installed on
-  2026-11-28, SHA-256 `bdc4e1b46865…`) split in two; compare after a Herdr update.
+  draws both ends in one block and has no option to leave one out, so this draws
+  each end as it does (`~/.config/herdr-app/mods/workspace-status/main.js` as
+  installed on 2026-11-28, SHA-256 `bdc4e1b46865…`); compare after a Herdr update.
 - `files-panel`: the Files panel on a key, as the tab bar's Files button does.
 - `fullscreen`: macOS full screen on a key; the app's own commands only maximize the window.
 - `opencode-resume`: after a reboot or a lost herdr-core, reopens the OpenCode session each restored terminal had open, on this Mac and every connected machine, through `opencode-resume resume` (see `bin/opencode_resume/README.md`).
@@ -171,8 +171,8 @@ add the links and resets below either panel, keep the helper beside the
 dialog and signal a redeemed reset. Readings and
 resets use this Mac's sign-ins, and nothing is installed on the VM; if Codex's
 token expires, sign in again with `codex login`. The install checks every mod
-before it changes `main-copy`, and leaves a status bar it doesn't recognize as
-it is.
+before it changes `main-copy`, keeps a status bar it already made as it is,
+sizes and props included, and leaves one it doesn't recognize untouched.
 
 | Keys | Action |
 | --- | --- |

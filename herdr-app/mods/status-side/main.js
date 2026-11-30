@@ -1,7 +1,7 @@
-// One side of Herdr's status bar, so main-copy can put usage-limits between them.
-// Herdr's workspace-status draws both ends in one block and takes no props; this is
-// its code split by `side`: "left" draws the machine, branch and agents, "right" the
-// palette hint, which opens the palette when clicked.
+// One end of Herdr's status bar, so main-copy can put usage-limits between them: "left"
+// draws the machine, branch and agents, "right" the palette hint, which opens the palette
+// when clicked. Herdr's workspace-status draws both ends in one block and takes no props, so
+// it can't leave one out; this draws each end as it does.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -28,10 +28,13 @@ export default class StatusSide extends View {
     const space = spaces().find(s => s.active);
     const list = agents();
     const needs = list.filter(a => a.status === "blocked").length;
-    const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
     return bar
-      .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
-      .when(Boolean(space?.branch), el => el.child(label("branch", space.branch)))
+      .child(h_flex().gap(6).items_center()
+        .child(svg(`mods/workspace-chrome/${space?.machine ? "server" : "monitor"}.svg`).size(13))
+        .child(space?.machine ?? "This computer"))
+      .when(Boolean(space?.branch), el => el.child(h_flex().gap(6).items_center()
+        .child(svg("mods/workspace-chrome/branch.svg").size(13))
+        .child(space.branch)))
       .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agents`)
         .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))));
   }
