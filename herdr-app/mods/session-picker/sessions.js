@@ -1,22 +1,21 @@
-// What the picker lists, in groups:
-// - Active: tabs with an agent working, then Needs you: tabs with one blocked.
-// - Recent spaces: the five spaces you opened last (space-history's record), leaving out the
-//   one you are in.
-// - Recent agents: the other tabs with an agent: finished while you weren't looking first,
-//   then idle.
-// Every tab with an agent is in exactly one of Active, Needs you and Recent agents, and a
-// space's row in Recent spaces doesn't take its tabs' places, so a row stays listed while its
-// agents change state, and typing always finds a tab by its own name.
-// Tabs go newest agent change first. Ziggity reports a status of its own (OSC 7501, app
-// "ziggity"), so Herdr counts it as an agent, and neither its program table nor
-// `program.agent` can say otherwise; it is left out here, and so are tabs with nothing else.
-// With `query`, only rows whose space, tab or agent names contain it are listed.
+// What the picker lists: agent sessions (tabs with an agent), each once, in groups:
+// - Active: an agent working, then Needs you: one blocked.
+// - Recent spaces: the other sessions in the five spaces with a session you opened last
+//   (space-history's record), leaving out the one you are in; space by space, the one opened
+//   last first. Which five doesn't depend on what their sessions are doing or on the query.
+// - Recent agents: the rest.
+// Within Active, Needs you, Recent agents and each recent space: finished while you weren't
+// looking first, then newest agent change first.
+// A session moves between groups when its agents change state or you open another space, but
+// stays listed, so the selection (kept by tab) follows it. Ziggity reports a status of its own (OSC 7501, app "ziggity"), so Herdr counts it as an
+// agent, and neither its program table nor `program.agent` can say otherwise; it is left out
+// here, and so are tabs with nothing else.
+// With `query`, only sessions whose space, tab or agent names contain it are listed.
 // `herdr` holds the host's spaces(), agents() and terminals(); `opened` is space-history's
 // { <space id>: ms }, `here` the id of the space you are in.
 
 export function sessionGroups(herdr, { opened, here, query }) {
   const q = query.toLowerCase();
-  const matches = (names) => !q || names.join(" ").toLowerCase().includes(q);
   const real = herdr.agents().filter((a) => a.app !== "ziggity");
   const live = herdr.terminals().filter((x) => x.state === "live");
   const teamOf = (addrs) => {
@@ -27,30 +26,31 @@ export function sessionGroups(herdr, { opened, here, query }) {
   };
   // A tab's status is its most pressing agent's, in the list's order; within a status, newest first.
   const rank = { working: 0, blocked: 1, done: 2, idle: 3 };
-  const pressing = (list) => list.map((a) => a.status).reduce((a, b) => (rank[b] < rank[a] ? b : a));
-  const sessions = herdr.spaces().flatMap((w) =>
+  const all = herdr.spaces().flatMap((w) =>
     w.tabs.flatMap((ctx) => {
       const mine = real.filter((a) => a.tab === ctx.id);
-      if (!mine.length || !matches([w.name, ctx.name, ...mine.map((a) => a.program.name)])) return [];
+      if (!mine.length) return [];
+      const status = mine.map((a) => a.status).reduce((a, b) => (rank[b] < rank[a] ? b : a));
       const seq = Math.max(...mine.map((a) => a.seq));
-      return [{ kind: "ctx", w, ctx, mine, status: pressing(mine), seq, team: teamOf(mine.map((a) => a.address)) }];
+      return [{ w, ctx, mine, status, seq, team: teamOf(mine.map((a) => a.address)) }];
     }),
   );
-  sessions.sort((a, b) => rank[a.status] - rank[b.status] || b.seq - a.seq);
-  const spaces = herdr.spaces()
-    .filter((w) => opened[w.id] && w.id !== here)
-    .sort((a, b) => opened[b.id] - opened[a.id])
-    .map((w) => {
-      const mine = real.filter((a) => a.space === w.id);
-      return { kind: "visit", w, at: opened[w.id], status: mine.length ? pressing(mine) : null, mine };
-    })
-    .filter((v) => matches([v.w.name, ...v.mine.map((a) => a.program.name)]))
+  // The five spaces with a session opened last, whatever their sessions are doing or match.
+  const recent = [...new Set(all.map((s) => s.w.id))]
+    .filter((id) => opened[id] && id !== here)
+    .sort((a, b) => opened[b] - opened[a])
     .slice(0, 5);
+  const sessions = all.filter((s) => !q || [s.w.name, s.ctx.name, ...s.mine.map((a) => a.program.name)].join(" ").toLowerCase().includes(q));
+  sessions.sort((a, b) => rank[a.status] - rank[b.status] || b.seq - a.seq);
+  const rest = sessions.filter((s) => s.status === "done" || s.status === "idle");
   const groups = [
     { title: "Active", rows: sessions.filter((s) => s.status === "working") },
     { title: "Needs you", rows: sessions.filter((s) => s.status === "blocked") },
-    { title: "Recent spaces", rows: spaces },
-    { title: "Recent agents", rows: sessions.filter((s) => s.status === "done" || s.status === "idle") },
+    {
+      title: "Recent spaces",
+      rows: recent.flatMap((id) => rest.filter((s) => s.w.id === id).map((s) => ({ ...s, opened: opened[id] }))),
+    },
+    { title: "Recent agents", rows: rest.filter((s) => !recent.includes(s.w.id)) },
   ];
   return groups.filter((g) => g.rows.length);
 }

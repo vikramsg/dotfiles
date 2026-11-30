@@ -2,10 +2,21 @@
 // space, in the focused pane's folder. New branches start from a freshly
 // fetched origin/<default branch>, not from whatever the focused checkout has
 // checked out. The new space's tab gets OpenCode on top, a shell below and
-// reviewr in the app-sidebar (see `arrange`). A trimmed copy of Herdr's
-// shipped `worktree` mod (new only);
-// herdr-app/README.md lists what was copied, changed and dropped.
+// reviewr in the app-sidebar (see `arrange`).
 // Opened with props, { branch } makes it at once, as the shipped one does.
+//
+// A trimmed copy of Herdr's shipped `worktree` mod (mods/worktree/main.js in the app's home as
+// installed on 2026-11-19, SHA-256 42af23c34956…). After a Herdr update changes that file,
+// compare it with this list:
+// - Copied as is: `place`, `slug` (so both dialogs put a branch in the same folder), `git`, the
+//   `worktree add` call for a branch that exists, and the New dialog's layout.
+// - Copied and trimmed: `root` (no Windows paths), `repoOf` (main checkout and name only), the
+//   remote home lookup (no PowerShell fallback), the `{ branch }` prop that creates at once.
+// - Ours: `base()` fetches origin's default branch into refs/remotes/origin/<branch> and new
+//   branches start from that exact commit with --no-track; the dialog shows the commit; a failed
+//   fetch blocks Enter; the space and folder come from the focus when the dialog opens;
+//   `space.new` starts `opencode2` and `arrange()` splits, sizes and opens reviewr.
+// - Not copied: the Open and Remove actions, submodule checks, and the `tab` and `argv` props.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
