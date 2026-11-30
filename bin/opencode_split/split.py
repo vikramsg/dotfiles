@@ -8,7 +8,8 @@
 Inner to outer: a ShellClient runs every command; the models parse what the commands
 return where it enters; fork_boundary finds where the fork ends; the OpenCode functions
 fork the session and prompt the fork; place_in_herdr and place_in_rex show it; split()
-runs those steps in order; main() alone reads the settings, the command file and PATH.
+runs those steps in order; main() alone reads the settings and PATH, and reads /split's
+command file from the settings or where OpenCode's config discovery finds it.
 """
 
 import argparse
@@ -30,6 +31,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    RootModel,
     TypeAdapter,
     ValidationError,
     model_validator,
@@ -204,6 +206,66 @@ class CommandPrompt(BaseModel):
         or, given arguments, to the body, a blank line and the arguments.
         """
         return text == self.body or text.startswith(self.body + "\n\n")
+
+
+class ConfigDocument(BaseModel):
+    """A config file OpenCode read, such as opencode.json, with the commands it defines."""
+
+    type: Literal["document"]
+    path: Path | None = None
+    commands: dict[str, Any] = Field({}, validation_alias=AliasPath("info", "commands"))
+
+
+class ConfigDirectory(BaseModel):
+    """A directory OpenCode reads command files from, as commands/<name>.md."""
+
+    type: Literal["directory"]
+    path: Path
+
+
+class ConfigSources(
+    RootModel[
+        list[Annotated[ConfigDocument | ConfigDirectory, Field(discriminator="type")]]
+    ]
+):
+    """OpenCode's config sources for one directory, lowest to highest priority."""
+
+    def command_file(self, name: str) -> Path:
+        """The file of /name's highest-priority definition."""
+        for source in reversed(self.root):
+            match source:
+                case ConfigDocument(commands=commands) if name in commands:
+                    raise RuntimeError(
+                        f"/{name} is defined in {source.path}; opencode-split reads only commands/{name}.md"
+                    )
+                case ConfigDirectory(path=path):
+                    file = path / "commands" / f"{name}.md"
+                    if file.is_file():
+                        return file
+        raise RuntimeError(
+            f"OpenCode has no commands/{name}.md for this session's directory"
+        )
+
+
+class SessionLocation(BaseModel):
+    directory: Path = Field(validation_alias=AliasPath("location", "directory"))
+
+
+def command_prompt(
+    shell: ShellClient, *, opencode: Path, session_id: str
+) -> CommandPrompt:
+    """/split as OpenCode expands it in the session: the command file OpenCode's config
+    discovery finds for the session's directory."""
+    session = run_json(
+        shell, [str(opencode), "api", "get", f"/api/session/{session_id}"]
+    )
+    directory = SessionLocation.model_validate(session["data"]).directory
+    # In the path: `opencode api get` ignores query parameters given with --param.
+    query = urllib.parse.urlencode({"location[directory]": str(directory)})
+    sources = ConfigSources.model_validate(
+        run_json(shell, [str(opencode), "api", "get", f"/api/config?{query}"])
+    )
+    return CommandPrompt.from_command_file(sources.command_file("split").read_text())
 
 
 def fork_boundary(messages: Iterable[Message], prompt: CommandPrompt) -> str:
@@ -655,7 +717,7 @@ class Settings(BaseSettings):
     rex_block: str | None = None
     term_program: str | None = None
     # The /split command, whose body OpenCode puts in the session as the user's message;
-    # main() finds the repo's copy when this is unset.
+    # when this is unset, main() asks OpenCode's config which file that is.
     opencode_split_command: Path | None = None
 
 
@@ -674,16 +736,20 @@ def main() -> None:
     opencode = shutil.which("opencode")
     if not opencode:
         sys.exit("/split: opencode is not on PATH")
+    shell = SubprocessShell()
     try:
-        command_file = (
-            settings.opencode_split_command
-            or Path(__file__).resolve().parents[2] / "opencode/commands/split.md"
-        )
-        prompt = CommandPrompt.from_command_file(command_file.read_text())
+        if settings.opencode_split_command:
+            prompt = CommandPrompt.from_command_file(
+                settings.opencode_split_command.read_text()
+            )
+        else:
+            prompt = command_prompt(
+                shell, opencode=Path(opencode), session_id=settings.opencode_session_id
+            )
         placement = split(
             parent_id=settings.opencode_session_id,
             pane=pane,
-            shell=SubprocessShell(),
+            shell=shell,
             opencode=Path(opencode),
             prompt=prompt,
             out=sys.stdout,

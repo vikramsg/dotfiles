@@ -531,16 +531,72 @@ def test_a_tool_state_outside_opencodes_schema_is_refused():
         )
 
 
-def test_the_command_file_runs_the_script():
-    # The script finds its /split message by the command file's body, and its run by the
-    # shape of the command that body asks for.
-    command_file = (
-        Path(split.__file__).resolve().parents[2] / "opencode/commands/split.md"
+# --- Which /split OpenCode runs ---------------------------------------------------------
+
+
+def test_the_highest_priority_command_file_is_split(tmp_path):
+    (tmp_path / "global/commands").mkdir(parents=True)
+    (tmp_path / "global/commands/split.md").write_text("Run the split script\n")
+    (tmp_path / "project/commands").mkdir(parents=True)
+    (tmp_path / "project/commands/split.md").write_text("Run the project's split\n")
+    sources = split.ConfigSources.model_validate(
+        [
+            {"type": "document", "path": "/me/opencode.json", "info": {"model": "x"}},
+            {"type": "directory", "path": str(tmp_path / "global")},
+            {"type": "directory", "path": str(tmp_path / "project")},
+            {"type": "directory", "path": str(tmp_path / "without-commands")},
+        ]
     )
-    prompt = split.CommandPrompt.from_command_file(command_file.read_text())
-    assert not prompt.body.startswith("---")
-    lines = prompt.body.splitlines()
-    assert split.ScriptUse.RUNS in map(split.ScriptUse.from_command, lines)
+    assert sources.command_file("split") == tmp_path / "project/commands/split.md"
+
+
+def test_split_defined_in_a_config_document_is_refused(tmp_path):
+    (tmp_path / "commands").mkdir()
+    (tmp_path / "commands/split.md").write_text("Run the split script\n")
+    sources = split.ConfigSources.model_validate(
+        [
+            {"type": "directory", "path": str(tmp_path)},
+            {
+                "type": "document",
+                "path": "/work/opencode.json",
+                "info": {"commands": {"split": {"template": "Split"}}},
+            },
+        ]
+    )
+    with pytest.raises(RuntimeError, match="defined in /work/opencode.json"):
+        sources.command_file("split")
+
+
+def test_without_a_split_command_file_there_is_no_prompt(tmp_path):
+    sources = split.ConfigSources.model_validate(
+        [{"type": "directory", "path": str(tmp_path)}]
+    )
+    with pytest.raises(RuntimeError, match="no commands/split.md"):
+        sources.command_file("split")
+
+
+def test_the_prompt_is_split_as_configured_for_the_sessions_directory(tmp_path):
+    opencode = "/usr/local/bin/opencode"
+    (tmp_path / "commands").mkdir()
+    (tmp_path / "commands/split.md").write_text(
+        "---\ndescription: Split\n---\n\nRun the split script\n"
+    )
+    shell = FakeShell(
+        {
+            (opencode, "api", "get", "/api/session/ses_parent"): [
+                json.dumps(
+                    {"data": {"id": "ses_parent", "location": {"directory": "/work"}}}
+                )
+            ],
+            (opencode, "api", "get", "/api/config?location%5Bdirectory%5D=%2Fwork"): [
+                json.dumps([{"type": "directory", "path": str(tmp_path)}])
+            ],
+        }
+    )
+    prompt = split.command_prompt(
+        shell, opencode=Path(opencode), session_id="ses_parent"
+    )
+    assert prompt == split.CommandPrompt(body="Run the split script")
 
 
 # --- Which pane OpenCode runs in --------------------------------------------------------
