@@ -98,6 +98,16 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
   installed on 2026-11-28, SHA-256 `bdc4e1b46865…`); compare after a Herdr update.
 - `files-panel`: the Files panel on a key, as the tab bar's Files button does.
 - `fullscreen`: macOS full screen on a key; the app's own commands only maximize the window.
+- `session-picker`: Go to… on `Cmd+P`, in place of Herdr's `picker`. It lists
+  agent sessions (tabs with an agent), each with its space, on this Mac and the
+  VM: **Active** (an agent working), then **Needs you**, then **Recent**
+  (finished while you weren't looking first, then idle), newest first in each.
+  Ziggity reports a status of its own, so Herdr counts it as an agent; its tabs
+  are left out, as are tabs with no agent. Typing filters by space, tab or agent
+  name; the new tab and new space rows stay at the end. A copy of the shipped
+  `picker` (`~/.config/herdr-app/mods/picker/main.js` as installed by Herdr
+  0.1.18): the order and rows are in `sessions.js` and `rows()`, the rest is
+  Herdr's; compare after a Herdr update.
 - `opencode-resume`: after a reboot or a lost herdr-core, reopens the OpenCode session each restored terminal had open, on this Mac and every connected machine, through `opencode-resume resume` (see `bin/opencode_resume/README.md`).
 - `worktree-new`: the New worktree dialog on `prefix+n`, for the focused space,
   in the focused pane's folder. Unlike Herdr's own, new branches start from
@@ -185,7 +195,7 @@ sizes and props included, and leaves one it doesn't recognize untouched.
 ```sh
 just --justfile herdr-app/justfile install    # reinstall the pinned versions
 just --justfile herdr-app/justfile uninstall  # stock Changes panel again
-just --justfile herdr-app/justfile test       # test the usage patches on the pinned sources (fetches them)
+just --justfile herdr-app/justfile test       # test the usage patches on the pinned sources (fetches them), and session-picker
 ```
 
 `gitview.toml` is gitview's config, linked to
