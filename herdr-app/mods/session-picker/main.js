@@ -1,7 +1,15 @@
-// Go to an agent session (popup, at: "top", on cmd-p). A copy of Herdr's shipped `picker` that
-// lists sessions (tabs with an agent), each once and with its space, in sessions.js's groups:
-// Active, Needs you, Recent spaces, Recent agents. Type to filter, ↑/↓ and Enter to go, ctrl+d to close a tab, Esc to leave. Last rows:
-// new work (a tab here, a space on this computer or on each connected machine).
+// Go to an agent session (popup, at: "top", on cmd-p). Lists sessions (tabs with an agent), each
+// once with its space, in sessions.js's groups: Active, Needs you, Recent spaces, Recent agents.
+// Type to filter, ↑/↓ and Enter to go, ctrl+d to close a tab, Esc to leave. Last rows: new work
+// (a tab here, a space on this computer or on each connected machine).
+//
+// A copy of Herdr's shipped `picker` (mods/picker/main.js in the app's home, Herdr 0.1.18).
+// After a Herdr update, compare that file with this one:
+// - Ours: sessions.js (which sessions, in which group and order); the group heads and session
+//   rows in rows() and render(), with the machine and "opened 5m ago"; the selection kept by row
+//   key, not position, in key(), at() and the key, wheel and submit handlers, so it stays on its
+//   session as sessions move between groups.
+// - Herdr's: the space colors and avatars, the scrolling strip, the new tab and new space rows.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";

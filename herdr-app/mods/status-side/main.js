@@ -1,7 +1,9 @@
 // One end of Herdr's status bar, so main-copy can put usage-limits between them: "left"
 // draws the machine, branch and agents, "right" the palette hint, which opens the palette
 // when clicked. Herdr's workspace-status draws both ends in one block and takes no props, so
-// it can't leave one out; this draws each end as it does.
+// it can't leave one out; this draws each end as it does. After a Herdr update, compare with
+// mods/workspace-status/main.js in the app's home (as installed on 2026-11-28, SHA-256
+// bdc4e1b46865…).
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
