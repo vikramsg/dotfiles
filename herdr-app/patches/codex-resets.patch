@@ -1,0 +1,22 @@
+diff --git a/packages/codex-usage/mods/codex-resets/main.js b/packages/codex-usage/mods/codex-resets/main.js
+index 02400fa..dacf2ef 100644
+--- a/packages/codex-usage/mods/codex-resets/main.js
++++ b/packages/codex-usage/mods/codex-resets/main.js
+@@ -6,7 +6,7 @@ import { translator, errorText, creditTitle, creditDescription } from "./i18n.js
+ const PENDING = "codex.reset.pending";
+ const LOCK = "codex.reset.busyUntil";
+ function runQuota(args) {
+-  const helper = appHome() + "/mods/codex-quota/read-quota.cjs";
++  const helper = appHome() + "/mods/codex-resets/read-quota.cjs";
+   return window()?.platform === "macos"
+     ? exec("/bin/zsh", ["-lc", 'if [ -s "$HOME/.nvm/nvm.sh" ]; then . "$HOME/.nvm/nvm.sh"; fi; exec node "$@"', "herdr-codex-quota", helper, ...args], { timeout: 25000 })
+     : exec("node", [helper, ...args], { timeout: 25000 });
+@@ -84,6 +84,8 @@ export default class CodexResets extends View {
+           throw Object.assign(new Error("Unknown redemption outcome"), { code: "unknown_outcome" });
+         }
+         this.message = result.outcome;
++        // A credit was spent: tells usage-limits to read Codex again.
++        if (result.outcome === "reset" || result.outcome === "alreadyRedeemed") setShared("codex.reset.redeemedAt", Date.now());
+         setShared(PENDING, null);
+         this.selection = null;
+       } catch (e) {
