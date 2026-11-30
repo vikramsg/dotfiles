@@ -1,0 +1,20 @@
+[project]
+name = "opencode-split"
+version = "0.1.0"
+description = "Fork the current OpenCode session into a Herdr or Rex pane to the right"
+requires-python = ">=3.14"
+dependencies = ["pydantic>=2.7", "pydantic-settings>=2.3"]
+
+[project.scripts]
+opencode-split = "opencode_split.split:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+addopts = ["--import-mode=importlib"]
+testpaths = ["tests"]

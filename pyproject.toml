@@ -6,7 +6,7 @@ requires-python = ">=3.14"
 dependencies = []
 
 [tool.uv.workspace]
-members = ["bin/screenshot", "bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile"]
+members = ["bin/screenshot", "bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile", "bin/opencode_split"]
 
 [tool.uv]
 package = false
@@ -14,11 +14,14 @@ package = false
 [dependency-groups]
 dev = [
     "pytest",
-    # bin/opencode_split is a uv script, not a workspace member; its tests import it.
-    "pydantic-settings>=2.3",
+    # Installed, so the aggregate run imports it as its own tests do.
+    "opencode-split",
 ]
+
+[tool.uv.sources]
+opencode-split = { workspace = true }
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
-pythonpath = ["bin/screenshot", "bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile", "bin/opencode_split"]
+pythonpath = ["bin/screenshot", "bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile"]
 testpaths = ["bin/screenshot/tests", "bin/lch/tests", "bin/opener_tunnel/tests", "bin/gh_stats/tests", "bin/ocost/tests", "bin/opencode_resume/tests", "bin/herdr_profile/tests", "bin/opencode_split/tests", "tests/unit/scripts"]
