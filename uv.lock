@@ -1,5 +1,5 @@
 version = 1
-revision = 2
+revision = 3
 requires-python = ">=3.14"
 
 [manifest]
@@ -10,6 +10,7 @@ members = [
     "lch",
     "ocost",
     "opencode-resume",
+    "opencode-split",
     "opener-tunnel",
     "screenshot",
 ]
@@ -72,7 +73,7 @@ source = { virtual = "." }
 
 [package.dev-dependencies]
 dev = [
-    { name = "pydantic-settings" },
+    { name = "opencode-split" },
     { name = "pytest" },
 ]
 
@@ -80,7 +81,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "pydantic-settings", specifier = ">=2.3" },
+    { name = "opencode-split", editable = "bin/opencode_split" },
     { name = "pytest" },
 ]
 
@@ -282,6 +283,29 @@ dev = [
     { name = "ruff" },
     { name = "ty" },
 ]
+
+[[package]]
+name = "opencode-split"
+version = "0.1.0"
+source = { editable = "bin/opencode_split" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "pydantic-settings", specifier = ">=2.3" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
 
 [[package]]
 name = "opener-tunnel"
