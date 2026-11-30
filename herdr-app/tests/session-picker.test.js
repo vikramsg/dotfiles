@@ -1,4 +1,5 @@
-// session-picker's list: which tabs it shows and in what order, from fake spaces and agents.
+// session-picker's list: which tabs and spaces it shows and in what order, from fake spaces,
+// agents and space-history's record of when each space was opened.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -19,7 +20,8 @@ function host(layout, terminals = []) {
   return { spaces: () => spaces, agents: () => agents, terminals: () => terminals };
 }
 
-const listed = (groups) => groups.map((g) => [g.title, g.sessions.map((s) => `${s.w.name} ${s.ctx.name}`)]);
+const listed = (groups) => groups.map((g) => [g.title, g.rows.map((r) => (r.kind === "visit" ? r.w.name : `${r.w.name} ${r.ctx.name}`))]);
+const none = { opened: {}, here: null };
 
 test("working sessions come first, then blocked, then finished and idle ones, newest first", () => {
   const groups = sessionGroups(host({
@@ -29,12 +31,38 @@ test("working sessions come first, then blocked, then finished and idle ones, ne
     delta: { 1: [["opencode", "idle", 7]] },
     epsilon: { 1: [["opencode", "done", 4]] },
     zeta: { 1: [["opencode", "working", 6]] },
-  }));
+  }), none);
   assert.deepEqual(listed(groups), [
     ["Active", ["zeta 1", "beta 1"]],
     ["Needs you", ["gamma 1"]],
-    ["Recent", ["epsilon 1", "delta 1", "alpha 1"]],
+    ["Recent agents", ["epsilon 1", "delta 1", "alpha 1"]],
   ]);
+});
+
+test("recent spaces sit between the waiting sessions and the other agents, and each space shows once", () => {
+  const groups = sessionGroups(host({
+    here: { 1: [["opencode", "idle", 9]] },
+    busy: { 1: [["opencode", "working", 1]] },
+    shell: { 1: [] },
+    older: { 1: [["opencode", "idle", 8]] },
+    newer: { 1: [["opencode", "done", 2]], 2: [["opencode", "idle", 3]] },
+    unopened: { 1: [["opencode", "idle", 5]] },
+  }), { opened: { here: 500, busy: 400, shell: 300, older: 100, newer: 200, gone: 600 }, here: "here" });
+  assert.deepEqual(listed(groups), [
+    ["Active", ["busy 1"]],
+    ["Recent spaces", ["shell", "newer", "older"]],
+    ["Recent agents", ["here 1", "unopened 1"]],
+  ]);
+  assert.equal(groups[1].rows[1].status, "done");
+});
+
+test("only the five spaces opened last are recent spaces", () => {
+  const names = ["s1", "s2", "s3", "s4", "s5", "s6"];
+  const groups = sessionGroups(
+    host(Object.fromEntries(names.map((n) => [n, { 1: [] }]))),
+    { opened: Object.fromEntries(names.map((n, i) => [n, i])), here: null },
+  );
+  assert.deepEqual(listed(groups), [["Recent spaces", ["s6", "s5", "s4", "s3", "s2"]]]);
 });
 
 test("Ziggity is no agent: its tabs are left out and it never makes a tab active", () => {
@@ -42,9 +70,9 @@ test("Ziggity is no agent: its tabs are left out and it never makes a tab active
     zig: { 1: [["ziggity", "working", 9]] },
     mixed: { 1: [["opencode", "idle", 1], ["ziggity", "working", 8]], Ziggity: [["ziggity", "working", 7]] },
     shell: { 1: [] },
-  }));
-  assert.deepEqual(listed(groups), [["Recent", ["mixed 1"]]]);
-  assert.deepEqual(groups[0].sessions[0].mine.map((a) => a.app), ["opencode"]);
+  }), none);
+  assert.deepEqual(listed(groups), [["Recent agents", ["mixed 1"]]]);
+  assert.deepEqual(groups[0].rows[0].mine.map((a) => a.app), ["opencode"]);
 });
 
 test("a tab takes the status of its most pressing agent and counts their live sub-agents", () => {
@@ -55,7 +83,7 @@ test("a tab takes the status of its most pressing agent and counts their live su
       { address: "grandchild", parent: "child", state: "live" },
       { address: "gone", parent: "mixed/1/1", state: "finished" },
     ],
-  ));
+  ), none);
   assert.deepEqual(listed(groups), [["Active", ["mixed 1"]]]);
-  assert.equal(groups[0].sessions[0].team, 2);
+  assert.equal(groups[0].rows[0].team, 2);
 });

@@ -1,12 +1,12 @@
-// Go to an agent session (popup, at: "top", on cmd-p). A copy of Herdr's shipped `picker`
-// that lists sessions, each with its space, in sessions.js's groups: Active, Needs you, then
-// Recent, newest first; tabs without an agent are left out. Type to filter, ↑/↓ and Enter to
-// go, ctrl+d to close a tab, Esc to leave. Last rows: new work (a tab here, a space on this
-// computer or on each connected machine).
+// Go to an agent session or a recent space (popup, at: "top", on cmd-p). A copy of Herdr's
+// shipped `picker` that lists sessions (tabs with an agent), each with its space, and the
+// spaces you opened last, in sessions.js's groups: Active, Needs you, Recent spaces, Recent
+// agents. Type to filter, ↑/↓ and Enter to go, ctrl+d to close a tab, Esc to leave. Last rows:
+// new work (a tab here, a space on this computer or on each connected machine).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay, shared, setShared } from "herdr";
+import { agents, spaces, terminals, focused, run, hc, theme, settings, props, closeOverlay, shared, setShared } from "herdr";
 import { sessionGroups } from "./sessions.js";
 
 // Space colors, kept by space id in shared "space.colors": a theme
@@ -78,7 +78,9 @@ export default class Picker extends View {
   }
 
   key(r) {
-    return r.kind === "ctx" ? r.ctx.id : r.kind === "space" ? `space:${r.machine ?? ""}` : r.kind;
+    if (r.kind === "ctx") return r.ctx.id;
+    if (r.kind === "visit") return `visit:${r.w.id}`;
+    return r.kind === "space" ? `space:${r.machine ?? ""}` : r.kind;
   }
 
   // Where the selected row is now; the first row once it has gone (its tab closed, filtered out).
@@ -89,11 +91,12 @@ export default class Picker extends View {
   rows() {
     const f = this.filter.toLowerCase();
     const out = [];
-    for (const g of sessionGroups({ spaces, agents, terminals })) {
-      const shown = g.sessions.filter((s) => !f || [s.w.name, s.ctx.name, ...s.mine.map((a) => a.program.name)].join(" ").toLowerCase().includes(f));
+    const groups = sessionGroups({ spaces, agents, terminals }, { opened: shared("space-history.opened") ?? {}, here: focused()?.space ?? null });
+    for (const g of groups) {
+      const shown = g.rows.filter((r) => !f || [r.w.name, r.ctx?.name ?? "", ...r.mine.map((a) => a.program.name)].join(" ").toLowerCase().includes(f));
       if (!shown.length) continue;
       out.push({ kind: "head", title: g.title });
-      for (const s of shown) out.push({ kind: "ctx", ...s });
+      out.push(...shown);
     }
     out.push({ kind: "new" });
     out.push({ kind: "space", machine: null });
@@ -105,8 +108,18 @@ export default class Picker extends View {
     if (!r) return;
     this.close();
     if (r.kind === "ctx") run("tab.select", { id: r.ctx.id });
+    else if (r.kind === "visit") run("space.select", { id: r.w.id });
     else if (r.kind === "new") run("tab.new");
     else if (r.kind === "space") run("space.new", { machine: r.machine ?? "" });
+  }
+
+  // How long ago, as the agents list writes it.
+  ago(ms) {
+    const m = Math.floor((Date.now() - ms) / 60000);
+    if (m < 1) return "just now";
+    if (m < 60) return `${m}m ago`;
+    if (m < 1440) return `${Math.floor(m / 60)}h ago`;
+    return `${Math.floor(m / 1440)}d ago`;
   }
 
   glyph(t, st) {
@@ -177,10 +190,12 @@ export default class Picker extends View {
           .child(div().w(12).child("+"))
           .child(label);
       }
-      const who = r.mine.map((a) => a.program.name).join(" · ");
-      const here = r.w.active && r.ctx.active;
+      // A session row names its tab; a recent space's row says when you opened it.
+      const visit = r.kind === "visit";
+      const who = [...new Set(r.mine.map((a) => a.program.name))].join(" · ");
+      const here = !visit && r.w.active && r.ctx.active;
       return h_flex()
-        .id(`pk-${r.ctx.id}`)
+        .id(visit ? `pk-visit-${r.w.id}` : `pk-${r.ctx.id}`)
         .mx(4)
         .px(10)
 .h(32)
@@ -196,7 +211,7 @@ export default class Picker extends View {
         .child(
           h_flex().flex_1().min_w(0).gap(6).items_center().when(here, (d) => d.font_semibold())
             .child(div().flex_none().max_w(260).truncate().text_color(t.foreground).child(r.w.name))
-            .child(div().flex_1().truncate().text_color(t.muted).child(r.ctx.name)),
+            .child(div().flex_1().truncate().text_color(t.muted).when(visit, (d) => d.text_size(11)).child(visit ? `opened ${this.ago(r.at)}` : r.ctx.name)),
         )
         .when(r.status === "blocked", (el) => el.child(div().text_size(11).text_color(t.blocked).child("needs you")))
         .when(r.status === "done", (el) => el.child(div().text_size(11).text_color(t.done).child("finished")))
