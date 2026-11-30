@@ -40,7 +40,7 @@ Each anti-pattern below names the question to answer, not a fix, because the fix
 
 - Do not hard-wrap Markdown: one paragraph, list item or table row per line. Wrapped lines turn every edit into a diff of the lines around it and break when edited.
 - A list item that needs a second paragraph or several facts becomes a heading with its own list.
-- Link to the file or page that owns a value instead of copying the value.
+- Link to the file or page that owns a value instead of copying a value the reader does not need on the spot. Keys, sizes and times the reader acts on stay in the text (WP2, WP3).
 
 ## Example
 
@@ -58,7 +58,7 @@ The reader who wants the order, the reader who wants to know why a tab is missin
 >
 > 1. Active: an agent is working.
 > 2. Needs you: an agent is waiting for you.
-> 3. Recent spaces: sessions in the five spaces you opened last, except the one you are in.
+> 3. Recent spaces: sessions in the five spaces with a session that you opened last, except the one you are in.
 > 4. Recent agents: every other session.
 >
 > After a Herdr update, compare `mods/picker/main.js` in the app's home with this copy.

@@ -111,7 +111,7 @@ The groups, top to bottom:
 
 1. Active: an agent is working.
 2. Needs you: an agent is waiting for you.
-3. Recent spaces: the other sessions in the five spaces you opened last, as [space-history](#space-history) records them, except the space you are in. The spaces go newest first, and each row says when its space was opened. A space with only working or waiting sessions still takes one of the five.
+3. Recent spaces: the other sessions in the five spaces with a session that you opened last, as [space-history](#space-history) records them, except the space you are in. The spaces go newest first, and each row says when its space was opened. A space with only working or waiting sessions still takes one of the five.
 4. Recent agents: every other session.
 
 Within a group, and within each recent space, sessions that finished while you weren't looking come first, then the one whose agent changed last.
@@ -205,11 +205,12 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 [Codex resets](https://github.com/carlosYoko/herdr-mods/tree/main/packages/codex-usage): **Codex resets N** in usage-limits' hover panel opens a dialog listing the banked resets with their expiry.
 
 - **Use…** picks one, and only **Confirm and use 1 reset** spends it, through `codex app-server`. A redeemed reset makes the bar read Codex again.
+- Resets, like usage-limits' readings, use this Mac's Codex sign-in, also from a `vm-us` space: redeeming spends a reset of the account signed in on this Mac.
 - The count comes with the bar's Codex reading.
 - Only the dialog and its helper are installed, not the tab bar widget they ship with, and nothing runs the package's installer.
 - Claude has no reset here; its usage page has any it offers.
 
-The [patches](patches/) to usage-limits and Codex resets center the bar, show `Usage` when there is nothing to read, add the links and resets below either panel, keep the helper beside the dialog and signal a redeemed reset.
+The [patches](patches/) to usage-limits and Codex resets make the changes described in these two sections.
 
 ## Install and upgrade
 

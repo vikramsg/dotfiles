@@ -10,6 +10,7 @@
 //   key, not position, in key(), at() and the key, wheel and submit handlers, so it stays on its
 //   session as sessions move between groups.
 // - Herdr's: the space colors and avatars, the scrolling strip, the new tab and new space rows.
+// - Not copied: Herdr's "earlier" fold of quiet spaces; every group stays expanded.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
