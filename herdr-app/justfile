@@ -149,7 +149,8 @@ stage dir:
         "$pkg/mods/codex-quota/read-quota.cjs" "$pkg/mods/codex-quota/locale.cjs" "$dir/mods/codex-resets/"
 
 # Test the usage-limits and codex-resets patches on the pinned sources: both upstream suites,
-# then herdr-app/tests. Fetches from GitHub, so it is not part of `just python-tests`.
+# then herdr-app/tests, which also holds session-picker's. Fetches from GitHub, so it is not
+# part of `just python-tests`.
 test:
     #!/usr/bin/env bash
     set -euo pipefail
