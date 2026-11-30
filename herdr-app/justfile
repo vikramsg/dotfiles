@@ -20,7 +20,7 @@ terminal_ids_commit := "1b7eaff0fb9af82793a6a20ca0b96d907f580003"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
 # Install or upgrade the pinned mods into the running app; gitview first, as it makes main-copy.
-install: && space-ports app-sidebar filetree usage-limits terminal-ids
+install: && space-ports app-sidebar space-history filetree usage-limits terminal-ids
     curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/{{gitview_version}}/install.sh | sh -s -- --app --version {{gitview_version}}
 
 # Copy Space Ports (Herdr's spaces list, with worktrees and branches, plus each space's
@@ -61,6 +61,20 @@ app-sidebar:
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
     echo "app-sidebar: block and sync in main-copy"
+
+# Show space-history in main-copy as a floating block that draws nothing, so it runs while the
+# window is open and records the spaces you open for session-picker's Recent spaces.
+space-history:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    layout="{{app_home}}/layouts/main-copy.json"
+    [ -f "$layout" ] || { echo "space-history: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    jq '
+      def block: {id: "space-history", content: {mod: "space-history"}, edge: "bottom", align: "start"};
+      if any(.floating[]?; .id == "space-history") then . else .floating = ((.floating // []) + [block]) end
+    ' "$layout" > "$layout.tmp"
+    mv "$layout.tmp" "$layout"
+    echo "space-history: floating in main-copy"
 
 # Copy filetree (git state per file, search, preview) and the file-icons it draws from
 # into the app, and show it in the panel's Files tab of main-copy in place of Herdr's tree.
