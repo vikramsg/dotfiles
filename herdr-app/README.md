@@ -99,18 +99,19 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
 - `files-panel`: the Files panel on a key, as the tab bar's Files button does.
 - `fullscreen`: macOS full screen on a key; the app's own commands only maximize the window.
 - `session-picker`: Go to… on `Cmd+P`, in place of Herdr's `picker`, on this
-  Mac and the VM. Top to bottom: **Active** (tabs with an agent working), then
-  **Needs you**; **Recent spaces**, the five spaces you opened last (from
-  `space-history`), leaving out the one you are in; and **Recent agents**, the
-  other tabs with an agent (finished while you weren't looking first, then
-  idle). Tabs go newest agent change first, and each is in one of Active, Needs
-  you and Recent agents whether or not its space is a recent space. Ziggity reports a status of its own, so Herdr counts it as an
-  agent; its tabs are left out, as are tabs with no agent. Typing filters by
-  space, tab or agent name; the new tab and new space rows stay at the end. A
-  copy of the shipped `picker` (`~/.config/herdr-app/mods/picker/main.js` as
-  installed by Herdr 0.1.18). Ours: `sessions.js` (which tabs and spaces, in
-  what order), the section heads, session and space rows in `rows()`,
-  `render()` and `go()`, and the selection kept by row
+  Mac and the VM. It lists agent sessions (tabs with an agent), each once with
+  its space: **Active** (an agent working), then **Needs you**; **Recent
+  spaces**, the other sessions in the five spaces you opened last (from
+  `space-history`, leaving out the one you are in), by when you opened the
+  space, with "opened 5m ago"; and **Recent agents**, the rest. Within a group,
+  finished while you weren't looking first, then newest agent change first.
+  Ziggity reports a status of its own, so Herdr counts it as an agent; its tabs
+  are left out, as are tabs with no agent. Typing filters by space, tab or
+  agent name; the new tab and new space rows stay at the end. A copy of the
+  shipped `picker` (`~/.config/herdr-app/mods/picker/main.js` as installed by
+  Herdr 0.1.18). Ours: `sessions.js` (which sessions, in what order), the
+  section heads and session rows in `rows()` and `render()`, and the selection
+  kept by row
   (`key()`, `at()`, the key, wheel and submit handlers) so it stays on its
   session as sessions move; the "earlier" fold is dropped. The space colors,
   avatars, scrolling strip and new tab / new space rows are Herdr's; compare
