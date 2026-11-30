@@ -4,8 +4,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import split
 from pydantic import TypeAdapter, ValidationError
+
+from opencode_split import split
 
 
 class FakeShell:

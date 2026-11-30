@@ -1,8 +1,3 @@
-#!/usr/bin/env -S uv run --no-project --script
-# /// script
-# requires-python = ">=3.14"
-# dependencies = ["pydantic>=2.7", "pydantic-settings>=2.3"]
-# ///
 """Fork the current OpenCode session into a pane to the right, in Herdr or Rex.
 
 Inner to outer: a ShellClient runs every command; the models parse what the commands
@@ -238,8 +233,8 @@ class ConfigSources(
                     raise RuntimeError(
                         f"/{name} is defined in {source.path}; opencode-split reads only commands/{name}.md"
                     )
-                case ConfigDirectory(path=path):
-                    file = path / "commands" / f"{name}.md"
+                case ConfigDirectory():
+                    file = source.path / "commands" / f"{name}.md"
                     if file.is_file():
                         return file
         raise RuntimeError(
@@ -757,7 +752,3 @@ def main() -> None:
     except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         sys.exit(f"/split: {error}")
     print(placement)
-
-
-if __name__ == "__main__":
-    main()
