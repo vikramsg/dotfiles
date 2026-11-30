@@ -14,7 +14,7 @@ function host(layout, terminals = []) {
   }));
   const agents = Object.entries(layout).flatMap(([name, tabs]) =>
     Object.entries(tabs).flatMap(([tab, list]) =>
-      list.map(([app, status, seq], i) => ({ address: `${name}/${tab}/${i}`, tab: `${name}/${tab}`, app, status, seq, program: { name: app } })),
+      list.map(([app, status, seq], i) => ({ address: `${name}/${tab}/${i}`, space: name, tab: `${name}/${tab}`, app, status, seq, program: { name: app } })),
     ),
   );
   return { spaces: () => spaces, agents: () => agents, terminals: () => terminals };

@@ -41,7 +41,7 @@ export function sessionGroups(herdr, { opened, here, query }) {
     .filter((w) => opened[w.id] && w.id !== here)
     .sort((a, b) => opened[b.id] - opened[a.id])
     .map((w) => {
-      const mine = real.filter((a) => w.tabs.some((ctx) => ctx.id === a.tab));
+      const mine = real.filter((a) => a.space === w.id);
       return { kind: "visit", w, at: opened[w.id], status: mine.length ? pressing(mine) : null, mine };
     })
     .filter((v) => matches([v.w.name, ...v.mine.map((a) => a.program.name)]))
