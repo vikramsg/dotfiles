@@ -1,8 +1,16 @@
-// Go to an agent session or a recent space (popup, at: "top", on cmd-p). A copy of Herdr's
-// shipped `picker` that lists sessions (tabs with an agent), each with its space, and the
-// spaces you opened last, in sessions.js's groups: Active, Needs you, Recent spaces, Recent
-// agents. Type to filter, ↑/↓ and Enter to go, ctrl+d to close a tab, Esc to leave. Last rows:
-// new work (a tab here, a space on this computer or on each connected machine).
+// Go to an agent session (popup, at: "top", on cmd-p). Lists sessions (tabs with an agent), each
+// once with its space, in sessions.js's groups: Active, Needs you, Recent spaces, Recent agents.
+// Type to filter, ↑/↓ and Enter to go, ctrl+d to close a tab, Esc to leave. Last rows: new work
+// (a tab here, a space on this computer or on each connected machine).
+//
+// A copy of Herdr's shipped `picker` (mods/picker/main.js in the app's home, Herdr 0.1.18).
+// After a Herdr update, compare that file with this one:
+// - Ours: sessions.js (which sessions, in which group and order); the group heads and session
+//   rows in rows() and render(), with the machine and "opened 5m ago"; the selection kept by row
+//   key, not position, in key(), at() and the key, wheel and submit handlers, so it stays on its
+//   session as sessions move between groups.
+// - Herdr's: the space colors and avatars, the scrolling strip, the new tab and new space rows.
+// - Not copied: Herdr's "earlier" fold of quiet spaces; every group stays expanded.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -78,9 +86,7 @@ export default class Picker extends View {
   }
 
   key(r) {
-    if (r.kind === "ctx") return r.ctx.id;
-    if (r.kind === "visit") return `visit:${r.w.id}`;
-    return r.kind === "space" ? `space:${r.machine ?? ""}` : r.kind;
+    return r.kind === "ctx" ? r.ctx.id : r.kind === "space" ? `space:${r.machine ?? ""}` : r.kind;
   }
 
   // Where the selected row is now; the first row once it has gone (its tab closed, filtered out).
@@ -93,7 +99,7 @@ export default class Picker extends View {
     const opened = shared("space-history.opened") ?? {};
     for (const g of sessionGroups({ spaces, agents, terminals }, { opened, here: focused()?.space ?? null, query: this.filter })) {
       out.push({ kind: "head", title: g.title });
-      out.push(...g.rows);
+      out.push(...g.rows.map((s) => ({ kind: "ctx", ...s })));
     }
     out.push({ kind: "new" });
     out.push({ kind: "space", machine: null });
@@ -105,7 +111,6 @@ export default class Picker extends View {
     if (!r) return;
     this.close();
     if (r.kind === "ctx") run("tab.select", { id: r.ctx.id });
-    else if (r.kind === "visit") run("space.select", { id: r.w.id });
     else if (r.kind === "new") run("tab.new");
     else if (r.kind === "space") run("space.new", { machine: r.machine ?? "" });
   }
@@ -187,12 +192,10 @@ export default class Picker extends View {
           .child(div().w(12).child("+"))
           .child(label);
       }
-      // A session row names its tab; a recent space's row says when you opened it.
-      const visit = r.kind === "visit";
       const who = [...new Set(r.mine.map((a) => a.program.name))].join(" · ");
-      const here = !visit && r.w.active && r.ctx.active;
+      const here = r.w.active && r.ctx.active;
       return h_flex()
-        .id(visit ? `pk-visit-${r.w.id}` : `pk-${r.ctx.id}`)
+        .id(`pk-${r.ctx.id}`)
         .mx(4)
         .px(10)
 .h(32)
@@ -208,8 +211,12 @@ export default class Picker extends View {
         .child(
           h_flex().flex_1().min_w(0).gap(6).items_center().when(here, (d) => d.font_semibold())
             .child(div().flex_none().max_w(260).truncate().text_color(t.foreground).child(r.w.name))
-            .child(div().flex_1().truncate().text_color(t.muted).when(visit, (d) => d.text_size(11)).child(visit ? `opened ${this.ago(r.at)}` : r.ctx.name)),
+            // Spaces of the same name on this Mac and another machine tell apart by it.
+            .when(r.w.machine, (d) => d.child(div().flex_none().text_size(11).text_color(t.dim).child(r.w.machine)))
+            .child(div().flex_1().truncate().text_color(t.muted).child(r.ctx.name)),
         )
+        // In Recent spaces: when you opened its space.
+        .when(r.opened, (el) => el.child(div().text_size(11).text_color(t.dim).child(`opened ${this.ago(r.opened)}`)))
         .when(r.status === "blocked", (el) => el.child(div().text_size(11).text_color(t.blocked).child("needs you")))
         .when(r.status === "done", (el) => el.child(div().text_size(11).text_color(t.done).child("finished")))
         .child(div().text_size(11).text_color(t.dim).child(who + (r.team ? `  +${r.team}` : "")));

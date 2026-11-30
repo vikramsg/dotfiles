@@ -1,4 +1,4 @@
-// session-picker's list: which tabs and spaces it shows and in what order, from fake spaces,
+// session-picker's list: which sessions it shows and in what order, from fake spaces,
 // agents and space-history's record of when each space was opened.
 
 import { test } from "node:test";
@@ -20,7 +20,7 @@ function host(layout, terminals = []) {
   return { spaces: () => spaces, agents: () => agents, terminals: () => terminals };
 }
 
-const listed = (groups) => groups.map((g) => [g.title, g.rows.map((r) => (r.kind === "visit" ? r.w.name : `${r.w.name} ${r.ctx.name}`))]);
+const listed = (groups) => groups.map((g) => [g.title, g.rows.map((r) => `${r.w.name} ${r.ctx.name}`)]);
 
 test("working sessions come first, then blocked, then finished and idle ones, newest first", () => {
   const groups = sessionGroups(host({
@@ -38,10 +38,10 @@ test("working sessions come first, then blocked, then finished and idle ones, ne
   ]);
 });
 
-test("recent spaces sit between the waiting sessions and the other agents, which keep every tab", () => {
+test("recent spaces list the other sessions of the spaces you opened last, each session once", () => {
   const groups = sessionGroups(host({
     here: { 1: [["opencode", "idle", 9]] },
-    busy: { 1: [["opencode", "working", 1]] },
+    busy: { 1: [["opencode", "working", 1]], 2: [["opencode", "idle", 6]] },
     shell: { 1: [] },
     older: { 1: [["opencode", "idle", 8]] },
     newer: { 1: [["opencode", "done", 2]], 2: [["opencode", "idle", 3]] },
@@ -49,20 +49,22 @@ test("recent spaces sit between the waiting sessions and the other agents, which
   }), { opened: { here: 500, busy: 400, shell: 300, older: 100, newer: 200, gone: 600 }, here: "here", query: "" });
   assert.deepEqual(listed(groups), [
     ["Active", ["busy 1"]],
-    ["Recent spaces", ["busy", "shell", "newer", "older"]],
-    ["Recent agents", ["newer 1", "here 1", "older 1", "unopened 1", "newer 2"]],
+    ["Recent spaces", ["busy 2", "newer 1", "newer 2", "older 1"]],
+    ["Recent agents", ["here 1", "unopened 1"]],
   ]);
-  assert.equal(groups[1].rows[2].status, "done");
+  assert.deepEqual(groups[1].rows.map((r) => r.opened), [400, 200, 200, 100]);
+  const tabs = groups.flatMap((g) => g.rows.map((r) => r.ctx.id));
+  assert.equal(new Set(tabs).size, tabs.length);
 });
 
-test("a tab stays listed as its agent finishes, in a space you opened", () => {
+test("a session stays listed, once, as its agent finishes in a space you opened", () => {
   const options = { opened: { app: 100 }, here: null, query: "" };
   const tabs = (status) => listed(sessionGroups(host({ app: { 1: [["opencode", status, 1]] } }), options));
-  assert.deepEqual(tabs("working"), [["Active", ["app 1"]], ["Recent spaces", ["app"]]]);
-  assert.deepEqual(tabs("done"), [["Recent spaces", ["app"]], ["Recent agents", ["app 1"]]]);
+  assert.deepEqual(tabs("working"), [["Active", ["app 1"]]]);
+  assert.deepEqual(tabs("done"), [["Recent spaces", ["app 1"]]]);
 });
 
-test("typing finds a tab by its own name, also when its space's name matches", () => {
+test("typing finds a session by its tab's name, also when its space's name matches", () => {
   const layout = {
     "fix-login": { "fix-login": [["opencode", "idle", 1]], 2: [["opencode", "idle", 2]] },
     busy: { 1: [["opencode", "working", 3]], "fix-login-ui": [["opencode", "done", 4]] },
@@ -70,18 +72,31 @@ test("typing finds a tab by its own name, also when its space's name matches", (
   };
   const groups = sessionGroups(host(layout), { opened: { "fix-login": 200, busy: 100 }, here: null, query: "FIX-LOGIN" });
   assert.deepEqual(listed(groups), [
-    ["Recent spaces", ["fix-login"]],
-    ["Recent agents", ["busy fix-login-ui", "fix-login 2", "fix-login fix-login"]],
+    ["Recent spaces", ["fix-login 2", "fix-login fix-login", "busy fix-login-ui"]],
   ]);
+});
+
+test("the five recent spaces don't change with what their sessions do or with the query", () => {
+  const names = ["s1", "s2", "s3", "s4", "s5", "s6"];
+  const layout = Object.fromEntries(names.map((n) => [n, { 1: [["opencode", n === "s1" ? "idle" : "working", 1]] }]));
+  const opened = Object.fromEntries(names.map((n, i) => [n, i]));
+  assert.deepEqual(listed(sessionGroups(host(layout), { opened, here: null, query: "" })), [
+    ["Active", ["s2 1", "s3 1", "s4 1", "s5 1", "s6 1"]],
+    ["Recent agents", ["s1 1"]],
+  ]);
+  assert.deepEqual(listed(sessionGroups(host(layout), { opened, here: null, query: "s1" })), [["Recent agents", ["s1 1"]]]);
 });
 
 test("only the five spaces opened last are recent spaces", () => {
   const names = ["s1", "s2", "s3", "s4", "s5", "s6"];
   const groups = sessionGroups(
-    host(Object.fromEntries(names.map((n) => [n, { 1: [] }]))),
+    host(Object.fromEntries(names.map((n) => [n, { 1: [["opencode", "idle", 1]] }]))),
     { opened: Object.fromEntries(names.map((n, i) => [n, i])), here: null, query: "" },
   );
-  assert.deepEqual(listed(groups), [["Recent spaces", ["s6", "s5", "s4", "s3", "s2"]]]);
+  assert.deepEqual(listed(groups), [
+    ["Recent spaces", ["s6 1", "s5 1", "s4 1", "s3 1", "s2 1"]],
+    ["Recent agents", ["s1 1"]],
+  ]);
 });
 
 test("Ziggity is no agent: its tabs are left out and it never makes a tab active", () => {
