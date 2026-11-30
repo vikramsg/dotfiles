@@ -1,7 +1,8 @@
 // What the picker lists: agent sessions (tabs with an agent), each once, in groups:
 // - Active: an agent working, then Needs you: one blocked.
-// - Recent spaces: the other sessions in the five spaces you opened last (space-history's
-//   record), leaving out the one you are in; by when you opened the space.
+// - Recent spaces: the other sessions in the five spaces with a session you opened last
+//   (space-history's record), leaving out the one you are in; by when you opened the space.
+//   Which five doesn't depend on what their sessions are doing or on the query.
 // - Recent agents: the rest.
 // Within a group, finished while you weren't looking first, then newest agent change first.
 // A session only moves between groups as its agents change state, so the selection can follow
@@ -24,21 +25,23 @@ export function sessionGroups(herdr, { opened, here, query }) {
   };
   // A tab's status is its most pressing agent's, in the list's order; within a status, newest first.
   const rank = { working: 0, blocked: 1, done: 2, idle: 3 };
-  const sessions = herdr.spaces().flatMap((w) =>
+  const all = herdr.spaces().flatMap((w) =>
     w.tabs.flatMap((ctx) => {
       const mine = real.filter((a) => a.tab === ctx.id);
-      if (!mine.length || (q && ![w.name, ctx.name, ...mine.map((a) => a.program.name)].join(" ").toLowerCase().includes(q))) return [];
+      if (!mine.length) return [];
       const status = mine.map((a) => a.status).reduce((a, b) => (rank[b] < rank[a] ? b : a));
       const seq = Math.max(...mine.map((a) => a.seq));
       return [{ w, ctx, mine, status, seq, team: teamOf(mine.map((a) => a.address)) }];
     }),
   );
-  sessions.sort((a, b) => rank[a.status] - rank[b.status] || b.seq - a.seq);
-  const rest = sessions.filter((s) => s.status === "done" || s.status === "idle");
-  const recent = [...new Set(rest.map((s) => s.w.id))]
+  // The five spaces with a session opened last, whatever their sessions are doing or match.
+  const recent = [...new Set(all.map((s) => s.w.id))]
     .filter((id) => opened[id] && id !== here)
     .sort((a, b) => opened[b] - opened[a])
     .slice(0, 5);
+  const sessions = all.filter((s) => !q || [s.w.name, s.ctx.name, ...s.mine.map((a) => a.program.name)].join(" ").toLowerCase().includes(q));
+  sessions.sort((a, b) => rank[a.status] - rank[b.status] || b.seq - a.seq);
+  const rest = sessions.filter((s) => s.status === "done" || s.status === "idle");
   const groups = [
     { title: "Active", rows: sessions.filter((s) => s.status === "working") },
     { title: "Needs you", rows: sessions.filter((s) => s.status === "blocked") },

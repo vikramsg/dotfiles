@@ -100,10 +100,10 @@ Mods of this repository, in `mods/`, linked into the app by `just herdr-app`:
 - `fullscreen`: macOS full screen on a key; the app's own commands only maximize the window.
 - `session-picker`: Go to… on `Cmd+P`, in place of Herdr's `picker`, on this
   Mac and the VM. It lists agent sessions (tabs with an agent), each once with
-  its space: **Active** (an agent working), then **Needs you**; **Recent
-  spaces**, the other sessions in the five spaces you opened last (from
-  `space-history`, leaving out the one you are in), by when you opened the
-  space, with "opened 5m ago"; and **Recent agents**, the rest. Within a group,
+  its space (and its machine, for a VM space): **Active** (an agent working), then **Needs you**; **Recent
+  spaces**, the other sessions in the five spaces with a session you opened
+  last (from `space-history`, leaving out the one you are in, whatever their
+  sessions are doing), by when you opened the space, with "opened 5m ago"; and **Recent agents**, the rest. Within a group,
   finished while you weren't looking first, then newest agent change first.
   Ziggity reports a status of its own, so Herdr counts it as an agent; its tabs
   are left out, as are tabs with no agent. Typing filters by space, tab or

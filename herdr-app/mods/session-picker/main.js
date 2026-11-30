@@ -183,7 +183,7 @@ export default class Picker extends View {
           .child(div().w(12).child("+"))
           .child(label);
       }
-      const who = r.mine.map((a) => a.program.name).join(" · ");
+      const who = [...new Set(r.mine.map((a) => a.program.name))].join(" · ");
       const here = r.w.active && r.ctx.active;
       return h_flex()
         .id(`pk-${r.ctx.id}`)
@@ -202,6 +202,8 @@ export default class Picker extends View {
         .child(
           h_flex().flex_1().min_w(0).gap(6).items_center().when(here, (d) => d.font_semibold())
             .child(div().flex_none().max_w(260).truncate().text_color(t.foreground).child(r.w.name))
+            // Spaces of the same name on this Mac and another machine tell apart by it.
+            .when(r.w.machine, (d) => d.child(div().flex_none().text_size(11).text_color(t.dim).child(r.w.machine)))
             .child(div().flex_1().truncate().text_color(t.muted).child(r.ctx.name)),
         )
         // In Recent spaces: when you opened its space.

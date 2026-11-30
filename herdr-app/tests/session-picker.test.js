@@ -76,6 +76,17 @@ test("typing finds a session by its tab's name, also when its space's name match
   ]);
 });
 
+test("the five recent spaces don't change with what their sessions do or with the query", () => {
+  const names = ["s1", "s2", "s3", "s4", "s5", "s6"];
+  const layout = Object.fromEntries(names.map((n) => [n, { 1: [["opencode", n === "s1" ? "idle" : "working", 1]] }]));
+  const opened = Object.fromEntries(names.map((n, i) => [n, i]));
+  assert.deepEqual(listed(sessionGroups(host(layout), { opened, here: null, query: "" })), [
+    ["Active", ["s2 1", "s3 1", "s4 1", "s5 1", "s6 1"]],
+    ["Recent agents", ["s1 1"]],
+  ]);
+  assert.deepEqual(listed(sessionGroups(host(layout), { opened, here: null, query: "s1" })), [["Recent agents", ["s1 1"]]]);
+});
+
 test("only the five spaces opened last are recent spaces", () => {
   const names = ["s1", "s2", "s3", "s4", "s5", "s6"];
   const groups = sessionGroups(
