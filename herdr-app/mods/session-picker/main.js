@@ -9,21 +9,19 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay, shared, setShared } from "herdr";
 import { sessionGroups } from "./sessions.js";
 
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
-
 // Space colors, kept by space id in shared "space.colors": a theme
 // color name ("ansi6") or a picked #rrggbb. A space seen without one gets
 // the theme color fewest spaces use, once; every mod does the same in the
 // same order, so they agree, and adding or renaming spaces moves nothing.
-const PROJECT_COLORS = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
 function spaceColors() {
+  const order = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
   const ids = new Set(spaces().map((p) => p.id));
   const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
   let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
   for (const p of spaces()) {
     if (kept[p.id] || p.name === "~") continue;
     const uses = (c) => Object.values(kept).filter((v) => v === c).length;
-    kept[p.id] = PROJECT_COLORS.reduce((best, c) => (uses(c) < uses(best) ? c : best));
+    kept[p.id] = order.reduce((best, c) => (uses(c) < uses(best) ? c : best));
     changed = true;
   }
   if (changed) setShared("space.colors", kept);
@@ -31,16 +29,18 @@ function spaceColors() {
 }
 function spaceColor(t, p) {
   if (p.name === "~") return t.dim;
-  const c = spaceColors()[p.id] ?? PROJECT_COLORS[0];
-  return c.startsWith("#") ? c : (MARK[c] ?? t[c]);
+  // spaceColors() gives every other space a color.
+  const c = spaceColors()[p.id];
+  const mark = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+  return c.startsWith("#") ? c : (mark[c] ?? t[c]);
 }
 
 // Keep the whole leading emoji in the avatar (same rule in spaces and picker).
 // Newer pictographs such as 🖥 may be drawn as emoji without VS16. A trailing
 // selector, modifier or joiner can signal that we matched only part of a glyph.
-const EMOJI = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
 function spaceAvatar(name) {
-  return EMOJI.exec(name)?.[0] ?? ([...name][0]?.toUpperCase() ?? "?");
+  const emoji = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
+  return emoji.exec(name)?.[0] ?? ([...name][0]?.toUpperCase() ?? "?");
 }
 
 export default class Picker extends View {
@@ -49,13 +49,18 @@ export default class Picker extends View {
     this.input = InputState.new({ placeholder: "Go to a tab, space or agent…" });
     this.input.on("change", (_e, cx) => {
       this.filter = this.input.value();
-      this.at = this.filter ? Math.max(0, this.rows().filter(r => r.kind !== "head").findIndex(r => r.kind === "ctx")) : 0;
+      this.sel = null;
       cx.notify();
     });
-    this.input.on("submit", () => this.go(this.rows().filter(r => r.kind !== "head")[this.at]));
+    this.input.on("submit", () => {
+      const pickable = this.rows().filter((r) => r.kind !== "head");
+      this.go(pickable[this.at(pickable)]);
+    });
     this.input.focus();
     cx.timer.after(600, () => this.input.focus());
-    this.at = null;
+    // The selected row by key, not position: sessions move as their agents change state.
+    // null until the first render (and after typing): the first row, the newest active session.
+    this.sel = null;
     this.scroll = 0;
     this.machines = [];
     this.handle = cx.focus_handle();
@@ -70,6 +75,15 @@ export default class Picker extends View {
 
   close() {
     closeOverlay(props().overlay);
+  }
+
+  key(r) {
+    return r.kind === "ctx" ? r.ctx.id : r.kind === "space" ? `space:${r.machine ?? ""}` : r.kind;
+  }
+
+  // Where the selected row is now; the first row once it has gone (its tab closed, filtered out).
+  at(pickable) {
+    return Math.max(0, pickable.findIndex((r) => this.key(r) === this.sel));
   }
 
   rows() {
@@ -104,9 +118,9 @@ export default class Picker extends View {
     const t = theme();
     const rows = this.rows();
     const pickable = rows.filter((r) => r.kind !== "head");
-    // Opens on the first session, the newest active one.
-    this.at = Math.min(this.at ?? 0, pickable.length - 1);
-    const sel = pickable[this.at];
+    const sel = pickable[this.at(pickable)];
+    // Hold the row shown as selected, so a session moving above it doesn't move the selection.
+    this.sel = this.key(sel);
     // One continuous strip: each row (and the group title before it) at a fixed
     // y. Scrolling moves the strip only as far as it takes to keep the selected
     // row in view, so the arrows can't run the selection off the list.
@@ -201,12 +215,13 @@ export default class Picker extends View {
       .on_key_down((e, cx) => {
         const k = e.key;
         if (k === "escape") return this.close();
-        if (k === "down") this.at = (this.at + 1) % pickable.length;
-        else if (k === "up") this.at = (this.at + pickable.length - 1) % pickable.length;
+        if (k === "down") this.sel = this.key(pickable[(this.at(pickable) + 1) % pickable.length]);
+        else if (k === "up") this.sel = this.key(pickable[(this.at(pickable) + pickable.length - 1) % pickable.length]);
         else if (k === "d" && e.modifiers.control) {
-          if (sel?.kind === "ctx") {
+          const r = pickable[this.at(pickable)];
+          if (r?.kind === "ctx") {
             this.close();
-            run("tab.close", { id: sel.ctx.id });
+            run("tab.close", { id: r.ctx.id });
           }
         } else return;
         cx.stop_propagation();
@@ -232,8 +247,10 @@ export default class Picker extends View {
             el.overflow_hidden().on_scroll_wheel((e, cx) => {
               this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, maxScroll));
               // The selection follows the wheel, so the next frame doesn't scroll back to it.
-              while (this.at < pickable.length - 1 && tops[rows.indexOf(pickable[this.at])] < this.scroll) this.at++;
-              while (this.at > 0 && tops[rows.indexOf(pickable[this.at])] + (H[pickable[this.at].kind] ?? 32) > this.scroll + height) this.at--;
+              let i = this.at(pickable);
+              while (i < pickable.length - 1 && tops[rows.indexOf(pickable[i])] < this.scroll) i++;
+              while (i > 0 && tops[rows.indexOf(pickable[i])] + (H[pickable[i].kind] ?? 32) > this.scroll + height) i--;
+              this.sel = this.key(pickable[i]);
               cx.notify();
             }))
           .children(rows.map((r, i) => (visible(i) ? place(row(r), i) : null)).filter(Boolean)),
