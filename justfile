@@ -477,8 +477,9 @@ all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex scree
 
 # FIXME: remove once this has run on every machine (Mac and vm-us)
 # Undo what the archived tmux, herdr, zed and harlequin recipes installed on this machine,
-# then remove dangling links into this checkout or the old Experiments conf. Run it from
-# the checkout the links point to, after `just opener-tunnel` on the Mac. Safe to rerun.
+# remove gh installs other than mise's, then remove dangling links into this checkout or the
+# old Experiments conf. Run it from the checkout the links point to, after `just mise`, and
+# after `just opener-tunnel` on the Mac. Safe to rerun.
 cleanup-archived:
     #!/usr/bin/env bash
     set -uo pipefail
@@ -657,7 +658,37 @@ cleanup-archived:
     fi
     echo "note: not uninstalled: rust, Zed.app, VS Code.app, Sheprd.app, ~/.local/bin/zed"
 
-    echo "== 5. dangling links into this checkout or the old Experiments conf"
+    echo "== 5. gh installs other than mise's"
+    # mise installs gh (mise/config.toml). A Homebrew or apt gh shadows it on some PATHs, such
+    # as a bare /usr/bin:/bin, so they go, but only once mise's gh runs.
+    if ! command -v mise >/dev/null || ! MISE_GH="$(mise which gh 2>/dev/null)" || ! "$MISE_GH" --version >/dev/null 2>&1; then
+        failed "gh from Homebrew and apt" "mise's gh does not run; run just mise, then rerun"
+    else
+        if command -v brew >/dev/null && brew list --formula gh >/dev/null 2>&1; then
+            if brew uninstall gh; then removed "brew gh"; else failed "brew gh" "uninstall failed"; fi
+        else
+            skipped "brew gh" "not installed"
+        fi
+        if [ "$(uname)" != "Linux" ]; then
+            skipped "apt gh" "not Linux"
+        else
+            if dpkg -s gh >/dev/null 2>&1; then
+                if sudo apt-get remove -y gh; then removed "apt gh"; else failed "apt gh" "apt-get remove failed"; fi
+            else
+                skipped "apt gh" "not installed"
+            fi
+            # GitHub's apt repository and its key, so apt does not install or upgrade gh again.
+            for FILE in /etc/apt/sources.list.d/github-cli.list /etc/apt/keyrings/githubcli-archive-keyring.gpg; do
+                if [ -e "$FILE" ]; then
+                    if sudo rm "$FILE"; then removed "$FILE"; else failed "$FILE" "rm failed"; fi
+                else
+                    skipped "$FILE" "absent"
+                fi
+            done
+        fi
+    fi
+
+    echo "== 6. dangling links into this checkout or the old Experiments conf"
     for SPEC in "$HOME:1" "$HOME/.config:3" "$HOME/.local/bin:1"; do
         DIR="${SPEC%:*}"
         DEPTH="${SPEC##*:}"
