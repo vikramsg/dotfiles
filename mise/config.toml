@@ -1,4 +1,6 @@
 [tools]
+# GitHub CLI for repository and pull-request workflows, on its latest release.
+gh = { version = "latest", auto_update = true }
 "github:jesseduffield/lazygit" = "0.66.3"
 "github:persiyanov/herdr-reviewr" = "0.52.2"
 "github:simoarpe/ziggity" = "0.70.0"
