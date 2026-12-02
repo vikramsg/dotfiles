@@ -3,5 +3,5 @@
 gh = { version = "latest", auto_update = true }
 "github:jesseduffield/lazygit" = "0.66.3"
 "github:persiyanov/herdr-reviewr" = "0.52.2"
-"github:simoarpe/ziggity" = "0.72.0"
+"github:simoarpe/ziggity" = "0.73.0"
 "pypi:pydantic-ai-pax" = { version = "latest", auto_update = true }
