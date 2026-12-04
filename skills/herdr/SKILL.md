@@ -84,6 +84,7 @@ with `hc`:
 ```sh
 <skill folder>/scripts/worktree new <branch>                  # from inside the repository
 <skill folder>/scripts/worktree new <branch> --repo ~/projects/app --session friday
+<skill folder>/scripts/worktree new <branch> -- <program> [args…]   # another program on top
 <skill folder>/scripts/worktree remove <branch> [--force]     # same options as new
 ```
 
@@ -97,6 +98,8 @@ worktree folder.
 - The space has one tab: OpenCode (`opencode`) on top at 70% of the height,
   the shell below. Both are started with `hc run --no-parent`, so they outlive
   the terminal that ran the script.
+- A program and its arguments after `--` run on top instead of `opencode`,
+  started the same way.
 - It shows at once in the window on that session (default: `$HC_SESSION`, so
   the window this terminal is in).
 - It prints the path, the start point and the two terminal addresses as JSON.

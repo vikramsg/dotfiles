@@ -5,15 +5,15 @@
 # ///
 """Open or remove a git worktree as a Herdr app space, from the machine it lives on.
 
-Usage: worktree new <branch> [--repo PATH] [--session NAME]
+Usage: worktree new <branch> [--repo PATH] [--session NAME] [-- PROGRAM [ARG...]]
        worktree remove <branch> [--repo PATH] [--session NAME] [--force]
 
 - The worktree is ~/.herdr/worktrees/<repo>/<branch>, where the app's New
   worktree dialog puts it.
 - new: a new branch starts from origin's default branch, fetched now, with no
   upstream; a branch that exists is checked out as it is. Its space has one
-  tab: OpenCode (opencode) on top at 70% of the height and this machine's
-  shell below it, both started with `hc run`.
+  tab: OpenCode (opencode), or the program after `--`, on top at 70% of the
+  height and this machine's shell below it, both started with `hc run`.
 - remove: removes the branch's git worktree (git refuses a dirty one unless
   --force; a folder already gone only drops git's record of it), the spaces
   showing that folder, and the terminals only those spaces show. The branch is
@@ -236,7 +236,7 @@ def new_worktree(args: argparse.Namespace) -> None:
         git(main_checkout, "worktree", "add", "--quiet", "--no-track", "-b", args.branch, path, oid)
         start_point = f"origin/{default} {oid[:7]}"
 
-    top = start(path, "opencode")
+    top = start(path, *(args.program or ["opencode"]))
     bottom = start(path)
     try:
         add_space(space(path, top, bottom))
@@ -296,7 +296,13 @@ def main() -> None:
         command.add_argument("--repo", default=".", help="a checkout of the repository (default: here)")
         command.add_argument("--session", help="herdr-core session of the window (default: $HC_SESSION, else default)")
     commands.choices["remove"].add_argument("--force", action="store_true", help="remove a worktree with changes or untracked files")
-    args = parser.parse_args()
+    # argparse before Python 3.13 rejects `--` after a subcommand's options, so the program is cut off first.
+    argv = sys.argv[1:]
+    cut = argv.index("--") if "--" in argv else len(argv)
+    args = parser.parse_args(argv[:cut])
+    args.program = argv[cut + 1 :]
+    if args.program and args.command != "new":
+        parser.error("only new takes a program after --")
     os.environ["HC_SESSION"] = args.session or os.environ.get("HC_SESSION") or "default"
     (new_worktree if args.command == "new" else remove_worktree)(args)
 

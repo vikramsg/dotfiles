@@ -1,0 +1,200 @@
+#!/usr/bin/env -S uv run --no-project --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
+"""Tell a handoff coordinator when its worker is blocked or queued.
+
+OpenCode delivers a child session's replies, errors and cancellations to its parent, but not a child waiting on a
+permission or question (blocked), nor messages left in its inbox with no run to take them (queued). `start` creates an
+OpenCode automation on the coordinator's session that runs `check` every 5 minutes; `check` sends the coordinator one
+`HANDOFF <branch> watch: …` message each time the worker becomes blocked or queued, or blocked on a new request.
+
+Usage, from the coordinator's checkout and OpenCode session (`OPENCODE_SESSION_ID`):
+    .agents/skills/handoff/scripts/watch start <branch> <worker session>
+    .agents/skills/handoff/scripts/watch stop <branch>
+
+Effects:
+    - `start` creates the automation `handoff watch <branch>`, unless the coordinator already has one of that name.
+    - `check` keeps the last status it saw in `<git common dir>/handoff/<branch>.watch-status`, written after its
+      message is posted, so a failed post is retried on the next run. When the worker's session is gone, it deletes
+      that file and the automation.
+    - `stop` deletes the automation and that file.
+
+Every command prints one JSON object. A failed `opencode api` call exits 1 with its error on stderr.
+"""
+
+import argparse
+import dataclasses
+import json
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+
+class SessionGone(Exception):
+    """The worker's OpenCode session no longer exists."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Blocked:
+    """Pending permission requests or questions; the worker waits for an answer."""
+
+    requests: tuple[str, ...]
+
+    def key(self) -> str:
+        return " ".join(["blocked", *self.requests])
+
+    def message(self, branch: str) -> str:
+        return (
+            f"HANDOFF {branch} watch: the worker is blocked on {len(self.requests)} pending permission request(s) or "
+            "question(s). Read its screen to see what it asks."
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class Queued:
+    """Messages in the inbox and no run to deliver them."""
+
+    messages: tuple[str, ...]
+
+    def key(self) -> str:
+        return " ".join(["queued", *self.messages])
+
+    def message(self, branch: str) -> str:
+        return (
+            f"HANDOFF {branch} watch: the worker is queued: {len(self.messages)} message(s) wait in its inbox and "
+            "nothing is running."
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class Clear:
+    """Running, or idle with nothing waiting: native child results report what follows."""
+
+    def key(self) -> str:
+        return "clear"
+
+    def message(self, branch: str) -> None:
+        return None
+
+
+Status = Blocked | Queued | Clear
+
+
+def classify(running: bool, requests: tuple[str, ...], inbox: tuple[str, ...]) -> Status:
+    """A pending request wins: a blocked worker can also hold queued messages."""
+    if requests:
+        return Blocked(requests)
+    if inbox and not running:
+        return Queued(inbox)
+    return Clear()
+
+
+def report(previous: str | None, status: Status, branch: str) -> str | None:
+    """The message for a status, or None when it was the last one seen or native results cover it."""
+    return None if status.key() == previous else status.message(branch)
+
+
+def api(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    argv = ["opencode", "api", method, path, *(["--data", json.dumps(body)] if body is not None else [])]
+    result = subprocess.run(argv, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        if result.stdout.lstrip().startswith("{") and json.loads(result.stdout).get("_tag") == "SessionNotFoundError":
+            raise SessionGone(path)
+        sys.exit(f"opencode api {method} {path}: {(result.stdout + result.stderr).strip()}")
+    return json.loads(result.stdout) if result.stdout.strip() else None
+
+
+def worker_status(worker: str) -> Status:
+    running = worker in api("get", "/api/session/active")["data"]
+    requests = [
+        item["id"] for kind in ("permission", "form") for item in api("get", f"/api/session/{worker}/{kind}")["data"]
+    ]
+    inbox = [item["id"] for item in api("get", f"/api/session/{worker}/inbox")["data"]]
+    return classify(running, tuple(requests), tuple(inbox))
+
+
+def watches(name: str, coordinator: str) -> list[dict[str, Any]]:
+    automations = api("get", "/api/experimental/automation")["data"]
+    return [a for a in automations if a["name"] == name and a.get("sessionID") == coordinator]
+
+
+def unwatch(name: str, coordinator: str, status_path: Path) -> list[str]:
+    deleted = [a["id"] for a in watches(name, coordinator)]
+    for automation_id in deleted:
+        api("delete", f"/api/experimental/automation/{automation_id}")
+    status_path.unlink(missing_ok=True)
+    return deleted
+
+
+def start(name: str, branch: str, worker: str, coordinator: str, script: Path, status_path: Path) -> dict[str, Any]:
+    if existing := watches(name, coordinator):
+        return {"automation": existing[0]["id"], "created": False}
+    command = shlex.join([str(script), "check", branch, worker, coordinator])
+    created = api(
+        "post",
+        "/api/experimental/automation",
+        {
+            "sessionID": coordinator,
+            "name": name,
+            "trigger": {"type": "every", "every": "5 minutes"},
+            "action": {"type": "shell", "command": command},
+        },
+    )
+    status_path.unlink(missing_ok=True)  # left by a watch deleted without `stop`
+    return {"automation": created["data"]["id"], "created": True}
+
+
+def check(name: str, branch: str, worker: str, coordinator: str, status_path: Path) -> dict[str, Any]:
+    try:
+        status = worker_status(worker)
+    except SessionGone:
+        return {"session_gone": True, "deleted": unwatch(name, coordinator, status_path)}
+    previous = status_path.read_text() if status_path.exists() else None
+    message = report(previous, status, branch)
+    if message is not None:
+        api("post", f"/api/session/{coordinator}/prompt", {"text": message, "delivery": "steer"})
+    status_path.parent.mkdir(parents=True, exist_ok=True)
+    status_path.write_text(status.key())
+    return {"status": status.key(), "reported": message is not None}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    for command in ("start", "check", "stop"):
+        commands.add_parser(command).add_argument("branch")
+    commands.choices["start"].add_argument("worker", help="the worker's OpenCode session ID")
+    commands.choices["check"].add_argument("worker", help="the worker's OpenCode session ID")
+    commands.choices["check"].add_argument("coordinator", help="the coordinator's OpenCode session ID")
+    args = parser.parse_args()
+
+    script = Path(__file__).resolve()
+    common = subprocess.run(
+        ["git", "-C", str(script.parent), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    status_path = Path(common) / "handoff" / f"{args.branch}.watch-status"
+    name = f"handoff watch {args.branch}"
+    coordinator = args.coordinator if args.command == "check" else os.environ.get("OPENCODE_SESSION_ID")
+    if not coordinator:
+        sys.exit("OPENCODE_SESSION_ID is not set: run this from the coordinator's OpenCode session")
+
+    match args.command:
+        case "start":
+            result = start(name, args.branch, args.worker, coordinator, script, status_path)
+        case "check":
+            result = check(name, args.branch, args.worker, coordinator, status_path)
+        case "stop":
+            result = {"deleted": unwatch(name, coordinator, status_path)}
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()
