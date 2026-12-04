@@ -20,7 +20,7 @@ function host(layout, terminals = []) {
   return { spaces: () => spaces, agents: () => agents, terminals: () => terminals };
 }
 
-const listed = (groups) => groups.map((g) => [g.title, g.rows.map((r) => `${r.w.name} ${r.ctx.name}`)]);
+const listed = ({ groups }) => groups.map((g) => [g.title, g.rows.map((r) => `${r.w.name} ${r.ctx.name}`)]);
 
 test("working sessions come first, then blocked, then finished and idle ones, newest first", () => {
   const groups = sessionGroups(host({
@@ -52,8 +52,8 @@ test("recent spaces list the other sessions of the spaces you opened last, each 
     ["Recent spaces", ["busy 2", "newer 1", "newer 2", "older 1"]],
     ["Recent agents", ["here 1", "unopened 1"]],
   ]);
-  assert.deepEqual(groups[1].rows.map((r) => r.opened), [400, 200, 200, 100]);
-  const tabs = groups.flatMap((g) => g.rows.map((r) => r.ctx.id));
+  assert.deepEqual(groups.groups[1].rows.map((r) => r.opened), [400, 200, 200, 100]);
+  const tabs = groups.groups.flatMap((g) => g.rows.map((r) => r.ctx.id));
   assert.equal(new Set(tabs).size, tabs.length);
 });
 
@@ -106,7 +106,7 @@ test("Ziggity is no agent: its tabs are left out and it never makes a tab active
     shell: { 1: [] },
   }), { opened: {}, here: null, query: "" });
   assert.deepEqual(listed(groups), [["Recent agents", ["mixed 1"]]]);
-  assert.deepEqual(groups[0].rows[0].mine.map((a) => a.app), ["opencode"]);
+  assert.deepEqual(groups.groups[0].rows[0].mine.map((a) => a.app), ["opencode"]);
 });
 
 test("a tab takes the status of its most pressing agent and counts their live sub-agents", () => {
@@ -119,5 +119,37 @@ test("a tab takes the status of its most pressing agent and counts their live su
     ],
   ), { opened: {}, here: null, query: "" });
   assert.deepEqual(listed(groups), [["Active", ["mixed 1"]]]);
-  assert.equal(groups[0].rows[0].team, 2);
+  assert.equal(groups.groups[0].rows[0].team, 2);
+});
+
+test("Spaces lists each space with no session once: those you opened newest first, then the rest in order", () => {
+  const listed = sessionGroups(host({
+    agent: { 1: [["opencode", "idle", 1]], shell: [] },
+    first: { 1: [] },
+    zig: { 1: [["ziggity", "working", 2]] },
+    older: { 1: [] },
+    newer: { 1: [], 2: [] },
+    last: { 1: [] },
+  }), { opened: { agent: 400, older: 100, newer: 200, gone: 300 }, here: "newer", query: "" });
+  assert.deepEqual(listed.spaces.map((s) => [s.w.name, s.opened]), [
+    ["newer", 200],
+    ["older", 100],
+    ["first", undefined],
+    ["zig", undefined],
+    ["last", undefined],
+  ]);
+});
+
+test("typing filters Spaces by space or tab name, and never moves a space with a session there", () => {
+  const layout = {
+    "fix-login": { 1: [["opencode", "idle", 1]], "fix-login-shell": [] },
+    blog: { "fix-login-notes": [] },
+    "fix-login-docs": { 1: [] },
+    other: { 1: [] },
+  };
+  const listed = sessionGroups(host(layout), { opened: {}, here: null, query: "FIX-LOGIN" });
+  assert.deepEqual(listed.spaces.map((s) => s.w.name), ["blog", "fix-login-docs"]);
+  const unmatched = sessionGroups(host(layout), { opened: {}, here: null, query: "shell" });
+  assert.deepEqual(unmatched.groups, []);
+  assert.deepEqual(unmatched.spaces, []);
 });

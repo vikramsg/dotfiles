@@ -1,4 +1,5 @@
-// What the picker lists: agent sessions (tabs with an agent), each once, in groups:
+// What the picker lists, as { groups, spaces }. `groups`: agent sessions (tabs with an agent),
+// each once, in groups:
 // - Active: an agent working, then Needs you: one blocked.
 // - Recent spaces: the other sessions in the five spaces with a session you opened last
 //   (space-history's record), leaving out the one you are in; space by space, the one opened
@@ -11,6 +12,10 @@
 // agent, and neither its program table nor `program.agent` can say otherwise; it is left out
 // here, and so are tabs with nothing else.
 // With `query`, only sessions whose space, tab or agent names contain it are listed.
+// `spaces`: every space with no session (only shells, or programs that report no status),
+// the ones you opened first, newest first, then the rest in spaces() order. A space with a
+// session is never one of them, even when the query leaves none of its sessions, so no space
+// is listed twice. With `query`, only those whose space or tab names contain it.
 // `herdr` holds the host's spaces(), agents() and terminals(); `opened` is space-history's
 // { <space id>: ms }, `here` the id of the space you are in.
 
@@ -52,5 +57,11 @@ export function sessionGroups(herdr, { opened, here, query }) {
     },
     { title: "Recent agents", rows: rest.filter((s) => !recent.includes(s.w.id)) },
   ];
-  return groups.filter((g) => g.rows.length);
+  const busy = new Set(all.map((s) => s.w.id));
+  const idle = herdr.spaces().filter((w) => !busy.has(w.id) && (!q || [w.name, ...w.tabs.map((ctx) => ctx.name)].join(" ").toLowerCase().includes(q)));
+  const spaces = [
+    ...idle.filter((w) => opened[w.id]).sort((a, b) => opened[b.id] - opened[a.id]).map((w) => ({ w, opened: opened[w.id] })),
+    ...idle.filter((w) => !opened[w.id]).map((w) => ({ w })),
+  ];
+  return { groups: groups.filter((g) => g.rows.length), spaces };
 }
