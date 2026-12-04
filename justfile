@@ -476,7 +476,7 @@ all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex scree
     @echo "All dotfiles symlinked successfully!"
 
 # FIXME: remove once this has run on every machine (Mac and vm-us)
-# Undo what the archived tmux, herdr, zed and harlequin recipes installed on this machine,
+# Undo what the archived tmux, herdr, zed, zwm and harlequin recipes installed on this machine,
 # remove gh installs other than mise's, then remove dangling links into this checkout or the
 # old Experiments conf. Run it from the checkout the links point to, after `just mise`, and
 # after `just opener-tunnel` on the Mac. Safe to rerun.
@@ -595,6 +595,7 @@ cleanup-archived:
     remove_link "$HOME/.config/herdr-sidebar" "$REPO/bin/herdr_sidebar"
     remove_link "$HOME/.config/zed/settings.json" "$REPO/zed/settings.json"
     remove_link "$HOME/.config/zed/keymap.json" "$REPO/zed/keymap.json"
+    remove_link "$HOME/.config/zwm/config.json" "$REPO/zwm/config.json"
     remove_link "$HOME/.config/harlequin/config.toml" "$REPO/harlequin/config.toml"
     if [ -f "$REPO/harlequin/config.toml" ]; then
         echo "note: Harlequin credentials left at $REPO/harlequin/config.toml"
@@ -655,6 +656,24 @@ cleanup-archived:
     fi
     if [ -e "$HOME/.tmux/resurrect" ]; then
         skipped "$HOME/.tmux/resurrect" "saved tmux sessions, left in place"
+    fi
+    # The zwm recipe installed the lch-zwm launchd job, which lch no longer knows and launchd
+    # restarts every 10 seconds, the zwm binary it built and the directory step 3 emptied.
+    ZWM_PLIST="$HOME/Library/LaunchAgents/com.vikramsg.dotfiles.lch-zwm.plist"
+    if [ ! -e "$ZWM_PLIST" ]; then
+        skipped "launchd job lch-zwm" "not installed"
+    elif "$HOME/.local/bin/lch" uninstall lch-zwm >/dev/null; then
+        removed "launchd job lch-zwm"
+    else
+        failed "launchd job lch-zwm" "lch uninstall failed"
+    fi
+    if [ -f "$HOME/.local/bin/zwm" ] && [ ! -L "$HOME/.local/bin/zwm" ]; then
+        if rm "$HOME/.local/bin/zwm"; then removed "$HOME/.local/bin/zwm"; else failed "$HOME/.local/bin/zwm" "rm failed"; fi
+    else
+        skipped "$HOME/.local/bin/zwm" "absent"
+    fi
+    if [ -d "$HOME/.config/zwm" ]; then
+        if rmdir "$HOME/.config/zwm" 2>/dev/null; then removed "$HOME/.config/zwm"; else skipped "$HOME/.config/zwm" "not empty, left in place"; fi
     fi
     echo "note: not uninstalled: rust, Zed.app, VS Code.app, Sheprd.app, ~/.local/bin/zed"
 
