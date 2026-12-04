@@ -33,7 +33,7 @@ The plugin is registered in [`opencode/cli.json`](../../opencode/cli.json) as `.
 
 ## When it does nothing
 
-- **OpenCode started without the wrapper** in a terminal that has a token: the token is already in OpenCode's environment. The plugin shows a toast, "Resume after restart is off", and reports nothing. The global `herdr` skill's worktree script starts `opencode2` directly, so its spaces are like this.
+- **OpenCode started without the wrapper** in a terminal that has a token: the token is already in OpenCode's environment. The plugin shows a toast, "Resume after restart is off", and reports nothing. The global `herdr` skill's worktree script starts `opencode` directly, so its spaces are like this.
 - **No token**: a terminal from before the herdr-core update, or a terminal outside herdr-core. Nothing is shown.
 
 ## Test

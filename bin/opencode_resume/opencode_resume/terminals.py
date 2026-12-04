@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 SHELLS = frozenset({"zsh", "bash", "sh", "fish", "dash", "ksh"})
-# `opencode` and versioned installs like `opencode2`, but not wrappers such as `opencode-resume`.
-OPENCODE = re.compile(r"opencode\d*(\.exe)?")
+# `opencode`, but not wrappers such as `opencode-resume`.
+OPENCODE = re.compile(r"opencode(\.exe)?")
 
 
 class HcError(RuntimeError):
