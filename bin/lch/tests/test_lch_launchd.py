@@ -10,42 +10,16 @@ def write_config(path: Path, payload: dict) -> Path:
     return path
 
 
-def test_launch_agent_paths_follow_label_conventions(tmp_path, monkeypatch):
-    config_file = write_config(tmp_path / ".config/lch/config.toml", {"namespace": "com.vikramsg.dotfiles"})
-    monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
-
-    from lch.jobs import get_job_definition
+def test_launch_agent_paths_follow_label_conventions(tmp_path):
+    from lch.jobs import JobIdentity
     from lch.launchd import get_job_paths
 
-    job = get_job_definition("lch-screenshot-clipboard")
+    job = JobIdentity(job_id="lch-example", label="com.example.lch-example")
     paths = get_job_paths(job, home=tmp_path)
 
-    assert paths.plist_path == tmp_path / "Library/LaunchAgents/com.vikramsg.dotfiles.lch-screenshot-clipboard.plist"
-    assert paths.stdout_log_path == tmp_path / "Library/Logs/com.vikramsg.dotfiles.lch-screenshot-clipboard.out.log"
-    assert paths.stderr_log_path == tmp_path / "Library/Logs/com.vikramsg.dotfiles.lch-screenshot-clipboard.err.log"
-
-
-def test_build_launch_agent_plist_uses_watch_path_and_program_arguments(tmp_path, monkeypatch):
-    config_file = write_config(tmp_path / ".config/lch/config.toml", {"namespace": "com.vikramsg.dotfiles"})
-    monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
-
-    from lch.jobs import get_job_definition
-    from lch.launchd import build_launch_agent_plist, get_job_paths
-
-    job = get_job_definition("lch-screenshot-clipboard")
-    paths = get_job_paths(job, home=tmp_path)
-    plist = build_launch_agent_plist(
-        job,
-        watch_path=Path("/Users/vikramsingh/Desktop/Screenshots"),
-        executable_path=Path("/Users/vikramsingh/.local/bin/lch"),
-        paths=paths,
-    )
-
-    assert plist["Label"] == job.label
-    assert plist["WatchPaths"] == ["/Users/vikramsingh/Desktop/Screenshots"]
-    assert plist["ProgramArguments"] == ["/Users/vikramsingh/.local/bin/lch", "run", "lch-screenshot-clipboard"]
-    assert plist["StandardOutPath"] == str(paths.stdout_log_path)
-    assert plist["StandardErrorPath"] == str(paths.stderr_log_path)
+    assert paths.plist_path == tmp_path / "Library/LaunchAgents/com.example.lch-example.plist"
+    assert paths.stdout_log_path == tmp_path / "Library/Logs/com.example.lch-example.out.log"
+    assert paths.stderr_log_path == tmp_path / "Library/Logs/com.example.lch-example.err.log"
 
 
 def test_build_service_plist_has_persistent_policy_without_watch_paths(tmp_path):

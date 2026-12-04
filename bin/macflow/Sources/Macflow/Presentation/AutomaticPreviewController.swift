@@ -14,7 +14,7 @@ extension ImageOverlayController: ScreenshotPreviewing {}
 
 final class AutomaticPreviewController {
     private let overlay: any ScreenshotPreviewing
-    private let directory: URL
+    private let directory: FolderLocation
     private let supportedExtensions: Set<String>
     private let debounceSeconds: Double
     private var watcher: PathWatcherService?
@@ -23,7 +23,7 @@ final class AutomaticPreviewController {
     private var suspensionGate = SuspensionGate()
 
     init(
-        directory: URL,
+        directory: FolderLocation,
         configuration: WorkflowConfiguration.Screenshots,
         overlay: any ScreenshotPreviewing
     ) {
@@ -35,7 +35,7 @@ final class AutomaticPreviewController {
 
     func start() throws {
         let watcher = PathWatcherService(
-            directory: directory,
+            directory: directory.url(),
             debounceSeconds: debounceSeconds
         ) { [weak self] in
             _ = self?.showLatest(force: false)
@@ -54,7 +54,7 @@ final class AutomaticPreviewController {
     }
 
     func suppressNext(path: String) {
-        guard ScreenshotFiles.isDirectChild(path: path, of: directory) else { return }
+        guard ScreenshotFiles.isDirectChild(path: path, of: directory.url()) else { return }
         let modification = try? URL(fileURLWithPath: path)
             .resourceValues(forKeys: [.contentModificationDateKey])
             .contentModificationDate
@@ -103,7 +103,7 @@ final class AutomaticPreviewController {
 
     private func newestCandidate() -> ScreenshotCandidate? {
         let candidates = FileCatalog.items(
-            in: directory,
+            in: directory.url(),
             supportedExtensions: supportedExtensions
         ).map {
             ScreenshotCandidate(url: $0.url, modificationDate: $0.modificationDate, regularFile: true)

@@ -17,12 +17,11 @@ from lch.config import (
     load_config,
 )
 from lch.jobs import (
-    JobDefinition,
     JobIdentity,
     ServiceDefinition,
     get_job_identity,
-    get_launchd_job_definition,
-    list_launchd_job_definitions,
+    get_service_definition,
+    list_service_definitions,
 )
 
 
@@ -80,7 +79,7 @@ def get_home_directory(home: Path | None = None) -> Path:
 
 
 def get_job_paths(
-    job: JobDefinition | JobIdentity | ServiceDefinition, *, home: Path | None = None
+    job: JobIdentity | ServiceDefinition, *, home: Path | None = None
 ) -> JobPaths:
     resolved_home = get_home_directory(home)
     return JobPaths(
@@ -197,28 +196,6 @@ def render_full_launchd_job_list() -> str:
     return "\n".join(lines)
 
 
-def resolve_watch_path(job: JobDefinition) -> Path:
-    result = subprocess.run(job.watch_path_command, capture_output=True, text=True, check=True)
-    return Path(result.stdout.strip()).expanduser().resolve()
-
-
-def build_launch_agent_plist(
-    job: JobDefinition,
-    *,
-    watch_path: Path,
-    executable_path: Path,
-    paths: JobPaths,
-) -> dict[str, object]:
-    return {
-        "Label": job.label,
-        "ProgramArguments": [str(executable_path), "run", job.job_id],
-        "WatchPaths": [str(watch_path)],
-        "StandardOutPath": str(paths.stdout_log_path),
-        "StandardErrorPath": str(paths.stderr_log_path),
-        "RunAtLoad": True,
-    }
-
-
 def build_launch_agent_service_plist(
     service: ServiceDefinition,
     *,
@@ -254,27 +231,6 @@ def build_watcher_plist(
     }
 
 
-def build_install_payload(
-    job: JobDefinition | ServiceDefinition,
-    *,
-    paths: JobPaths,
-) -> dict[str, object]:
-    match job:
-        case JobDefinition():
-            return build_launch_agent_plist(
-                job,
-                watch_path=resolve_watch_path(job),
-                executable_path=get_lch_executable_path(),
-                paths=paths,
-            )
-        case ServiceDefinition():
-            return build_launch_agent_service_plist(
-                job,
-                executable_path=get_lch_executable_path(),
-                paths=paths,
-            )
-
-
 def write_and_load_plist(paths: JobPaths, plist_payload: dict[str, object]) -> Path:
     paths.plist_path.parent.mkdir(parents=True, exist_ok=True)
     paths.stdout_log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -288,9 +244,12 @@ def write_and_load_plist(paths: JobPaths, plist_payload: dict[str, object]) -> P
 
 
 def install_job(job_id: str) -> Path:
-    job = get_launchd_job_definition(job_id)
-    paths = get_job_paths(job)
-    return write_and_load_plist(paths, build_install_payload(job, paths=paths))
+    service = get_service_definition(job_id)
+    paths = get_job_paths(service)
+    plist_payload = build_launch_agent_service_plist(
+        service, executable_path=get_lch_executable_path(), paths=paths
+    )
+    return write_and_load_plist(paths, plist_payload)
 
 
 def install_watcher(
@@ -329,13 +288,12 @@ def is_job_loaded(label: str) -> bool:
 
 def list_known_jobs() -> list[KnownJobStatus]:
     rows: dict[str, KnownJobStatus] = {}
-    for job in list_launchd_job_definitions():
-        paths = get_job_paths(job)
-        rows[job.job_id] = KnownJobStatus(
-            job_id=job.job_id,
-            label=job.label,
-            installed=paths.plist_path.exists(),
-            loaded=is_job_loaded(job.label),
+    for service in list_service_definitions():
+        rows[service.job_id] = KnownJobStatus(
+            job_id=service.job_id,
+            label=service.label,
+            installed=get_job_paths(service).plist_path.exists(),
+            loaded=is_job_loaded(service.label),
         )
 
     namespace_prefix = f"{load_config().namespace}."
@@ -457,24 +415,16 @@ def run_macos_application(application_path: Path, *, paths: JobPaths) -> None:
 
 
 def run_job(job_id: str) -> None:
-    job = get_launchd_job_definition(job_id)
-    paths = get_job_paths(job)
-    match job:
-        case ServiceDefinition(service=CommandService(command=configured_command)):
+    service = get_service_definition(job_id)
+    paths = get_job_paths(service)
+    match service.service:
+        case CommandService(command=configured_command):
             command = list(configured_command)
             tool_path = get_tool_executable_path(command[0])
             if tool_path.exists():
                 command[0] = str(tool_path)
             os.execvp(command[0], command)
-        case ServiceDefinition(
-            service=ApplicationService(application=MacOSApplication(path=application_path))
-        ):
+        case ApplicationService(application=MacOSApplication(path=application_path)):
             run_macos_application(application_path, paths=paths)
-        case ServiceDefinition(service=ApplicationService(application=LinuxApplication())):
+        case ApplicationService(application=LinuxApplication()):
             raise RuntimeError("Linux application services are not implemented")
-        case JobDefinition(dispatch_command=configured_command):
-            command = list(configured_command)
-            tool_path = get_tool_executable_path(command[0])
-            if tool_path.exists():
-                command[0] = str(tool_path)
-            subprocess.run(command, check=True)

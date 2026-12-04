@@ -132,12 +132,18 @@ final class WebSurfaceController {
     }
 
     private func listFiles(_ payload: [String: Any], panel: WebSurfacePanel?) throws -> [[String: Any]] {
-        guard let path = payload["directory"] as? String,
+        // The page passes back `source.directory` from its configuration unchanged: a path or a setting object.
+        guard let rawDirectory = payload["directory"],
+              JSONSerialization.isValidJSONObject([rawDirectory]),
+              let location = try? JSONDecoder().decode(
+                  FolderLocation.self,
+                  from: JSONSerialization.data(withJSONObject: rawDirectory, options: .fragmentsAllowed)
+              ),
               let extensions = payload["extensions"] as? [String],
               let limitNumber = payload["limit"] as? NSNumber,
               limitNumber.intValue > 0
         else { throw WebSurfaceCapabilityError.invalidPayload("files.list") }
-        let directory = expandedURL(path, isDirectory: true)
+        let directory = location.url().standardizedFileURL
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory),
               isDirectory.boolValue

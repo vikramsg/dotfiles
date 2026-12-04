@@ -1,26 +1,4 @@
-from pathlib import Path
-
 from click.testing import CliRunner
-
-
-def write_config(path: Path, payload: dict) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f'namespace = "{payload["namespace"]}"\n')
-    return path
-
-
-def test_job_definition_has_expected_label_dispatch_and_watch_path_command(tmp_path, monkeypatch):
-    config_file = write_config(tmp_path / ".config/lch/config.toml", {"namespace": "com.vikramsg.dotfiles"})
-    monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
-
-    from lch.jobs import get_job_definition
-
-    job = get_job_definition("lch-screenshot-clipboard")
-
-    assert job.job_id == "lch-screenshot-clipboard"
-    assert job.label == "com.vikramsg.dotfiles.lch-screenshot-clipboard"
-    assert job.dispatch_command == ["screenshot", "clipboard", "on-event"]
-    assert job.watch_path_command == ["screenshot", "watch-path"]
 
 
 def test_help_lists_install_and_run_commands():

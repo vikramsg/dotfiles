@@ -47,19 +47,6 @@ just brew
 
 ## Install Supporting Services
 
-Set up the shared screenshot directory and its XDG configuration:
-
-```bash
-just screenshot
-```
-
-Confirm that the directory is writable and the configuration is linked:
-
-```bash
-test -w /Users/Shared/Screenshots
-test -L "${XDG_CONFIG_HOME:-$HOME/.config}/screenshot/config.json"
-```
-
 Install LCH before Macflow. Macflow uses LCH to install and supervise its
 login service.
 
@@ -122,6 +109,10 @@ Recording**, then enable **Macflow**. On macOS versions that label this section
 Screen Recording is required for `macflow screenshot capture` and the screenshot HTTP
 endpoint. Watching images created by another screenshot tool does not require
 this permission.
+
+## Grant Desktop Access
+
+Macflow reads screenshots from the folder macOS saves them to, which is `~/Desktop` unless you changed it. macOS asks whether Macflow may access the Desktop folder the first time it reads it: choose **Allow**. To change that later, open **System Settings > Privacy & Security > Files and Folders** and enable **Desktop Folder** under **Macflow**.
 
 ## Restart After Approval
 

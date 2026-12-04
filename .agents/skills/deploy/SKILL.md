@@ -9,9 +9,10 @@ Deploy makes the merged `main` live on both machines. Config is symlinked into e
 
 1. On each machine (the Mac, and `ssh vm-us`), find the live checkout with `readlink ~/.config/mise/config.toml`. The VM's is `~/personal/dotfiles`.
 2. Stop if `git status --short` shows changes.
-3. `git fetch origin && git switch --detach origin/main`, and delete the merged PR's local branch.
-4. For each file the PR changed, run what makes it live:
+3. Note the deployed commit with `OLD=$(git rev-parse HEAD)`, then `git fetch origin && git switch --detach origin/main`, and delete the merged PR's local branch. A machine counts as deployed only once steps 4 to 6 succeed; when retrying a deploy that failed after this step, reuse its `OLD`, since `HEAD` has already moved.
+4. For each file in `git diff --name-status "$OLD" HEAD`, run what makes it live. The diff covers every PR since this machine's last deploy, not only the one just merged:
     - Only symlinked config: nothing.
+    - `lch/config.toml`: `lch install <job>` for each added or changed service that runs on this machine; a running service keeps its old command until it is reinstalled. Application services run on the Mac only, and a removed service goes to cleanup.
     - `mise/config.toml`: `just mise`.
     - `bin/<tool>/`: that tool's install recipe.
     - New or removed skill links: the matching `ln -sfn` or `rm` from the `opencode` recipe. Do not run all of `just opencode`; it reinstalls the OpenCode CLI.
@@ -25,12 +26,12 @@ Updating the checkout never removes what an earlier version installed. When a PR
 
 | Leftover | Find it | Remove it |
 | --- | --- | --- |
-| Links to moved or deleted files | `find -P ~ ~/.config ~/.local/bin -maxdepth 3 -type l ! -exec test -e {} \; -print` | `rm` each link that points into the checkout. |
+| Links to moved or deleted files | `find -P ~ ~/.config ~/.local/bin -maxdepth 3 -type l ! -exec test -e {} \; -print 2>/dev/null` | `rm` each link that points into the checkout. |
 | Links a removed recipe created, whose target still exists | the removed recipe in `git show <commit>^:justfile` | `rm` the link only if `readlink` gives exactly the path the recipe linked. |
-| Links into a worktree instead of the main checkout | the same `find`, with targets under `.herdr/worktrees/` or `opencode/worktree/` | Rerun the tool's recipe from the main checkout, such as `just principles`. |
-| A launchd or systemd job whose service left `lch/config.toml` | `lch list`; `lch logs <job>` shows `Unknown job` on every restart | `lch uninstall <job>`, which works without the config entry. |
+| Links into a worktree instead of the main checkout | `find -P ~ ~/.config ~/.local/bin -maxdepth 3 -type l \( -lname '*/.herdr/worktrees/*' -o -lname '*/opencode/worktree/*' \) -print 2>/dev/null`, which also lists links that still resolve | Rerun the tool's recipe from the main checkout, such as `just principles`. |
+| A launchd or systemd job that nothing installs any more | `ls ~/Library/LaunchAgents/com.vikramsg.dotfiles.*` on the Mac, `systemctl --user list-unit-files 'com.vikramsg.dotfiles.*'` on the VM. Keep the services in `lch/config.toml` and the watchers a recipe still installs with `lch install-watcher`; `lch list` misses a removed Linux service. | `lch uninstall <job>`, which works without the config entry. |
 | Binaries and folders a removed recipe built | the removed recipe | `rm` the binary; `rmdir` a folder only once it is empty. |
-| Packages a removed recipe installed with brew, apt or mise | the removed recipe | Uninstall only what that recipe installed, and only once nothing runs it: no tmux sessions for tmux, no Herdr servers for the Herdr CLI. |
+| Packages a removed recipe installed with brew, apt, mise or uv | the removed recipe | Uninstall only what that recipe installed, and only once nothing runs it: no tmux sessions for tmux, no Herdr servers for the Herdr CLI. |
 | Plugins and integrations a removed recipe registered with another app | the app's own list, such as `herdr plugin list --json` | Unregister with the app's CLI, such as `herdr plugin uninstall <id>`. |
 | A second install of a tool that mise now provides | `which -a <tool>` | Uninstall the brew or apt copy only once `mise which <tool>` runs. For apt, also remove the vendor's source list and key so apt does not reinstall it. |
 | A process the old version of a service started, such as a tmux session | the old service's code | Stop it only after the new version is installed, so the old service does not start it again. |

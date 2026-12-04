@@ -5,15 +5,15 @@ import Testing
 struct FileShelfStateTests {
     @Test
     func selectionStartsAtFirstSourceAndChangesOnlyToKnownSource() throws {
-        var state = try #require(FileShelfState(sourceIDs: ["local", "remote"]))
-        #expect(state.selectedSourceID == "local")
+        var state = try #require(FileShelfState(sourceIDs: ["first", "second"]))
+        #expect(state.selectedSourceID == "first")
 
-        let selectedRemote = state.select("remote")
-        #expect(selectedRemote)
-        #expect(state.selectedSourceID == "remote")
+        let selectedSecond = state.select("second")
+        #expect(selectedSecond)
+        #expect(state.selectedSourceID == "second")
 
         let selectedMissing = state.select("missing")
         #expect(!selectedMissing)
-        #expect(state.selectedSourceID == "remote")
+        #expect(state.selectedSourceID == "second")
     }
 }

@@ -30,25 +30,20 @@ lch config
 lch list
 lch launchd list
 lch launchd page --page 1 --page-size 25
-lch install lch-screenshot-clipboard
 lch install-watcher lch-example-watcher /path/to/watch /path/to/command arg
 lch install lch-opener-tunnel
-lch status lch-screenshot-clipboard
 lch status lch-example-watcher
-lch logs lch-screenshot-clipboard
 lch logs lch-example-watcher
 lch logs lch-example-watcher --follow
 lch logs lch-example-watcher --paths
 lch logs lch-opener-tunnel --follow
-lch run lch-screenshot-clipboard
-lch uninstall lch-screenshot-clipboard
+lch run lch-opener-tunnel
 lch uninstall lch-example-watcher
 ```
 
 ## Docs
 
 - `bin/lch/docs/architecture.md`
-- `bin/lch/docs/screenshot-integration.md`
 
 `lch config` reports the single effective config file path currently in use, the configured namespace, and the derived launchd paths.
 
@@ -56,9 +51,7 @@ The repo-managed config source of truth lives at `lch/config.toml`. Use `just lc
 
 `install-watcher` accepts a job ID, watch path, and dispatch command. The native job stores that command directly; LCH does not rediscover domain configuration when an event occurs.
 
-`lch list` combines configured jobs and services with installed namespace-owned LaunchAgents or systemd path units, deduplicated by job ID.
-
-On Linux sink machines, `just lch` installs the `lch-screenshot-clipboard` watcher job only.
+`lch list` combines configured services with installed namespace-owned LaunchAgents or systemd path units, deduplicated by job ID.
 
 Persistent services are loaded from the TOML `services` table on macOS. A
 service is either a foreground command or a platform-specific application.

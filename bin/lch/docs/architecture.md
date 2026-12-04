@@ -1,22 +1,18 @@
 # lch architecture
 
 `lch` is a thin native orchestrator for existing path watchers and configured
-macOS services. It does not own screenshot, opener, or application behavior; it
-translates definitions into native jobs and dispatches commands or applications.
+macOS services. It does not own opener or application behavior; it translates definitions into native jobs and dispatches commands or applications.
 
-Its configuration is repo-managed at `lch/config.toml` and symlinked to
-`~/.config/lch/config.toml`. Clipboard remains a static watcher and persistent
-services come from the TOML `services` table. Domain-specific orchestration can
-install a watcher by supplying its job ID, watch path, and dispatch command.
+Its configuration is repo-managed at `lch/config.toml` and symlinked to `~/.config/lch/config.toml`. Persistent services come from the TOML `services` table. Domain-specific orchestration can install a watcher by supplying its job ID, watch path, and dispatch command.
 
 ## Job ownership
 
 ```text
 +------------------------------+
 | lch jobs                     |
-| job_id: lch-screenshot-...   |
+| job_id: service or watcher   |
 | label: com.vikramsg.dotfiles |
-| watch-path command           |
+| watch path (watchers)        |
 | dispatch command             |
 +--------------+---------------+
                |
@@ -41,33 +37,20 @@ install a watcher by supplying its job ID, watch path, and dispatch command.
 ## Install flow
 
 ```text
-lch install lch-screenshot-clipboard
-  -> resolve job metadata
-  -> ask screenshot for watch path
-  -> on macOS: write ~/Library/LaunchAgents/<label>.plist and load with launchctl
-  -> on Linux: write ~/.config/systemd/user/<label>.{path,service} and enable path unit
-```
-
-```text
 lch install-watcher <job-id> <watch-path> <command>...
   -> derive the native label from the LCH namespace and job ID
   -> persist the explicit watch path and command in the native job
   -> load the native job
 ```
 
-`lch list` merges configured definitions with installed native watcher identities
-under the configured namespace and deduplicates them by job ID.
+`lch list` merges configured services with installed native watcher identities under the configured namespace and deduplicates them by job ID.
 
 ## Runtime flow
 
 ```text
 native watcher event
-  -> static watcher: ~/.local/bin/lch run lch-screenshot-clipboard
-     -> lch resolves and runs screenshot clipboard on-event
-  -> explicit watcher: run the command persisted by `lch install-watcher`
+  -> run the command persisted by `lch install-watcher`
 ```
-
-On Linux sink machines, the installed watcher job is `lch-screenshot-clipboard` only.
 
 ## Persistent service flow
 

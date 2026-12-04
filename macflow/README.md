@@ -28,7 +28,7 @@ the [action](../bin/macflow/docs/actions.md) and [UI](../bin/macflow/docs/ui.md)
 | `applications` | Application aliases and their bundle IDs |
 | `layouts` | Maximize/column participants, ratios, target screen, gap, and focus |
 | `hotkeys` | Global shortcuts that invoke configured layouts or show UI |
-| `screenshots` | Capture directory, supported images, debounce, and preview behavior |
+| `screenshots` | Capture folder, supported images, debounce, and preview behavior |
 | `shelves` | Native shelf sources, size, limits, and dismissal/focus behavior |
 | `surfaces` | Local WebKit documents, panel behavior, and page configuration |
 | `appearance` | Built-in theme selection |
@@ -37,6 +37,19 @@ The format is JSON; see [config.json](config.json) for the complete working
 example. Layout and hotkey changes require restarting the app. Shelf/surface
 configuration is reloaded when shown through configured actions; do not assume
 every setting is live-reloaded.
+
+## Screenshot folders
+
+`screenshots.directory`, each `shelves.*.sources[].directory` and each source `directory` in a surface's `configuration` take either form:
+
+```json
+"directory": { "macos": "screenshot-location" }
+"directory": "~/Pictures/Shots"
+```
+
+`{"macos": "screenshot-location"}` follows the folder macOS saves screenshots to (the `location` setting of `com.apple.screencapture`, `~/Desktop` when it is not set). Macflow reads the setting each time it uses the folder, so changing it applies without editing this file, except that the automatic preview keeps watching the folder it resolved when Macflow started. A path may start with `~`.
+
+Macflow needs access to the folder it reads. For `~/Desktop`, macOS asks on first read; it can be changed later under **System Settings > Privacy & Security > Files and Folders**.
 
 ## Web surfaces
 
@@ -51,16 +64,7 @@ entire shelf UI; changing those files does not require recompiling Macflow.
 Macflow provides only the native panel lifecycle, semantic theme variables,
 and generic file operations.
 
-Macflow owns its configured directories directly. The root `justfile` checks
-that Macflow's screenshot paths match the independently owned
-`screenshot/config.json` path before either tool is installed.
-
-The screenshot shelf shows one tab per configured source. Each source has a
-stable ID, label, SF Symbol name, and explicit directory. The two checked-in
-sources currently use the local screenshot directory so the complete tabbed
-workflow can be exercised without depending on a remote host. The remote source
-must be changed and verified against a real remote VM before that integration is
-considered complete.
+The screenshot shelf shows one tab per configured source. Each source has a stable ID, label, SF Symbol name, and directory. The checked-in configuration has one source, so the shelf shows no tabs.
 
 Each tab shows the newest `max_items` supported images. The value defaults to
 five when omitted. The fixed `width`, `height`, `thumbnail_width`, `spacing`,

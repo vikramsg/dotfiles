@@ -14,5 +14,6 @@ These tools are retained as inactive source snapshots. They are not installed or
 - `harlequin/`: Harlequin configuration example; a local `harlequin/config.toml` with credentials is ignored in both places.
 - `vscode/`: VS Code keybindings, and in `vscode/workspace/` the repository's former `.vscode/` workspace settings.
 - `zed/`: Zed settings, keymap and notes.
+- `bin/screenshot/` and `screenshot/`: the screenshot tool, which set the macOS save location to `/Users/Shared/Screenshots`, synced new screenshots to `vm-us` through LCH watchers and kept a clipboard history behind the `ss` zsh helper. `bin/screenshot/docs/lch-integration.md` describes its LCH watchers.
 
 Paths in archived tool documentation and build files describe their former active layout. Review them before reactivating a tool; do not run archived installation recipes against the current configuration.

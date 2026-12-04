@@ -22,8 +22,6 @@ That command:
 - creates `~/.config/lch`
 - symlinks `lch/config.toml` to `~/.config/lch/config.toml`
 - installs the `lch` CLI with `uv tool install ./bin/lch --force --no-cache`
-- on macOS, enumerates `screenshot/config.json` sources and installs explicit LCH watchers
-- on Linux sink machines, installs `lch-screenshot-clipboard` so new files in the screenshot directory dispatch `screenshot clipboard on-event`
 
 ## Format
 
@@ -44,7 +42,7 @@ type = "macos"
 path = "~/Applications/Macflow.app"
 ```
 
-`namespace` is used to derive watcher labels such as `com.vikramsg.dotfiles.lch-screenshot-clipboard`.
+`namespace` is used to derive native labels such as `com.vikramsg.dotfiles.lch-opener-tunnel`.
 The optional `services` table accepts either a foreground `command` or an
 `application`. Application definitions use a platform discriminator. The
 `macos` type is supported; the reserved `linux` type is parsed but launching it

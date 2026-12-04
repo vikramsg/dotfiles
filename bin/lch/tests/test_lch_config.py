@@ -29,22 +29,6 @@ def test_load_config_reads_namespace_from_effective_file(tmp_path, monkeypatch):
     assert config.namespace == "com.example.dotfiles"
 
 
-def test_get_job_definition_uses_namespace_from_config(tmp_path, monkeypatch):
-    config_file = write_config(
-        tmp_path / ".config/lch/config.toml",
-        {
-            "namespace": "com.example.dotfiles",
-        },
-    )
-    monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
-
-    from lch.jobs import get_job_definition
-
-    job = get_job_definition("lch-screenshot-clipboard")
-
-    assert job.label == "com.example.dotfiles.lch-screenshot-clipboard"
-
-
 def test_get_job_identity_uses_namespace_without_a_registered_job(
     tmp_path, monkeypatch
 ):
@@ -106,9 +90,9 @@ command = ["opener-tunnel", "run"]
     assert isinstance(configured_service, CommandService)
     assert configured_service.command == ("opener-tunnel", "run")
 
-    from lch.jobs import get_launchd_job_definition
+    from lch.jobs import get_service_definition
 
-    service = get_launchd_job_definition("lch-opener-tunnel")
+    service = get_service_definition("lch-opener-tunnel")
     assert service.label == "com.example.dotfiles.lch-opener-tunnel"
     assert service.service == configured_service
 

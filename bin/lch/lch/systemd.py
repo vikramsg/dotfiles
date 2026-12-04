@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from lch.config import CommandService, load_config
-from lch.jobs import JobDefinition, JobIdentity, ServiceDefinition, get_job_identity, get_launchd_job_definition
-from lch.jobs import list_job_definitions, list_service_definitions
+from lch.jobs import JobIdentity, ServiceDefinition, get_job_identity, get_service_definition
+from lch.jobs import list_service_definitions
 
 # Seconds systemd waits before restarting a command service that exited, as launchd's
 # ThrottleInterval does for the same services on macOS.
@@ -42,7 +42,7 @@ def get_lch_executable_path() -> Path:
     return Path(os.environ.get("LCH_BIN_PATH", str(get_home_directory() / ".local/bin/lch"))).expanduser()
 
 
-def get_job_unit_paths(job: JobDefinition | JobIdentity | ServiceDefinition) -> JobUnitPaths:
+def get_job_unit_paths(job: JobIdentity | ServiceDefinition) -> JobUnitPaths:
     unit_directory = get_systemd_user_directory()
     return JobUnitPaths(
         path_unit=unit_directory / f"{job.label}.path",
@@ -50,12 +50,7 @@ def get_job_unit_paths(job: JobDefinition | JobIdentity | ServiceDefinition) -> 
     )
 
 
-def resolve_watch_path(job: JobDefinition) -> Path:
-    result = subprocess.run(job.watch_path_command, capture_output=True, text=True, check=True)
-    return Path(result.stdout.strip()).expanduser().resolve()
-
-
-def build_path_unit(job: JobDefinition | JobIdentity, *, watch_path: Path) -> str:
+def build_path_unit(job: JobIdentity, *, watch_path: Path) -> str:
     return "\n".join(
         [
             "[Unit]",
@@ -68,20 +63,6 @@ def build_path_unit(job: JobDefinition | JobIdentity, *, watch_path: Path) -> st
             "",
             "[Install]",
             "WantedBy=default.target",
-            "",
-        ]
-    )
-
-
-def build_service_unit(job: JobDefinition, *, executable_path: Path) -> str:
-    return "\n".join(
-        [
-            "[Unit]",
-            f"Description=Dispatch {job.label}",
-            "",
-            "[Service]",
-            "Type=oneshot",
-            f"ExecStart={executable_path} run {job.job_id}",
             "",
         ]
     )
@@ -127,29 +108,17 @@ def install_job(job_id: str) -> Path:
     if not sys.platform.startswith("linux"):
         raise RuntimeError("systemd jobs can only be installed on Linux")
 
-    job = get_launchd_job_definition(job_id)
-    paths = get_job_unit_paths(job)
-    if isinstance(job, ServiceDefinition):
-        if not isinstance(job.service, CommandService):
-            raise RuntimeError(f"{job_id}: only command services can be installed on Linux")
-        paths.service_unit.parent.mkdir(parents=True, exist_ok=True)
-        paths.service_unit.write_text(build_command_service_unit(job, executable_path=get_lch_executable_path()))
-        subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, text=True)
-        # restart: a reinstall picks up a newly installed version of the command.
-        subprocess.run(["systemctl", "--user", "enable", f"{job.label}.service"], check=True, text=True)
-        subprocess.run(["systemctl", "--user", "restart", f"{job.label}.service"], check=True, text=True)
-        return paths.service_unit
-
-    watch_path = resolve_watch_path(job)
-    executable_path = get_lch_executable_path()
-
-    paths.path_unit.parent.mkdir(parents=True, exist_ok=True)
-    paths.path_unit.write_text(build_path_unit(job, watch_path=watch_path))
-    paths.service_unit.write_text(build_service_unit(job, executable_path=executable_path))
-
+    service = get_service_definition(job_id)
+    if not isinstance(service.service, CommandService):
+        raise RuntimeError(f"{job_id}: only command services can be installed on Linux")
+    paths = get_job_unit_paths(service)
+    paths.service_unit.parent.mkdir(parents=True, exist_ok=True)
+    paths.service_unit.write_text(build_command_service_unit(service, executable_path=get_lch_executable_path()))
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, text=True)
-    subprocess.run(["systemctl", "--user", "enable", "--now", f"{job.label}.path"], check=True, text=True)
-    return paths.path_unit
+    # restart: a reinstall picks up a newly installed version of the command.
+    subprocess.run(["systemctl", "--user", "enable", f"{service.label}.service"], check=True, text=True)
+    subprocess.run(["systemctl", "--user", "restart", f"{service.label}.service"], check=True, text=True)
+    return paths.service_unit
 
 
 def install_watcher(
@@ -216,15 +185,6 @@ def is_job_loaded(label: str) -> bool:
 
 def list_known_jobs() -> list[KnownJobStatus]:
     rows: dict[str, KnownJobStatus] = {}
-    for job in list_job_definitions():
-        paths = get_job_unit_paths(job)
-        rows[job.job_id] = KnownJobStatus(
-            job_id=job.job_id,
-            label=job.label,
-            installed=paths.path_unit.exists(),
-            loaded=is_job_loaded(job.label),
-        )
-
     for service in list_service_definitions():
         rows[service.job_id] = KnownJobStatus(
             job_id=service.job_id,

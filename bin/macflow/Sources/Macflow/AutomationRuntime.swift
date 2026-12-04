@@ -25,10 +25,7 @@ final class AutomationRuntime {
     ) throws {
         let configuration = try ConfigurationLoader.loadWorkflow(from: configurationURL)
         try configuration.validate()
-        let screenshotDirectory = URL(
-            fileURLWithPath: NSString(string: configuration.screenshots.directory).expandingTildeInPath,
-            isDirectory: true
-        )
+        let screenshotDirectory = configuration.screenshots.directory
         let theme = try BuiltInThemeCatalog.resolve(configuration.appearance.theme)
         let token = try token ?? RuntimeFiles.prepare(port: configuration.server.port)
         let applications = ApplicationService()

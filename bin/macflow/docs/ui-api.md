@@ -38,13 +38,16 @@ interface FileItem {
   thumbnail: string
 }
 
+// A path (`~` is expanded), or the folder macOS saves screenshots to.
+type FolderLocation = string | { macos: "screenshot-location" }
+
 interface Macflow {
   configuration: unknown
   theme: Record<string, string>
 
   files: {
     list(options: {
-      directory: string
+      directory: FolderLocation
       extensions: string[]
       limit: number
     }): Promise<FileItem[]>
@@ -78,7 +81,7 @@ the page does not need a local web server or a new HTTP endpoint.
 
 | API call | Native implementation |
 | --- | --- |
-| `files.list(...)` | `WebSurfaceController` validates input and uses `MacflowCore.FileCatalog` |
+| `files.list(...)` | `WebSurfaceController` validates input, resolves `directory` and uses `MacflowCore.FileCatalog` |
 | `files.open(path)` | `WebSurfaceController` calls `NSWorkspace.open` |
 | `files.reveal(path)` | `WebSurfaceController` asks Finder to reveal the file |
 | `files.prepareDrag(path)` | `WebSurfacePanel` starts an AppKit file drag |
