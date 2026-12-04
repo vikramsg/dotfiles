@@ -23,7 +23,7 @@ env -i HOME="$HOME" USER="$USER" TERM="$TERM" "$SHELL" -l -c 'HC_SESSION=friday 
 
 Repeat it for each session in `~/.local/state/herdr-core/`. Until then, commands the core starts without a shell, such as Herdr's OpenCode keys, New worktree and `opencode-split`, get the real `opencode`.
 
-When it starts the TUI on a terminal, the wrapper prints where it is and that it is temporary. The line stays above OpenCode's exit banner.
+When OpenCode exits, the plugin prints where the wrapper is and how to remove it, below OpenCode's own exit output (`Session`, `Continue`).
 
 Only terminals herdr-core started after its update to 0.1.23 can resume: herdr-core gives each terminal a token when it starts it, and a report must be signed with it. herdr-core also resumes only kept terminals: the Herdr app's panes are, and `hc run` needs `--keep`.
 
