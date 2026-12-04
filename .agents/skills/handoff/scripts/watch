@@ -5,8 +5,9 @@
 # ///
 """Tell a handoff coordinator when its worker is blocked or queued.
 
-OpenCode delivers a child session's replies, errors and cancellations to its parent, but not a child waiting on a
-permission or question (blocked), nor messages left in its inbox with no run to take them (queued). `start` creates an
+OpenCode delivers a child session's replies, errors and cancellations to its parent, but not a child, or a subagent
+it started, waiting on a permission or question (blocked), nor messages left in its inbox with no run to take them
+(queued). `start` creates an
 OpenCode automation on the coordinator's session that runs `check` every 5 minutes; `check` sends the coordinator one
 `HANDOFF <branch> watch: …` message each time the worker becomes blocked or queued, or blocked on a new request.
 
@@ -40,18 +41,28 @@ class SessionGone(Exception):
 
 
 @dataclasses.dataclass(frozen=True)
-class Blocked:
-    """Pending permission requests or questions; the worker waits for an answer."""
+class Request:
+    """A pending permission request or question, in the worker's session or a subagent's it started."""
 
-    requests: tuple[str, ...]
+    session: str
+    id: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Blocked:
+    """Pending permission requests or questions; the worker, or its subagent, waits for an answer."""
+
+    requests: tuple[Request, ...]
 
     def key(self) -> str:
-        return " ".join(["blocked", *self.requests])
+        return " ".join(["blocked", *(request.id for request in self.requests)])
 
     def message(self, branch: str) -> str:
+        sessions = ", ".join(dict.fromkeys(request.session for request in self.requests))
         return (
             f"HANDOFF {branch} watch: the worker is blocked on {len(self.requests)} pending permission request(s) or "
-            "question(s). Read its screen to see what it asks."
+            f"question(s), in session(s) {sessions}. `opencode api get /api/session/<session>/permission` and "
+            "`/form` show what each asks."
         )
 
 
@@ -85,7 +96,7 @@ class Clear:
 Status = Blocked | Queued | Clear
 
 
-def classify(running: bool, requests: tuple[str, ...], inbox: tuple[str, ...]) -> Status:
+def classify(running: bool, requests: tuple[Request, ...], inbox: tuple[str, ...]) -> Status:
     """A pending request wins: a blocked worker can also hold queued messages."""
     if requests:
         return Blocked(requests)
@@ -94,9 +105,11 @@ def classify(running: bool, requests: tuple[str, ...], inbox: tuple[str, ...]) -
     return Clear()
 
 
-def report(previous: str | None, status: Status, branch: str) -> str | None:
-    """The message for a status, or None when it was the last one seen or native results cover it."""
-    return None if status.key() == previous else status.message(branch)
+def next_report(previous: str | None, status: Status, branch: str) -> tuple[str, str | None]:
+    """The key to keep for the next run, and the message to send: none when the status was the last one seen or
+    native results cover it."""
+    key = status.key()
+    return key, None if key == previous else status.message(branch)
 
 
 def api(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
@@ -109,11 +122,20 @@ def api(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 
-def worker_status(worker: str) -> Status:
-    running = worker in api("get", "/api/session/active")["data"]
-    requests = [
-        item["id"] for kind in ("permission", "form") for item in api("get", f"/api/session/{worker}/{kind}")["data"]
+def pending(session: str) -> list[Request]:
+    return [
+        Request(session, item["id"])
+        for kind in ("permission", "form")
+        for item in api("get", f"/api/session/{session}/{kind}")["data"]
     ]
+
+
+def worker_status(worker: str) -> Status:
+    """The worker's status; its subagents, such as its reviewer, report to it, so only their requests count."""
+    running = worker in api("get", "/api/session/active")["data"]
+    requests = pending(worker)
+    for child in api("get", f"/api/session?parentID={worker}")["data"]:
+        requests += pending(child["id"])
     inbox = [item["id"] for item in api("get", f"/api/session/{worker}/inbox")["data"]]
     return classify(running, tuple(requests), tuple(inbox))
 
@@ -155,12 +177,12 @@ def check(name: str, branch: str, worker: str, coordinator: str, status_path: Pa
     except SessionGone:
         return {"session_gone": True, "deleted": unwatch(name, coordinator, status_path)}
     previous = status_path.read_text() if status_path.exists() else None
-    message = report(previous, status, branch)
+    key, message = next_report(previous, status, branch)
     if message is not None:
         api("post", f"/api/session/{coordinator}/prompt", {"text": message, "delivery": "steer"})
     status_path.parent.mkdir(parents=True, exist_ok=True)
-    status_path.write_text(status.key())
-    return {"status": status.key(), "reported": message is not None}
+    status_path.write_text(key)
+    return {"status": key, "reported": message is not None}
 
 
 def main() -> None:

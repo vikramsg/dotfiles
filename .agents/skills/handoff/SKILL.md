@@ -141,9 +141,9 @@ A worker waiting on a permission or a question, or holding messages with no run 
 .agents/skills/handoff/scripts/watch start <b> "$worker_session_id"
 ```
 
-It creates an OpenCode automation, `handoff watch <b>`, on your session. Every 5 minutes it checks the worker and sends you one `HANDOFF <b> watch: the worker is blocked …` or `… queued …` message each time the worker becomes blocked or queued, or blocked on a new request. It sends nothing while a status holds, nor about runs, replies and errors, which reach you as background results. It deletes itself once the worker's session is gone. Stop it with `.agents/skills/handoff/scripts/watch stop <b>`.
+It creates an OpenCode automation, `handoff watch <b>`, on your session. Every 5 minutes it checks the worker and the subagents it started, and sends you one `HANDOFF <b> watch: the worker is blocked …` or `… queued …` message each time the worker becomes blocked or queued, or blocked on a new request. It sends nothing while a status holds, nor about runs, replies and errors, which reach you as background results. It deletes itself once the worker's session is gone. Stop it with `.agents/skills/handoff/scripts/watch stop <b>`.
 
-- **Blocked:** read the worker's screen and tell the user what it asks; the user answers in the worker's pane.
+- **Blocked:** the message names the sessions that wait: the worker's, or a subagent's it started, such as its reviewer. Read what each asks with `opencode api get /api/session/<session>/permission` and `/form`, and tell the user. The user answers the worker's own requests in its pane; a subagent's do not show there, so answer them with the user's reply through `opencode api post /api/session/<session>/permission/<id>/reply` or `/form/<id>/reply` (`opencode api get /openapi.json` has their bodies).
 - **Queued:** [send](#send-the-brief) the worker a message, such as asking it to handle what waits; the run it starts delivers the waiting messages too.
 
 A permission or question answered within 5 minutes may never be reported.

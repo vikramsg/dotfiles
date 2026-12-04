@@ -19,3 +19,5 @@ opencode session export <worker_session_id> --sanitize
 ```
 
 A pending permission or question waits for an answer: tell the user what it asks. The export shows the last tool calls and any provider error.
+
+A subagent the worker started, such as its reviewer, is a child of the worker: `opencode api get '/api/session?parentID=<worker_session_id>'` lists them, and the checks above work on their session IDs too.
