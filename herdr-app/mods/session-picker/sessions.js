@@ -19,7 +19,7 @@
 // `herdr` holds the host's spaces(), agents() and terminals(); `opened` is space-history's
 // { <space id>: ms }, `here` the id of the space you are in.
 
-export function sessionGroups(herdr, { opened, here, query }) {
+export function pickerList(herdr, { opened, here, query }) {
   const q = query.toLowerCase();
   const real = herdr.agents().filter((a) => a.app !== "ziggity");
   const live = herdr.terminals().filter((x) => x.state === "live");
@@ -31,7 +31,8 @@ export function sessionGroups(herdr, { opened, here, query }) {
   };
   // A tab's status is its most pressing agent's, in the list's order; within a status, newest first.
   const rank = { working: 0, blocked: 1, done: 2, idle: 3 };
-  const all = herdr.spaces().flatMap((w) =>
+  const spaces = herdr.spaces();
+  const all = spaces.flatMap((w) =>
     w.tabs.flatMap((ctx) => {
       const mine = real.filter((a) => a.tab === ctx.id);
       if (!mine.length) return [];
@@ -57,11 +58,11 @@ export function sessionGroups(herdr, { opened, here, query }) {
     },
     { title: "Recent agents", rows: rest.filter((s) => !recent.includes(s.w.id)) },
   ];
-  const busy = new Set(all.map((s) => s.w.id));
-  const idle = herdr.spaces().filter((w) => !busy.has(w.id) && (!q || [w.name, ...w.tabs.map((ctx) => ctx.name)].join(" ").toLowerCase().includes(q)));
-  const spaces = [
-    ...idle.filter((w) => opened[w.id]).sort((a, b) => opened[b.id] - opened[a.id]).map((w) => ({ w, opened: opened[w.id] })),
-    ...idle.filter((w) => !opened[w.id]).map((w) => ({ w })),
+  const withSession = new Set(all.map((s) => s.w.id));
+  const bare = spaces.filter((w) => !withSession.has(w.id) && (!q || [w.name, ...w.tabs.map((ctx) => ctx.name)].join(" ").toLowerCase().includes(q)));
+  const sessionless = [
+    ...bare.filter((w) => opened[w.id]).sort((a, b) => opened[b.id] - opened[a.id]).map((w) => ({ w, opened: opened[w.id] })),
+    ...bare.filter((w) => !opened[w.id]).map((w) => ({ w })),
   ];
-  return { groups: groups.filter((g) => g.rows.length), spaces };
+  return { groups: groups.filter((g) => g.rows.length), spaces: sessionless };
 }
