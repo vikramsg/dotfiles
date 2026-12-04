@@ -7,9 +7,9 @@
 
 OpenCode delivers a child session's replies, errors and cancellations to its parent, but not a child, or a subagent
 it started, waiting on a permission or question (blocked), nor messages left in its inbox with no run to take them
-(queued). `start` creates an
-OpenCode automation on the coordinator's session that runs `check` every 5 minutes; `check` sends the coordinator one
-`HANDOFF <branch> watch: …` message each time the worker becomes blocked or queued, or blocked on a new request.
+(queued). `start` creates an OpenCode automation on the coordinator's session that runs `check` every 5 minutes;
+`check` sends the coordinator one `HANDOFF <branch> watch: …` message each time the worker becomes blocked or queued,
+or blocked on a new request.
 
 Usage, from the coordinator's checkout and OpenCode session (`OPENCODE_SESSION_ID`):
     .agents/skills/handoff/scripts/watch start <branch> <worker session>
@@ -135,7 +135,10 @@ def worker_status(worker: str) -> Status:
     running = worker in api("get", "/api/session/active")["data"]
     requests = pending(worker)
     for child in api("get", f"/api/session?parentID={worker}")["data"]:
-        requests += pending(child["id"])
+        try:
+            requests += pending(child["id"])
+        except SessionGone:  # deleted after the list; the worker is still there
+            continue
     inbox = [item["id"] for item in api("get", f"/api/session/{worker}/inbox")["data"]]
     return classify(running, tuple(requests), tuple(inbox))
 

@@ -3,11 +3,10 @@ import importlib.util
 from pathlib import Path
 from types import ModuleType
 
-SCRIPT_PATH = Path(__file__).parents[3] / ".agents" / "skills" / "handoff" / "scripts" / "watch"
-
 
 def load_watch() -> ModuleType:
-    loader = importlib.machinery.SourceFileLoader("handoff_watch", str(SCRIPT_PATH))
+    script = Path(__file__).parents[3] / ".agents" / "skills" / "handoff" / "scripts" / "watch"
+    loader = importlib.machinery.SourceFileLoader("handoff_watch", str(script))
     spec = importlib.util.spec_from_loader("handoff_watch", loader)
     assert spec is not None
     module = importlib.util.module_from_spec(spec)
