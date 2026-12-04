@@ -153,7 +153,7 @@ Herdr's `workspace-status` draws both ends in one block and cannot leave one out
 The New worktree dialog on `prefix+n`, for the focused space, in the focused pane's folder.
 
 - New branches start from `origin`'s default branch, fetched when the dialog opens, and the dialog shows that commit. Herdr's own dialog starts them from whatever the focused checkout has checked out.
-- The new space's tab opens with OpenCode (through [`opencode-osc7577`](../bin/opencode_osc7577/README.md)) on top at 70% of the height, a shell below it, and reviewr in the app-sidebar, with the keyboard on OpenCode.
+- The new space's tab opens with OpenCode (`opencode`) on top at 70% of the height, a shell below it, and reviewr in the app-sidebar, with the keyboard on OpenCode.
 - If that layout can't be made, the worktree and space are kept and a warning says why. Terminals only take their new sizes while the window is drawn.
 - The space menu's and the + menu's New worktree still open Herdr's dialog.
 
