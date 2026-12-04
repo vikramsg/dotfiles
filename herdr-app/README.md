@@ -74,6 +74,7 @@ Mods' keys:
 | `Cmd+Shift+E` | Show or hide the Files panel |
 | `Ctrl+Cmd+F` | Enter or leave full screen |
 | `Cmd+Shift+R` | Reopen OpenCode sessions in terminals restored after a restart |
+| `Cmd+Shift+F` | Fork the focused pane's OpenCode session into a pane to its right |
 | `Cmd+Shift+G` / `Cmd+G` | gitview in the Changes panel / in a tab of its own |
 
 ## Our mods
@@ -98,6 +99,10 @@ The Files panel on a key, as the tab bar's Files button opens it.
 ### fullscreen
 
 macOS full screen on a key. The app's own commands only maximize the window.
+
+### opencode-fork
+
+`Cmd+Shift+F` forks the OpenCode session open in the focused pane, all of it, into a new pane to its right, on the pane's machine. It runs `opencode-split --terminal` there (see [`bin/opencode_split/README.md`](../bin/opencode_split/README.md)), so each machine needs `opencode-split` installed. When there is nothing to fork, a toast says why and no pane opens.
 
 ### opencode-resume
 

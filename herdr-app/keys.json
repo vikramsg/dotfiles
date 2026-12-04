@@ -141,7 +141,8 @@
     "cmd-e": "app-sidebar.toggle:nvim",
     "cmd-shift-e": "mod.open:files-panel",
     "ctrl-space r": "app-sidebar.toggle:reviewr",
-    "cmd-shift-r": "mod.open:opencode-resume"
+    "cmd-shift-r": "mod.open:opencode-resume",
+    "cmd-shift-f": "mod.open:opencode-fork"
   },
   "terminal": {
     "cmd-f": "terminal.search",
