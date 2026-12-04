@@ -25,7 +25,7 @@ Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it fr
 | `unwatch <b>` | Stops the watch |
 | `diagnose <b>` | Prints the status, session state and subagents of the worker, and its screen |
 | `stop <b>` | Stops the watch, interrupts the worker and tells it to stay idle; closes nothing |
-| `remove <b> [--force] [--discard-other-notes]` | Stops the watch, copies the worker's notes, closes its pane, removes its worktree and branch |
+| `remove <b> [--force]` | Interrupts the worker, copies its notes, closes its pane, deletes its worktree, branch and session |
 
 You are the only coordinator and the task gets one worker. Ask the user before starting another worker, agent, space, tab, terminal session or server.
 
@@ -132,16 +132,13 @@ You are the user's single point of contact: the user talks to you, not to the wo
 
 ### Clean up
 
-1. Run `remove <b>` from your checkout. It copies the worker's `.agents/plans/` and `.agents/implementation-notes/` into the same paths of your checkout, then closes the worker's pane, removes the worktree, deletes `<b>`, and drops `origin/<b>` when the branch is gone from origin. The worker's OpenCode session is kept; its folder still points to the removed worktree.
+1. Run `remove <b>` from your checkout. It interrupts the worker and copies its notes under `.agents/` into your checkout; a note that differs from the one already there is copied as `<name>.<b>.md`.
 2. When it refuses, nothing was removed. Tell the user what it says and ask:
-   - **The worker is running:** run `stop <b>` first, then `remove` again.
    - **Other panes** in the worker's Herdr space or Rex tab: closing it would close them too. Ask the user to move or close them.
    - **Commits would be lost:** `<b>` has commits that are neither on origin nor the head of a merged PR.
    - **Changes or untracked files** in the worktree: rerun with `--force` only when the user confirms discarding them.
-   - **Notes differ** from files already at the same paths in your checkout: ask which to keep, and move or delete the file in your checkout before rerunning.
-   - **Other notes**, such as `.agents/research/`: ask whether to keep them, copy out the ones the user wants, then rerun with `--discard-other-notes`.
 
-Ask the user before restarting the OpenCode service, deleting the worker's session or killing terminals yourself: the service also runs the user's other sessions.
+Ask the user before restarting the OpenCode service or killing terminals yourself: the service also runs the user's other sessions.
 
 ### Agent failure modes
 

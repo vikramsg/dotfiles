@@ -39,7 +39,7 @@ The app saves choices made in its Settings window and zoom keys into this file, 
 
 ## Keys
 
-`keys.json` is the app's default key map plus the `Ctrl+Space` prefix keys from `herdr/config.toml`, two launchers and the mods' keys. App upgrades don't add new default shortcuts to an edited file: after an update, compare it with `herdr-app commands` and add them by hand.
+`keys.json` is the app's default key map plus the `Ctrl+Space` prefix keys from `herdr/config.toml`, three launchers and the mods' keys. App upgrades don't add new default shortcuts to an edited file: after an update, compare it with `herdr-app commands` and add them by hand.
 
 Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` focus pane, `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
 
@@ -49,6 +49,7 @@ Launchers:
 | --- | --- | --- |
 | `Cmd+Shift+O` | New OpenCode tab in the current folder | `prefix+Shift+O` |
 | `Cmd+Shift+M` | New tab picking and watching a Markdown file with Leaf | `prefix+v` |
+| `Cmd+Shift+N` | New OpenCode session in a pane right of the focused pane | |
 
 Prefix keys are written as key sequences, such as `"ctrl-space %"`:
 
