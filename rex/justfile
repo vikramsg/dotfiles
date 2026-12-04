@@ -16,8 +16,9 @@ link:
     echo "Rex config symlinked at $TARGET -> $SOURCE"
     just --justfile "{{justfile()}}" reload app-settings
 
-# Put the Mac app's tabs in a sidebar on the left. init.lua can't set app settings yet,
-# so this writes the app's preferences; a running app picks them up on relaunch.
+# Put the Mac app's tabs in a sidebar on the left and silence program activity sounds.
+# init.lua can't set app settings yet, so this writes the app's preferences;
+# a running app picks them up on relaunch.
 app-settings:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -27,7 +28,8 @@ app-settings:
     fi
     defaults write com.superlogical.rex Workspace.tabStyle -string vertical
     defaults write com.superlogical.rex Workspace.sidebarPosition -string left
-    echo "Rex app tabs set to a left sidebar."
+    defaults write com.superlogical.rex Workspace.playsProgramActivitySounds -bool false
+    echo "Rex app tabs set to a left sidebar and activity sounds turned off."
 
 # Check the config and reload it if a Rex server is running
 reload:
