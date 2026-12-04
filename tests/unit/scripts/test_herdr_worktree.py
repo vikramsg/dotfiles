@@ -173,7 +173,7 @@ def test_new_then_remove_round_trip(env: Env) -> None:
         "session": "friday",
         "git_worktree_removed": True,
         "spaces": [added["id"]],
-        "terminals": [opened["opencode"], opened["shell"]],
+        "terminals": [opened["top"], opened["shell"]],
         "errors": [],
     }
     assert not path.exists()
@@ -181,6 +181,33 @@ def test_new_then_remove_round_trip(env: Env) -> None:
     state = env.state()
     assert state["doc"] == {"spaces": [sibling]}
     assert state["terminals"] == {"t1": "live", "t2": "live"}
+
+
+def test_new_runs_the_program_after_double_dash_on_top(env: Env) -> None:
+    made = env.worktree("new", "task", "--repo", str(env.repo), "--", "opencode", "mini", "--session", "ses_1", "--model", "p/m#v")
+    assert made.returncode == 0, made.stderr
+    opened = json.loads(made.stdout)
+
+    state = env.state()
+    top, shell = [c["argv"] for c in state["calls"] if c["argv"][0] == "run"]
+    assert top[top.index("--") + 1 :] == ["opencode", "mini", "--session", "ses_1", "--model", "p/m#v"]
+    assert shell[-1] == "--"
+    [space] = state["doc"]["spaces"]
+    [column] = space["tabs"][0]["root"]["children"]
+    assert [b["content"]["terminal"] for b in column["children"]] == [opened["top"], opened["shell"]]
+
+
+def test_remove_refuses_a_program(env: Env) -> None:
+    path = env.add_worktree("task")
+    doc = {"spaces": [make_space("sp-task", str(path), ["t1"])]}
+    env.write_state(doc, terminals={"t1": "live"})
+
+    r = env.worktree("remove", "task", "--", "zsh")
+    assert r.returncode != 0
+    assert "only new takes a program" in r.stderr
+    assert path.is_dir()
+    assert env.state()["doc"] == doc
+    assert mutating_calls(env.state()) == []
 
 
 def test_dirty_worktree_is_refused_without_force(env: Env) -> None:
