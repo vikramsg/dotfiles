@@ -57,4 +57,4 @@ The tests check reports against the spec's example reports, which flags the resu
 
 Once the installed OpenCode reports OSC 7577 itself, `just opencode-osc7577-cleanup` prints every step: the check to make first, what to delete in the repository, and what to remove on each machine, with which of those this machine still has. It changes nothing.
 
-Saved resume commands say `opencode --session <id>`, so they keep working once the wrapper is gone.
+Resume commands this version saves say `opencode --session <id>`, so they keep working once the wrapper is gone. Commands the first version saved say `opencode-osc7577`; the cleanup lists the terminals that still have one, which must reopen before it is removed.

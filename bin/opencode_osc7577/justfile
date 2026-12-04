@@ -51,6 +51,23 @@ cleanup:
     echo "Before removing: check that OpenCode reports an idle session switch and clears on quit;"
     echo "herdr-core keeps the record in ~/.local/state/herdr-core/<session>/terminals.json under resume."
     echo
+    echo "Also before removing, on each machine: terminals whose saved resume command still names"
+    echo "opencode-osc7577 (saved by the first version) can't reopen once it is gone. Reopen them first:"
+    echo "start their herdr-core session, so they resume and save \`opencode\` instead. Here:"
+    found=
+    for file in "$HOME"/.local/state/herdr-core/*/terminals.json; do
+        [ -f "$file" ] || continue
+        terminals=$(jq -r '(.terminals // .) | (if type=="array" then .[] else .[] end)
+            | select([(.resume.words // {})[]? | (.record | if . then .argv[0] else empty end)] | index("opencode-osc7577"))
+            | .address' "$file" 2>/dev/null | paste -sd ' ' -)
+        if [ -n "$terminals" ]; then
+            found=1
+            session=$(basename "$(dirname "$file")")
+            echo "  - session $session: $terminals"
+        fi
+    done
+    [ -n "$found" ] || echo "  - none"
+    echo
     echo "In the repository:"
     echo "  - delete bin/opencode_osc7577/"
     echo "  - opencode/cli.json: remove \"./opencode-osc7577\" from plugins"
