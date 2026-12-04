@@ -29,19 +29,6 @@ if [ -z "$real" ]; then
   exit 127
 fi
 
-# Starting the TUI, as opposed to a subcommand such as `opencode api`: say where this wrapper is,
-# so it gets removed once it is no longer needed. The line stays above OpenCode's exit banner.
-case "${1-}" in
-  "" | -*) tui=1 ;;
-  *) [ -d "$1" ] && tui=1 || tui= ;;
-esac
-if [ -n "$tui" ] && [ -t 2 ]; then
-  self=$(realpath "$0" 2>/dev/null || echo "$0")
-  printf 'opencode: started through the OSC 7577 wrapper %s, which runs %s.\n' "$self" "$real" >&2
-  printf '  Temporary: remove it once OpenCode reports OSC 7577 itself (anomalyco/opencode#66586); see %s.\n' \
-    "${self%/bin/opencode}/README.md" >&2
-fi
-
 unset OPENCODE_OSC7577_FD
 if [ -n "${OSC7577_TOKEN:-}" ]; then
   # A here-document is written by the shell itself, so the token never shows in a process list.
