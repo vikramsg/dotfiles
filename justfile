@@ -210,61 +210,12 @@ ghostty:
 rex:
     just --justfile "{{justfile_directory()}}/rex/justfile" link
 
-# Verify independently owned screenshot paths before installing either tool.
-[private]
-validate-screenshot-directories:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    SCREENSHOT_CONFIG="${SCREENSHOT_CONFIG:-{{justfile_directory()}}/screenshot/config.json}"
-    MACFLOW_CONFIG="${MACFLOW_CONFIG:-{{justfile_directory()}}/macflow/config.json}"
-    SCREENSHOT_DIR=$(jq -er '.screenshot_dir' "$SCREENSHOT_CONFIG")
-    MACFLOW_CAPTURE_DIR=$(jq -er '.screenshots.directory' "$MACFLOW_CONFIG")
-    if [[ "$MACFLOW_CAPTURE_DIR" != "$SCREENSHOT_DIR" ]]; then
-        printf 'ERROR: Macflow capture directory (%s) does not match screenshot directory (%s).\n' "$MACFLOW_CAPTURE_DIR" "$SCREENSHOT_DIR" >&2
-        exit 1
-    fi
-    MACFLOW_LOCAL_DIR=$(jq -er '.shelves.screenshots.sources[] | select(.id == "local") | .directory' "$MACFLOW_CONFIG")
-    if [[ "$MACFLOW_LOCAL_DIR" != "$SCREENSHOT_DIR" ]]; then
-        printf 'ERROR: Macflow local shelf directory (%s) does not match screenshot directory (%s).\n' "$MACFLOW_LOCAL_DIR" "$SCREENSHOT_DIR" >&2
-        exit 1
-    fi
-    MACFLOW_WEB_LOCAL_DIR=$(jq -er '.surfaces["screenshots-web"].configuration.sources[] | select(.id == "local") | .directory' "$MACFLOW_CONFIG")
-    if [[ "$MACFLOW_WEB_LOCAL_DIR" != "$SCREENSHOT_DIR" ]]; then
-        printf 'ERROR: Macflow WebKit local shelf directory (%s) does not match screenshot directory (%s).\n' "$MACFLOW_WEB_LOCAL_DIR" "$SCREENSHOT_DIR" >&2
-        exit 1
-    fi
-
-# Set up screenshot config symlink, install tool, and apply macOS location
-screenshot: validate-screenshot-directories
-    @echo "Setting up screenshot config symlink and tool..."
-    mkdir -p ~/.config/screenshot
-    ln -sfn {{justfile_directory()}}/screenshot/config.json ~/.config/screenshot/config.json
-    uv tool install ./bin/screenshot --force --no-cache
-    @if [ "$(uname)" = "Darwin" ]; then \
-        "$HOME/.local/bin/screenshot" macos apply; \
-    fi
-    @echo "screenshot config symlink created at ~/.config/screenshot/config.json -> {{justfile_directory()}}/screenshot/config.json"
-
-
 # Set up lch config symlink and install tool
 lch:
     @echo "Setting up lch config symlink and tool..."
     mkdir -p ~/.config/lch
     ln -sfn {{justfile_directory()}}/lch/config.toml ~/.config/lch/config.toml
     uv tool install ./bin/lch --force --no-cache
-    @if [ "$(uname)" = "Darwin" ]; then \
-        SCREENSHOT="$HOME/.local/bin/screenshot"; \
-        LCH="$HOME/.local/bin/lch"; \
-        for source_id in $("$SCREENSHOT" sync list); do \
-            watch_path=$("$SCREENSHOT" sync watch-path "$source_id"); \
-            "$LCH" install-watcher \
-                "lch-screenshot-sync-$source_id" \
-                "$watch_path" \
-                "$SCREENSHOT" sync run "$source_id"; \
-        done; \
-    elif [ "$(uname)" = "Linux" ]; then \
-        "$HOME/.local/bin/lch" install lch-screenshot-clipboard; \
-    fi
     @echo "lch config symlink created at ~/.config/lch/config.toml -> {{justfile_directory()}}/lch/config.toml"
 
 # Install the browser-opener binary and its config without reinstalling LCH.
@@ -340,7 +291,7 @@ link-macflow-config:
     ln -sfn "$UI_SOURCE" "$UI_TARGET"
 
 # Link macflow configuration and delegate installation to its package.
-macflow: validate-screenshot-directories link-macflow-config
+macflow: link-macflow-config
     just --justfile "{{justfile_directory()}}/bin/macflow/justfile" link-skill "$HOME/.config/opencode/skills/macflow"
     just --justfile "{{justfile_directory()}}/bin/macflow/justfile" install
 
@@ -472,7 +423,7 @@ principles:
     echo "OpenCode principles skill symlinked at ~/.config/opencode/skills/principles -> {{justfile_directory()}}/skills/principles"
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex screenshot lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile bin zsh lazygit ziggity pax
+all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile bin zsh lazygit ziggity pax
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests

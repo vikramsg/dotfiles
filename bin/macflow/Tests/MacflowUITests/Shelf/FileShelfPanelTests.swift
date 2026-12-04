@@ -18,13 +18,13 @@ struct FileShelfPanelTests {
         )
         defer { panel.close() }
 
-        #expect(panel.selectedSourceID == "local")
+        #expect(panel.selectedSourceID == "first")
         let buttons = descendants(of: try #require(panel.contentView)).compactMap { $0 as? ShelfTabButton }
-        #expect(Set(buttons.map(\.sourceLabel)) == ["Local VM", "Remote VM"])
+        #expect(Set(buttons.map(\.sourceLabel)) == ["First", "Second"])
 
-        try #require(buttons.first { $0.sourceLabel == "Remote VM" }).performClick(nil)
-        #expect(panel.selectedSourceID == "remote")
-        #expect(selectedSource == "remote")
+        try #require(buttons.first { $0.sourceLabel == "Second" }).performClick(nil)
+        #expect(panel.selectedSourceID == "second")
+        #expect(selectedSource == "second")
     }
 
     @Test
@@ -38,7 +38,7 @@ struct FileShelfPanelTests {
         )
         defer { panel.close() }
 
-        panel.display(items: [], for: "local")
+        panel.display(items: [], for: "first")
 
         let labels = descendants(of: try #require(panel.contentView)).compactMap { $0 as? NSTextField }
         #expect(labels.contains { $0.stringValue == "No files available" })
@@ -71,7 +71,7 @@ struct FileShelfPanelTests {
         )
         defer { panel.close() }
 
-        panel.display(message: "Directory unavailable", for: "local")
+        panel.display(message: "Directory unavailable", for: "first")
 
         let labels = descendants(of: try #require(panel.contentView)).compactMap { $0 as? NSTextField }
         #expect(labels.contains { $0.stringValue == "Directory unavailable" })
@@ -81,9 +81,9 @@ struct FileShelfPanelTests {
     func tabCentersContentAndUsesTokyoNightMetrics() throws {
         let theme = try BuiltInThemeCatalog.resolve("tokyo-night")
         let button = ShelfTabButton(
-            sourceID: "local",
-            label: "Local VM",
-            symbolName: "desktopcomputer",
+            sourceID: "first",
+            label: "First",
+            symbolName: "folder",
             style: theme.tabs
         )
         button.frame = NSRect(x: 0, y: 0, width: button.preferredWidth, height: theme.tabs.height)
@@ -128,8 +128,8 @@ struct FileShelfPanelTests {
     private var shelfConfiguration: WorkflowConfiguration.Shelf {
         WorkflowConfiguration.Shelf(
             sources: [
-                .init(id: "local", label: "Local VM", icon: "desktopcomputer", directory: "/local"),
-                .init(id: "remote", label: "Remote VM", icon: "network", directory: "/remote"),
+                .init(id: "first", label: "First", icon: "folder", directory: .path("/first")),
+                .init(id: "second", label: "Second", icon: "folder", directory: .path("/second")),
             ],
             extensions: ["png"],
             width: 800,
@@ -149,9 +149,9 @@ struct FileShelfPanelTests {
 
     private func laidOutButton(style: TabStyle) -> ShelfTabButton {
         let button = ShelfTabButton(
-            sourceID: "local",
-            label: "Local VM",
-            symbolName: "desktopcomputer",
+            sourceID: "first",
+            label: "First",
+            symbolName: "folder",
             style: style
         )
         button.frame = NSRect(x: 0, y: 0, width: button.preferredWidth, height: style.height)

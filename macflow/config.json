@@ -23,15 +23,9 @@
       "sources": [
         {
           "id": "local",
-          "label": "Local VM",
-          "icon": "desktopcomputer",
-          "directory": "/Users/Shared/Screenshots"
-        },
-        {
-          "id": "remote",
-          "label": "Remote VM",
-          "icon": "network",
-          "directory": "/Users/Shared/Screenshots"
+          "label": "Screenshots",
+          "icon": "camera.viewfinder",
+          "directory": { "macos": "screenshot-location" }
         }
       ],
       "extensions": ["png", "jpg", "jpeg", "webp"],
@@ -60,15 +54,9 @@
         "sources": [
           {
             "id": "local",
-            "label": "Local VM",
+            "label": "Screenshots",
             "icon": "desktop",
-            "directory": "/Users/Shared/Screenshots"
-          },
-          {
-            "id": "remote",
-            "label": "Remote VM",
-            "icon": "network",
-            "directory": "/Users/Shared/Screenshots"
+            "directory": { "macos": "screenshot-location" }
           }
         ],
         "extensions": ["png", "jpg", "jpeg", "webp"],
@@ -100,7 +88,7 @@
     }
   ],
   "screenshots": {
-    "directory": "/Users/Shared/Screenshots",
+    "directory": { "macos": "screenshot-location" },
     "extensions": ["png", "jpg", "jpeg", "webp"],
     "debounce_seconds": 0.2,
     "capture_settle_seconds": 0.15,

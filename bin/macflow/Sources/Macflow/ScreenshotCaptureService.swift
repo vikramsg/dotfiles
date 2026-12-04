@@ -29,10 +29,10 @@ protocol ScreenshotCapturing {
 }
 
 final class ScreenshotCaptureService: ScreenshotCapturing {
-    private let defaultDirectory: URL
+    private let defaultDirectory: FolderLocation
     private let allocator = CapturePathAllocator()
 
-    init(defaultDirectory: URL) {
+    init(defaultDirectory: FolderLocation) {
         self.defaultDirectory = defaultDirectory
     }
 
@@ -85,6 +85,7 @@ final class ScreenshotCaptureService: ScreenshotCapturing {
     }
 
     private func resolveDestination(_ requestedPath: String?) throws -> (URL, Bool) {
+        let defaultDirectory = defaultDirectory.url()
         if requestedPath == nil {
             try FileManager.default.createDirectory(at: defaultDirectory, withIntermediateDirectories: true)
         }
