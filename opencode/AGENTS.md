@@ -3,6 +3,7 @@
 NEVER switch to a different worktree unless asked.
 I am launching you from a workspace because I want to follow code changes.
 By changing to a worktree in a different location you are making it harder to work.
+- In replies, link every PR, issue, commit or other web page by its full URL, never only by its number, ID or title.
 
 ## Plans
 
