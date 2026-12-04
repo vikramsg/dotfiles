@@ -1,5 +1,8 @@
 {
   "$schema": "https://opencode.ai/config.json",
   // Rules only OpenCode sessions need, such as how to launch the reviewer agent in agents/.
-  "instructions": [".opencode/rules.md"]
+  "instructions": [".opencode/rules.md"],
+  // Coordinator → handoff worker → reviewer: a handoff worker is itself a subagent, so it needs depth 2 to launch
+  // the reviewer that rules.md asks for.
+  "experimental": { "subagent_depth": 2 }
 }

@@ -1,0 +1,102 @@
+#!/usr/bin/env -S uv run --no-project --script
+# /// script
+# requires-python = ">=3.14"
+# dependencies = []
+# ///
+"""Fake `opencode api`: the endpoints the handoff script calls, answered from `opencode.json` in `$FAKE_STATE`.
+
+Like the real CLI, a failed request prints the error body on stdout and the HTTP status on stderr, and exits 1.
+"""
+
+import json
+import re
+import sys
+import urllib.parse
+from typing import Any
+
+import fake_state
+
+
+def main() -> None:
+    fake_state.record(["opencode", *sys.argv[1:]])
+    if sys.argv[1] != "api":
+        fake_state.fail(f"fake opencode only knows `api`, not {sys.argv[1]}")
+    method, path = sys.argv[2], sys.argv[3]
+    body = json.loads(sys.argv[sys.argv.index("--data") + 1]) if "--data" in sys.argv else None
+    state = fake_state.load("opencode")
+    result = _answer(state, method, path, body)
+    fake_state.save("opencode", state)
+    if result is not None:
+        print(json.dumps(result))
+
+
+def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
+    sessions = state.setdefault("sessions", {})
+    route, _, query = path.partition("?")
+    if method == "get" and route == "/api/model":
+        # `model_reads` lists answers for the first reads, such as one that lacks a provider's models.
+        if state.get("model_reads"):
+            return {"data": state["model_reads"].pop(0)}
+        return {"data": state.get("models", [])}
+    if method == "post" and route == "/api/session":
+        session_id = f"ses_{len(sessions) + 1}"
+        parent_id = body["parentID"]
+        # A child starts in its parent's folder.
+        sessions[session_id] = {
+            "title": body["title"],
+            "location": sessions[parent_id]["location"],
+            "time": {"created": 1},
+            "parentID": parent_id,
+        }
+        return {"data": {"id": session_id, **sessions[session_id]}}
+    if method == "get" and route == "/api/session":
+        parent_id = urllib.parse.parse_qs(query)["parentID"][0]
+        return {"data": [{"id": sid, **s} for sid, s in sessions.items() if s.get("parentID") == parent_id]}
+    if method == "get" and route == "/api/session/active":
+        return {"data": {sid: {"type": "running"} for sid, session in sessions.items() if session.get("running")}}
+    automations = state.setdefault("automations", {})
+    if method == "post" and route == "/api/experimental/automation":
+        automation_id = f"aut_{len(automations) + 1}"
+        automations[automation_id] = {"id": automation_id, **body}
+        return {"data": automations[automation_id]}
+    if method == "get" and route == "/api/experimental/automation":
+        return {"data": list(automations.values())}
+    if method == "delete" and route.startswith("/api/experimental/automation/"):
+        if automations.pop(route.rsplit("/", 1)[1], None) is None:
+            _not_found("AutomationNotFoundError")
+        return None
+    match = re.fullmatch(r"/api/session/([^/]+)(/\w+)?", route)
+    if match is None or match.group(1) not in sessions:
+        _not_found("SessionNotFoundError")
+    session = sessions[match.group(1)]
+    # A session listed as a child but deleted before its read, as `vanish_on_read` sets up.
+    if session.get("vanish_on_read"):
+        del sessions[match.group(1)]
+        _not_found("SessionNotFoundError")
+    match method, match.group(2):
+        case "get", None:
+            return {"data": {"id": match.group(1), **session}}
+        case "post", "/prompt":
+            state.setdefault("prompts", []).append({"session": match.group(1), "body": body})
+            return {"data": {"id": f"msg_{len(state['prompts'])}"}}
+        case "post", "/move":
+            if state.get("move_error"):
+                fake_state.fail(state["move_error"])
+            session["location"] = {"directory": body["directory"]}
+            return None
+        case "post", "/model":
+            session["model"] = body["model"]
+            return None
+        case "post", "/interrupt":
+            return {"interrupted": bool(session.get("running"))}
+        case "get", "/permission" | "/form" | "/inbox":
+            return {"data": session.get(match.group(2).lstrip("/"), [])}
+    fake_state.fail(f"fake opencode has no {method} {path}")
+
+
+def _not_found(tag: str) -> None:
+    print(json.dumps({"_tag": tag}))
+    fake_state.fail("HTTP 404 Not Found")
+
+
+main()
