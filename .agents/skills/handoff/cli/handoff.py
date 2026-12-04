@@ -858,9 +858,11 @@ def _herdr_update_spaces(change: Callable[[list[dict[str, Any]]], list[dict[str,
         if "error" in reply:
             raise HandoffError(f"doc.get herdr-app: {reply['error']}")
         value, version = reply["result"]["value"], reply["result"]["version"]
-        # The app writes this document; without it no window on this session would show the worker's space.
+        # A VM's session has no document until its first space; the app shows the one this creates.
         if value is None:
-            raise HandoffError("the herdr-app document does not exist; is the Herdr app running on this session?")
+            value = {"spaces": []}
+        if not isinstance(value, dict) or not isinstance(value.get("spaces"), list):
+            raise HandoffError(f"the herdr-app document has a shape this CLI does not know: {value!r}")
         value["spaces"] = change(value["spaces"])
         reply = _hc_rpc("doc.set", {"name": "herdr-app", "value": value, "version": version})
         if "error" not in reply:

@@ -161,14 +161,23 @@ def test_failed_move_keeps_child_but_starts_no_terminal_and_saves_no_handle(worl
     assert (world.worktree_parent / "task").exists()
 
 
-def test_open_fails_when_the_herdr_app_document_is_missing_and_lists_the_terminal(world: World) -> None:
+def test_open_creates_a_missing_herdr_app_document_with_the_workers_space(world: World) -> None:
     world.write_state("hc", {**world.state("hc"), "document": {"value": None, "version": 0}})
+
+    opened = world.run_ok("open", "task")
+
+    [space] = world.state("hc")["document"]["value"]["spaces"]
+    assert space["id"] == opened["space_id"]
+
+
+def test_open_fails_on_a_herdr_app_document_it_does_not_know_and_lists_the_terminal(world: World) -> None:
+    world.write_state("hc", {**world.state("hc"), "document": {"value": {"panes": []}, "version": 1}})
 
     result = world.run("open", "task")
 
     assert result.returncode == 1
-    assert "herdr-app document does not exist" in result.stderr
-    assert world.state("hc")["document"]["value"] is None
+    assert "shape this CLI does not know" in result.stderr
+    assert world.state("hc")["document"]["value"] == {"panes": []}
     [terminal] = [t for t in world.state("hc")["terminals"] if t != "t1"]
     assert f"Herdr terminal {terminal}" in result.stderr
 
