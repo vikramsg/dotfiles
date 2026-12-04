@@ -542,8 +542,9 @@ def remove(env: Environment, branch: str, force: bool) -> dict[str, Any]:
 
     In order:
         1. Refuse when the worker's Herdr space or Rex tab shows another pane, since closing it would close that too.
-        2. Delete the branch's watch and interrupt the worker and each of its running subagents, so none commits or
-           writes after the checks below. Unlike `stop`, it sends no message, which would start a new turn.
+        2. Delete the branch's watch and interrupt the worker and its subagents as `_interrupt_worker` describes, so
+           none commits or writes after the checks below. Unlike `stop`, it sends no message, which would start a new
+           turn.
         3. Refuse when a commit on the branch would be lost: unless a merged PR's head equals the local branch, every
            local commit must be on `origin/<branch>`, or, when the branch is not on origin, on origin's default branch.
         4. Without `force`, refuse when the worktree has changes or untracked files (gitignored files do not count).
@@ -563,10 +564,7 @@ def remove(env: Environment, branch: str, force: bool) -> dict[str, Any]:
     if others:
         raise HandoffError(f"the worker's space or tab also shows {', '.join(others)}; close them first")
     deleted_watches = _unwatch(env.checkout, branch)
-    snapshot = _worker_snapshot(handle.worker_session_id)
-    interrupted = [session.session_id for session in (snapshot.worker, *snapshot.subagents) if session.running]
-    for session_id in interrupted:
-        _api("post", f"/api/session/{session_id}/interrupt")
+    interrupted = _interrupt_worker(handle.worker_session_id)
     on_origin = _check_nothing_lost(env.checkout, branch)
     if not force:
         changes = _run(["git", "-C", str(worktree), "status", "--porcelain"])
@@ -763,6 +761,23 @@ def _terminal_live(placement: Placement) -> dict[str, bool]:
         case RexPlacement():
             # Rex documents no command that reports a block's liveness as JSON; diagnose shows its screen instead.
             return {}
+
+
+def _interrupt_worker(worker_session_id: str) -> list[str]:
+    """Interrupt the worker's running subagents, then the worker, waiting for each to stop; return the interrupted IDs.
+
+    A subagent that stops reports its cancellation to the worker, and that report wakes an idle worker. So the worker
+    is interrupted only after its subagents have stopped, and whether or not it was running before.
+    """
+    snapshot = _worker_snapshot(worker_session_id)
+    running = [subagent.session_id for subagent in snapshot.subagents if subagent.running]
+    interrupted = []
+    for session_id in [*running, worker_session_id]:
+        if _api("post", f"/api/session/{session_id}/interrupt")["interrupted"]:
+            interrupted.append(session_id)
+        # The interrupt returns before the run has stopped.
+        _api("post", f"/api/experimental/session/{session_id}/wait")
+    return interrupted
 
 
 def _worker_snapshot(worker_session_id: str) -> WorkerSnapshot:

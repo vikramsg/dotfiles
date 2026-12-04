@@ -65,6 +65,12 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
         if automations.pop(route.rsplit("/", 1)[1], None) is None:
             _not_found("AutomationNotFoundError")
         return None
+    # An interrupt in this fake stops the run at once, so there is never anything to wait for.
+    wait = re.fullmatch(r"/api/experimental/session/([^/]+)/wait", route)
+    if method == "post" and wait is not None:
+        if wait.group(1) not in sessions:
+            _not_found("SessionNotFoundError")
+        return None
     match = re.fullmatch(r"/api/session/([^/]+)(/\w+)?", route)
     if match is None or match.group(1) not in sessions:
         _not_found("SessionNotFoundError")
@@ -98,6 +104,9 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
         case "post", "/interrupt":
             interrupted = bool(session.get("running"))
             session["running"] = False
+            # Like the real service, the interrupted child reports its cancellation to its parent, which wakes it.
+            if interrupted and session.get("parentID") in sessions:
+                sessions[session["parentID"]]["running"] = True
             return {"interrupted": interrupted}
         case "get", "/permission" | "/form" | "/inbox":
             return {"data": session.get(match.group(2).lstrip("/"), [])}

@@ -528,15 +528,17 @@ def test_remove_interrupts_a_running_worker_and_its_running_subagents_before_the
     removed = world.run_ok("remove", "task")
 
     # THEN
-    assert removed["interrupted"] == [worker, "ses_reviewer"]
+    assert removed["interrupted"] == ["ses_reviewer", worker]
     calls = world.calls()
-    interrupts = [i for i, call in enumerate(calls) if call[3:4] and call[3].endswith("/interrupt")]
-    assert [calls[i][3] for i in interrupts] == [
-        f"/api/session/{worker}/interrupt",
+    stops = [i for i, call in enumerate(calls) if call[3:4] and call[3].endswith(("/interrupt", "/wait"))]
+    assert [calls[i][3] for i in stops] == [
         "/api/session/ses_reviewer/interrupt",
+        "/api/experimental/session/ses_reviewer/wait",
+        f"/api/session/{worker}/interrupt",
+        f"/api/experimental/session/{worker}/wait",
     ]
     lost_commits_check = next(i for i, call in enumerate(calls) if call[:3] == ["gh", "pr", "list"])
-    assert max(interrupts) < lost_commits_check
+    assert max(stops) < lost_commits_check
     assert world.state("opencode").get("prompts") is None
     assert not Path(opened["worktree"]).exists()
 
@@ -545,7 +547,8 @@ def test_remove_refused_after_the_interrupt_leaves_the_worker_as_stop_does(world
     # GIVEN
     opened = world.run_ok("open", "task")
     world.run_ok("watch", "task")
-    world.update_session(opened["worker_session_id"], {"running": True})
+    # An idle worker whose subagent's cancellation report wakes it.
+    world.add_subagent(opened["worker_session_id"], "ses_reviewer", {"running": True})
     world.commit_in(Path(opened["worktree"]))
 
     # WHEN
@@ -553,7 +556,9 @@ def test_remove_refused_after_the_interrupt_leaves_the_worker_as_stop_does(world
 
     # THEN
     assert result.returncode == 1
-    assert world.state("opencode")["sessions"][opened["worker_session_id"]]["running"] is False
+    sessions = world.state("opencode")["sessions"]
+    assert not sessions[opened["worker_session_id"]]["running"]
+    assert not sessions["ses_reviewer"]["running"]
     assert world.state("opencode")["automations"] == {}
     assert Path(opened["worktree"]).exists()
     assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") == 0
