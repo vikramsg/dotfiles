@@ -1,0 +1,34 @@
+#!/usr/bin/env -S uv run --no-project --script
+# /// script
+# requires-python = ">=3.14"
+# dependencies = []
+# ///
+"""Fake `rex`: blocks and tabs, kept in `rex.json` in `$FAKE_STATE`."""
+
+import json
+import sys
+
+import fake_state
+
+
+def main() -> None:
+    fake_state.record(["rex", *sys.argv[1:]])
+    state = fake_state.load("rex")
+    windows = state.setdefault("windows", {})
+    match sys.argv[1:3]:
+        case ["capture", "-b"]:
+            print(state.get("screens", {}).get(sys.argv[3], ""))
+        case ["block", "inspect"]:
+            print(json.dumps({"session_id": "session:1"}))
+        case ["window", "new"]:
+            window_id, block_id = f"window:{len(windows) + 1}", f"block:{len(windows) + 1}"
+            windows[window_id] = {"args": sys.argv[3:], "blocks": [block_id]}
+            print(json.dumps({"window_id": window_id, "block_ids": [block_id]}))
+        case ["window", "close"]:
+            del windows[sys.argv[3]]
+        case _:
+            fake_state.fail(f"fake rex has no {' '.join(sys.argv[1:3])}")
+    fake_state.save("rex", state)
+
+
+main()
