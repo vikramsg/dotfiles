@@ -28,7 +28,7 @@ Run each step from where you are, never `cd`.
 
 1. **Worktree path.** List the repository's worktrees with `git worktree list --porcelain`. Pick an absolute path `<worktree>` next to its existing worktrees, such as `<their parent folder>/<b>`. The list always includes the checkout you are in; when it lists no other worktree to sit next to, use `<repository parent folder>/<repository name>.worktrees/<b>`. The path must not exist, and no listed worktree may have `branch refs/heads/<b>`. Write the path into the brief.
 2. **Worktree.**
-    - **New:** `git symbolic-ref --short refs/remotes/origin/HEAD` names the default branch as `origin/<default>`. `git show-ref --verify --quiet refs/heads/<b>` must fail; if `<b>` exists, ask the user. Then:
+    - **New:** `git ls-remote --symref origin HEAD` names the default branch in its first line, `ref: refs/heads/<default>`; the local `origin/HEAD` may be unset. `git show-ref --verify --quiet refs/heads/<b>` must fail; if `<b>` exists, ask the user. Then:
 
       ```sh
       git fetch origin <default>
@@ -40,10 +40,10 @@ Run each step from where you are, never `cd`.
 4. **Tab.** Open it in your Rex session without taking focus, with mini attached to the worker's session; add `--model <provider>/<model>[#<variant>]` at the end when you set a model. `--keep-open` keeps the screen readable if mini exits; `--shell none` starts it directly.
 
    ```sh
-   rex_session_id=$(rex session inspect "$REX_BLOCK" --json | jq -er '.session_id')
+   rex_session_id=$(rex block inspect "$REX_BLOCK" --json | jq -er '.session_id') &&
    window_json=$(rex window new -s "$rex_session_id" <b> --cwd <worktree> --focus=false --keep-open --shell none --json \
-     -- "$(command -v opencode)" mini --session "$worker_session_id")
-   rex_window_id=$(jq -er '.window_id' <<<"$window_json")
+     -- "$(command -v opencode)" mini --session "$worker_session_id") &&
+   rex_window_id=$(jq -er '.window_id' <<<"$window_json") &&
    worker_block_id=$(jq -er '.block_ids[0]' <<<"$window_json")
    ```
 

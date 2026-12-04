@@ -92,7 +92,7 @@ The backend's **Open the worker** runs these steps in its own order. Send nothin
    opencode api post "/api/session/$worker_session_id/move" --data "$(jq -n --arg dir '<worktree>' '{directory:$dir}')"
    ```
 
-   `opencode api get "/api/session/$worker_session_id" | jq -c '.data | {parentID, location}'` shows your session as `parentID` and `<worktree>` as the location. If the move fails, stop and tell the user what was already created.
+   It prints nothing when it succeeds. `opencode api get "/api/session/$worker_session_id" | jq -c '.data | {parentID, location}'` then shows your session as `parentID` and `<worktree>` as the location. If the move fails, stop and tell the user what was already created.
 
 The worker reads the worktree's own config and instructions. The repository's `.opencode/opencode.jsonc` sets `experimental.subagent_depth: 2`, so the worker can launch the `reviewer` subagent. When OpenCode refuses that nesting, report the error to the user and launch nothing another way.
 
