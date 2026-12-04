@@ -10,8 +10,10 @@ Start OpenCode as `opencode`, as usual. The wrapper is installed as `opencode` i
 
 Later startup files put `~/.local/bin`, which holds the real `opencode`, back in front, so two more places put the wrapper's folder first again:
 
-- The end of [`zsh/.zshrc`](../../zsh/.zshrc), for interactive zsh, after macOS's `path_helper` and `~/.zprofile`.
-- The end of `~/.profile`, a line `just opencode` adds. On the OS Login VM the account shell is Bash, and herdr-core takes the environment of the commands it starts from a Bash login, which reads `~/.profile` last.
+- The end of `~/.profile` and `~/.zprofile`, a line `just opencode` adds to each that exists. herdr-core takes the environment of the commands it starts from a non-interactive login of the account shell, which reads one of these last: Bash on the OS Login VM reads `~/.profile`, zsh on the Mac reads `~/.zprofile`.
+- The end of [`zsh/.zshrc`](../../zsh/.zshrc), for interactive zsh, which reads `.zshrc` after `~/.zprofile`.
+
+A line that an installer later appends after these, such as one prepending `~/.local/bin`, puts the real `opencode` first again.
 
 When it starts the TUI on a terminal, the wrapper prints where it is and that it is temporary. The line stays above OpenCode's exit banner.
 

@@ -58,6 +58,17 @@ test("a link to the wrapper further down PATH is not taken for the real opencode
   assert.equal(started.args, "--session ses_1");
 });
 
+test("run as opencode-osc7577, the first version's command in old resume records, it still starts the real opencode", () => {
+  const old = fs.mkdtempSync(path.join(os.tmpdir(), "osc7577-old-"));
+  fs.symlinkSync(wrapper, path.join(old, "opencode-osc7577"));
+  const result = spawnSync("opencode-osc7577", ["--session", "ses_1"], {
+    env: { PATH: [old, wrapperDir, realOpencode(), "/usr/bin", "/bin"].join(":"), OSC7577_TOKEN: "k".repeat(32) },
+    encoding: "utf8",
+  });
+  const [pid, token, handoff, args, descriptor] = result.stdout.split("\n");
+  assert.deepEqual([token, handoff, args, descriptor], ["unset", `3:${pid}`, "--session ses_1", "k".repeat(32)]);
+});
+
 test("with no other opencode on PATH the wrapper fails instead of running itself", () => {
   const started = run({}, [wrapperDir]);
   assert.equal(started.status, 127);

@@ -4,41 +4,44 @@ default:
 # Link the wrapper's folder to ~/.local/share/opencode-osc7577/bin, which zsh/.zshenv puts first
 # on PATH, and the TUI plugin where opencode/cli.json's "./opencode-osc7577" finds it. Not under
 # the config's plugins/ folder: the server scans that and fails on a plugin that has only a TUI part.
-install: link-profile
+# ~/.local/bin/opencode-osc7577, the first version's command, links to the wrapper too, so
+# terminals whose resume record still names it reopen, and then report `opencode`.
+install: link-login-files
     #!/usr/bin/env bash
     set -euo pipefail
     CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
     SHARE="$HOME/.local/share/opencode-osc7577"
-    mkdir -p "$SHARE" "$CONFIG"
+    mkdir -p "$SHARE" "$CONFIG" "$HOME/.local/bin"
     ln -sfn "{{justfile_directory()}}/bin" "$SHARE/bin"
+    ln -sfn "{{justfile_directory()}}/bin/opencode" "$HOME/.local/bin/opencode-osc7577"
     ln -sfn "{{justfile_directory()}}/plugin" "$CONFIG/opencode-osc7577"
     echo "OSC 7577 wrapper linked at $SHARE/bin/opencode; its TUI plugin at $CONFIG/opencode-osc7577"
 
-# Put the wrapper's folder back in front at the end of ~/.profile. On the OS Login VM the account
-# shell is Bash, whose login reads ~/.profile, and herdr-core takes the environment of the
-# commands it starts from that login. ~/.profile loads ~/.bashrc, and with it zsh/.zshenv, before
-# its own lines put ~/.local/bin, which holds the real `opencode`, first. ~/.profile stays
-# host-local; only these two lines are managed. Hosts without ~/.profile, such as the Mac, skip it.
-link-profile:
+# Put the wrapper's folder back in front at the end of the login files that exist: ~/.profile,
+# which a Bash login reads last, and ~/.zprofile, which a zsh login reads last unless it is
+# interactive (then zsh/.zshrc's end does it). herdr-core takes the environment of the commands it
+# starts from a non-interactive login of the account shell: Bash on the OS Login VM, zsh on the
+# Mac. Both files put ~/.local/bin, which holds the real `opencode`, first after zsh/.zshenv has
+# run. They stay host-local; only these two lines in each are managed.
+link-login-files:
     #!/usr/bin/env bash
     set -euo pipefail
-    PROFILE="$HOME/.profile"
     LINE='if [ -d "$HOME/.local/share/opencode-osc7577/bin" ]; then PATH="$HOME/.local/share/opencode-osc7577/bin:$PATH"; fi'
-    if [ ! -f "$PROFILE" ]; then
-        echo "No $PROFILE; skipping the OSC 7577 PATH line."
-        exit 0
-    fi
-    if grep -qxF "$LINE" "$PROFILE"; then
-        echo "OSC 7577 PATH line already in $PROFILE"
-        exit 0
-    fi
-    # Appended, not rewritten, so the file keeps its permissions and any symlink.
-    {
-        echo
-        echo '# opencode-osc7577: the OSC 7577 wrapper first on PATH; remove with bin/opencode_osc7577.'
-        echo "$LINE"
-    } >> "$PROFILE"
-    echo "OSC 7577 PATH line added to the end of $PROFILE"
+    for FILE in "$HOME/.profile" "${ZDOTDIR:-$HOME}/.zprofile"; do
+        if [ ! -f "$FILE" ]; then
+            echo "No $FILE; skipping the OSC 7577 PATH line."
+        elif grep -qxF "$LINE" "$FILE"; then
+            echo "OSC 7577 PATH line already in $FILE"
+        else
+            # Appended, not rewritten, so the file keeps its permissions and any symlink.
+            {
+                echo
+                echo '# opencode-osc7577: the OSC 7577 wrapper first on PATH; remove with bin/opencode_osc7577.'
+                echo "$LINE"
+            } >> "$FILE"
+            echo "OSC 7577 PATH line added to the end of $FILE"
+        fi
+    done
 
 # Print everything to remove once OpenCode reports OSC 7577 itself, and which of this machine's
 # leftovers exist. Changes nothing.
@@ -59,10 +62,13 @@ cleanup:
         if [ -e "$path" ] || [ -L "$path" ]; then state="present here"; else state="absent here"; fi
         echo "  - rm -rf $path   ($state)"
     done
-    if grep -q "opencode-osc7577" "$HOME/.profile" 2>/dev/null; then state="present here"; else state="absent here"; fi
-    echo "  - ~/.profile: remove the two lines that name opencode-osc7577   ($state)"
+    for file in "$HOME/.profile" "${ZDOTDIR:-$HOME}/.zprofile"; do
+        if grep -q "opencode-osc7577" "$file" 2>/dev/null; then state="present here"; else state="absent here"; fi
+        echo "  - $file: remove the two lines that name opencode-osc7577   ($state)"
+    done
     echo
-    echo "Open new shells afterwards; running ones keep the old PATH."
+    echo "Open new shells afterwards; running ones keep the old PATH. herdr-core cores keep the"
+    echo "environment they started with until they restart."
 
 test:
     node --test "{{justfile_directory()}}/tests/"*.test.js
