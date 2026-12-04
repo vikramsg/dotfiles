@@ -118,7 +118,7 @@ Shows `main-copy`'s notifications in place of Herdr's `toast`, without the banne
 
 ### session-picker
 
-`Cmd+P` opens Go to…, in place of Herdr's `picker`. It lists sessions on this Mac and the VM, each once. A session is a tab with an agent in it. Each row shows the session's space, its machine when that is not this Mac, and its tab.
+`Cmd+P` opens Go to…, in place of Herdr's `picker`. It lists sessions on this Mac and the VM, each once, then the spaces with no session. A session is a tab with an agent in it. Each session row shows the session's space, its machine when that is not this Mac, and its tab.
 
 The groups, top to bottom:
 
@@ -126,16 +126,17 @@ The groups, top to bottom:
 2. Needs you: an agent is waiting for you.
 3. Recent spaces: the other sessions in the five spaces with a session that you opened last, as [space-history](#space-history) records them, except the space you are in. The spaces go newest first, and each row says when its space was opened. A space with only working or waiting sessions still takes one of the five.
 4. Recent agents: every other session.
+5. Spaces: every space with no session, such as one with only shells or one running `opencode mini`, which reports no status. The spaces you opened come first, newest first, then the rest in the spaces list's order. A row shows the space and its machine, and Enter goes to the space. ctrl+d does nothing on it.
 
 Within a group, and within each recent space, sessions that finished while you weren't looking come first, then the one whose agent changed last.
 
-Ziggity reports a status of its own, so Herdr counts it as an agent. It is not one here: a tab with only Ziggity in it is not a session.
+Ziggity reports a status of its own, so Herdr counts it as an agent. It is not one here: a tab with only Ziggity in it is not a session, and its space is listed under Spaces when it has no session.
 
-Typing filters sessions by space, tab or agent name. The rows to start a new tab or a new space stay at the end.
+Typing filters sessions by space, tab or agent name, and Spaces by space or tab name. A space with a session is never listed under Spaces, even when typing leaves none of its sessions. The rows to start a new tab or a new space stay at the end.
 
 ### space-history
 
-Records when you open each space, for session-picker's Recent spaces, in the app's shared state under `space-history.opened`.
+Records when you open each space, for session-picker's Recent spaces and the order of its Spaces, in the app's shared state under `space-history.opened`.
 
 - Herdr keeps no such history, and runs a mod only while it is shown, so `just herdr-app` adds this mod to `main-copy` as a floating block that draws nothing.
 - Each window (profile) keeps its own record, from when the block was added.

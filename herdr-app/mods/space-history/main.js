@@ -1,4 +1,4 @@
-// When each space was last opened in this window, for session-picker's Recent spaces: shared
+// When each space was last opened in this window, for session-picker's Recent spaces and Spaces: shared
 // "space-history.opened", { <space id>: <ms since the epoch> }. Herdr keeps no such history, and
 // a mod only runs while it is shown, so main-copy shows this one as a floating block that draws
 // nothing. It renders whenever the focus changes and records the space it lands on; ids of
