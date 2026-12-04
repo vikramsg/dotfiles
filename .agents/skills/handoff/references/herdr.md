@@ -25,7 +25,7 @@ Open it on your machine, from a checkout of the repository there. The worktree s
    hc send <top address> "exec opencode mini --session <worker_session_id>"
    ```
 
-5. Check that mini's first line shows the worktree: `hc read <top address> --lines 0 | grep -v '^\s*$' | head -3`, which drops the blank lines of the full screen.
+5. Check that mini's first line shows the worktree: `hc read <top address> --lines 0 | grep -v '^\s*$' | head -3`, which drops the blank lines of the full screen. Mini may not have drawn yet: when it shows only the shell, read it once more before you report.
 
 The script only looks for a local branch: when `<b>` exists only on origin, it silently creates a new branch of that name from the default branch. That is why [Prepare the branch](../SKILL.md#prepare-the-branch) creates the local branch of a PR's head first.
 

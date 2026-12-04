@@ -131,7 +131,7 @@ The worker does not see your conversation, so besides what the recipe adds, the 
     - commit or push to `main`
     - start other agents, spaces, tabs or terminal sessions; the `reviewer` subagent that `.opencode/rules.md` asks for is allowed
 
-Each time the worker ends a turn, its last reply arrives in your session as a `<background-result kind="subagent">` message; an error or a cancelled turn arrives the same way. That reply is the worker's result. Do not block on the worker while you wait for it.
+Each time the worker ends a turn, its last reply arrives in your session as a `<background-result kind="subagent">` message; an error or a cancelled turn arrives the same way. That reply is the worker's result. Do not block on the worker while you wait for it. Its `state` is `running` when the worker ended its turn while work it started, such as its reviewer, still runs: another result follows when that work ends.
 
 ## Watch
 
@@ -142,6 +142,11 @@ A worker waiting on a permission or a question, or holding messages with no run 
 ```
 
 It creates an OpenCode automation, `handoff watch <b>`, on your session. Every 5 minutes it checks the worker and sends you one `HANDOFF <b> watch: the worker is blocked …` or `… queued …` message each time the worker becomes blocked or queued, or blocked on a new request. It sends nothing while a status holds, nor about runs, replies and errors, which reach you as background results. It deletes itself once the worker's session is gone. Stop it with `.agents/skills/handoff/scripts/watch stop <b>`.
+
+- **Blocked:** read the worker's screen and tell the user what it asks; the user answers in the worker's pane.
+- **Queued:** [send](#send-the-brief) the worker a message, such as asking it to handle what waits; the run it starts delivers the waiting messages too.
+
+A permission or question answered within 5 minutes may never be reported.
 
 ## Report
 

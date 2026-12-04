@@ -54,7 +54,7 @@ Run each step from where you are, never `cd`.
    shell_block_id=$(jq -er '.block_ids[0]' <<<"$split_json")
    ```
 
-6. **Ready.** `rex capture -b "$worker_block_id" --trim | head -3` shows mini with the worktree in its first line.
+6. **Ready.** `rex capture -b "$worker_block_id" --trim | head -3` shows mini with the worktree in its first line. Mini may not have drawn yet: when the capture is empty, read it once more before you report.
 
 Report the worktree path, `rex_window_id`, `worker_block_id`, `shell_block_id` and `worker_session_id`.
 
