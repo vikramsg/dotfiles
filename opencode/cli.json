@@ -18,5 +18,8 @@
     "scrollbar": false,
     "thinking": "hide"
   },
+  "mini": {
+    "thinking": "hide"
+  },
   "animations": true
 }
