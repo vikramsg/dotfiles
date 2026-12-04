@@ -1,0 +1,76 @@
+#!/usr/bin/env -S uv run --no-project --script
+# /// script
+# requires-python = ">=3.14"
+# dependencies = []
+# ///
+"""Fake `hc`: terminals and the `herdr-app` document, kept in `hc.json` in `$FAKE_STATE`."""
+
+import json
+import sys
+from typing import Any
+
+import fake_state
+
+
+def main() -> None:
+    fake_state.record(["hc", *sys.argv[1:]])
+    state = fake_state.load("hc")
+    terminals = state.setdefault("terminals", {})
+    command, args = sys.argv[1], sys.argv[2:]
+    match command:
+        case "get":
+            if args[0] not in terminals:
+                fake_state.fail_not_found()
+            print(json.dumps({"address": args[0], **terminals[args[0]]}))
+        case "read":
+            if args[0] not in terminals:
+                fake_state.fail_not_found()
+            print(terminals[args[0]].get("screen", ""))
+        case "run":
+            split = args.index("--")
+            address = f"t{len(terminals) + 100}"
+            options = args[:split]
+            terminals[address] = {
+                "argv": args[split + 1 :],
+                "cwd": options[options.index("--cwd") + 1],
+                "options": options,
+                "state": "live",
+            }
+            print(json.dumps({"address": address}))
+        case "kill":
+            if args[0] not in terminals:
+                fake_state.fail_not_found()
+            terminals[args[0]]["state"] = "finished"
+        case "rm":
+            if args[0] not in terminals:
+                fake_state.fail_not_found()
+            del terminals[args[0]]
+        case "connect":
+            for line in sys.stdin:
+                call = json.loads(line)
+                print(json.dumps({"id": call["id"], **_rpc(state, call["method"], call["params"])}))
+        case _:
+            fake_state.fail(f"fake hc has no {command}")
+    fake_state.save("hc", state)
+
+
+def _rpc(state: dict[str, Any], method: str, params: dict[str, Any]) -> dict[str, Any]:
+    document = state.setdefault("document", {"value": None, "version": 0})
+    match method:
+        case "hello":
+            return {"result": {}}
+        case "doc.get":
+            return {"result": document}
+        case "doc.set":
+            # `doc_set_conflicts` stands for writes the app makes between this script's read and its write.
+            if state.get("doc_set_conflicts", 0) > 0:
+                state["doc_set_conflicts"] -= 1
+                document["version"] += 1
+            if params["version"] != document["version"]:
+                return {"error": {"code": -32000, "message": "conflict", "data": {"kind": "conflict"}}}
+            state["document"] = {"value": params["value"], "version": document["version"] + 1}
+            return {"result": {}}
+    return {"error": {"message": f"fake hc has no {method}"}}
+
+
+main()

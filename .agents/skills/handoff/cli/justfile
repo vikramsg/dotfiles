@@ -1,0 +1,9 @@
+default:
+    @just --list
+
+# Format check, lint, type check and tests of the handoff CLI
+check:
+    uv run --directory "{{justfile_directory()}}" --frozen ruff format --check
+    uv run --directory "{{justfile_directory()}}" --frozen ruff check
+    uv run --directory "{{justfile_directory()}}" --frozen ty check handoff.py tests/test_handoff.py
+    uv run --directory "{{justfile_directory()}}" --frozen pytest
