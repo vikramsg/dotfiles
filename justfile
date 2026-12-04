@@ -169,7 +169,6 @@ opencode: npm-global-bin
     just --justfile "{{justfile_directory()}}/bin/opencode_split/justfile" install
     ln -sfn {{justfile_directory()}}/skills/show-me ~/.config/opencode/skills/show-me
     ln -sfn {{justfile_directory()}}/skills/herdr ~/.config/opencode/skills/herdr
-    ln -sfn {{justfile_directory()}}/skills/browse ~/.config/opencode/skills/browse
     ln -sfn {{justfile_directory()}}/skills/reflect ~/.config/opencode/skills/reflect
     ln -sfn {{justfile_directory()}}/skills/socratic-tutor ~/.config/opencode/skills/socratic-tutor
     @echo "Opencode symlink created at ~/.config/opencode/opencode.json -> {{justfile_directory()}}/opencode/opencode.json"
@@ -179,7 +178,6 @@ opencode: npm-global-bin
     @echo "Opencode commands directory symlinked to ~/.config/opencode/commands"
     @echo "OpenCode show-me skill symlinked to ~/.config/opencode/skills/show-me"
     @echo "OpenCode Herdr skill symlinked to ~/.config/opencode/skills/herdr"
-    @echo "OpenCode browse skill symlinked to ~/.config/opencode/skills/browse"
     @echo "OpenCode reflect skill symlinked to ~/.config/opencode/skills/reflect"
     @echo "OpenCode socratic-tutor skill symlinked to ~/.config/opencode/skills/socratic-tutor"
     @echo "OpenCode plugin/config changes only apply to newly started OpenCode processes."
