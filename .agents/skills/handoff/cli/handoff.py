@@ -276,7 +276,7 @@ class WorkerSnapshot:
     def alert(self, branch: str) -> Alert | None:
         """The alert for a blocked or queued worker; `None` for every status that native results report.
 
-        A subagent's requests do not show in the worker's pane, so the text names the sessions that wait.
+        A subagent's request can leave the worker idle with no native result, so the text names the sessions that wait.
         """
         waiting = [session for session in (self.worker, *self.subagents) if session.request_ids()]
         if waiting:

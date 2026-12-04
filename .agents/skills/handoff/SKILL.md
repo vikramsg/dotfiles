@@ -117,7 +117,7 @@ You are the user's single point of contact: the user talks to you, not to the wo
   | `running` (`diagnose` only) | The worker is working | Nothing: its reply or the watch tells you when that changes |
   | `idle` | The turn ended | A reply that arrived is the result. Without one, `diagnose`, then ask the worker for its report or treat it as trouble |
   | `queued` | Not running, and messages wait in its inbox | `send` it a message: the run that starts delivers the waiting ones |
-  | `blocked` | The worker or a subagent waits for a permission or an answer | `diagnose` and tell the user what it asks. A subagent's request does not show in the worker's pane; the user answers it in the subagent's session, opened from the coordinator's TUI or with `opencode --session <id>` |
+  | `blocked` | The worker or a subagent waits for a permission or an answer | `diagnose` and tell the user what it asks and which session asks it. The user answers in the worker's pane, which also shows a subagent's question |
   | `failed`, `interrupted` | The last run ended that way | Trouble, unless you interrupted it with `stop` |
 
   `terminal_live: false` (Herdr only) means the worker's pane is gone. The worker runs in the OpenCode service, so it can still work and reply; tell the user, who sees no pane. Do not run `diagnose` again and again to see whether the status changed: that is polling, and the watch tells you.

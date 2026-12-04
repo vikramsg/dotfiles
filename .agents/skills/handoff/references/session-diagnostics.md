@@ -9,7 +9,7 @@ These checks find out why a worker stopped replying, shows an error, or is block
 | Field | What it tells you |
 | --- | --- |
 | `permissions`, `forms` | Pending permission requests and questions of the worker. It waits for an answer: tell the user what each asks. |
-| `subagents` | The sessions the worker started, such as its reviewer, each with its `status`, `permissions` and `forms`. A subagent's request does not show in the worker's pane; tell the user what it asks and which session asks it. |
+| `subagents` | The sessions the worker started, such as its reviewer, each with its `status`, `permissions` and `forms`. A subagent's request can leave the worker idle with no reply to you; tell the user what it asks and which session asks it. |
 | `screen` | The last 40 non-blank lines of the worker's mini pane. A permission prompt, a provider error or a crash shows here. |
 | `status`, `outcome` | `outcome` is how the last finished run ended (`succeeded`, `failed` or `interrupted`). It keeps that value while a new run is active, so a `failed` from an earlier run is not trouble when `status` is `running`. |
 | `time` | `busy` and `idle` are when the last run started and stopped (epoch ms). A run that stopped before your last message was sent has not seen it. |
