@@ -16,25 +16,30 @@ export class ResumeCommand {
     this.cwd = cwd;
   }
 
-  // The command for `sessionID` in `cwd`, keeping the launch flags that change how OpenCode
-  // connects or approves (`launchArgs` is OpenCode's argv after the program). Null when the
+  // The command for `sessionID`, keeping the launch flags that change how OpenCode connects or
+  // approves (`launch.args` is OpenCode's argv after the program). It runs in the session's
+  // folder, except with an explicit `--server`: that folder is on the server's machine, which
+  // may not be this one, so it runs where OpenCode was started (`launch.cwd`). Null when the
   // command can't be resumed: a password for an explicit `--server` stays in the environment,
   // and the resumed OpenCode starts without it.
-  static forSession(sessionID, cwd, launchArgs, environment) {
+  static forSession(sessionID, sessionDirectory, launch, environment) {
     let auto = false;
     let standalone = false;
     let server = null;
-    for (let i = 0; i < launchArgs.length; i++) {
-      const arg = launchArgs[i];
+    for (let i = 0; i < launch.args.length; i++) {
+      const arg = launch.args[i];
+      // The rest are positional, such as a folder named like a flag.
+      if (arg === "--") break;
       if (["--auto", "--yolo", "--dangerously-skip-permissions"].includes(arg)) auto = true;
       else if (arg === "--standalone") standalone = true;
-      else if (arg === "--server") server = launchArgs[++i] ?? "";
+      else if (arg === "--server") server = launch.args[++i] ?? "";
       else if (arg.startsWith("--server=")) server = arg.slice("--server=".length);
       // Flags that take a value: skip the value too, so it isn't read as a flag.
       else if (["--session", "-s", "--prompt", "--log-level"].includes(arg)) i++;
     }
     if (server !== null && (environment.OPENCODE_PASSWORD || environment.OPENCODE_SERVER_PASSWORD)) return null;
     const flags = [...(auto ? ["--auto"] : []), ...(standalone ? ["--standalone"] : []), ...(server !== null ? ["--server", server] : [])];
+    const cwd = server !== null ? launch.cwd : sessionDirectory;
     return new ResumeCommand([ResumeCommand.program, ...flags, "--session", sessionID], cwd);
   }
 

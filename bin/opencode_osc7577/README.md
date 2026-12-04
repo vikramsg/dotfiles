@@ -19,10 +19,11 @@ Two parts, because OpenCode copies its whole environment into every command an a
 
 | TUI | Report |
 | --- | --- |
-| Shows a session, working or idle | `opencode-osc7577 --session <id>` in the session's folder, plus `--auto`, `--standalone` or `--server <url>` if OpenCode was started with them |
+| Shows a session, working or idle | `opencode-osc7577 --session <id>` in the session's folder, plus `--auto`, `--standalone` or `--server <url>` if OpenCode was started with them. With `--server`, in the folder OpenCode was started in, since the session's folder is on the server's machine |
 | Shows another session | Replaced |
 | Shows no session (home), or the session's folder isn't known yet | Cleared |
 | The user quits (exit 0) | Cleared |
+| The plugin is turned off in OpenCode's Plugins dialog | Cleared |
 | SIGHUP, SIGTERM, a crash | Not cleared: when the terminal is going down, herdr-core needs it |
 | Started with `--server` and a password in the environment | None: the resumed OpenCode would start without the password |
 

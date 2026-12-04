@@ -57,6 +57,13 @@ class Reporter {
     this.sent = command?.key() ?? null;
   }
 
+  // The plugin was turned off or is reloading: nothing reports the session from here on, so it
+  // shouldn't come back. A reload shows it again before the clear goes out. A terminal going
+  // down keeps the record.
+  detach() {
+    if (!this.signaled) this.show(null);
+  }
+
   // The user quit: the session shouldn't come back.
   quit() {
     if (this.sent !== null) this.write(null);
@@ -122,15 +129,19 @@ export default {
   setup(context) {
     const reporter = start(context);
     if (!reporter) return undefined;
+    const launch = { args: process.argv.slice(2), cwd: process.cwd() };
     return createRoot((dispose) => {
       createEffect(() => {
         const route = context.ui.router.current();
         const sessionID = route?.type === "session" ? route.sessionID : undefined;
         // Until the session's folder is known, report nothing rather than the previous session.
         const directory = sessionID ? context.data.session.get(sessionID)?.location?.directory : undefined;
-        reporter.show(directory ? ResumeCommand.forSession(sessionID, directory, process.argv.slice(2), process.env) : null);
+        reporter.show(directory ? ResumeCommand.forSession(sessionID, directory, launch, process.env) : null);
       });
-      return dispose;
+      return () => {
+        dispose();
+        reporter.detach();
+      };
     });
   },
 };
