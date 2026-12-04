@@ -103,6 +103,14 @@ macOS full screen on a key. The app's own commands only maximize the window.
 
 After a reboot or a lost herdr-core, reopens the OpenCode session each restored terminal had open, on this Mac and every connected machine, through `opencode-resume resume` (see [`bin/opencode_resume/README.md`](../bin/opencode_resume/README.md)).
 
+### quiet-toast
+
+Shows `main-copy`'s notifications in place of Herdr's `toast`, without the banners for an agent that needs you or finished.
+
+- Every other notification, such as a mod's error or a machine that needs a login, shows as Herdr's does.
+- The agent's tab and the agents list still mark it as needing you or done.
+- Sounds are off separately, with `sounds.enabled: false` in `settings.json`.
+
 ### session-picker
 
 `Cmd+P` opens Go to…, in place of Herdr's `picker`. It lists sessions on this Mac and the VM, each once. A session is a tab with an agent in it. Each row shows the session's space, its machine when that is not this Mac, and its tab.
@@ -230,9 +238,10 @@ The installers all change `main-copy`, in this order:
 2. Space Ports' step puts it in place of `main-copy`'s spaces list.
 3. The app sidebar's step adds its block, hidden, and the floating copy of the mod that takes its keys.
 4. space-history's step adds its floating block.
-5. filetree's step puts filetree in the Files tab.
-6. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
-7. Terminal IDs' step puts its header on the panes.
+5. quiet-toast's step makes it the mod that shows notifications.
+6. filetree's step puts filetree in the Files tab.
+7. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
+8. Terminal IDs' step puts its header on the panes.
 
 ## Profiles
 
