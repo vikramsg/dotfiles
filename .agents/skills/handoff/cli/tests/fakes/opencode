@@ -76,6 +76,14 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
     match method, match.group(2):
         case "get", None:
             return {"data": {"id": match.group(1), **session}}
+        case "delete", None:
+            # Like the real API, deleting a session also deletes its descendants.
+            doomed = {match.group(1)}
+            while extra := {sid for sid, s in sessions.items() if s.get("parentID") in doomed} - doomed:
+                doomed |= extra
+            for sid in doomed:
+                del sessions[sid]
+            return None
         case "post", "/prompt":
             state.setdefault("prompts", []).append({"session": match.group(1), "body": body})
             return {"data": {"id": f"msg_{len(state['prompts'])}"}}
@@ -88,7 +96,9 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
             session["model"] = body["model"]
             return None
         case "post", "/interrupt":
-            return {"interrupted": bool(session.get("running"))}
+            interrupted = bool(session.get("running"))
+            session["running"] = False
+            return {"interrupted": interrupted}
         case "get", "/permission" | "/form" | "/inbox":
             return {"data": session.get(match.group(2).lstrip("/"), [])}
     fake_state.fail(f"fake opencode has no {method} {path}")
