@@ -735,7 +735,23 @@ class ResumeWord(BaseModel):
 
 
 class TerminalResume(BaseModel):
+    # The terminal's first process, usually its shell.
+    root: Identity | None = None
     words: dict[str, ResumeWord] = {}
+
+    def shown_by(self, foreground_pid: int) -> ResumeRecord | None:
+        """The reported record, if the terminal's foreground job runs it: the foreground
+        process is the reporting program or one it runs under, such as `zsh -c`, other
+        than the terminal's shell, which is in the foreground again once the program has
+        exited."""
+        record = self.reported()
+        if record is None:
+            return None
+        shell = {self.root.pid} if self.root else set()
+        under = {a.pid for a in record.ancestors} - shell
+        if foreground_pid == record.owner.pid or foreground_pid in under:
+            return record
+        return None
 
     def reported(self) -> ResumeRecord | None:
         """The command herdr-core would resume: among the reporting programs that run
@@ -790,13 +806,8 @@ def open_session(shell: ShellClient, *, terminal: str, terminals_file: Path) -> 
         argv = live.foreground.argv
         session = session_argument(argv) if Path(argv[0]).name == "opencode" else None
     else:
-        record = saved.resume.reported()
-        # A record of a program that has since exited is not what the terminal shows.
-        session = (
-            session_argument(record.argv)
-            if record and record.owner.pid == live.foreground.pid
-            else None
-        )
+        record = saved.resume.shown_by(live.foreground.pid)
+        session = session_argument(record.argv) if record else None
     if session is None:
         raise RuntimeError(f"no OpenCode session is open in Herdr terminal {terminal}")
     return session

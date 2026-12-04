@@ -1348,9 +1348,26 @@ def test_an_opencode_started_inside_another_does_not_take_its_place(tmp_path):
     assert split.open_session(shell, terminal="t1", terminals_file=file) == "ses_outer"
 
 
+def test_opencode_run_under_a_wrapper_shows_its_session(tmp_path):
+    # `zsh -lc 'opencode; :'`: the wrapper 150 leads the foreground job, under shell 90.
+    resume = {
+        "root": {"pid": 90, "start": 900},
+        "words": {"100": record(100, "ses_a", offset=10, ancestors=(150, 90))},
+    }
+    file = saved_terminals(tmp_path, {"address": "t1", "resume": resume})
+    shell = live_terminal(150, ["zsh", "-lc", "opencode; :"])
+
+    assert split.open_session(shell, terminal="t1", terminals_file=file) == "ses_a"
+
+
 @pytest.mark.parametrize(
     ("words", "foreground"),
     [
+        # OpenCode crashed, so its report stayed; the terminal's shell runs again.
+        (
+            {"100": record(100, "ses_old", offset=10, ancestors=(90,))},
+            (90, ["zsh", "-l"]),
+        ),
         # OpenCode quit and cleared its report; the shell runs.
         ({"100": {"time": 1, "offset": 10, "record": None}}, (90, ["zsh", "-l"])),
         # A report from an OpenCode that is no longer what runs there.
@@ -1360,7 +1377,8 @@ def test_an_opencode_started_inside_another_does_not_take_its_place(tmp_path):
 def test_without_a_report_from_what_runs_there_no_session_is_open(
     tmp_path, words, foreground
 ):
-    file = saved_terminals(tmp_path, {"address": "t1", "resume": {"words": words}})
+    resume = {"root": {"pid": 90, "start": 900}, "words": words}
+    file = saved_terminals(tmp_path, {"address": "t1", "resume": resume})
     shell = live_terminal(*foreground)
 
     with pytest.raises(
