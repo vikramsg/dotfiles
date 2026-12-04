@@ -8,7 +8,7 @@ Lets herdr-core reopen the OpenCode session a terminal had open after a reboot, 
 
 Start OpenCode as `opencode-osc7577`, with OpenCode's own arguments. In zsh, `opencode` and `opencode2` are aliases for it ([`zsh/.zshrc`](../../zsh/.zshrc)), and the Herdr app's New worktree starts it.
 
-Only terminals herdr-core started after its update to 0.1.23 can resume: herdr-core gives each terminal a token when it starts it, and a report must be signed with it.
+Only terminals herdr-core started after its update to 0.1.23 can resume: herdr-core gives each terminal a token when it starts it, and a report must be signed with it. herdr-core also resumes only kept terminals: the Herdr app's panes are, and `hc run` needs `--keep`.
 
 ## How it works
 
