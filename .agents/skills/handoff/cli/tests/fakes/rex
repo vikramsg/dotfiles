@@ -24,6 +24,9 @@ def main() -> None:
             window_id, block_id = f"window:{len(windows) + 1}", f"block:{len(windows) + 1}"
             windows[window_id] = {"args": sys.argv[3:], "blocks": [block_id]}
             print(json.dumps({"window_id": window_id, "block_ids": [block_id]}))
+        case ["window", "inspect"]:
+            blocks = [{"block_id": block_id} for block_id in windows[sys.argv[3]]["blocks"]]
+            print(json.dumps({"window_id": sys.argv[3], "layers": [{"blocks": blocks}]}))
         case ["window", "close"]:
             del windows[sys.argv[3]]
         case _:

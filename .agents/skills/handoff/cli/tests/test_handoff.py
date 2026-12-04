@@ -42,6 +42,13 @@ def test_check_refuses_without_a_coordinator_session(world: World) -> None:
     assert "OPENCODE_SESSION_ID" in result.stderr
 
 
+def test_check_refuses_a_coordinator_session_the_service_does_not_have(world: World) -> None:
+    result = world.run("check", env={"OPENCODE_SESSION_ID": "ses_gone"})
+
+    assert result.returncode == 1
+    assert "ses_gone is not a session" in result.stderr
+
+
 def test_open_new_branch_starts_from_fetched_origin_default_without_upstream(world: World) -> None:
     newer = world.push_commit_to_origin_main()
 
@@ -456,6 +463,46 @@ def test_remove_closes_the_rex_tab(world: World) -> None:
     world.run_ok("remove", "task", env=world.rex_env())
 
     assert world.state("rex")["windows"] == {}
+
+
+def test_remove_refuses_a_running_worker_and_changes_nothing(world: World) -> None:
+    opened = world.run_ok("open", "task")
+    world.update_session(opened["worker_session_id"], {"running": True})
+
+    result = world.run("remove", "task")
+
+    assert result.returncode == 1
+    assert "stop task" in result.stderr
+    assert Path(opened["worktree"]).exists()
+
+
+def test_remove_refuses_a_rex_tab_with_another_block(world: World) -> None:
+    opened = world.run_ok("open", "task", env=world.rex_env())
+    rex = world.state("rex")
+    rex["windows"][opened["window_id"]]["blocks"].append("block:shell")
+    world.write_state("rex", rex)
+
+    result = world.run("remove", "task", env=world.rex_env())
+
+    assert result.returncode == 1
+    assert "block:shell" in result.stderr
+    assert opened["window_id"] in world.state("rex")["windows"]
+    assert Path(opened["worktree"]).exists()
+
+
+def test_remove_refuses_a_herdr_space_with_another_terminal(world: World) -> None:
+    opened = world.run_ok("open", "task")
+    hc = world.state("hc")
+    [space] = hc["document"]["value"]["spaces"]
+    column = space["tabs"][0]["root"]["children"][0]
+    column["children"].append({"id": "p2", "type": "block", "content": {"terminal": "t1"}, "size": {"weight": 1.0}})
+    world.write_state("hc", hc)
+
+    result = world.run("remove", "task")
+
+    assert result.returncode == 1
+    assert "t1" in result.stderr
+    assert world.state("hc")["terminals"][opened["terminal"]]["state"] == "live"
 
 
 def test_remove_accepts_merged_pr_at_branch_head(world: World) -> None:

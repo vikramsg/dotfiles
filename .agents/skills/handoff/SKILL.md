@@ -129,6 +129,8 @@ You are the user's single point of contact: the user talks to you, not to the wo
 
 1. Run `remove <b>` from your checkout. It copies the worker's `.agents/plans/` and `.agents/implementation-notes/` into the same paths of your checkout, then closes the worker's pane, removes the worktree, deletes `<b>`, and drops `origin/<b>` when the branch is gone from origin. The worker's OpenCode session is kept; its folder still points to the removed worktree.
 2. When it refuses, nothing was removed. Tell the user what it says and ask:
+   - **The worker is running:** run `stop <b>` first, then `remove` again.
+   - **Other panes** in the worker's Herdr space or Rex tab: closing it would close them too. Ask the user to move or close them.
    - **Commits would be lost:** `<b>` has commits that are neither on origin nor the head of a merged PR.
    - **Changes or untracked files** in the worktree: rerun with `--force` only when the user confirms discarding them.
    - **Notes differ** from files already at the same paths in your checkout: ask which to keep, and move or delete the file in your checkout before rerunning.

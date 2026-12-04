@@ -316,12 +316,16 @@ def check(env: Environment, backend_flag: Backend | None) -> Coordinator:
     is `rex` and `REX_BLOCK` is set.
 
     Raises:
-        HandoffError: Both or neither backend is detected without a flag, or `OPENCODE_SESSION_ID` is unset;
-            the worker needs it as its parent session.
+        HandoffError: Both or neither backend is detected without a flag, or `OPENCODE_SESSION_ID` is unset or names
+            no session of the OpenCode service; the worker needs it as its parent session.
     """
     backend = backend_flag or _detect_backend(env)
     if env.opencode_session_id is None:
         raise HandoffError("OPENCODE_SESSION_ID is not set: the worker would have no session to report to")
+    try:
+        _api("get", f"/api/session/{env.opencode_session_id}")
+    except SessionNotFoundError as error:
+        raise HandoffError(f"OPENCODE_SESSION_ID {env.opencode_session_id} is not a session of this service") from error
     return Coordinator(backend=backend, session_id=env.opencode_session_id)
 
 
@@ -519,6 +523,8 @@ def remove(env: Environment, branch: str, force: bool, discard_other_notes: bool
     """Copy the worker's notes, then close its pane, remove its worktree, and delete the branch and handle.
 
     Every check runs before anything changes:
+        - the worker is not running, so it cannot write to the worktree being removed;
+        - the worker's Herdr space or Rex tab shows only the worker's pane, so closing it closes nothing else;
         - nothing on the branch would be lost: a merged PR's head equals the local branch, or every local commit is
           on `origin/<branch>`, or, when the branch is not on origin, on origin's default branch;
         - without `force`, the worktree has no changes or untracked files (gitignored files do not count);
@@ -538,6 +544,11 @@ def remove(env: Environment, branch: str, force: bool, discard_other_notes: bool
     """
     handle = _load_handle(env.checkout, branch)
     worktree = handle.worktree
+    if handle.worker_session_id in _api("get", "/api/session/active")["data"]:
+        raise HandoffError(f"the worker is running; run `stop {branch}` first")
+    others = _other_panes(handle.placement)
+    if others:
+        raise HandoffError(f"the worker's space or tab also shows {', '.join(others)}; close them first")
     on_origin = _check_nothing_lost(env.checkout, branch)
     if not force:
         changes = _run(["git", "-C", str(worktree), "status", "--porcelain"])
@@ -655,6 +666,35 @@ def _worker_notes(worktree: Path) -> Notes:
     # Caches such as __pycache__ under the tracked skills are not notes.
     other = [path for path in paths if path not in kept and not path.is_relative_to(".agents/skills")]
     return Notes(kept=kept, other=other)
+
+
+def _other_panes(placement: Placement) -> list[str]:
+    """The terminals or blocks, other than the worker's, in the space or tab that `remove` closes."""
+    match placement:
+        case HerdrPlacement(terminal=terminal, space_id=space_id):
+            reply = _hc_rpc("doc.get", {"name": "herdr-app"})
+            if "error" in reply:
+                raise HandoffError(f"doc.get herdr-app: {reply['error']}")
+            spaces = (reply["result"]["value"] or {}).get("spaces", [])
+            shown = [
+                t
+                for space in spaces
+                if space["id"] == space_id
+                for tab in space["tabs"]
+                for t in _terminals(tab["root"])
+            ]
+            return [t for t in shown if t != terminal]
+        case RexPlacement(window_id=window_id, block_id=block_id):
+            window = json.loads(_run(["rex", "window", "inspect", window_id, "--json"]))
+            blocks = [block["block_id"] for layer in window["layers"] for block in layer["blocks"]]
+            return [b for b in blocks if b != block_id]
+
+
+def _terminals(node: dict[str, Any]) -> list[str]:
+    """The terminals of a `herdr-app` layout node and its children."""
+    if node["type"] == "block":
+        return [node["content"]["terminal"]]
+    return [terminal for child in node["children"] for terminal in _terminals(child)]
 
 
 def _terminal_live(placement: Placement) -> dict[str, bool]:
