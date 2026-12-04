@@ -225,6 +225,16 @@ def test_open_refuses_a_model_opencode_does_not_offer_before_creating_anything(w
     assert not world.worktree_parent.exists()
 
 
+def test_open_reads_the_models_again_when_the_first_read_lacks_the_model(world: World) -> None:
+    world.write_state("opencode", {**world.state("opencode"), "model_reads": [[]]})
+
+    opened = world.run_ok("open", "task", "--model", "claude-agent/sonnet#low")
+
+    reads = [call for call in world.calls() if call[2:4] == ["get", "/api/model"]]
+    assert len(reads) == 2
+    assert world.state("opencode")["sessions"][opened["worker_session_id"]]["model"]["variant"] == "low"
+
+
 def test_open_names_the_variants_of_a_model_with_an_unknown_variant(world: World) -> None:
     result = world.run("open", "task", "--model", "claude-agent/sonnet#lowest")
 
@@ -272,7 +282,7 @@ def test_diagnose_shows_a_subagents_pending_question(world: World) -> None:
     assert subagent["forms"] == [{"id": "frm_1", "title": "Which?"}]
 
 
-def test_watch_reports_only_blocked_and_queued_changes(world: World) -> None:
+def test_watch_reports_only_blocked_changes_and_queued_that_held(world: World) -> None:
     # GIVEN
     opened = world.run_ok("open", "task")
     world.run_ok("watch", "task")
@@ -299,9 +309,37 @@ def test_watch_reports_only_blocked_and_queued_changes(world: World) -> None:
 
     # THEN
     blocked = "HANDOFF task watch: the worker waits for an answer. `diagnose task` shows what it asks."
-    queued = "HANDOFF task watch: the worker is queued: messages wait in its inbox and it is not running."
-    assert world.prompt_texts() == [queued, queued, blocked, blocked, blocked, blocked]
+    queued = (
+        "HANDOFF task watch: the worker is queued: messages have waited in its inbox since the last check and it is "
+        "not running."
+    )
+    assert world.prompt_texts() == [queued, blocked, blocked, blocked, blocked]
     assert {prompt["session"] for prompt in world.state("opencode")["prompts"]} == {"ses_coordinator"}
+
+
+@pytest.mark.parametrize(
+    ("inboxes", "reports"),
+    [
+        ([["msg_1"]], 0),
+        ([["msg_1"], [], ["msg_1"]], 0),
+        ([["msg_1"], ["msg_1"]], 1),
+        ([["msg_1"], ["msg_1"], ["msg_1"]], 1),
+        ([["msg_1"], ["msg_1", "msg_2"]], 0),
+        ([["msg_1"], ["msg_1", "msg_2"], ["msg_1", "msg_2"]], 1),
+        ([["msg_1"], ["msg_1"], ["msg_2"], ["msg_2"]], 2),
+    ],
+)
+def test_watch_reports_queued_only_when_the_same_inbox_was_queued_at_the_last_run(
+    world: World, inboxes: list[list[str]], reports: int
+) -> None:
+    opened = world.run_ok("open", "task")
+    world.run_ok("watch", "task")
+
+    for inbox in inboxes:
+        world.update_session(opened["worker_session_id"], {"inbox": [{"id": i} for i in inbox]})
+        world.run_watch()
+
+    assert len(world.prompt_texts()) == reports
 
 
 def test_watch_reports_a_blocked_subagent_of_an_idle_worker(world: World) -> None:
@@ -331,6 +369,7 @@ def test_watch_retries_a_message_that_failed_to_post(world: World) -> None:
     opened = world.run_ok("open", "task")
     world.update_session(opened["worker_session_id"], {"inbox": [{"id": "msg_1"}]})
     world.run_ok("watch", "task")
+    world.run_watch()
     opencode = world.state("opencode")
     coordinator = opencode["sessions"].pop("ses_coordinator")
     world.write_state("opencode", opencode)
@@ -503,6 +542,21 @@ def test_remove_refuses_a_herdr_space_with_another_terminal(world: World) -> Non
     assert result.returncode == 1
     assert "t1" in result.stderr
     assert world.state("hc")["terminals"][opened["terminal"]]["state"] == "live"
+
+
+def test_remove_refuses_a_herdr_space_with_a_layout_node_it_does_not_know(world: World) -> None:
+    opened = world.run_ok("open", "task")
+    hc = world.state("hc")
+    [space] = hc["document"]["value"]["spaces"]
+    column = space["tabs"][0]["root"]["children"][0]
+    column["children"].append({"id": "p2", "type": "block", "content": {"browser": "https://example.com"}})
+    world.write_state("hc", hc)
+
+    result = world.run("remove", "task")
+
+    assert result.returncode == 1
+    assert "shape this CLI does not know" in json.loads(result.stderr)["error"]
+    assert Path(opened["worktree"]).exists()
 
 
 def test_remove_accepts_merged_pr_at_branch_head(world: World) -> None:

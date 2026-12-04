@@ -14,7 +14,7 @@ Effects:
       pane, and saves a handle in `<git common dir>/handoff/<branch>.json` that later commands read.
     - `watch` creates an OpenCode automation named `handoff watch <handle path>` on the coordinator's session; every
       5 minutes it runs `notify`, which messages the coordinator when the worker or one of its subagents becomes
-      blocked, or the worker becomes queued, keeping what it last saw in
+      blocked, or the worker stays queued from one run to the next, keeping what it last saw in
       `<git common dir>/handoff/<branch>.watch-status`.
       `unwatch`, `stop` and `remove` delete the automation and that file.
     - `remove` copies the worker's `.agents/plans/` and `.agents/implementation-notes/` into the checkout it runs from,
@@ -184,23 +184,21 @@ class WorkerModel:
 
     @classmethod
     def from_cli(cls, value: str) -> WorkerModel:
-        """Parse `provider/model[#variant]`; whether OpenCode offers it is checked by `check_offered`."""
+        """Parse `provider/model[#variant]`; whether OpenCode offers it is checked by `missing_from`."""
         match = re.fullmatch(r"([^/#]+)/([^#]+)(?:#([^#]+))?", value)
         if match is None:
             raise argparse.ArgumentTypeError("expected provider/model[#variant]")
         return cls(provider_id=match[1], model_id=match[2], variant=match[3])
 
-    def check_offered(self, models: list[dict[str, Any]]) -> None:
-        """Raise unless `models`, as `GET /api/model` lists them, has this model and variant.
-
-        Checked before `open` creates anything, so a typo leaves no branch, worktree, session or pane behind.
-        """
+    def missing_from(self, models: list[dict[str, Any]]) -> str | None:
+        """Why `models`, as `GET /api/model` lists them, lacks this model or variant; `None` when it has both."""
         found = [m for m in models if m["providerID"] == self.provider_id and m["id"] == self.model_id]
         if not found:
-            raise HandoffError(f"OpenCode offers no model {self.provider_id}/{self.model_id}")
+            return f"OpenCode offers no model {self.provider_id}/{self.model_id}"
         variants = [variant["id"] for variant in found[0].get("variants") or []]
         if self.variant is not None and self.variant not in variants:
-            raise HandoffError(f"{self.provider_id}/{self.model_id} has no variant {self.variant}; it has {variants}")
+            return f"{self.provider_id}/{self.model_id} has no variant {self.variant}; it has {variants}"
+        return None
 
     def to_ref(self) -> dict[str, str]:
         """Serialize the model for the session model API."""
@@ -253,11 +251,11 @@ class SessionState:
 
 
 @dataclasses.dataclass(frozen=True)
-class Alert:
-    """What the watch tells the coordinator, and the key that tells a new alert from one already sent."""
+class WatchStep:
+    """What one `notify` run does: the state it keeps for the next run, and the message it sends, if any."""
 
-    key: str
-    text: str
+    keep: str
+    message: str | None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -273,10 +271,16 @@ class WorkerSnapshot:
             return "blocked"
         return self.worker.status()
 
-    def alert(self, branch: str) -> Alert | None:
-        """The alert for a blocked or queued worker; `None` for every status that native results report.
+    def watch_step(self, branch: str, previous: str | None) -> WatchStep:
+        """The watch's step after the state `previous` that the last run kept (`None` before the first run).
 
-        A subagent's request can leave the worker idle with no native result, so the text names the sessions that wait.
+        - Blocked, in the worker or a subagent: reported on first sighting, and again when the pending requests
+          change. A subagent's request can leave the worker idle with no native result, so the message names the
+          sessions that wait.
+        - Queued: reported only when the same inbox messages were already queued at the last run, so it means they
+          waited at least one watch interval; a worker between two runs is queued for a moment. Reported once; a
+          changed inbox starts over.
+        - Anything else is left to native results and reported never.
         """
         waiting = [session for session in (self.worker, *self.subagents) if session.request_ids()]
         if waiting:
@@ -284,16 +288,20 @@ class WorkerSnapshot:
                 "the worker" if session is self.worker else f"its subagent {session.session_id} ({session.title})"
                 for session in waiting
             )
-            return Alert(
-                key=" ".join(["blocked", *(i for session in waiting for i in session.request_ids())]),
-                text=f"HANDOFF {branch} watch: {names} waits for an answer. `diagnose {branch}` shows what it asks.",
-            )
+            blocked = " ".join(["blocked", *(i for session in waiting for i in session.request_ids())])
+            text = f"HANDOFF {branch} watch: {names} waits for an answer. `diagnose {branch}` shows what it asks."
+            return WatchStep(keep=blocked, message=text if previous != blocked else None)
         if self.worker.inbox and not self.worker.running:
-            return Alert(
-                key=" ".join(["queued", *self.worker.inbox]),
-                text=f"HANDOFF {branch} watch: the worker is queued: messages wait in its inbox and it is not running.",
-            )
-        return None
+            seen = " ".join(["queued", *self.worker.inbox])
+            reported = " ".join(["queued-reported", *self.worker.inbox])
+            if previous == seen:
+                text = (
+                    f"HANDOFF {branch} watch: the worker is queued: messages have waited in its inbox since the last "
+                    "check and it is not running."
+                )
+                return WatchStep(keep=reported, message=text)
+            return WatchStep(keep=reported if previous == reported else seen, message=None)
+        return WatchStep(keep="clear", message=None)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -347,7 +355,13 @@ def open_worker(
     """
     coordinator = check(env, backend_flag)
     if model is not None:
-        model.check_offered(_api("get", "/api/model")["data"])
+        # Checked before anything is created, so a typo leaves no branch, worktree, session or pane behind.
+        missing = model.missing_from(_api("get", "/api/model")["data"])
+        # `GET /api/model` has answered once without a provider's models; a second read tells that from a typo.
+        if missing is not None:
+            missing = model.missing_from(_api("get", "/api/model")["data"])
+        if missing is not None:
+            raise HandoffError(missing)
     head = _pr_head(env.checkout, target) if isinstance(target, int) else None
     branch = head.branch if head else str(target)
     handle_path = _handle_path(env.checkout, branch)
@@ -441,29 +455,30 @@ def unwatch(env: Environment, branch: str) -> dict[str, Any]:
 
 
 def notify(env: Environment, branch: str) -> dict[str, Any]:
-    """Message the coordinator when the worker or a subagent becomes blocked, or the worker becomes queued.
+    """Message the coordinator when the worker or a subagent becomes blocked, or the worker stays queued.
 
-    The watch automation runs this; coordinators do not. Native results report the worker's replies, errors and
-    cancellations, so every other status is left to them. The last alert key, or `clear`, is kept in
-    `<branch>.watch-status` next to the handle, so an alert that holds is sent once and a new request or inbox message
-    is sent again. The file is written only after the message is posted, so a failed post is retried on the next run.
-    When the handle is gone, it deletes the branch's watches instead, so an orphaned watch stops itself.
+    The watch automation runs this every 5 minutes; coordinators do not. Native results report the worker's replies,
+    errors and cancellations, so every other status is left to them. `WorkerSnapshot.watch_step` decides what to
+    report from the state the last run kept in `<branch>.watch-status` next to the handle: `blocked` on first
+    sighting, `queued` only when the same messages were already queued at the last run. The file is written only after
+    the message is posted, so a failed post is retried on the next run. When the handle is gone, it deletes the
+    branch's watches instead, so an orphaned watch stops itself.
     """
     handle_path = _handle_path(env.checkout, branch)
     if not handle_path.exists():
         return {"deleted_watches": _unwatch(env.checkout, branch)}
     handle = _load_handle(env.checkout, branch)
     snapshot = _worker_snapshot(handle.worker_session_id)
-    alert = snapshot.alert(branch)
-    key = alert.key if alert else "clear"
     status_path = handle_path.with_suffix(".watch-status")
-    changed = not status_path.exists() or status_path.read_text() != key
-    reported = changed and alert is not None
-    if alert is not None and reported:
-        _api("post", f"/api/session/{handle.coordinator_session_id}/prompt", {"text": alert.text, "delivery": "steer"})
-    if changed:
-        status_path.write_text(key)
-    return {"status": snapshot.status(), "reported": reported}
+    previous = status_path.read_text() if status_path.exists() else None
+    step = snapshot.watch_step(branch, previous)
+    if step.message is not None:
+        _api(
+            "post", f"/api/session/{handle.coordinator_session_id}/prompt", {"text": step.message, "delivery": "steer"}
+        )
+    if step.keep != previous:
+        status_path.write_text(step.keep)
+    return {"status": snapshot.status(), "reported": step.message is not None}
 
 
 def diagnose(env: Environment, branch: str) -> dict[str, Any]:
@@ -675,13 +690,15 @@ def _other_panes(placement: Placement) -> list[str]:
             reply = _hc_rpc("doc.get", {"name": "herdr-app"})
             if "error" in reply:
                 raise HandoffError(f"doc.get herdr-app: {reply['error']}")
-            spaces = (reply["result"]["value"] or {}).get("spaces", [])
+            value = reply["result"]["value"]
+            spaces = value.get("spaces") if isinstance(value, dict) else None
+            if not isinstance(spaces, list):
+                raise HandoffError(f"the herdr-app document has a shape this CLI does not know: {value!r}")
             shown = [
                 t
                 for space in spaces
-                if space["id"] == space_id
-                for tab in space["tabs"]
-                for t in _terminals(tab["root"])
+                if isinstance(space, dict) and space.get("id") == space_id
+                for t in _space_terminals(space)
             ]
             return [t for t in shown if t != terminal]
         case RexPlacement(window_id=window_id, block_id=block_id):
@@ -690,11 +707,31 @@ def _other_panes(placement: Placement) -> list[str]:
             return [b for b in blocks if b != block_id]
 
 
-def _terminals(node: dict[str, Any]) -> list[str]:
-    """The terminals of a `herdr-app` layout node and its children."""
-    if node["type"] == "block":
-        return [node["content"]["terminal"]]
-    return [terminal for child in node["children"] for terminal in _terminals(child)]
+def _space_terminals(space: object) -> list[str]:
+    """The terminals a `herdr-app` space shows in its tabs.
+
+    The document is the Herdr app's own format, not a public API, so any shape this does not know fails rather than
+    being guessed at, as the `herdr` skill's `worktree` script does.
+
+    Raises:
+        HandoffError: The space, a tab or a layout node has a shape this does not know.
+    """
+    tabs = space.get("tabs") if isinstance(space, dict) else None
+    if not isinstance(tabs, list) or not all(isinstance(tab, dict) for tab in tabs):
+        raise HandoffError(f"a herdr-app space has a shape this CLI does not know: {space!r}")
+    return [terminal for tab in tabs for terminal in _terminals(tab.get("root"))]
+
+
+def _terminals(node: object) -> list[str]:
+    """The terminals of a `herdr-app` layout node and its children; see `_space_terminals` for unknown shapes."""
+    if isinstance(node, dict):
+        children = node.get("children")
+        if node.get("type") in ("row", "column") and isinstance(children, list):
+            return [terminal for child in children for terminal in _terminals(child)]
+        content = node.get("content")
+        if node.get("type") == "block" and isinstance(content, dict) and isinstance(content.get("terminal"), str):
+            return [content["terminal"]]
+    raise HandoffError(f"a herdr-app layout node has a shape this CLI does not know: {node!r}")
 
 
 def _terminal_live(placement: Placement) -> dict[str, bool]:
@@ -1000,9 +1037,9 @@ def main() -> None:
     )
     for name, help_text in (
         ("send", "send the message on stdin to the worker"),
-        ("watch", "message the coordinator when the worker or a subagent is blocked, or the worker is queued"),
+        ("watch", "message the coordinator when the worker or a subagent is blocked, or the worker stays queued"),
         ("unwatch", "stop the watch"),
-        ("notify", "run by the watch: message the coordinator if the worker became blocked or queued"),
+        ("notify", "run by the watch: message the coordinator if the worker became blocked or stayed queued"),
         ("diagnose", "show the worker's state, its subagents and its screen"),
         ("stop", "stop the watch, interrupt the worker and tell it to stay idle"),
         ("remove", "stop the watch, copy notes, close the pane, remove the worktree and branch"),

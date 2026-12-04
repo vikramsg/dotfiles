@@ -34,6 +34,9 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
     sessions = state.setdefault("sessions", {})
     route, _, query = path.partition("?")
     if method == "get" and route == "/api/model":
+        # `model_reads` lists answers for the first reads, such as one that lacks a provider's models.
+        if state.get("model_reads"):
+            return {"data": state["model_reads"].pop(0)}
         return {"data": state.get("models", [])}
     if method == "post" and route == "/api/session":
         session_id = f"ses_{len(sessions) + 1}"

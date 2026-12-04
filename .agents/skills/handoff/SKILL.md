@@ -21,7 +21,7 @@ Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it fr
 | `check [--backend herdr\|rex]` | Picks the backend and reads your OpenCode session; changes nothing |
 | `open <b> \| --pr <n> [--title <t>] [--model <provider>/<model>[#<variant>]]` | Prepares the branch and its worktree, creates a child of your session, moves it into the worktree, then attaches mini in a Herdr space or a Rex tab |
 | `send <b>` | Sends the message on stdin to the worker |
-| `watch <b>` | Every 5 minutes, messages you when the worker or one of its subagents becomes blocked, or the worker becomes queued |
+| `watch <b>` | Every 5 minutes, messages you when the worker or one of its subagents becomes blocked, or the worker's inbox waits with no run for a whole interval |
 | `unwatch <b>` | Stops the watch |
 | `diagnose <b>` | Prints the status, session state and subagents of the worker, and its screen |
 | `stop <b>` | Stops the watch, interrupts the worker and tells it to stay idle; closes nothing |
@@ -95,7 +95,12 @@ Once the brief is sent, run `watch <b>`.
 
 Replies arrive as `<background-result kind="subagent">` messages when the worker ends its turn, also after later follow-ups, and they report its errors and cancellations too. A result with `state="running"` arrives while the worker is still working, such as while its reviewer runs; wait for the next one.
 
-The watch covers what native results do not: a pending permission request or question (`blocked`), in the worker or in a subagent it started such as its reviewer, and messages waiting in its inbox with no run (`queued`). It sends one `HANDOFF <b> watch: …` message each time that changes, and nothing while the worker runs or the state holds. A question answered within 5 minutes may go unreported. Never sleep or poll.
+The watch covers what native results do not, every 5 minutes. It sends nothing while the worker runs, and one `HANDOFF <b> watch: …` message for each of these:
+
+- `blocked`: a permission request or question is pending, in the worker or in a subagent it started such as its reviewer. Reported the first time the watch sees it, and again when the pending requests change. A question answered within 5 minutes may go unreported.
+- `queued`: the same messages waited in the worker's inbox, with no run, at two watch runs in a row, so for at least 5 minutes. A worker is queued for a moment between two runs, so one sighting is not reported. Reported once; a changed inbox starts over.
+
+Never sleep or poll.
 
 ## Report
 
@@ -116,7 +121,7 @@ You are the user's single point of contact: the user talks to you, not to the wo
   | --- | --- | --- |
   | `running` (`diagnose` only) | The worker is working | Nothing: its reply or the watch tells you when that changes |
   | `idle` | The turn ended | A reply that arrived is the result. Without one, `diagnose`, then ask the worker for its report or treat it as trouble |
-  | `queued` | Not running, and messages wait in its inbox | `send` it a message: the run that starts delivers the waiting ones |
+  | `queued` | Not running, and messages wait in its inbox: from the watch, for at least 5 minutes; from `diagnose`, perhaps only between two runs | `send` it a message: the run that starts delivers the waiting ones |
   | `blocked` | The worker or a subagent waits for a permission or an answer | `diagnose` and tell the user what it asks and which session asks it. The user answers in the worker's pane, which also shows a subagent's question |
   | `failed`, `interrupted` | The last run ended that way | Trouble, unless you interrupted it with `stop` |
 
