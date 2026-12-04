@@ -43,6 +43,15 @@ The app saves choices made in its Settings window and zoom keys into this file, 
 
 Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` focus pane, `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
 
+Closing:
+
+| Keys | Action |
+| --- | --- |
+| `Cmd+W` / `Cmd+Shift+W` | Close the focused pane; on a tab's last pane, close the tab |
+| `Ctrl+Cmd+W` | Close the tab |
+
+Either key asks first when it would close a space's last tab, since that closes the space.
+
 Launchers:
 
 | Keys | Action | Replaces |
