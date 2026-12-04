@@ -29,11 +29,11 @@ test("a clear matches the spec's example", () => {
 test("a command the protocol can't carry is reported as a clear", () => {
   const clear = resume().clear(1);
   for (const command of [
-    new ResumeCommand(["opencode-osc7577", "--session", "a\nb"], "/home/user"),
+    new ResumeCommand(["opencode", "--session", "a\nb"], "/home/user"),
     new ResumeCommand(["./run.sh"], "/home/user"),
     new ResumeCommand(["-x"], "/home/user"),
-    new ResumeCommand(["opencode-osc7577"], "relative"),
-    new ResumeCommand(["opencode-osc7577", "x".repeat(2000)], "/home/user"),
+    new ResumeCommand(["opencode"], "relative"),
+    new ResumeCommand(["opencode", "x".repeat(2000)], "/home/user"),
     new ResumeCommand(Array(65).fill("a"), "/home/user"),
   ]) {
     assert.equal(resume().set(command, 1), clear, command.argv.join(" ").slice(0, 40));
@@ -52,15 +52,15 @@ const resumeFor = (args, env = {}, sessionDirectory = "/work") => {
 
 test("the resume command keeps the flags that change how OpenCode connects or approves", () => {
   const command = (args, env) => resumeFor(args, env)?.argv ?? null;
-  assert.deepEqual(command([]), ["opencode-osc7577", "--session", "ses_1"]);
+  assert.deepEqual(command([]), ["opencode", "--session", "ses_1"]);
   assert.deepEqual(command(["--yolo", "--session", "ses_old", "--prompt", "--auto", "-c", "/elsewhere"]), [
-    "opencode-osc7577",
+    "opencode",
     "--auto",
     "--session",
     "ses_1",
   ]);
   assert.deepEqual(command(["--server", "http://h:1", "--standalone"]), [
-    "opencode-osc7577",
+    "opencode",
     "--standalone",
     "--server",
     "http://h:1",
@@ -69,7 +69,7 @@ test("the resume command keeps the flags that change how OpenCode connects or ap
   ]);
   assert.equal(command(["--server=http://h:1"], { OPENCODE_PASSWORD: "p" }), null);
   // After `--`, a folder named `--auto` is a folder, not a flag.
-  assert.deepEqual(command(["--", "--auto"]), ["opencode-osc7577", "--session", "ses_1"]);
+  assert.deepEqual(command(["--", "--auto"]), ["opencode", "--session", "ses_1"]);
 });
 
 test("boolean flags are read in every form OpenCode accepts, the last one winning", () => {
@@ -79,7 +79,7 @@ test("boolean flags are read in every form OpenCode accepts, the last one winnin
   assert.equal(auto(["--auto=off"]), false);
   assert.equal(auto(["--auto", "--no-auto"]), false);
   assert.equal(auto(["--auto=0", "--dangerously-skip-permissions=1"]), true);
-  assert.deepEqual(resumeFor(["--standalone=true"]).argv, ["opencode-osc7577", "--standalone", "--session", "ses_1"]);
+  assert.deepEqual(resumeFor(["--standalone=true"]).argv, ["opencode", "--standalone", "--session", "ses_1"]);
 });
 
 test("with --server the command runs where OpenCode started, since the session's folder is the server's", () => {

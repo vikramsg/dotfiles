@@ -1,17 +1,18 @@
 default:
     @just --list
 
-# Link the wrapper onto PATH, and the TUI plugin where opencode/cli.json's "./opencode-osc7577"
-# finds it. Not under the config's plugins/ folder: the server scans that and fails on a
-# plugin that has only a TUI part.
+# Link the wrapper's folder to ~/.local/share/opencode-osc7577/bin, which zsh/.zshenv puts first
+# on PATH, and the TUI plugin where opencode/cli.json's "./opencode-osc7577" finds it. Not under
+# the config's plugins/ folder: the server scans that and fails on a plugin that has only a TUI part.
 install:
     #!/usr/bin/env bash
     set -euo pipefail
     CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
-    mkdir -p "$HOME/.local/bin" "$CONFIG"
-    ln -sfn "{{justfile_directory()}}/opencode-osc7577" "$HOME/.local/bin/opencode-osc7577"
+    SHARE="$HOME/.local/share/opencode-osc7577"
+    mkdir -p "$SHARE" "$CONFIG"
+    ln -sfn "{{justfile_directory()}}/bin" "$SHARE/bin"
     ln -sfn "{{justfile_directory()}}/plugin" "$CONFIG/opencode-osc7577"
-    echo "opencode-osc7577 linked to ~/.local/bin; its TUI plugin to $CONFIG/opencode-osc7577"
+    echo "OSC 7577 wrapper linked at $SHARE/bin/opencode; its TUI plugin at $CONFIG/opencode-osc7577"
 
 test:
     node --test "{{justfile_directory()}}/tests/"*.test.js
