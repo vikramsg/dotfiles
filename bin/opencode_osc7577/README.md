@@ -6,7 +6,7 @@ Lets herdr-core reopen the OpenCode session a terminal had open after a reboot, 
 
 ## Use
 
-Start OpenCode as `opencode-osc7577`, with OpenCode's own arguments. In zsh, `opencode` and `opencode2` are aliases for it ([`zsh/.zshrc`](../../zsh/.zshrc)), and the Herdr app's New worktree starts it.
+Start OpenCode as `opencode-osc7577`, with OpenCode's own arguments. In zsh, `opencode` is an alias for it ([`zsh/.zshrc`](../../zsh/.zshrc)), and the Herdr app's New worktree starts it.
 
 Only terminals herdr-core started after its update to 0.1.23 can resume: herdr-core gives each terminal a token when it starts it, and a report must be signed with it. herdr-core also resumes only kept terminals: the Herdr app's panes are, and `hc run` needs `--keep`.
 
@@ -49,7 +49,7 @@ The tests check reports against the spec's example reports, which flags the resu
 Once the installed OpenCode reports OSC 7577 itself:
 
 1. Check that it reports an idle session switch and clears on quit: herdr-core keeps the record in `~/.local/state/herdr-core/<session>/terminals.json` under `resume`.
-2. Delete `bin/opencode_osc7577/`, the `./opencode-osc7577` entry in `opencode/cli.json`, its line in the root `justfile`'s `opencode` recipe, and the two aliases in `zsh/.zshrc`.
+2. Delete `bin/opencode_osc7577/`, the `./opencode-osc7577` entry in `opencode/cli.json`, its line in the root `justfile`'s `opencode` recipe, and the alias in `zsh/.zshrc`.
 3. Put `opencode` back in `herdr-app/mods/worktree-new/main.js` and the `herdr-app/README.md` line that names it.
 4. On each machine, remove `~/.local/bin/opencode-osc7577` and `~/.config/opencode/opencode-osc7577`.
 
