@@ -2,7 +2,6 @@
   "global": {
     "cmd-q": "app.quit",
     "cmd-h": "app.hide",
-    "cmd-alt-h": "app.hide_others",
     "cmd-m": "window.minimize",
     "ctrl-cmd-f": "mod.open:fullscreen",
     "cmd-t": "tab.new",
@@ -33,6 +32,34 @@
     "cmd-alt-shift-right": "pane.swap:right",
     "cmd-alt-shift-up": "pane.swap:up",
     "cmd-alt-shift-down": "pane.swap:down",
+    "cmd-alt-h": {
+      "command": "pane.resize",
+      "args": {
+        "direction": "left",
+        "px": 40
+      }
+    },
+    "cmd-alt-j": {
+      "command": "pane.resize",
+      "args": {
+        "direction": "down",
+        "px": 40
+      }
+    },
+    "cmd-alt-k": {
+      "command": "pane.resize",
+      "args": {
+        "direction": "up",
+        "px": 40
+      }
+    },
+    "cmd-alt-l": {
+      "command": "pane.resize",
+      "args": {
+        "direction": "right",
+        "px": 40
+      }
+    },
     "f2": "tab.rename",
     "shift-f2": "space.rename",
     "cmd-/": "app.help",

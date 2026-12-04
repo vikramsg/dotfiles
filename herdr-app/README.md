@@ -41,7 +41,7 @@ The app saves choices made in its Settings window and zoom keys into this file, 
 
 `keys.json` is the app's default key map plus the `Ctrl+Space` prefix keys from `herdr/config.toml`, two launchers and the mods' keys. App upgrades don't add new default shortcuts to an edited file: after an update, compare it with `herdr-app commands` and add them by hand.
 
-Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` focus pane, `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
+Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` focus pane, `Cmd+Alt+H/J/K/L` move the focused pane's border left / down / up / right by 40 px, `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
 
 Closing:
 
@@ -302,5 +302,4 @@ The profile's home gets the main home's setup:
 
 - `prefix+;` (last pane), `prefix+Tab` (Navigator jump back), `prefix+[` (copy mode), `prefix+d` (detach) and `prefix+q` (reload): the app has no equivalent command; it reloads its files by itself.
 - `Ctrl+H/J/K/L` across Neovim splits: the archived `dotfiles.nav-wrap` drove the `herdr` CLI. The app's `pane.go` does not know about Neovim, so binding these keys to it would break split movement inside Neovim.
-- Pane resize keys: the app has no pane resize command; drag the divider.
 - Navigator, and the tab bar's branch and host segments: these would need app mods. Reviewr runs in the app-sidebar instead of as a Herdr plugin.
