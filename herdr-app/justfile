@@ -20,7 +20,7 @@ terminal_ids_commit := "1b7eaff0fb9af82793a6a20ca0b96d907f580003"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
 # Install or upgrade the pinned mods into the running app; gitview first, as it makes main-copy.
-install: && space-ports app-sidebar space-history filetree usage-limits terminal-ids
+install: && space-ports app-sidebar space-history quiet-toast filetree usage-limits terminal-ids
     curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/{{gitview_version}}/install.sh | sh -s -- --app --version {{gitview_version}}
 
 # Copy Space Ports (Herdr's spaces list, with worktrees and branches, plus each space's
@@ -75,6 +75,17 @@ space-history:
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
     echo "space-history: floating in main-copy"
+
+# Show main-copy's notifications with quiet-toast, which drops the banners for agents that
+# need you or finished.
+quiet-toast:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    layout="{{app_home}}/layouts/main-copy.json"
+    [ -f "$layout" ] || { echo "quiet-toast: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    jq '.toast = "quiet-toast"' "$layout" > "$layout.tmp"
+    mv "$layout.tmp" "$layout"
+    echo "quiet-toast: shows main-copy's notifications"
 
 # Copy filetree (git state per file, search, preview) and the file-icons it draws from
 # into the app, and show it in the panel's Files tab of main-copy in place of Herdr's tree.
