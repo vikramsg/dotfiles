@@ -491,10 +491,12 @@ def test_remove_copies_notes_and_removes_everything(world: World) -> None:
     _write(worktree / ".agents/plans/task.md", "plan")
     _write(worktree / ".agents/implementation-notes/task.md", "notes")
     _write(world.checkout / ".agents/plans/task.md", "plan")
+    world.add_subagent(opened["worker_session_id"], "ses_reviewer", {})
 
     removed = world.run_ok("remove", "task")
 
     assert removed["copied_notes"] == [".agents/implementation-notes/task.md"]
+    assert removed["identical_notes"] == [".agents/plans/task.md"]
     assert (world.checkout / ".agents/implementation-notes/task.md").read_text() == "notes"
     assert not worktree.exists()
     assert world.state("hc")["document"]["value"]["spaces"] == []
@@ -502,7 +504,8 @@ def test_remove_copies_notes_and_removes_everything(world: World) -> None:
     assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") != 0
     assert world.git_status("show-ref", "--verify", "--quiet", "refs/remotes/origin/task") != 0
     assert world.run("diagnose", "task").returncode == 1
-    assert world.state("opencode")["sessions"][opened["worker_session_id"]]["parentID"] == "ses_coordinator"
+    assert removed["session_deleted"] == opened["worker_session_id"]
+    assert list(world.state("opencode")["sessions"]) == ["ses_coordinator"]
 
 
 def test_remove_closes_the_rex_tab(world: World) -> None:
@@ -513,15 +516,54 @@ def test_remove_closes_the_rex_tab(world: World) -> None:
     assert world.state("rex")["windows"] == {}
 
 
-def test_remove_refuses_a_running_worker_and_changes_nothing(world: World) -> None:
+def test_remove_interrupts_a_running_worker_and_its_running_subagents_before_the_checks(world: World) -> None:
+    # GIVEN
     opened = world.run_ok("open", "task")
-    world.update_session(opened["worker_session_id"], {"running": True})
+    worker = opened["worker_session_id"]
+    world.update_session(worker, {"running": True})
+    world.add_subagent(worker, "ses_reviewer", {"running": True})
+    world.add_subagent(worker, "ses_idle", {})
 
+    # WHEN
+    removed = world.run_ok("remove", "task")
+
+    # THEN
+    assert removed["interrupted"] == ["ses_reviewer", worker]
+    calls = world.calls()
+    stops = [i for i, call in enumerate(calls) if call[3:4] and call[3].endswith(("/interrupt", "/wait"))]
+    assert [calls[i][3] for i in stops] == [
+        "/api/session/ses_reviewer/interrupt",
+        "/api/experimental/session/ses_reviewer/wait",
+        f"/api/session/{worker}/interrupt",
+        f"/api/experimental/session/{worker}/wait",
+    ]
+    lost_commits_check = next(i for i, call in enumerate(calls) if call[:3] == ["gh", "pr", "list"])
+    assert max(stops) < lost_commits_check
+    assert world.state("opencode").get("prompts") is None
+    assert not Path(opened["worktree"]).exists()
+
+
+def test_remove_refused_after_the_interrupt_leaves_the_worker_as_stop_does(world: World) -> None:
+    # GIVEN
+    opened = world.run_ok("open", "task")
+    world.run_ok("watch", "task")
+    # An idle worker whose subagent's cancellation report wakes it.
+    world.add_subagent(opened["worker_session_id"], "ses_reviewer", {"running": True})
+    world.commit_in(Path(opened["worktree"]))
+
+    # WHEN
     result = world.run("remove", "task")
 
+    # THEN
     assert result.returncode == 1
-    assert "stop task" in result.stderr
+    sessions = world.state("opencode")["sessions"]
+    assert not sessions[opened["worker_session_id"]]["running"]
+    assert not sessions["ses_reviewer"]["running"]
+    assert world.state("opencode")["automations"] == {}
     assert Path(opened["worktree"]).exists()
+    assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") == 0
+    assert world.state("hc")["terminals"][opened["terminal"]]["state"] == "live"
+    assert opened["worker_session_id"] in world.state("opencode")["sessions"]
 
 
 def test_remove_refuses_a_rex_tab_with_another_block(world: World) -> None:
@@ -578,19 +620,18 @@ def test_remove_accepts_merged_pr_at_branch_head(world: World) -> None:
     assert not Path(opened["worktree"]).exists()
 
 
-def test_remove_refuses_conflicting_note_and_changes_nothing(world: World) -> None:
-    opened = world.run_ok("open", "task")
-    worktree = Path(opened["worktree"])
-    _write(worktree / ".agents/plans/task.md", "worker's plan")
+def test_remove_copies_a_differing_note_under_the_first_free_name_with_the_branch(world: World) -> None:
+    opened = world.run_ok("open", "feature/task")
+    _write(Path(opened["worktree"]) / ".agents/plans/task.md", "worker's plan")
     _write(world.checkout / ".agents/plans/task.md", "another plan")
+    _write(world.checkout / ".agents/plans/task.feature-task.md", "a third plan")
 
-    result = world.run("remove", "task")
+    removed = world.run_ok("remove", "feature/task")
 
-    assert result.returncode == 1
-    assert ".agents/plans/task.md" in result.stderr
+    assert removed["renamed_notes"] == {".agents/plans/task.md": ".agents/plans/task.feature-task-2.md"}
+    assert (world.checkout / ".agents/plans/task.feature-task-2.md").read_text() == "worker's plan"
     assert (world.checkout / ".agents/plans/task.md").read_text() == "another plan"
-    assert worktree.exists()
-    assert world.state("hc")["terminals"][opened["terminal"]]["state"] == "live"
+    assert (world.checkout / ".agents/plans/task.feature-task.md").read_text() == "a third plan"
 
 
 def test_remove_refuses_unpushed_commits(world: World) -> None:
@@ -616,16 +657,17 @@ def test_remove_refuses_uncommitted_changes_without_force(world: World) -> None:
     assert not Path(opened["worktree"]).exists()
 
 
-def test_remove_refuses_other_notes_without_discard_flag(world: World) -> None:
+def test_remove_copies_every_note_under_agents_but_not_skill_caches(world: World) -> None:
     opened = world.run_ok("open", "task")
-    _write(Path(opened["worktree"]) / ".agents/research/topic.md", "findings")
+    worktree = Path(opened["worktree"])
+    _write(worktree / ".agents/research/topic.md", "findings")
+    _write(worktree / ".agents/skills/tool/__pycache__/tool.pyc", "cache")
 
-    refused = world.run("remove", "task")
-    removed = world.run_ok("remove", "task", "--discard-other-notes")
+    removed = world.run_ok("remove", "task")
 
-    assert refused.returncode == 1
-    assert ".agents/research/topic.md" in refused.stderr
-    assert removed["discarded_other_notes"] == [".agents/research/topic.md"]
+    assert removed["copied_notes"] == [".agents/research/topic.md"]
+    assert (world.checkout / ".agents/research/topic.md").read_text() == "findings"
+    assert not (world.checkout / ".agents/skills").exists()
 
 
 @dataclass(frozen=True)
@@ -790,7 +832,7 @@ def world(tmp_path: Path) -> World:
     env = world.env()
     subprocess.run(["git", "init", "--quiet", "--bare", "-b", "main", str(world.origin)], env=env, check=True)
     subprocess.run(["git", "clone", "--quiet", str(world.origin), str(world.checkout)], env=env, check=True)
-    _write(world.checkout / ".gitignore", ".agents/*\n!.agents/skills/\n")
+    _write(world.checkout / ".gitignore", ".agents/*\n!.agents/skills/\n__pycache__\n")
     _write(world.checkout / "README.md", "repository")
     world.git("add", ".")
     world.git("commit", "--quiet", "-m", "initial")

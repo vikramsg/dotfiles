@@ -17,8 +17,8 @@ Effects:
       blocked, or the worker stays queued from one run to the next, keeping what it last saw in
       `<git common dir>/handoff/<branch>.watch-status`.
       `unwatch`, `stop` and `remove` delete the automation and that file.
-    - `remove` copies the worker's `.agents/plans/` and `.agents/implementation-notes/` into the checkout it runs from,
-      closes the pane, removes the worktree and deletes the branch. The worker's OpenCode session is kept.
+    - `remove` interrupts the worker, copies its gitignored notes under `.agents/` into the checkout it runs from,
+      closes the pane, removes the worktree, and deletes the branch and the worker's OpenCode session.
 
 Prerequisites:
     `git`, `gh`, `opencode` connected to the OpenCode service that runs the coordinator's session (its
@@ -43,6 +43,7 @@ Usage:
 import argparse
 import dataclasses
 import filecmp
+import itertools
 import json
 import os
 import re
@@ -305,16 +306,18 @@ class WorkerSnapshot:
 
 
 @dataclasses.dataclass(frozen=True)
-class Notes:
-    """The worker's gitignored notes under `.agents/`, as paths relative to the worktree.
+class CopiedNotes:
+    """Where `remove` put each of the worker's notes, as paths relative to the worktree and the checkout.
 
     Attributes:
-        kept: Files under `.agents/plans/` and `.agents/implementation-notes/`, which `remove` copies.
-        other: Every other ignored file under `.agents/` outside `.agents/skills/`, such as `.agents/research/`.
+        copied: Notes copied to the same path in the checkout.
+        identical: Notes skipped because an identical file was already in the checkout.
+        renamed: Notes copied under a name with the branch in it, because a different file held the same path.
     """
 
-    kept: list[Path]
-    other: list[Path]
+    copied: list[Path]
+    identical: list[Path]
+    renamed: dict[Path, Path]
 
 
 def check(env: Environment, backend_flag: Backend | None) -> Coordinator:
@@ -534,57 +537,41 @@ def stop(env: Environment, branch: str) -> dict[str, Any]:
     return {"interrupted": interrupted, "deleted_watches": deleted_watches}
 
 
-def remove(env: Environment, branch: str, force: bool, discard_other_notes: bool) -> dict[str, Any]:
-    """Copy the worker's notes, then close its pane, remove its worktree, and delete the branch and handle.
+def remove(env: Environment, branch: str, force: bool) -> dict[str, Any]:
+    """Interrupt the worker, copy its notes, close its pane, and delete its worktree, branch, handle and session.
 
-    Every check runs before anything changes:
-        - the worker is not running, so it cannot write to the worktree being removed;
-        - the worker's Herdr space or Rex tab shows only the worker's pane, so closing it closes nothing else;
-        - nothing on the branch would be lost: a merged PR's head equals the local branch, or every local commit is
-          on `origin/<branch>`, or, when the branch is not on origin, on origin's default branch;
-        - without `force`, the worktree has no changes or untracked files (gitignored files do not count);
-        - no note under the worktree's `.agents/plans/` or `.agents/implementation-notes/` differs from a file
-          already at the same path in this checkout;
-        - without `discard_other_notes`, the worktree's `.agents/` has no other gitignored files outside
-          `.agents/skills/`, such as `.agents/research/`.
-
-    It deletes the branch's watch, then drops the handle's Herdr space and ends its terminal, or closes the handle's Rex
-    tab.
-
-    `origin/<branch>` is dropped when the branch is gone from origin. The worker's OpenCode session is kept.
+    In order:
+        1. Refuse when the worker's Herdr space or Rex tab shows another pane, since closing it would close that too.
+        2. Delete the branch's watch and interrupt the worker and its subagents as `_interrupt_worker` describes, so
+           none commits or writes after the checks below. Unlike `stop`, it sends no message, which would start a new
+           turn.
+        3. Refuse when a commit on the branch would be lost: unless a merged PR's head equals the local branch, every
+           local commit must be on `origin/<branch>`, or, when the branch is not on origin, on origin's default branch.
+        4. Without `force`, refuse when the worktree has changes or untracked files (gitignored files do not count).
+        5. Copy the notes as `_copy_notes` describes.
+        6. Drop the handle's Herdr space and end its terminal, or close the handle's Rex tab; remove the worktree;
+           delete the branch, and `origin/<branch>` when the branch is gone from origin; delete the handle.
+        7. Delete the worker's OpenCode session, which also deletes its subagents' sessions.
 
     Raises:
-        HandoffError: A check failed, naming it; nothing was changed. A later step failed; the steps before it
-            (copied notes, closed pane, removed worktree) stay done.
+        HandoffError: A refusal at step 1 changed nothing; at step 3 or 4, the worker is left as `stop` leaves it:
+            interrupted, unwatched, with its worktree, branch and pane in place. A failed later step keeps the steps
+            before it done.
     """
     handle = _load_handle(env.checkout, branch)
     worktree = handle.worktree
-    if handle.worker_session_id in _api("get", "/api/session/active")["data"]:
-        raise HandoffError(f"the worker is running; run `stop {branch}` first")
     others = _other_panes(handle.placement)
     if others:
         raise HandoffError(f"the worker's space or tab also shows {', '.join(others)}; close them first")
+    deleted_watches = _unwatch(env.checkout, branch)
+    interrupted = _interrupt_worker(handle.worker_session_id)
     on_origin = _check_nothing_lost(env.checkout, branch)
     if not force:
         changes = _run(["git", "-C", str(worktree), "status", "--porcelain"])
         if changes:
             raise HandoffError(f"{worktree} has changes or untracked files:\n{changes}")
-    notes = _worker_notes(worktree)
-    conflicts = [
-        str(note)
-        for note in notes.kept
-        if (env.checkout / note).exists() and not filecmp.cmp(worktree / note, env.checkout / note, shallow=False)
-    ]
-    if conflicts:
-        raise HandoffError(f"these notes differ from the files already in {env.checkout}: {', '.join(conflicts)}")
-    if notes.other and not discard_other_notes:
-        raise HandoffError(f"{worktree} holds other notes: {', '.join(map(str, notes.other))}")
 
-    copied = [note for note in notes.kept if not (env.checkout / note).exists()]
-    for note in copied:
-        (env.checkout / note).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(worktree / note, env.checkout / note)
-    deleted_watches = _unwatch(env.checkout, branch)
+    notes = _copy_notes(worktree, env.checkout, branch)
     match handle.placement:
         case HerdrPlacement():
             _herdr_close(handle.placement)
@@ -597,14 +584,17 @@ def remove(env: Environment, branch: str, force: bool, discard_other_notes: bool
     if drop_remote_ref:
         _run(["git", "-C", str(env.checkout), "branch", "-dr", f"origin/{branch}"])
     _handle_path(env.checkout, branch).unlink()
+    _api("delete", f"/api/session/{handle.worker_session_id}")
     return {
         "worktree": str(worktree),
-        "copied_notes": [str(note) for note in copied],
-        "identical_notes": [str(note) for note in notes.kept if note not in copied],
-        "discarded_other_notes": [str(note) for note in notes.other],
+        "interrupted": interrupted,
+        "copied_notes": [str(note) for note in notes.copied],
+        "identical_notes": [str(note) for note in notes.identical],
+        "renamed_notes": {str(source): str(target) for source, target in notes.renamed.items()},
         "branch_deleted": branch,
         "remote_ref_dropped": drop_remote_ref,
         "deleted_watches": deleted_watches,
+        "session_deleted": handle.worker_session_id,
     }
 
 
@@ -671,16 +661,42 @@ def _check_nothing_lost(checkout: Path, branch: str) -> bool:
     return on_origin
 
 
-def _worker_notes(worktree: Path) -> Notes:
+def _copy_notes(worktree: Path, checkout: Path, branch: str) -> CopiedNotes:
+    """Copy every gitignored file under the worktree's `.agents/`, outside `.agents/skills/`, into `checkout`.
+
+    A note goes to the first free path of `<path>`, `<stem>.<b><suffix>`, `<stem>.<b>-2<suffix>`, `-3`, …, with `<b>`
+    the branch with `/` as `-`. It is skipped when one of those paths before the free one holds an identical file, so a
+    note an earlier `remove` of the branch copied is not copied again.
+    """
     ignored = _run(
         ["git", "-C", str(worktree), "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", ".agents"]
     )
-    paths = [Path(path) for path in ignored.split("\0") if path]
-    kept_roots = (Path(".agents/plans"), Path(".agents/implementation-notes"))
-    kept = [path for path in paths if any(path.is_relative_to(root) for root in kept_roots)]
     # Caches such as __pycache__ under the tracked skills are not notes.
-    other = [path for path in paths if path not in kept and not path.is_relative_to(".agents/skills")]
-    return Notes(kept=kept, other=other)
+    notes = [Path(path) for path in ignored.split("\0") if path and not Path(path).is_relative_to(".agents/skills")]
+    copied: list[Path] = []
+    identical: list[Path] = []
+    renamed: dict[Path, Path] = {}
+    tag = branch.replace("/", "-")
+    for note in notes:
+        candidates = itertools.chain(
+            [note, note.with_name(f"{note.stem}.{tag}{note.suffix}")],
+            (note.with_name(f"{note.stem}.{tag}-{n}{note.suffix}") for n in itertools.count(2)),
+        )
+        target = next(
+            path
+            for path in candidates
+            if not (checkout / path).exists() or filecmp.cmp(worktree / note, checkout / path, shallow=False)
+        )
+        if (checkout / target).exists():
+            identical.append(note)
+            continue
+        (checkout / target).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(worktree / note, checkout / target)
+        if target == note:
+            copied.append(note)
+        else:
+            renamed[note] = target
+    return CopiedNotes(copied=copied, identical=identical, renamed=renamed)
 
 
 def _other_panes(placement: Placement) -> list[str]:
@@ -745,6 +761,23 @@ def _terminal_live(placement: Placement) -> dict[str, bool]:
         case RexPlacement():
             # Rex documents no command that reports a block's liveness as JSON; diagnose shows its screen instead.
             return {}
+
+
+def _interrupt_worker(worker_session_id: str) -> list[str]:
+    """Interrupt the worker's running subagents, then the worker, waiting for each to stop; return the interrupted IDs.
+
+    A subagent that stops reports its cancellation to the worker, and that report wakes an idle worker. So the worker
+    is interrupted only after its subagents have stopped, and whether or not it was running before.
+    """
+    snapshot = _worker_snapshot(worker_session_id)
+    running = [subagent.session_id for subagent in snapshot.subagents if subagent.running]
+    interrupted = []
+    for session_id in [*running, worker_session_id]:
+        if _api("post", f"/api/session/{session_id}/interrupt")["interrupted"]:
+            interrupted.append(session_id)
+        # The interrupt returns before the run has stopped.
+        _api("post", f"/api/experimental/session/{session_id}/wait")
+    return interrupted
 
 
 def _worker_snapshot(worker_session_id: str) -> WorkerSnapshot:
@@ -1044,14 +1077,11 @@ def main() -> None:
         ("notify", "run by the watch: message the coordinator if the worker became blocked or stayed queued"),
         ("diagnose", "show the worker's state, its subagents and its screen"),
         ("stop", "stop the watch, interrupt the worker and tell it to stay idle"),
-        ("remove", "stop the watch, copy notes, close the pane, remove the worktree and branch"),
+        ("remove", "interrupt the worker, copy notes, close the pane, delete the worktree, branch and session"),
     ):
         commands.add_parser(name, help=help_text).add_argument("branch")
     commands.choices["remove"].add_argument(
         "--force", action="store_true", help="discard the worktree's changes and untracked files"
-    )
-    commands.choices["remove"].add_argument(
-        "--discard-other-notes", action="store_true", help="delete gitignored .agents/ files other than the kept notes"
     )
     args = parser.parse_args()
 
@@ -1078,7 +1108,7 @@ def main() -> None:
             case "stop":
                 result = stop(env, args.branch)
             case "remove":
-                result = remove(env, args.branch, args.force, args.discard_other_notes)
+                result = remove(env, args.branch, args.force)
             case _:
                 parser.error(f"unknown command {args.command}")
     except HandoffError as error:

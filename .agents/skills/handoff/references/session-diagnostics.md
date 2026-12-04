@@ -1,6 +1,6 @@
 # Diagnose a worker session
 
-These checks find out why a worker stopped replying, shows an error, or is blocked, failed or interrupted. They cover diagnosis only: instructions to the worker always go through the CLI's `send`. Ask the user before restarting the OpenCode service, deleting a session or killing the worker's terminal: the service also runs the user's other sessions.
+These checks find out why a worker stopped replying, shows an error, or is blocked, failed or interrupted. They cover diagnosis only: instructions to the worker always go through the CLI's `send`. Ask the user before restarting the OpenCode service or killing the worker's terminal: the service also runs the user's other sessions.
 
 ## Read the snapshot
 
@@ -21,5 +21,3 @@ Mini reports no Herdr turn status, so `hc wait` and `hc send --wait` say nothing
 ## Inspect the OpenCode session
 
 When the snapshot does not explain it, run the snapshot's `export_command` (`opencode session export <session id> --sanitize`). The export shows the last tool calls and any provider error. Load the `opencode` skill for its troubleshooting.
-
-After `remove`, the kept session still has its parent, but its folder points to the deleted worktree.

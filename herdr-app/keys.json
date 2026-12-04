@@ -68,6 +68,15 @@
         ]
       }
     },
+    "cmd-shift-n": {
+      "command": "pane.split",
+      "args": {
+        "direction": "right",
+        "argv": [
+          "opencode"
+        ]
+      }
+    },
     "cmd-shift-m": {
       "command": "tab.new",
       "args": {
