@@ -15,6 +15,14 @@ Later startup files put `~/.local/bin`, which holds the real `opencode`, back in
 
 A line that an installer later appends after these, such as one prepending `~/.local/bin`, puts the real `opencode` first again.
 
+A running herdr-core core keeps the environment it captured when it started, so after `just opencode` on a machine, refresh each core's environment. Running programs stay alive. `env -i` gives a clean login shell, so this works from inside Herdr too:
+
+```sh
+env -i HOME="$HOME" USER="$USER" TERM="$TERM" "$SHELL" -l -c 'HC_SESSION=friday hc server restart --fresh'
+```
+
+Repeat it for each session in `~/.local/state/herdr-core/`. Until then, commands the core starts without a shell, such as Herdr's OpenCode keys, New worktree and `opencode-split`, get the real `opencode`.
+
 When it starts the TUI on a terminal, the wrapper prints where it is and that it is temporary. The line stays above OpenCode's exit banner.
 
 Only terminals herdr-core started after its update to 0.1.23 can resume: herdr-core gives each terminal a token when it starts it, and a report must be signed with it. herdr-core also resumes only kept terminals: the Herdr app's panes are, and `hc run` needs `--keep`.
