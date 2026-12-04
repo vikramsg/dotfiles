@@ -7,13 +7,11 @@
 //
 // A copy of Herdr's shipped `toast` (mods/toast/main.js in the app's home, Herdr 0.1.20).
 // After a Herdr update, compare that file with this one. Ours: init() and the early
-// return in render().
+// return in render(). Herdr's module-level DOT table is `dot` in render() here.
 
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme } from "herdr";
-
-const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
 
 export default class Toast extends View {
   init() {
@@ -26,6 +24,7 @@ export default class Toast extends View {
     if (this.agentNote) return div();
     const t = theme();
     const p = props() ?? {};
+    const dot = { error: "blocked", warning: "working", success: "done", info: "accent" };
     const login = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run hc machine login \1$/.exec(p.body ?? "");
     const command = login ? `hc machine login ${login[1]}` : null;
     return h_flex()
@@ -41,7 +40,7 @@ export default class Toast extends View {
         if (p.action?.name) run(p.action.name, p.action.args ?? {});
         closeOverlay(p.overlay);
       })
-      .child(p.icon ? image(p.icon).w(18).h(18).flex_none() : div().size(8).rounded(4).flex_none().bg(t[DOT[p.level] ?? "accent"]))
+      .child(p.icon ? image(p.icon).w(18).h(18).flex_none() : div().size(8).rounded(4).flex_none().bg(t[dot[p.level] ?? "accent"]))
       .child(
         v_flex()
           .flex_1()
