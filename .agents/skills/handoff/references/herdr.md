@@ -11,27 +11,33 @@ Load the `herdr` skill. Check that `HC_TERMINAL_ID` is set. If it is not, you ar
 Open it on your machine, from a checkout of the repository there. The worktree script is `skills/herdr/scripts/worktree` in that checkout: the copy that matches this skill, which the installed `herdr` skill may not be.
 
 1. [Create the worker's session](../SKILL.md#create-the-workers-session): the child, and the model when the user asks for one. Do not move it yet: the worktree does not exist.
-2. Open `<b>` as a space with mini attached to the worker's session; add `--model <provider>/<model>[#<variant>]` after the session ID when you set a model:
+2. Open `<b>` as a space with a shell on top, where mini starts once the session is moved:
 
    ```sh
-   skills/herdr/scripts/worktree new <b> --repo <path of any checkout of the repository> -- opencode mini --session "$worker_session_id"
+   skills/herdr/scripts/worktree new <b> --repo <path of any checkout of the repository> -- "$SHELL"
    ```
 
-   It prints JSON with the worktree `path`, the `session`, and the addresses of its `opencode` terminal, which runs mini, and its `shell` terminal. A new branch starts from origin's default branch.
+   It prints JSON with the worktree `path`, the `session`, and the addresses of its `top` and `shell` terminals. A new branch starts from origin's default branch.
 3. Move the session to `path`, as the last step of [Create the worker's session](../SKILL.md#create-the-workers-session) describes.
-4. Check that mini shows the worktree and branch in its footer: `hc read <opencode address> --lines 0 | grep -v '^\s*$' | tail`, which drops the blank lines of the full screen.
+4. Start mini in the top terminal; add `--model <provider>/<model>[#<variant>]` when you set a model. Mini shows the session's folder from when it starts, so it starts after the move:
+
+   ```sh
+   hc send <top address> "exec opencode mini --session <worker_session_id>"
+   ```
+
+5. Check that mini's first line shows the worktree: `hc read <top address> --lines 0 | grep -v '^\s*$' | head -3`, which drops the blank lines of the full screen.
 
 The script only looks for a local branch: when `<b>` exists only on origin, it silently creates a new branch of that name from the default branch. That is why [Prepare the branch](../SKILL.md#prepare-the-branch) creates the local branch of a PR's head first.
 
 Mini reports no turn status to Herdr, so `hc wait`, `hc send --wait` and `hc interrupt` tell you nothing about the worker: use the OpenCode API steps of the workflow.
 
-Report the worktree path, the `hc` session, the `opencode` and `shell` addresses, and `worker_session_id`.
+Report the worktree path, the `hc` session, the `top` and `shell` addresses, and `worker_session_id`.
 
 ## Read the screen
 
 ```sh
-hc get <opencode address>
-hc read <opencode address> --lines 0 | grep -v '^\s*$' | tail -40
+hc get <top address>
+hc read <top address> --lines 0 | grep -v '^\s*$' | tail -40
 ```
 
 A permission or question on the screen is waiting for an answer: tell the user what it asks. Then [inspect the OpenCode session](session-diagnostics.md) with `worker_session_id`.

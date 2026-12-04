@@ -69,7 +69,7 @@ Stay where you are: never `cd` into the worker's worktree, move your session to 
 
 ## Create the worker's session
 
-The backend's **Open the worker** runs these steps in its own order. Send nothing to the worker until the move has succeeded: before it, the worker works in your folder.
+The backend's **Open the worker** runs these steps in its own order. Send nothing to the worker until the move has succeeded: before it, the worker works in your folder. Each shell command may run in a fresh shell, so write the values of `worker_session_id` and the backend's IDs into later commands.
 
 1. **Child.** Create it as a child of your session, so OpenCode delivers its replies to you. A child starts in its parent's folder:
 

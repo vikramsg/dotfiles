@@ -245,7 +245,7 @@ def new_worktree(args: argparse.Namespace) -> None:
         run(HC, "kill", bottom)
         print(f"worktree: the worktree {path} is kept; its terminals were ended", file=sys.stderr)
         raise
-    print(json.dumps({"path": path, "from": start_point, "session": os.environ["HC_SESSION"], "opencode": top, "shell": bottom}))
+    print(json.dumps({"path": path, "from": start_point, "session": os.environ["HC_SESSION"], "top": top, "shell": bottom}))
 
 
 def remove_worktree(args: argparse.Namespace) -> None:
