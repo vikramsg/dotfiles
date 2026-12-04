@@ -7,6 +7,8 @@
 // SIGHUP, SIGTERM and crashes keep the report, since that is when the terminal needs it.
 
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createEffect, createRoot } from "solid-js";
 import { Launch, ProgramResume, ResumeCommand, takeHandedToken } from "./report.js";
 
@@ -72,7 +74,27 @@ class Reporter {
 
 // One per OpenCode process, kept for a reloaded copy of the plugin: the token can be read only once.
 function processState() {
-  return (globalThis[Symbol.for("dotfiles.opencode-osc7577")] ??= { reporter: undefined });
+  return (globalThis[Symbol.for("dotfiles.opencode-osc7577")] ??= { reporter: undefined, reminding: false });
+}
+
+// When OpenCode exits, after its own exit output (`Session`, `Continue`), says where this temporary
+// package is and how to remove it. Written to stdout, the stream that output went to, so it comes
+// after it, and synchronously: the process ends right after this handler.
+function remindOnExit() {
+  const state = processState();
+  if (state.reminding) return;
+  state.reminding = true;
+  const root = path.dirname(path.dirname(fs.realpathSync(fileURLToPath(import.meta.url))));
+  const text =
+    `opencode: \`opencode\` here is the temporary OSC 7577 wrapper ${path.join(root, "bin", "opencode")}.\n` +
+    `  Remove it once OpenCode reports OSC 7577 itself (anomalyco/opencode#66586): \`just --justfile ${path.resolve(root, "..", "..", "justfile")} opencode-osc7577-cleanup\` lists the steps.\n`;
+  process.on("exit", () => {
+    try {
+      fs.writeSync(1, text);
+    } catch {
+      // The terminal is already gone.
+    }
+  });
 }
 
 // Signal and exit handlers, once per process.
@@ -116,6 +138,7 @@ function start(context) {
 export default {
   id: "dotfiles.opencode-osc7577",
   setup(context) {
+    remindOnExit();
     const reporter = start(context);
     const launch = Launch.parse(process.argv.slice(2), process.cwd(), process.env);
     if (!reporter || !launch) return undefined;
