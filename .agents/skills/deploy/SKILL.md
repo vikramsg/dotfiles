@@ -1,0 +1,42 @@
+---
+name: deploy
+description: Use when the user says "deploy" after a PR in this repository is merged. Makes the merged main live on the Mac and vm-us, then cleans up what the change left behind.
+---
+
+# Deploy
+
+Deploy makes the merged `main` live on both machines. Config is symlinked into each machine's checkout, so updating the checkout applies most changes; anything mise, uv, lch or npm installs also needs its recipe run.
+
+1. On each machine (the Mac, and `ssh vm-us`), find the live checkout with `readlink ~/.config/mise/config.toml`. The VM's is `~/personal/dotfiles`.
+2. Stop if `git status --short` shows changes.
+3. `git fetch origin && git switch --detach origin/main`, and delete the merged PR's local branch.
+4. For each file the PR changed, run what makes it live:
+    - Only symlinked config: nothing.
+    - `mise/config.toml`: `just mise`.
+    - `bin/<tool>/`: that tool's install recipe.
+    - New or removed skill links: the matching `ln -sfn` or `rm` from the `opencode` recipe. Do not run all of `just opencode`; it reinstalls the OpenCode CLI.
+5. Clean up, below.
+6. Check the running program, not just the file: `mise which`, `lch list` with `launchctl print`, OpenCode's `/api/config` or `/api/skill`. If OpenCode still has the old config, `POST /api/location/reload`.
+7. If something fails because of the repo, fix it in a new PR.
+
+## Cleanup
+
+Updating the checkout never removes what an earlier version installed. When a PR moves or removes something, find what it left on each machine and remove it there.
+
+| Leftover | Find it | Remove it |
+| --- | --- | --- |
+| Links to moved or deleted files | `find -P ~ ~/.config ~/.local/bin -maxdepth 3 -type l ! -exec test -e {} \; -print` | `rm` each link that points into the checkout. |
+| Links a removed recipe created, whose target still exists | the removed recipe in `git show <commit>^:justfile` | `rm` the link only if `readlink` gives exactly the path the recipe linked. |
+| Links into a worktree instead of the main checkout | the same `find`, with targets under `.herdr/worktrees/` or `opencode/worktree/` | Rerun the tool's recipe from the main checkout, such as `just principles`. |
+| A launchd or systemd job whose service left `lch/config.toml` | `lch list`; `lch logs <job>` shows `Unknown job` on every restart | `lch uninstall <job>`, which works without the config entry. |
+| Binaries and folders a removed recipe built | the removed recipe | `rm` the binary; `rmdir` a folder only once it is empty. |
+| Packages a removed recipe installed with brew, apt or mise | the removed recipe | Uninstall only what that recipe installed, and only once nothing runs it: no tmux sessions for tmux, no Herdr servers for the Herdr CLI. |
+| Plugins and integrations a removed recipe registered with another app | the app's own list, such as `herdr plugin list --json` | Unregister with the app's CLI, such as `herdr plugin uninstall <id>`. |
+| A second install of a tool that mise now provides | `which -a <tool>` | Uninstall the brew or apt copy only once `mise which <tool>` runs. For apt, also remove the vendor's source list and key so apt does not reinstall it. |
+| A process the old version of a service started, such as a tmux session | the old service's code | Stop it only after the new version is installed, so the old service does not start it again. |
+| A tool installed from older code | a config or code error in `lch logs` | Rerun the tool's install recipe, such as `just opener-tunnel`. |
+| Git worktree entries whose directory is gone | `git worktree list --porcelain` shows `prunable` | `git worktree prune` |
+| OpenCode worktree records whose directory is gone | `GET /api/worktree?projectID=…` | `POST /api/worktree/refresh` for the project; `DELETE` refuses a missing directory. |
+| Skill links that other tools' setup commands put in `~/.agents/skills/` | `/api/skill` lists them outside this repository | `rm` the link, and record how that tool's upgrade skips its setup step. |
+
+Leave in place: links that still resolve and that no removed recipe created, links outside the checkout, data the user keeps such as `~/.tmux/resurrect`, `~/.config/herdr` and credentials, and runtime files such as Chrome's `Singleton*` links.
