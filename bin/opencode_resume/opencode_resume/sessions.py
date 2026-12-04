@@ -21,7 +21,7 @@ class SavedSession:
     opencode_pid: int
     session: str
     folder: str
-    # The program as OpenCode was started (`opencode`, `opencode2`, a full path).
+    # The program as OpenCode was started (`opencode` or a full path).
     command: str
 
 

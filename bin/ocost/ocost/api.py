@@ -44,7 +44,7 @@ class Connection(BaseModel):
             raise APIError("Cannot read OpenCode service registration. Start OpenCode V2, then retry.") from None
         except ValidationError:
             # Never include Pydantic's input values: this file contains a password.
-            raise APIError("Invalid local OpenCode service registration. Check `opencode2 service status`.") from None
+            raise APIError("Invalid local OpenCode service registration. Check `opencode service status`.") from None
 
     def client(self, *, transport: httpx2.BaseTransport | None = None) -> httpx2.Client:
         return httpx2.Client(
@@ -69,12 +69,12 @@ class API:
         except httpx2.HTTPStatusError as error:
             status = error.response.status_code
             if status in {401, 403}:
-                raise APIError("OpenCode authentication failed. Check `opencode2 service status`.") from None
+                raise APIError("OpenCode authentication failed. Check `opencode service status`.") from None
             raise APIError(f"OpenCode returned HTTP {status} for {path}.") from None
         except httpx2.TimeoutException:
             raise APIError(f"OpenCode request timed out for {path}; retry when the service is responsive.") from None
         except httpx2.RequestError:
-            raise APIError("Cannot reach OpenCode. Check `opencode2 service status`.") from None
+            raise APIError("Cannot reach OpenCode. Check `opencode service status`.") from None
 
     def projects(self) -> list[Project]:
         response = self._get("/api/project")

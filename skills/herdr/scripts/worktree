@@ -12,7 +12,7 @@ Usage: worktree new <branch> [--repo PATH] [--session NAME]
   worktree dialog puts it.
 - new: a new branch starts from origin's default branch, fetched now, with no
   upstream; a branch that exists is checked out as it is. Its space has one
-  tab: OpenCode (opencode2) on top at 70% of the height and this machine's
+  tab: OpenCode (opencode) on top at 70% of the height and this machine's
   shell below it, both started with `hc run`.
 - remove: removes the branch's git worktree (git refuses a dirty one unless
   --force; a folder already gone only drops git's record of it), the spaces
@@ -236,7 +236,7 @@ def new_worktree(args: argparse.Namespace) -> None:
         git(main_checkout, "worktree", "add", "--quiet", "--no-track", "-b", args.branch, path, oid)
         start_point = f"origin/{default} {oid[:7]}"
 
-    top = start(path, "opencode2")
+    top = start(path, "opencode")
     bottom = start(path)
     try:
         add_space(space(path, top, bottom))

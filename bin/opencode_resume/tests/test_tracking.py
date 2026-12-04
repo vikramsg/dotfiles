@@ -51,9 +51,9 @@ def test_finished_terminal_forgets_its_session(opencode):
 def test_resumed_opencode_is_tracked_under_its_new_shell(opencode, shell):
     saved = look({}, opencode("t1", 100, reported=["ses_a"]))
     saved = look(saved, shell("t1", 200))
-    saved = look(saved, opencode("t1", 200, argv=("opencode2", "--session", "ses_a")))
+    saved = look(saved, opencode("t1", 200, argv=("/opt/opencode/bin/opencode", "--session", "ses_a")))
 
-    assert saved == {"t1": saved_session(shell_pid=200, folder="/work", command="opencode2")}
+    assert saved == {"t1": saved_session(shell_pid=200, folder="/work", command="/opt/opencode/bin/opencode")}
 
 
 def test_resumed_opencode_that_switched_sessions_keeps_the_new_one_once_idle(opencode):

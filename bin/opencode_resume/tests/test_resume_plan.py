@@ -14,9 +14,9 @@ def outcomes(saved, *terminals, folders=("/repo", "/other"), boot="boot-1"):
 
 
 def test_restored_shell_gets_opencode_back_on_its_session_and_folder(shell):
-    [outcome] = outcomes({"t1": saved_session(command="opencode2")}, shell("t1", 200))
+    [outcome] = outcomes({"t1": saved_session(command="/opt/opencode/bin/opencode")}, shell("t1", 200))
 
-    assert outcome.command == "cd /repo && opencode2 --session ses_a"
+    assert outcome.command == "cd /repo && /opt/opencode/bin/opencode --session ses_a"
     assert outcome.reason is None
 
 

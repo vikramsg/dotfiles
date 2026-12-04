@@ -94,7 +94,7 @@ worktree folder.
 
 - A new branch starts from origin's default branch, fetched now, with
   no upstream; a branch that exists is checked out as it is.
-- The space has one tab: OpenCode (`opencode2`) on top at 70% of the height,
+- The space has one tab: OpenCode (`opencode`) on top at 70% of the height,
   the shell below. Both are started with `hc run --no-parent`, so they outlive
   the terminal that ran the script.
 - It shows at once in the window on that session (default: `$HC_SESSION`, so
