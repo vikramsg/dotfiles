@@ -78,16 +78,6 @@
         ]
       }
     },
-    "cmd-shift-m": {
-      "command": "tab.new",
-      "args": {
-        "name": "Leaf",
-        "argv": [
-          "leaf",
-          "--watch"
-        ]
-      }
-    },
     "ctrl-space \"": "pane.split:down",
     "ctrl-space %": "pane.split:right",
     "ctrl-space c": "tab.new",
@@ -132,8 +122,9 @@
       "args": {
         "name": "Leaf",
         "argv": [
-          "leaf",
-          "--watch"
+          "zsh",
+          "-lc",
+          "exec env KONSOLE_VERSION=1 leaf"
         ]
       }
     },

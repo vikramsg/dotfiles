@@ -6,6 +6,8 @@ gh = { version = "latest", auto_update = true }
 "github:jesseduffield/lazygit" = "0.66.3"
 "github:persiyanov/herdr-reviewr" = "0.52.2"
 "github:simoarpe/ziggity" = "0.73.0"
+# Terminal document reader the Herdr app's Leaf tab (prefix+v) runs.
+"github:DeepanshuMishraa/leaf" = "0.20.2"
 # uv runs the repo's Python tools and installs them with `uv tool install`. mise's auto_update
 # fails for uv (it calls `uv __tool-update`), so `mise up uv` moves it to a newer release.
 uv = "latest"

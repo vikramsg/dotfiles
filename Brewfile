@@ -20,9 +20,6 @@ brew "jq"
 # `cat` replacement used in terminal workflows for readable file previews.
 brew "mcat"
 
-# Terminal Markdown previewer used by the Herdr app's Markdown tab.
-brew "leaf-markdown-viewer"
-
 brew "zoxide"
 
 # Linter for github actions

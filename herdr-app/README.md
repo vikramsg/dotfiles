@@ -39,7 +39,7 @@ The app saves choices made in its Settings window and zoom keys into this file, 
 
 ## Keys
 
-`keys.json` is the app's default key map plus the `Ctrl+Space` prefix keys from `herdr/config.toml`, three launchers and the mods' keys. App upgrades don't add new default shortcuts to an edited file: after an update, compare it with `herdr-app commands` and add them by hand.
+`keys.json` is the app's default key map plus the `Ctrl+Space` prefix keys from `herdr/config.toml`, two launchers and the mods' keys. App upgrades don't add new default shortcuts to an edited file: after an update, compare it with `herdr-app commands` and add them by hand.
 
 Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` focus pane, `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
 
@@ -57,7 +57,6 @@ Launchers:
 | Keys | Action | Replaces |
 | --- | --- | --- |
 | `Cmd+Shift+O` | New OpenCode tab in the current folder | `prefix+Shift+O` |
-| `Cmd+Shift+M` | New tab picking and watching a Markdown file with Leaf | `prefix+v` |
 | `Cmd+Shift+N` | New OpenCode session in a pane right of the focused pane | |
 
 Prefix keys are written as key sequences, such as `"ctrl-space %"`:
@@ -74,6 +73,10 @@ Prefix keys are written as key sequences, such as `"ctrl-space %"`:
 | `prefix+n` / `prefix+w` | New worktree / open a worktree of the space's repo |
 | `prefix+g` / `prefix+Shift+O` / `prefix+v` | Ziggity / OpenCode / Leaf tab |
 | `prefix+?` | Help |
+
+The Leaf tab runs [leaf](https://github.com/DeepanshuMishraa/leaf), installed by mise. It opens a picker of the documents in the current folder; `enter` opens one, and the open file reloads when it changes on disk.
+
+The tab sets `KONSOLE_VERSION=1`, which turns off ratatui-image's kitty and Sixel probes, so images in Leaf are drawn with half blocks. Without it, herdr-core sends leaf's kitty graphics query through the attached view, the replies come back out of order, and leaf reads them as keys: it starts reading aloud, changes speed and so on.
 
 Mods' keys:
 
