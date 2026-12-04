@@ -10,5 +10,4 @@ Every key binding must show up in Rex's command palette, the menu that `Cmd+Shif
 - Never bind a key to a Lua function or any other anonymous action. It has no name, so the palette
   can't list it.
 
-Examples in [keys.lua](keys.lua): the `ziggity` action bound to `cmd+g`, the `pane_resize_*`
-actions bound to `ctrl+cmd+h/j/k/l`, and the `pane.focus.*` actions bound to `ctrl+cmd+<arrow>`.
+Examples in [keys.lua](keys.lua): the `ziggity` action bound to `cmd+g`, the `pane_resize_*` actions bound to `alt+cmd+h/j/k/l`, and the `pane.focus.*` actions bound to `alt+cmd+<arrow>`.
