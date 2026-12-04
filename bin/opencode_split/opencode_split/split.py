@@ -4,8 +4,10 @@ Inner to outer: a ShellClient runs every command; the models parse what the comm
 return where it enters; fork_boundary finds where the fork ends; the OpenCode functions
 fork the session and add messages to the fork; place_in_herdr and place_in_rex tell the
 fork where it came from and runs, in the order each app allows, and show it; split()
-runs those steps in order; main() alone reads the settings and PATH, and reads /split's
-command file from the settings or where OpenCode's config discovery finds it.
+runs those steps in order; split_terminal() forks all of the session a Herdr terminal
+shows, found from what OpenCode reported to herdr-core, for a key binding; main() alone
+reads the settings and PATH, and reads /split's command file from the settings or where
+OpenCode's config discovery finds it.
 """
 
 import argparse
@@ -338,9 +340,10 @@ def history(
 
 
 def fork_session(
-    shell: ShellClient, *, opencode: Path, parent_id: str, before: str
+    shell: ShellClient, *, opencode: Path, parent_id: str, before: str | None
 ) -> Fork:
-    body = json.dumps({"before": before})
+    """Forks the session before the message `before`, or all of it."""
+    body = json.dumps({"before": before} if before else {})
     path = f"/api/session/{parent_id}/fork"
     reply = run_json(shell, [str(opencode), "api", "post", path, "--data", body])
     return Fork.model_validate(reply["data"])
@@ -694,6 +697,111 @@ def place_in_rex(
     return Placement(new=new, anchor=pane.rex_block, where=where)
 
 
+# --- The session a Herdr terminal shows -------------------------------------------------
+
+# OpenCode reports the session it shows with OSC 7577 (Program Resume), on every switch,
+# and herdr-core keeps the report in its state file. `hc get` leaves the report out, so
+# the script reads the file: herdr-core's own format, not a public API, and a part that
+# doesn't match fails validation rather than being guessed at.
+
+
+def session_argument(argv: list[str]) -> str | None:
+    """The session an OpenCode command line opens: `--session <id>`, `--session=<id>` or
+    `-s <id>`."""
+    for index, word in enumerate(argv):
+        if word.startswith("--session="):
+            return word.removeprefix("--session=")
+        if word in ("--session", "-s") and index + 1 < len(argv):
+            return argv[index + 1]
+    return None
+
+
+class Identity(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    pid: int
+    start: int
+
+
+class ResumeRecord(BaseModel):
+    owner: Identity
+    ancestors: list[Identity]
+    argv: list[str]
+
+
+class ResumeWord(BaseModel):
+    offset: int
+    record: ResumeRecord | None = None
+
+
+class TerminalResume(BaseModel):
+    words: dict[str, ResumeWord] = {}
+
+    def reported(self) -> ResumeRecord | None:
+        """The command herdr-core would resume: among the reporting programs that run
+        inside no other one, the latest report."""
+        records = [(w.offset, w.record) for w in self.words.values() if w.record]
+        owners = {record.owner for _, record in records}
+        outermost = [
+            (offset, record)
+            for offset, record in records
+            if not owners.intersection(record.ancestors)
+        ]
+        return max(outermost, key=lambda pair: pair[0], default=(0, None))[1]
+
+
+class SavedTerminal(BaseModel):
+    address: str
+    # Absent for a terminal started before herdr-core supported OSC 7577.
+    resume: TerminalResume | None = None
+
+
+class SavedTerminals(BaseModel):
+    terminals: dict[str, SavedTerminal]
+
+    def find(self, address: str) -> SavedTerminal:
+        for terminal in self.terminals.values():
+            if terminal.address == address:
+                return terminal
+        raise RuntimeError(f"herdr-core has no terminal {address}")
+
+
+class HcForeground(BaseModel):
+    pid: int
+    argv: list[str]
+
+
+class HcLiveTerminal(BaseModel):
+    foreground: HcForeground | None = None
+
+
+def open_session(shell: ShellClient, *, terminal: str, terminals_file: Path) -> str:
+    """The session OpenCode shows in the terminal: the one it last reported, or for a
+    terminal that takes no reports, the one its command line opened."""
+    live = HcLiveTerminal.model_validate(
+        run_json(shell, ["hc", "get", "--json", terminal])
+    )
+    if live.foreground is None:
+        raise RuntimeError(f"nothing runs in Herdr terminal {terminal}")
+    saved = SavedTerminals.model_validate_json(terminals_file.read_text()).find(
+        terminal
+    )
+    if saved.resume is None:
+        argv = live.foreground.argv
+        session = session_argument(argv) if Path(argv[0]).name == "opencode" else None
+    else:
+        record = saved.resume.reported()
+        # A record of a program that has since exited is not what the terminal shows.
+        session = (
+            session_argument(record.argv)
+            if record and record.owner.pid == live.foreground.pid
+            else None
+        )
+    if session is None:
+        raise RuntimeError(f"no OpenCode session is open in Herdr terminal {terminal}")
+    return session
+
+
 # --- The run ----------------------------------------------------------------------------
 
 
@@ -725,31 +833,80 @@ def split(
             )
 
 
+def split_terminal(
+    *,
+    pane: HerdrPane,
+    shell: ShellClient,
+    opencode: Path,
+    terminals_file: Path,
+    out: TextIO,
+) -> Placement:
+    """Forks all of the session OpenCode shows in pane's terminal and shows the fork right
+    of pane, as split() does."""
+    parent_id = open_session(
+        shell, terminal=pane.hc_terminal_id, terminals_file=terminals_file
+    )
+    fork = fork_session(shell, opencode=opencode, parent_id=parent_id, before=None)
+    print(f"Forked OpenCode session: {fork.id}", file=out, flush=True)
+    return place_in_herdr(
+        shell, pane=pane, fork=fork, parent_id=parent_id, opencode=opencode
+    )
+
+
 class Settings(BaseSettings):
     """The calling shell's environment. Only main() reads it."""
 
-    opencode_session_id: str
+    # Set in OpenCode's shell, so for /split; --terminal finds the session itself.
+    opencode_session_id: str | None = None
     hc_terminal_id: str | None = None
     rex_block: str | None = None
     term_program: str | None = None
     # The /split command, whose body OpenCode puts in the session as the user's message;
     # when this is unset, main() asks OpenCode's config which file that is.
     opencode_split_command: Path | None = None
+    # Where herdr-core keeps its terminals: $XDG_STATE_HOME/herdr-core/$HC_SESSION.
+    hc_session: str = "default"
+    xdg_state_home: Path = Path.home() / ".local" / "state"
+
+    def terminals_file(self) -> Path:
+        return self.xdg_state_home / "herdr-core" / self.hc_session / "terminals.json"
 
 
 def main() -> None:
-    argparse.ArgumentParser(
-        description="Fork the current OpenCode session into a pane to the right, in Herdr or Rex."
-    ).parse_args()
-    try:
-        settings = Settings()
-    except ValidationError:
+    parser = argparse.ArgumentParser(
+        description="Fork an OpenCode session into a pane to the right, in Herdr or Rex: the calling "
+        "session, or with --terminal the one a Herdr terminal shows."
+    )
+    parser.add_argument(
+        "--terminal",
+        metavar="ID",
+        help="fork the session OpenCode shows in this Herdr terminal on this machine, "
+        "such as t3, instead of the calling session",
+    )
+    terminal = parser.parse_args().terminal
+    settings = Settings()
+    opencode = shutil.which("opencode")
+    if terminal:
+        if not opencode:
+            sys.exit("opencode-split: opencode is not on PATH")
+        try:
+            placement = split_terminal(
+                pane=HerdrPane(hc_terminal_id=terminal),
+                shell=SubprocessShell(),
+                opencode=Path(opencode),
+                terminals_file=settings.terminals_file(),
+                out=sys.stdout,
+            )
+        except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+            sys.exit(f"opencode-split: {error}")
+        print(placement)
+        return
+    if not settings.opencode_session_id:
         sys.exit("/split: run it from an OpenCode session")
     try:
         pane = TypeAdapter(Pane).validate_python(settings.model_dump())
     except ValidationError:
         sys.exit("/split: run it from an OpenCode session in a Herdr or Rex pane")
-    opencode = shutil.which("opencode")
     if not opencode:
         sys.exit("/split: opencode is not on PATH")
     shell = SubprocessShell()

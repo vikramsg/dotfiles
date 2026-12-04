@@ -1289,3 +1289,160 @@ def test_in_herdr_a_terminal_the_layout_does_not_show_is_ended(admitted, error):
         ("hc", "kill", "t2"),
         ("hc", "rm", "t2"),
     ]
+
+
+# --- The session a Herdr terminal shows -------------------------------------------------
+
+
+def saved_terminals(tmp_path, terminal):
+    """herdr-core's terminals.json with one terminal, plus another that is not t1."""
+    path = tmp_path / "terminals.json"
+    other = {"address": "t9", "resume": {"words": {}}}
+    path.write_text(json.dumps({"terminals": {"9": other, "1": terminal}}))
+    return path
+
+
+def record(pid, session, offset, ancestors=()):
+    return {
+        "time": 1,
+        "offset": offset,
+        "record": {
+            "owner": {"pid": pid, "start": pid * 10},
+            "ancestors": [{"pid": a, "start": a * 10} for a in ancestors],
+            "argv": ["opencode", "--session", session],
+            "reported_cwd": "/work",
+            "owner_cwd": "/work",
+            "gone_since": None,
+        },
+    }
+
+
+def live_terminal(pid, argv):
+    return FakeShell(
+        {
+            ("hc", "get", "--json", "t1"): [
+                json.dumps({"foreground": {"pid": pid, "argv": argv}})
+            ]
+        }
+    )
+
+
+def test_the_terminal_shows_the_session_opencode_last_reported(tmp_path):
+    # Started on ses_a and switched to ses_b in the TUI: the report wins.
+    words = {"100": record(100, "ses_b", offset=20)}
+    file = saved_terminals(tmp_path, {"address": "t1", "resume": {"words": words}})
+    shell = live_terminal(100, ["/bin/opencode", "-s", "ses_a"])
+
+    assert split.open_session(shell, terminal="t1", terminals_file=file) == "ses_b"
+
+
+def test_an_opencode_started_inside_another_does_not_take_its_place(tmp_path):
+    # OpenCode 200 runs in a shell inside OpenCode 100, and reported later.
+    words = {
+        "100": record(100, "ses_outer", offset=10),
+        "200": record(200, "ses_inner", offset=30, ancestors=(150, 100)),
+    }
+    file = saved_terminals(tmp_path, {"address": "t1", "resume": {"words": words}})
+    shell = live_terminal(100, ["/bin/opencode"])
+
+    assert split.open_session(shell, terminal="t1", terminals_file=file) == "ses_outer"
+
+
+@pytest.mark.parametrize(
+    ("words", "foreground"),
+    [
+        # OpenCode quit and cleared its report; the shell runs.
+        ({"100": {"time": 1, "offset": 10, "record": None}}, (90, ["zsh", "-l"])),
+        # A report from an OpenCode that is no longer what runs there.
+        ({"100": record(100, "ses_old", offset=10)}, (300, ["/bin/opencode"])),
+    ],
+)
+def test_without_a_report_from_what_runs_there_no_session_is_open(
+    tmp_path, words, foreground
+):
+    file = saved_terminals(tmp_path, {"address": "t1", "resume": {"words": words}})
+    shell = live_terminal(*foreground)
+
+    with pytest.raises(
+        RuntimeError, match="no OpenCode session is open in Herdr terminal t1"
+    ):
+        split.open_session(shell, terminal="t1", terminals_file=file)
+
+
+@pytest.mark.parametrize(
+    ("argv", "session"),
+    [
+        (["/home/me/.local/bin/opencode", "-s", "ses_a"], "ses_a"),
+        (["opencode", "--session=ses_a"], "ses_a"),
+        (["opencode"], None),
+        (["ssh", "-s", "subsystem"], None),
+    ],
+)
+def test_a_terminal_without_reports_shows_the_session_opencode_was_started_on(
+    tmp_path, argv, session
+):
+    file = saved_terminals(tmp_path, {"address": "t1"})
+    shell = live_terminal(100, argv)
+
+    if session:
+        assert split.open_session(shell, terminal="t1", terminals_file=file) == session
+    else:
+        with pytest.raises(RuntimeError, match="no OpenCode session"):
+            split.open_session(shell, terminal="t1", terminals_file=file)
+
+
+def test_a_terminal_forks_all_of_its_session_right_of_its_pane(tmp_path):
+    opencode = "/usr/local/bin/opencode"
+    words = {"100": record(100, "ses_parent", offset=10)}
+    file = saved_terminals(tmp_path, {"address": "t1", "resume": {"words": words}})
+    layout = {
+        "spaces": [
+            {"tabs": [{"root": {"type": "block", "content": {"terminal": "t1"}}}]}
+        ]
+    }
+    wait = (
+        "You were forked from OpenCode session ses_parent in Herdr terminal t1. "
+        "You run in Herdr terminal t2. Stop and wait for instructions."
+    )
+    run = ["hc", "run", "--json", "--bg", "--keep", "--no-parent", "--cwd", "/work"]
+    shell = FakeShell(
+        {
+            ("hc", "get", "--json", "t1"): [
+                json.dumps({"foreground": {"pid": 100, "argv": ["/bin/opencode"]}}),
+                json.dumps({"labels": {"where": "space / tab"}}),
+            ],
+            (opencode, "api", "post", "/api/session/ses_parent/fork", "--data", "{}"): [
+                json.dumps(
+                    {"data": {"id": "ses_fork", "location": {"directory": "/work"}}}
+                )
+            ],
+            (*run, "--", opencode, "--session", "ses_fork"): [
+                json.dumps({"address": "t2"})
+            ],
+            (
+                opencode,
+                "api",
+                "post",
+                "/api/session/ses_fork/prompt",
+                "--data",
+                json.dumps({"text": wait, "resume": True}),
+            ): [json.dumps({"data": {}})],
+            ("hc", "connect"): [
+                '{"id": 0, "result": {}}\n'
+                + json.dumps({"id": 1, "result": {"value": layout, "version": 1}}),
+                '{"id": 0, "result": {}}\n{"id": 1, "result": {}}',
+            ],
+        }
+    )
+    out = io.StringIO()
+
+    placement = split.split_terminal(
+        pane=split.HerdrPane(hc_terminal_id="t1"),
+        shell=shell,
+        opencode=Path(opencode),
+        terminals_file=file,
+        out=out,
+    )
+
+    assert out.getvalue() == "Forked OpenCode session: ses_fork\n"
+    assert str(placement) == "Placed t2 right of t1 in space / tab"
