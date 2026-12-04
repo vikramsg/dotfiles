@@ -8,7 +8,7 @@
 
 import fs from "node:fs";
 import { createEffect, createRoot } from "solid-js";
-import { ProgramResume, ResumeCommand, takeHandedToken } from "./report.js";
+import { Launch, ProgramResume, ResumeCommand, takeHandedToken } from "./report.js";
 
 // Writes this process's reports to its terminal, newest wish only, between frames.
 class Reporter {
@@ -128,15 +128,15 @@ export default {
   id: "dotfiles.opencode-osc7577",
   setup(context) {
     const reporter = start(context);
-    if (!reporter) return undefined;
-    const launch = { args: process.argv.slice(2), cwd: process.cwd() };
+    const launch = Launch.parse(process.argv.slice(2), process.cwd(), process.env);
+    if (!reporter || !launch) return undefined;
     return createRoot((dispose) => {
       createEffect(() => {
         const route = context.ui.router.current();
         const sessionID = route?.type === "session" ? route.sessionID : undefined;
         // Until the session's folder is known, report nothing rather than the previous session.
         const directory = sessionID ? context.data.session.get(sessionID)?.location?.directory : undefined;
-        reporter.show(directory ? ResumeCommand.forSession(sessionID, directory, launch, process.env) : null);
+        reporter.show(directory ? ResumeCommand.forSession(sessionID, directory, launch) : null);
       });
       return () => {
         dispose();

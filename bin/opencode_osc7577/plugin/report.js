@@ -6,6 +6,48 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+// How this OpenCode was started, as far as a resumed one must start the same way: whether it
+// auto-approves, which server it uses (null: the background service) and the folder it started in.
+export class Launch {
+  constructor(auto, standalone, server, cwd) {
+    this.auto = auto;
+    this.standalone = standalone;
+    this.server = server;
+    this.cwd = cwd;
+  }
+
+  // From OpenCode's arguments after the program, read the way its CLI reads them: a boolean flag
+  // is `--auto`, `--auto=<value>` or `--no-auto`, and the last one wins. Null when a resumed
+  // OpenCode couldn't start the same way: a password for an explicit `--server` stays in the
+  // environment, which the resume command doesn't carry.
+  static parse(args, cwd, environment) {
+    const on = { auto: false, yolo: false, "dangerously-skip-permissions": false, standalone: false };
+    let server = null;
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+      // The rest are positional, such as a folder named like a flag.
+      if (arg === "--") break;
+      // Flags that take a value: skip it, so it isn't read as a flag.
+      if (arg === "-s") {
+        i++;
+        continue;
+      }
+      const flag = /^--(no-)?([a-z-]+)(?:=(.*))?$/s.exec(arg);
+      if (!flag) continue;
+      const [, negated, name, value] = flag;
+      if (name in on) on[name] = !negated && (value === undefined || ["true", "1", "y", "yes", "on"].includes(value.toLowerCase()));
+      else if (name === "server" && !negated) server = value ?? args[++i] ?? "";
+      else if (value === undefined && ["session", "prompt", "log-level", "completions"].includes(name)) i++;
+    }
+    if (server !== null && (environment.OPENCODE_PASSWORD || environment.OPENCODE_SERVER_PASSWORD)) return null;
+    return new Launch(on.auto || on.yolo || on["dangerously-skip-permissions"], on.standalone, server, cwd);
+  }
+
+  flags() {
+    return [...(this.auto ? ["--auto"] : []), ...(this.standalone ? ["--standalone"] : []), ...(this.server !== null ? ["--server", this.server] : [])];
+  }
+}
+
 // What `opencode-osc7577 --session <id>` runs again after a restart: the wrapper, so the
 // resumed OpenCode hands its new terminal's token over the same way.
 export class ResumeCommand {
@@ -16,31 +58,12 @@ export class ResumeCommand {
     this.cwd = cwd;
   }
 
-  // The command for `sessionID`, keeping the launch flags that change how OpenCode connects or
-  // approves (`launch.args` is OpenCode's argv after the program). It runs in the session's
-  // folder, except with an explicit `--server`: that folder is on the server's machine, which
-  // may not be this one, so it runs where OpenCode was started (`launch.cwd`). Null when the
-  // command can't be resumed: a password for an explicit `--server` stays in the environment,
-  // and the resumed OpenCode starts without it.
-  static forSession(sessionID, sessionDirectory, launch, environment) {
-    let auto = false;
-    let standalone = false;
-    let server = null;
-    for (let i = 0; i < launch.args.length; i++) {
-      const arg = launch.args[i];
-      // The rest are positional, such as a folder named like a flag.
-      if (arg === "--") break;
-      if (["--auto", "--yolo", "--dangerously-skip-permissions"].includes(arg)) auto = true;
-      else if (arg === "--standalone") standalone = true;
-      else if (arg === "--server") server = launch.args[++i] ?? "";
-      else if (arg.startsWith("--server=")) server = arg.slice("--server=".length);
-      // Flags that take a value: skip the value too, so it isn't read as a flag.
-      else if (["--session", "-s", "--prompt", "--log-level"].includes(arg)) i++;
-    }
-    if (server !== null && (environment.OPENCODE_PASSWORD || environment.OPENCODE_SERVER_PASSWORD)) return null;
-    const flags = [...(auto ? ["--auto"] : []), ...(standalone ? ["--standalone"] : []), ...(server !== null ? ["--server", server] : [])];
-    const cwd = server !== null ? launch.cwd : sessionDirectory;
-    return new ResumeCommand([ResumeCommand.program, ...flags, "--session", sessionID], cwd);
+  // The command for `sessionID`, started the way this OpenCode was (`launch`). It runs in the
+  // session's folder, except with an explicit `--server`: that folder is on the server's
+  // machine, which may not be this one, so it runs where OpenCode was started.
+  static forSession(sessionID, sessionDirectory, launch) {
+    const cwd = launch.server !== null ? launch.cwd : sessionDirectory;
+    return new ResumeCommand([ResumeCommand.program, ...launch.flags(), "--session", sessionID], cwd);
   }
 
   key() {

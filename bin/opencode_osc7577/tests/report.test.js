@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ProgramResume, ResumeCommand, takeHandedToken } from "../plugin/report.js";
+import { Launch, ProgramResume, ResumeCommand, takeHandedToken } from "../plugin/report.js";
 
 // The spec's examples sign with this token; their mac values are the spec's own.
 const resume = () => new ProgramResume("dummy-token-replace-me", 74877);
@@ -44,8 +44,14 @@ test("a malformed token is refused", () => {
   assert.throws(() => new ProgramResume("short", 1), TypeError);
 });
 
+// The resume command for a session in /work, for OpenCode started in /home with `args`.
+const resumeFor = (args, env = {}, sessionDirectory = "/work") => {
+  const launch = Launch.parse(args, "/home", env);
+  return launch && ResumeCommand.forSession("ses_1", sessionDirectory, launch);
+};
+
 test("the resume command keeps the flags that change how OpenCode connects or approves", () => {
-  const command = (args, env = {}) => ResumeCommand.forSession("ses_1", "/work", { args, cwd: "/home" }, env)?.argv;
+  const command = (args, env) => resumeFor(args, env)?.argv ?? null;
   assert.deepEqual(command([]), ["opencode-osc7577", "--session", "ses_1"]);
   assert.deepEqual(command(["--yolo", "--session", "ses_old", "--prompt", "--auto", "-c", "/elsewhere"]), [
     "opencode-osc7577",
@@ -61,15 +67,24 @@ test("the resume command keeps the flags that change how OpenCode connects or ap
     "--session",
     "ses_1",
   ]);
-  assert.equal(command(["--server=http://h:1"], { OPENCODE_PASSWORD: "p" }), undefined);
+  assert.equal(command(["--server=http://h:1"], { OPENCODE_PASSWORD: "p" }), null);
   // After `--`, a folder named `--auto` is a folder, not a flag.
   assert.deepEqual(command(["--", "--auto"]), ["opencode-osc7577", "--session", "ses_1"]);
 });
 
+test("boolean flags are read in every form OpenCode accepts, the last one winning", () => {
+  const auto = (args) => resumeFor(args).argv.includes("--auto");
+  assert.equal(auto(["--auto=yes"]), true);
+  assert.equal(auto(["--yolo=TRUE"]), true);
+  assert.equal(auto(["--auto=off"]), false);
+  assert.equal(auto(["--auto", "--no-auto"]), false);
+  assert.equal(auto(["--auto=0", "--dangerously-skip-permissions=1"]), true);
+  assert.deepEqual(resumeFor(["--standalone=true"]).argv, ["opencode-osc7577", "--standalone", "--session", "ses_1"]);
+});
+
 test("with --server the command runs where OpenCode started, since the session's folder is the server's", () => {
-  const cwd = (args) => ResumeCommand.forSession("ses_1", "/srv/project", { args, cwd: "/Users/me" }, {}).cwd;
-  assert.equal(cwd([]), "/srv/project");
-  assert.equal(cwd(["--server", "http://vm:4096"]), "/Users/me");
+  assert.equal(resumeFor([], {}, "/srv/project").cwd, "/srv/project");
+  assert.equal(resumeFor(["--server", "http://vm:4096"], {}, "/srv/project").cwd, "/home");
 });
 
 // A descriptor holding the token followed by a newline, as the wrapper's here-document leaves it.
