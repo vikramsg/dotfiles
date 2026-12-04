@@ -41,3 +41,5 @@ with `herdr-app shot` on the Mac. A successful `snapshot` only proves the
 browser loaded the page, not that its pixels reached the Herdr pane.
 `terminal-browser open --ssh <host> <url>` is useful to reach a VM service
 from a Mac browser, but does not test the VM's Terminal Browser install.
+
+Upgrade with `TERMINAL_BROWSER_SKIP_SETUP=1 terminal-browser upgrade`, and do not run `terminal-browser setup`. Setup links Terminal Browser's own `terminal-browser` skill into `~/.agents/skills/`, where OpenCode offers it in every repository; this skill is meant to be offered only in this one.
