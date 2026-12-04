@@ -51,4 +51,4 @@ VM: program opens a URL
 
 1. When initially installing on a machine, prefer first installing
     - `just brew`
-    - `opencode2` - `npm install -g @opencode-ai/cli@beta`
+    - `opencode` - `npm install -g @opencode-ai/cli@beta`

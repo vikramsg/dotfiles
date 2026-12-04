@@ -1,8 +1,8 @@
 # OpenCode Tips & Configuration
 
-This repository tracks configuration and learnings about the `opencode` and
-`opencode2` CLI agents. V1 terminal settings live in `tui.json`; V2 terminal
-settings live in `cli.json`.
+This repository tracks configuration and learnings about the `opencode` CLI
+agent. V1 terminal settings live in `tui.json`; V2 terminal settings live in
+`cli.json`.
 
 ## Configuration Modes
 
