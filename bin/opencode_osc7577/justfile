@@ -4,7 +4,7 @@ default:
 # Link the wrapper's folder to ~/.local/share/opencode-osc7577/bin, which zsh/.zshenv puts first
 # on PATH, and the TUI plugin where opencode/cli.json's "./opencode-osc7577" finds it. Not under
 # the config's plugins/ folder: the server scans that and fails on a plugin that has only a TUI part.
-install:
+install: link-profile
     #!/usr/bin/env bash
     set -euo pipefail
     CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
@@ -13,6 +13,56 @@ install:
     ln -sfn "{{justfile_directory()}}/bin" "$SHARE/bin"
     ln -sfn "{{justfile_directory()}}/plugin" "$CONFIG/opencode-osc7577"
     echo "OSC 7577 wrapper linked at $SHARE/bin/opencode; its TUI plugin at $CONFIG/opencode-osc7577"
+
+# Put the wrapper's folder back in front at the end of ~/.profile. On the OS Login VM the account
+# shell is Bash, whose login reads ~/.profile, and herdr-core takes the environment of the
+# commands it starts from that login. ~/.profile loads ~/.bashrc, and with it zsh/.zshenv, before
+# its own lines put ~/.local/bin, which holds the real `opencode`, first. ~/.profile stays
+# host-local; only these two lines are managed. Hosts without ~/.profile, such as the Mac, skip it.
+link-profile:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    PROFILE="$HOME/.profile"
+    LINE='if [ -d "$HOME/.local/share/opencode-osc7577/bin" ]; then PATH="$HOME/.local/share/opencode-osc7577/bin:$PATH"; fi'
+    if [ ! -f "$PROFILE" ]; then
+        echo "No $PROFILE; skipping the OSC 7577 PATH line."
+        exit 0
+    fi
+    if grep -qxF "$LINE" "$PROFILE"; then
+        echo "OSC 7577 PATH line already in $PROFILE"
+        exit 0
+    fi
+    # Appended, not rewritten, so the file keeps its permissions and any symlink.
+    {
+        echo
+        echo '# opencode-osc7577: the OSC 7577 wrapper first on PATH; remove with bin/opencode_osc7577.'
+        echo "$LINE"
+    } >> "$PROFILE"
+    echo "OSC 7577 PATH line added to the end of $PROFILE"
+
+# Print everything to remove once OpenCode reports OSC 7577 itself, and which of this machine's
+# leftovers exist. Changes nothing.
+cleanup:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    echo "Before removing: check that OpenCode reports an idle session switch and clears on quit;"
+    echo "herdr-core keeps the record in ~/.local/state/herdr-core/<session>/terminals.json under resume."
+    echo
+    echo "In the repository:"
+    echo "  - delete bin/opencode_osc7577/"
+    echo "  - opencode/cli.json: remove \"./opencode-osc7577\" from plugins"
+    echo "  - justfile: remove the bin/opencode_osc7577 line from the opencode recipe, and the opencode-osc7577-cleanup recipe"
+    echo "  - zsh/.zshenv and zsh/.zshrc: remove the blocks marked TEMPORARY that name opencode_osc7577"
+    echo
+    echo "On each machine (the Mac and vm-us), after deploying that:"
+    for path in "$HOME/.local/share/opencode-osc7577" "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode-osc7577" "$HOME/.local/bin/opencode-osc7577"; do
+        if [ -e "$path" ] || [ -L "$path" ]; then state="present here"; else state="absent here"; fi
+        echo "  - rm -rf $path   ($state)"
+    done
+    if grep -q "opencode-osc7577" "$HOME/.profile" 2>/dev/null; then state="present here"; else state="absent here"; fi
+    echo "  - ~/.profile: remove the two lines that name opencode-osc7577   ($state)"
+    echo
+    echo "Open new shells afterwards; running ones keep the old PATH."
 
 test:
     node --test "{{justfile_directory()}}/tests/"*.test.js

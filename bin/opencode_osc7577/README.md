@@ -8,6 +8,11 @@ Lets herdr-core reopen the OpenCode session a terminal had open after a reboot, 
 
 Start OpenCode as `opencode`, as usual. The wrapper is installed as `opencode` in `~/.local/share/opencode-osc7577/bin`, which [`zsh/.zshenv`](../../zsh/.zshenv) puts first on PATH, so every launcher that starts OpenCode by name goes through it: typed commands, the Herdr app's keys and New worktree, `opencode-split`, and herdr-core's resume.
 
+Later startup files put `~/.local/bin`, which holds the real `opencode`, back in front, so two more places put the wrapper's folder first again:
+
+- The end of [`zsh/.zshrc`](../../zsh/.zshrc), for interactive zsh, after macOS's `path_helper` and `~/.zprofile`.
+- The end of `~/.profile`, a line `just opencode` adds. On the OS Login VM the account shell is Bash, and herdr-core takes the environment of the commands it starts from a Bash login, which reads `~/.profile` last.
+
 When it starts the TUI on a terminal, the wrapper prints where it is and that it is temporary. The line stays above OpenCode's exit banner.
 
 Only terminals herdr-core started after its update to 0.1.23 can resume: herdr-core gives each terminal a token when it starts it, and a report must be signed with it. herdr-core also resumes only kept terminals: the Herdr app's panes are, and `hc run` needs `--keep`.
@@ -48,10 +53,6 @@ The tests check reports against the spec's example reports, which flags the resu
 
 ## Removing
 
-Once the installed OpenCode reports OSC 7577 itself:
-
-1. Check that it reports an idle session switch and clears on quit: herdr-core keeps the record in `~/.local/state/herdr-core/<session>/terminals.json` under `resume`.
-2. Delete `bin/opencode_osc7577/`, the `./opencode-osc7577` entry in `opencode/cli.json`, its line in the root `justfile`'s `opencode` recipe, and the PATH lines in `zsh/.zshenv`.
-3. On each machine, remove `~/.local/share/opencode-osc7577` and `~/.config/opencode/opencode-osc7577`.
+Once the installed OpenCode reports OSC 7577 itself, `just opencode-osc7577-cleanup` prints every step: the check to make first, what to delete in the repository, and what to remove on each machine, with which of those this machine still has. It changes nothing.
 
 Saved resume commands say `opencode --session <id>`, so they keep working once the wrapper is gone.

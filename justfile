@@ -189,6 +189,10 @@ gh-stats:
     uv tool install "{{justfile_directory()}}/bin/gh_stats" --force --no-cache
 
 # Install standalone OpenCode API cost reporting
+# Print what to remove once OpenCode reports OSC 7577 itself; see bin/opencode_osc7577/README.md
+opencode-osc7577-cleanup:
+    @just --justfile "{{justfile_directory()}}/bin/opencode_osc7577/justfile" cleanup
+
 ocost:
     just --justfile "{{justfile_directory()}}/bin/ocost/justfile" install
 
