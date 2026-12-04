@@ -72,14 +72,45 @@ import Testing
         #expect(configuration.applications["first"]?.bundleID == "example.first")
         #expect(configuration.server.host == "127.0.0.1")
         #expect(configuration.appearance.theme == "tokyo-night")
-        #expect(configuration.shelves["images"]?.sources.first?.directory == "/Users/Shared/Screenshots")
-        #expect(configuration.screenshots.directory == "/Users/Shared/Screenshots")
+        #expect(configuration.shelves["images"]?.sources.first?.directory == .path("/Users/Shared/Screenshots"))
+        #expect(configuration.screenshots.directory == .path("/Users/Shared/Screenshots"))
         #expect(configuration.hotkeys.first?.action.layout == "full")
         #expect(configuration.hotkeys.first?.scope == .global)
     }
 
     @Test func testValidConfigurationPassesValidation() throws {
         try decode(validConfigurationJSON).validate()
+    }
+
+    @Test func testScreenshotFoldersAcceptTheMacOSScreenshotLocation() throws {
+        let text = validConfigurationJSON.replacingOccurrences(
+            of: "\"/Users/Shared/Screenshots\"",
+            with: "{\"macos\": \"screenshot-location\"}"
+        )
+        let configuration = try decode(text)
+        try configuration.validate()
+        #expect(configuration.shelves["images"]?.sources.first?.directory == .macOSScreenshotLocation)
+        #expect(configuration.screenshots.directory == .macOSScreenshotLocation)
+    }
+
+    @Test func testConfigurationRejectsBlankFolderPaths() throws {
+        let text = validConfigurationJSON.replacingOccurrences(of: "\"/Users/Shared/Screenshots\"", with: "\"\"")
+        do {
+            try decode(text).validate()
+            Issue.record("Expected blank folder paths to fail validation")
+        } catch {
+            #expect(error as? WorkflowValidationError == .invalidShelf("images"))
+        }
+        let screenshotsOnly = validConfigurationJSON.replacingOccurrences(
+            of: "\"directory\": \"/Users/Shared/Screenshots\",",
+            with: "\"directory\": \"\","
+        )
+        do {
+            try decode(screenshotsOnly).validate()
+            Issue.record("Expected a blank screenshots directory to fail validation")
+        } catch {
+            #expect(error as? WorkflowValidationError == .invalidScreenshotDirectory)
+        }
     }
 
     @Test func testSurfaceConfigurationIsOpaqueAndShowActionResolvesIt() throws {

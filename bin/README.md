@@ -7,7 +7,6 @@ This directory contains custom scripts for the dotfiles environment.
 Install tools from this repo with `uv`:
 
 ```bash
-uv tool install ./bin/screenshot --force
 uv tool install ./bin/lch --force
 uv tool install ./bin/opener_tunnel --force
 uv tool install ./bin/gh_stats --force
@@ -22,7 +21,6 @@ just macflow
 Upgrade an installed local tool after changes:
 
 ```bash
-uv tool install ./bin/screenshot --force --no-cache
 uv tool install ./bin/lch --force --no-cache
 uv tool install ./bin/opener_tunnel --force --no-cache
 uv tool install ./bin/gh_stats --force --no-cache
@@ -44,14 +42,6 @@ Run all Python tests from repo root:
 ```bash
 uv run --all-packages --group dev pytest
 ```
-
-## screenshot
-
-Canonical screenshot-domain tool for screenshot config, macOS screenshot location, clipboard history, and sync workflows.
-
-- Install: `uv tool install ./bin/screenshot --force`
-- Test: from `bin/screenshot`, run `uv run pytest`
-- Docs: `bin/screenshot/README.md`, `screenshot/README.md`
 
 ## lch
 

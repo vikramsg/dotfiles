@@ -198,7 +198,7 @@ final class HTTPServer {
                         id: "files",
                         label: "Files",
                         icon: "folder",
-                        directory: directory
+                        directory: .path(directory)
                     )],
                     extensions: body["extensions"] as? [String] ?? ["png", "jpg", "jpeg", "webp"],
                     width: body["width"] as? Double ?? 1200,

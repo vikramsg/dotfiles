@@ -49,6 +49,59 @@ public enum JSONValue: Codable, Equatable {
     }
 }
 
+/// A configured folder: a path, or wherever macOS saves screenshots.
+/// JSON: `"~/Pictures"` or `{"macos": "screenshot-location"}`.
+public enum FolderLocation: Codable, Equatable {
+    case path(String)
+    case macOSScreenshotLocation
+
+    private struct MacOSSetting: Codable {
+        enum Name: String, Codable {
+            case screenshotLocation = "screenshot-location"
+        }
+
+        let macos: Name
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let path = try? container.decode(String.self) {
+            self = .path(path)
+        } else {
+            _ = try container.decode(MacOSSetting.self)
+            self = .macOSScreenshotLocation
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case let .path(path): try container.encode(path)
+        case .macOSScreenshotLocation: try container.encode(MacOSSetting(macos: .screenshotLocation))
+        }
+    }
+
+    public var isBlankPath: Bool {
+        if case let .path(path) = self { return path.isEmpty }
+        return false
+    }
+
+    /// The `location` preference of `com.apple.screencapture`; nil when the user never changed it.
+    public static func systemScreenshotLocation() -> String? {
+        CFPreferencesCopyAppValue("location" as CFString, "com.apple.screencapture" as CFString) as? String
+    }
+
+    /// Resolved at each call, so a changed macOS setting applies without restarting.
+    public func url(screenshotLocation: () -> String? = FolderLocation.systemScreenshotLocation) -> URL {
+        let path: String
+        switch self {
+        case let .path(configured): path = configured
+        case .macOSScreenshotLocation: path = screenshotLocation() ?? "~/Desktop"
+        }
+        return URL(fileURLWithPath: NSString(string: path).expandingTildeInPath, isDirectory: true)
+    }
+}
+
 public struct WorkflowConfiguration: Codable, Equatable {
     public struct Appearance: Codable, Equatable {
         public let theme: String
@@ -108,9 +161,9 @@ public struct WorkflowConfiguration: Codable, Equatable {
             public let id: String
             public let label: String
             public let icon: String
-            public let directory: String
+            public let directory: FolderLocation
 
-            public init(id: String, label: String, icon: String, directory: String) {
+            public init(id: String, label: String, icon: String, directory: FolderLocation) {
                 self.id = id
                 self.label = label
                 self.icon = icon
@@ -252,7 +305,7 @@ public struct WorkflowConfiguration: Codable, Equatable {
             }
         }
 
-        public let directory: String
+        public let directory: FolderLocation
         public let extensions: [String]
         public let debounceSeconds: Double
         public let captureSettleSeconds: Double
@@ -360,7 +413,7 @@ public struct WorkflowConfiguration: Codable, Equatable {
             let sourcesAreValid = !shelf.sources.isEmpty
                 && Set(identifiers).count == identifiers.count
                 && shelf.sources.allSatisfy {
-                    !$0.id.isEmpty && !$0.label.isEmpty && !$0.icon.isEmpty && !$0.directory.isEmpty
+                    !$0.id.isEmpty && !$0.label.isEmpty && !$0.icon.isEmpty && !$0.directory.isBlankPath
                 }
             guard sourcesAreValid,
                   !shelf.extensions.isEmpty,
@@ -386,7 +439,7 @@ public struct WorkflowConfiguration: Codable, Equatable {
                 throw WorkflowValidationError.invalidSurface(name)
             }
         }
-        guard !screenshots.directory.isEmpty else {
+        guard !screenshots.directory.isBlankPath else {
             throw WorkflowValidationError.invalidScreenshotDirectory
         }
     }

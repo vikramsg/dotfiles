@@ -57,7 +57,7 @@ private final class ScreenshotFixture {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let configuration = try runtimeConfiguration(directory: directory)
         camera = Camera(destination: directory.appendingPathComponent("capture.png"), preview: preview)
-        watcher = AutomaticPreviewController(directory: directory, configuration: configuration.screenshots, overlay: preview)
+        watcher = AutomaticPreviewController(directory: .path(directory.path), configuration: configuration.screenshots, overlay: preview)
         let applications = ApplicationService()
         let windows = WindowService(applications: applications)
         let screens = ScreenService()

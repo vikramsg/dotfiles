@@ -9,49 +9,6 @@ def write_config(path: Path, payload: dict) -> Path:
     return path
 
 
-def test_systemd_install_writes_units_and_enables_path(tmp_path, monkeypatch):
-    config_file = write_config(tmp_path / ".config/lch/config.toml", {"namespace": "com.vikramsg.dotfiles"})
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
-
-    import lch.systemd as systemd_module
-
-    monkeypatch.setattr(systemd_module.sys, "platform", "linux")
-
-    calls: list[list[str]] = []
-
-    def fake_watch_path(job):
-        assert job.job_id == "lch-screenshot-clipboard"
-        watch_path = tmp_path / "Desktop/Screenshots"
-        watch_path.mkdir(parents=True, exist_ok=True)
-        return watch_path
-
-    def fake_run(command: list[str], *, check: bool, text: bool, capture_output=False) -> object:
-        assert check is True
-        assert text is True
-        calls.append(command)
-        class Result:
-            returncode = 0
-            stdout = ""
-        return Result()
-
-    monkeypatch.setattr(systemd_module, "resolve_watch_path", fake_watch_path)
-    monkeypatch.setattr(systemd_module.subprocess, "run", fake_run)
-
-    unit_path = systemd_module.install_job("lch-screenshot-clipboard")
-
-    assert unit_path == tmp_path / ".config/systemd/user/com.vikramsg.dotfiles.lch-screenshot-clipboard.path"
-    assert unit_path.exists()
-    service_path = tmp_path / ".config/systemd/user/com.vikramsg.dotfiles.lch-screenshot-clipboard.service"
-    assert service_path.exists()
-    assert f"ExecStart={tmp_path}/.local/bin/lch run lch-screenshot-clipboard" in service_path.read_text()
-    assert f"PathModified={tmp_path / 'Desktop/Screenshots'}" in unit_path.read_text()
-    assert calls == [
-        ["systemctl", "--user", "daemon-reload"],
-        ["systemctl", "--user", "enable", "--now", "com.vikramsg.dotfiles.lch-screenshot-clipboard.path"],
-    ]
-
-
 def test_systemd_install_watcher_writes_explicit_dispatch_command(
     tmp_path, monkeypatch
 ):

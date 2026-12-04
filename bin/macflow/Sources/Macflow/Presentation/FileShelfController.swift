@@ -91,7 +91,7 @@ final class FileShelfController {
 
     private func display(source: WorkflowConfiguration.Shelf.Source) {
         guard let configuration = activeConfiguration else { return }
-        let directory = directoryURL(source.directory)
+        let directory = source.directory.url()
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             paths = []
@@ -111,7 +111,7 @@ final class FileShelfController {
         configuration: WorkflowConfiguration.Shelf
     ) -> [FileCatalogItem] {
         FileCatalog.items(
-            in: directoryURL(source.directory),
+            in: source.directory.url(),
             supportedExtensions: Set(configuration.extensions.map { $0.lowercased() }),
             maximumCount: configuration.maxItems
         )
@@ -120,7 +120,7 @@ final class FileShelfController {
     private func startWatchers(configuration: WorkflowConfiguration.Shelf) {
         var watchedPaths = Set<String>()
         for source in configuration.sources {
-            let directory = directoryURL(source.directory)
+            let directory = source.directory.url()
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory),
                   isDirectory.boolValue
@@ -133,7 +133,7 @@ final class FileShelfController {
                 guard let self,
                       let selectedID = self.panel?.selectedSourceID,
                       let selected = self.activeConfiguration?.sources.first(where: { $0.id == selectedID }),
-                      self.directoryURL(selected.directory).path == directory.path
+                      selected.directory.url().path == directory.path
                 else { return }
                 self.display(source: selected)
             }
@@ -144,10 +144,6 @@ final class FileShelfController {
                 NSLog("Could not watch shelf directory \(directory.path): \(error.localizedDescription)")
             }
         }
-    }
-
-    private func directoryURL(_ path: String) -> URL {
-        URL(fileURLWithPath: NSString(string: path).expandingTildeInPath, isDirectory: true)
     }
 
     var json: [String: Any] {
