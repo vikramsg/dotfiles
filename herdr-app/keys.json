@@ -124,7 +124,7 @@
         "argv": [
           "zsh",
           "-lc",
-          "exec leaf"
+          "exec env KONSOLE_VERSION=1 leaf"
         ]
       }
     },

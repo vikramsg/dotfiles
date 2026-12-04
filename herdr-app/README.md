@@ -76,6 +76,8 @@ Prefix keys are written as key sequences, such as `"ctrl-space %"`:
 
 The Leaf tab runs [leaf](https://github.com/DeepanshuMishraa/leaf), installed by mise. It opens a picker of the documents in the current folder; `enter` opens one, and the open file reloads when it changes on disk.
 
+The tab sets `KONSOLE_VERSION=1`, which turns off ratatui-image's kitty and Sixel probes, so images in Leaf are drawn with half blocks. Without it, herdr-core sends leaf's kitty graphics query through the attached view, the replies come back out of order, and leaf reads them as keys: it starts reading aloud, changes speed and so on.
+
 Mods' keys:
 
 | Keys | Action |
