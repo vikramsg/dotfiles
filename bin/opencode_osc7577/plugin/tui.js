@@ -87,7 +87,7 @@ function remindOnExit() {
   const root = path.dirname(path.dirname(fs.realpathSync(fileURLToPath(import.meta.url))));
   const text =
     `opencode: \`opencode\` here is the temporary OSC 7577 wrapper ${path.join(root, "bin", "opencode")}.\n` +
-    "  Remove it once OpenCode reports OSC 7577 itself (anomalyco/opencode#66586): `just opencode-osc7577-cleanup` lists the steps.\n";
+    `  Remove it once OpenCode reports OSC 7577 itself (anomalyco/opencode#66586): \`just --justfile ${path.resolve(root, "..", "..", "justfile")} opencode-osc7577-cleanup\` lists the steps.\n`;
   process.on("exit", () => {
     try {
       fs.writeSync(1, text);
