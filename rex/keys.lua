@@ -35,8 +35,8 @@
 -- Without the prefix
 --   Cmd+B                        show or hide the tab sidebar
 --   Cmd+G                        open Ziggity in a new tab, in the pane's directory
---   Ctrl+Cmd+Left/Down/Up/Right  focus the pane in that direction
---   Ctrl+Cmd+H/J/K/L             resize left / down / up / right
+--   Alt+Cmd+Left/Down/Up/Right   focus the pane in that direction
+--   Alt+Cmd+H/J/K/L              resize left / down / up / right
 --   Ctrl+Cmd+Shift+Up / Down     previous / next tab
 
 local prefix = "ctrl+space"
@@ -115,11 +115,10 @@ rex.action{
 }
 rex.bind("cmd+g", "ziggity")
 
+-- The Herdr app's pane focus keys. They are Rex's defaults too; binding them
+-- here keeps them if those defaults change.
 for _, direction in ipairs({ "left", "down", "up", "right" }) do
-  -- Bind the per-direction actions so the command palette shows these keys,
-  -- and drop Rex's Alt+Cmd+arrow defaults so they are the only ones listed.
-  rex.unbind("alt+cmd+" .. direction)
-  rex.bind("ctrl+cmd+" .. direction, "pane.focus." .. direction)
+  rex.bind("alt+cmd+" .. direction, "pane.focus." .. direction)
 end
 -- Rex has no per-direction resize actions, so define them to list these keys
 -- in the command palette. Holding the key keeps resizing.
@@ -134,7 +133,7 @@ for key, direction in pairs(directions) do
       rex.client.queue("pane.resize", { direction = direction })
     end,
   }
-  rex.bind("ctrl+cmd+" .. key, name)
+  rex.bind("alt+cmd+" .. key, name)
 end
 
 rex.bind("ctrl+cmd+shift+up", "client.tab.previous")
