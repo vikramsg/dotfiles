@@ -167,6 +167,7 @@ opencode: npm-global-bin
     ln -sfn {{justfile_directory()}}/opencode/agents ~/.config/opencode/agents
     ln -sfn {{justfile_directory()}}/opencode/commands ~/.config/opencode/commands
     just --justfile "{{justfile_directory()}}/bin/opencode_split/justfile" install
+    just --justfile "{{justfile_directory()}}/bin/opencode_osc7577/justfile" install
     ln -sfn {{justfile_directory()}}/skills/show-me ~/.config/opencode/skills/show-me
     ln -sfn {{justfile_directory()}}/skills/herdr ~/.config/opencode/skills/herdr
     ln -sfn {{justfile_directory()}}/skills/reflect ~/.config/opencode/skills/reflect
