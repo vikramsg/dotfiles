@@ -64,7 +64,7 @@
       "args": {
         "name": "OpenCode",
         "argv": [
-          "opencode-osc7577"
+          "opencode"
         ]
       }
     },
@@ -113,7 +113,7 @@
       "args": {
         "name": "OpenCode",
         "argv": [
-          "opencode-osc7577"
+          "opencode"
         ]
       }
     },

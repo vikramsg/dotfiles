@@ -15,7 +15,7 @@
 // - Ours: `base()` fetches origin's default branch into refs/remotes/origin/<branch> and new
 //   branches start from that exact commit with --no-track; the dialog shows the commit; a failed
 //   fetch blocks Enter; the space and folder come from the focus when the dialog opens;
-//   `space.new` starts `opencode-osc7577` and `arrange()` splits, sizes and opens reviewr.
+//   `space.new` starts `opencode` and `arrange()` splits, sizes and opens reviewr.
 // - Not copied: the Open and Remove actions, submodule checks, and the `tab` and `argv` props.
 
 import { View, div } from "gpui-kit";
@@ -229,8 +229,7 @@ export default class WorktreeNew extends View {
     if (!r.ok) return r.err || "git worktree add failed.";
     // Leave spaces unnamed so they follow the checkout folder and nest under the repo.
     const before = new Set(spaces().map((s) => s.id));
-    // Through opencode-osc7577, so herdr-core can reopen the session after a restart.
-    run("space.new", { folder: path, machine: this.on ?? "", argv: ["opencode-osc7577"] });
+    run("space.new", { folder: path, machine: this.on ?? "", argv: ["opencode"] });
     // The worktree and its space exist by now: a layout that goes wrong is a warning, not a failure.
     try { await arrange(path, this.on ?? null, before, cx); }
     catch (error) { notify({ title: "New worktree", body: `Created; its layout: ${error?.message ?? error}`, level: "warning" }); }

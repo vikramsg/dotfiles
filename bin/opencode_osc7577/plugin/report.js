@@ -48,10 +48,11 @@ export class Launch {
   }
 }
 
-// What `opencode-osc7577 --session <id>` runs again after a restart: the wrapper, so the
-// resumed OpenCode hands its new terminal's token over the same way.
+// What `opencode --session <id>` runs again after a restart. By name, so it finds this package's
+// wrapper first on PATH and the resumed OpenCode gets its new terminal's token the same way; once
+// the wrapper is gone, the same command still starts OpenCode.
 export class ResumeCommand {
-  static program = "opencode-osc7577";
+  static program = "opencode";
 
   constructor(argv, cwd) {
     this.argv = argv;
@@ -110,8 +111,8 @@ export class ProgramResume {
   }
 }
 
-// The token `opencode-osc7577` handed this process (`pid`) on a file descriptor, read once and
-// closed. `handoff` is its OPENCODE_OSC7577_FD, "<fd>:<pid>"; a different pid means the variable
+// The token the wrapper, bin/opencode, handed this process (`pid`) on a file descriptor, read
+// once and closed. `handoff` is its OPENCODE_OSC7577_FD, "<fd>:<pid>"; a different pid means the variable
 // was inherited without the descriptor, and the descriptor with that number is someone else's.
 // Null when there is none: OpenCode was started some other way, or the terminal doesn't support
 // resume.

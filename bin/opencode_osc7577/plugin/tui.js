@@ -2,7 +2,7 @@
 // (anomalyco/opencode#66586). Then delete bin/opencode_osc7577; see its README.
 //
 // Tells the terminal, through OSC 7577, how to reopen the session on screen: herdr-core runs
-// `opencode-osc7577 --session <id>` again after a reboot, a crash or a core stop. Reports follow
+// `opencode --session <id>` again after a reboot, a crash or a core stop. Reports follow
 // the session shown, working or idle, and clear when the TUI shows no session or the user quits.
 // SIGHUP, SIGTERM and crashes keep the report, since that is when the terminal needs it.
 
@@ -72,7 +72,7 @@ class Reporter {
 
 // One per OpenCode process, kept for a reloaded copy of the plugin: the token can be read only once.
 function processState() {
-  return (globalThis[Symbol.for("dotfiles.opencode-osc7577")] ??= { reporter: undefined, warned: false });
+  return (globalThis[Symbol.for("dotfiles.opencode-osc7577")] ??= { reporter: undefined });
 }
 
 // Signal and exit handlers, once per process.
@@ -103,19 +103,8 @@ function arm(reporter) {
 function start(context) {
   const state = processState();
   if (state.reporter) return state.reporter;
-  if (process.env.OSC7577_TOKEN) {
-    // Started without opencode-osc7577: the token is already in the environment OpenCode gives
-    // agent commands, so don't build on it.
-    if (!state.warned) {
-      state.warned = true;
-      context.ui.toast.show({
-        variant: "warning",
-        title: "Resume after restart is off",
-        message: "Start OpenCode with opencode-osc7577 so the terminal can reopen this session.",
-      });
-    }
-    return undefined;
-  }
+  // None when OpenCode didn't start through the wrapper. Then a token, if the terminal gave one,
+  // is in the environment OpenCode gives agent commands, and resume stays off.
   const token = takeHandedToken(process.env.OPENCODE_OSC7577_FD, process.pid);
   delete process.env.OPENCODE_OSC7577_FD;
   if (!token) return undefined;

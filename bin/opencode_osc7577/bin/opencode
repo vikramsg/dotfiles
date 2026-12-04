@@ -1,0 +1,56 @@
+#!/bin/sh
+# TEMPORARY: deprecated as soon as the installed OpenCode reports OSC 7577 itself
+# (anomalyco/opencode#66586). Then delete bin/opencode_osc7577; see its README.
+#
+# `opencode`, first on PATH, ahead of the real one: every launcher that starts OpenCode by name
+# comes through here. It starts the real OpenCode without OSC7577_TOKEN in its environment.
+# OpenCode copies its environment into every command an agent runs, so a token left there would
+# end up in transcripts. The token goes to the TUI plugin on file descriptor 3 instead, which
+# nothing else in OpenCode reads and its child processes don't inherit.
+# OPENCODE_OSC7577_FD says where, as "<fd>:<pid>": exec keeps this pid, so a process that
+# inherits the variable without the descriptor, such as an OpenCode an agent starts, ignores it.
+# Arguments go to the real `opencode` unchanged.
+
+# The real OpenCode: the first `opencode` on PATH that isn't this file or a link to it.
+real=
+old_ifs=$IFS
+IFS=:
+set -f
+for dir in $PATH; do
+  if [ -n "$dir" ] && [ -f "$dir/opencode" ] && [ -x "$dir/opencode" ] && ! [ "$dir/opencode" -ef "$0" ]; then
+    real="$dir/opencode"
+    break
+  fi
+done
+set +f
+IFS=$old_ifs
+if [ -z "$real" ]; then
+  echo "opencode: no OpenCode on PATH besides the OSC 7577 wrapper $0" >&2
+  exit 127
+fi
+
+# Starting the TUI, as opposed to a subcommand such as `opencode api`: say where this wrapper is,
+# so it gets removed once it is no longer needed. The line stays above OpenCode's exit banner.
+case "${1-}" in
+  "" | -*) tui=1 ;;
+  *) [ -d "$1" ] && tui=1 || tui= ;;
+esac
+if [ -n "$tui" ] && [ -t 2 ]; then
+  self=$(realpath "$0" 2>/dev/null || echo "$0")
+  printf 'opencode: started through the OSC 7577 wrapper %s, which runs %s.\n' "$self" "$real" >&2
+  printf '  Temporary: remove it once OpenCode reports OSC 7577 itself (anomalyco/opencode#66586); see %s.\n' \
+    "${self%/bin/opencode}/README.md" >&2
+fi
+
+unset OPENCODE_OSC7577_FD
+if [ -n "${OSC7577_TOKEN:-}" ]; then
+  # A here-document is written by the shell itself, so the token never shows in a process list.
+  exec 3<<EOF
+$OSC7577_TOKEN
+EOF
+  unset OSC7577_TOKEN
+  OPENCODE_OSC7577_FD="3:$$"
+  export OPENCODE_OSC7577_FD
+fi
+
+exec "$real" "$@"

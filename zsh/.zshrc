@@ -103,10 +103,6 @@ alias vi="nvim"
 # Replace standard ls with eza (icons + grid view)
 alias ls='eza --icons --grid'
 
-# OpenCode through opencode-osc7577, so herdr-core can reopen its session after a restart.
-# TEMPORARY: remove with bin/opencode_osc7577 once OpenCode reports OSC 7577 itself.
-alias opencode='opencode-osc7577'
-
 if [[ "$OSTYPE" == "linux-gnu"* ]]; then
     export BROWSER="xdg-open"
     export GH_BROWSER="xdg-open"
@@ -121,4 +117,11 @@ eval "$(zoxide init zsh)"
 
 if [[ -f "$HOME/.zshrc.local" ]]; then
     source "$HOME/.zshrc.local"
+fi
+
+# The OSC 7577 wrapper's folder (see .zshenv) back in front of PATH, last: macOS's path_helper,
+# ~/.zprofile and the lines above put ~/.local/bin, which holds the real `opencode`, ahead of it.
+# TEMPORARY: remove with bin/opencode_osc7577 once OpenCode reports OSC 7577 itself.
+if [[ -d "$opencode_osc7577_bin" ]]; then
+    path=("$opencode_osc7577_bin" ${path:#$opencode_osc7577_bin})
 fi
