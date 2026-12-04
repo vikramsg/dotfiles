@@ -78,7 +78,13 @@ The backend's **Open the worker** runs these steps in its own order. Send nothin
      '{title:$title,parentID:$parent}')" | jq -er '.data.id')
    ```
 
-2. **Model**, only when the user asks for one. Find its exact `<provider>/<model>` and variants with `opencode models`, then set it on the session:
+2. **Model**, only when the user asks for one. Find its exact `<provider>/<model>` and its variants (`opencode models` lists the names without variants):
+
+   ```sh
+   opencode api get /api/model | jq -c '.data[] | {model: "\(.providerID)/\(.id)", variants: [.variants[]?.id]}' | grep '<name>'
+   ```
+
+   Then set it on the session:
 
    ```sh
    opencode api post "/api/session/$worker_session_id/model" --data "$(jq -n --arg p '<provider>' --arg m '<model>' --arg v '<variant>' \
@@ -123,7 +129,7 @@ The worker does not see your conversation, so besides what the recipe adds, the 
     - start, stop or restart `lch` services, Herdr or Rex servers or sessions, or the OpenCode service
     - edit, commit in or check out branches in another checkout: the main checkout, another worktree, or the repository on the other machine
     - commit or push to `main`
-    - start other agents, spaces, tabs or terminal sessions
+    - start other agents, spaces, tabs or terminal sessions; the `reviewer` subagent that `.opencode/rules.md` asks for is allowed
 
 Each time the worker ends a turn, its last reply arrives in your session as a `<background-result kind="subagent">` message; an error or a cancelled turn arrives the same way. That reply is the worker's result. Do not block on the worker while you wait for it.
 
