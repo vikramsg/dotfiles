@@ -191,8 +191,10 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 
 [herdr-gitview](https://github.com/ChmaraX/herdr-gitview): diffs, staging, commits and review notes for agents in the Changes panel.
 
-- It is pinned to a commit of upstream's `main` (`gitview_commit`), not a release, and built from that source: `gitview-source` fetches it, applies the two patches below and builds its engine with the Rust toolchain `gitview_rust` names, which mise installs where it is missing. Then gitview's own installer copies its mods and engine into the app.
+- It is pinned to a commit of upstream's `main` (`gitview_commit`), not a release, and built from that source: `gitview-source` fetches it, applies the tree, base-picker and wrapping patches and builds its engine with the Rust toolchain `gitview_rust` names, which mise installs where it is missing. Then gitview's own installer copies its mods and engine into the app.
 - `gitview.toml` is its config, linked to `~/.config/herdr/plugins/config/chmarax.gitview/config.toml`. It sets the diff pane to 35% of the tab (`view_width_percent = 35`).
+- Long diff lines wrap to the pane's width through `patches/gitview-diff-wrap.patch`. Continuations keep the original line's highlighting; line numbers, review selections and notes count source lines, not continuations.
+- PageUp/Down and Space move by a viewport, including within a tall source line; vim's Ctrl+D/U move by half a viewport. Wrapping keeps grapheme clusters together across syntax spans through the [unicode-segmenter](https://github.com/cometkim/unicode-segmenter) runtime pinned and SHA-512-checked in `justfile`.
 - Enter opens the file in nvim in the diff pane's place, and `:q` brings the diff back, as upstream does.
 - The Changes list starts as a tree, through `patches/gitview-tree.patch`. Its list button switches to a flat list, and gitview remembers the choice.
 - `b` in the Changes list, or a click on its title (`uncommitted` or `vs <base>`), picks the branch that `w`'s branch view compares with, through `patches/gitview-base.patch`:
