@@ -16,7 +16,7 @@ Deploy makes the merged `main` live on both machines. Config is symlinked into e
     - `mise/config.toml`: `just mise`.
     - `bin/<tool>/`: that tool's install recipe.
     - New or removed skill links: the matching `ln -sfn` or `rm` from the `opencode` recipe. Do not run all of `just opencode`; it reinstalls the OpenCode CLI.
-5. Clean up, below, then delete the merged PR's local branch. Git refuses to delete a branch that a worktree has checked out, so the branch goes after cleanup has removed its worktree.
+5. Clean up, below, then delete the merged PR's local branch if cleanup has not already deleted it. Git refuses to delete a branch that a worktree has checked out, so the branch goes after cleanup has removed its worktree.
 6. Check the running program, not just the file: `mise which`, `lch list` with `launchctl print`, OpenCode's `/api/config` or `/api/skill`. If OpenCode still has the old config, `POST /api/location/reload`.
 7. If something fails because of the repo, fix it in a new PR.
 
