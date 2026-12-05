@@ -421,7 +421,8 @@ principles:
     mise install ruby@3.4
     RUBY_PREFIX="$(mise where ruby@3.4)"
     gem() {
-        env -u GEM_PATH -u RUBYOPT -u RUBYLIB -u BUNDLE_GEMFILE GEM_HOME="$GEM_DIR" "$RUBY_PREFIX/bin/gem" "$@"
+        # GEM_PATH limits listing and uninstalling to GEM_DIR; unset, Ruby's own gem folders count too.
+        env -u RUBYOPT -u RUBYLIB -u BUNDLE_GEMFILE GEM_HOME="$GEM_DIR" GEM_PATH="$GEM_DIR" "$RUBY_PREFIX/bin/gem" "$@"
     }
     echo "Installing principles {{principles_version}} into $GEM_DIR..."
     gem install principles --version "{{principles_version}}" --no-document
