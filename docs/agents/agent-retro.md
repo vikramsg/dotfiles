@@ -58,7 +58,7 @@ Find concrete failures in the notes. The notes are git-ignored, so `rg` needs `-
 rg -n -i --no-ignore 'fail|denied|timed out|404' .agents/implementation-notes
 ```
 
-#### 2. Find and export sessions
+#### 2. Find sessions
 
 List recent sessions; raise `limit` to reach further back:
 
@@ -67,43 +67,46 @@ opencode api get '/api/session?limit=100' \
   | jq -r '.data[] | [.id, (.parentID // "-"), .title] | @tsv'
 ```
 
-Titles and `parentID` identify the coordinator, its forks, workers and reviewers: a child's `parentID` is the session that started it. Export one session:
+Titles and `parentID` identify the coordinator, its forks, workers and reviewers: a child's `parentID` is the session that started it. Set `id` to a session's first column, as in `id='<first column>'`, or select the most recently updated session whose title matches:
 
 ```sh
-opencode api get "/api/experimental/session/$id/export" > "$id.json"
+id=$(opencode api get '/api/session?limit=100' \
+  | jq -r '.data[] | select((.title // "") | test("gitview"; "i")) | .id' | head -n 1)
 ```
 
-Both routes are in the [OpenCode API reference](https://opencode.ai/docs/api); `opencode api` finds the local service and handles auth. The export route is experimental, so its shape can change. The fields used below (`.data.info` and `.data.messages[]`, and the message and tool fields) were checked against a running service, not against the reference. A session that was deleted or has expired returns `HTTP 404` with `SessionNotFoundError`. Record it as a gap and use the surviving coordinator session and local notes instead. When this guide was written, OpenCode's built-in agent tools had no transcript export, so `opencode api` is the way in.
-
-Keep exports outside the repository, or delete them after the survey.
+The session list and export routes are in the [OpenCode API reference](https://opencode.ai/docs/api); `opencode api` finds the local service and handles auth. The export route is experimental, so its shape can change. The fields used below (`.data.info` and `.data.messages[]`, and the message and tool fields) were checked against a running service, not against the reference. When the service cannot find a session, export prints `HTTP 404` with `SessionNotFoundError` and exits 1: record it as a gap and use the surviving coordinator session and local notes instead. When this guide was written, OpenCode's built-in agent tools had no transcript export, so `opencode api` is the way in.
 
 #### 3. Inspect
 
-User prompts:
+Stream the export into `jq` so no transcript is written into the checkout. User prompts:
 
 ```sh
-jq -r '.data.messages[] | select(.type=="user") | .text' "$id.json"
+opencode api get "/api/experimental/session/$id/export" \
+  | jq -r '.data.messages[] | select(.type=="user") | .text'
 ```
 
 Assistant text:
 
 ```sh
-jq -r '.data.messages[] | select(.type=="assistant") | .content[]
-  | select(.type=="text") | .text' "$id.json"
+opencode api get "/api/experimental/session/$id/export" \
+  | jq -r '.data.messages[] | select(.type=="assistant") | .content[]
+    | select(.type=="text") | .text'
 ```
 
 Tool calls, as name and status; failed calls have status `error` and an `.state.error` message:
 
 ```sh
-jq -r '.data.messages[] | select(.type=="assistant") | .content[]
-  | select(.type=="tool") | [.name, .state.status] | @tsv' "$id.json"
+opencode api get "/api/experimental/session/$id/export" \
+  | jq -r '.data.messages[] | select(.type=="assistant") | .content[]
+    | select(.type=="tool") | [.name, .state.status] | @tsv'
 ```
 
 Read a tool call's `.state.input` or its output only for the calls a finding depends on. Narrow to a topic with `test`, for example the user prompts that mention a feature:
 
 ```sh
-jq -r '.data.messages[] | select(.type=="user")
-  | select(.text | test("gitview"; "i")) | .text' "$id.json"
+opencode api get "/api/experimental/session/$id/export" \
+  | jq -r '.data.messages[] | select(.type=="user")
+    | select(.text | test("gitview"; "i")) | .text'
 ```
 
 Compare what a session claims with what its tool output shows: a worker reporting a check passed against the command that ran it.
