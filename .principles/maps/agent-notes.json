@@ -1,0 +1,26 @@
+{
+  "description": "When the user's correction of agent work changes agent instructions (AGENTS.md files, skills, REVIEW.md, .opencode/rules.md, opencode/commands/ or the docs they send agents to), the same PR adds a row to docs/agent-notes.md. The log shows which corrections changed the instructions and why, so a later reader can tell a rule's origin and whether it holds.",
+  "members": [
+    {
+      "path": "AGENTS.md",
+      "starting_at": "When the user's correction",
+      "role": "requires a row in docs/agent-notes.md in the PR that changes agent instructions after a correction",
+      "name": "AGENTS agent-notes rule",
+      "reason": "AGENTS.md loads in every session here, so the rule is in context when the PR is made; it is false if such a PR merges without a row"
+    },
+    {
+      "path": "docs/agent-notes.md",
+      "role": "holds the log: what counts as agent instructions, the row format and the rows",
+      "name": "agent notes log",
+      "reason": "The AGENTS.md rule and docs/writing.md point to it when a row is due; it is false if its scope or columns disagree with the AGENTS.md rule"
+    },
+    {
+      "path": "docs/writing.md",
+      "starting_at": "| A change to agent instructions",
+      "role": "sends a writer to the log for a correction-driven change to agent instructions",
+      "name": "writing content home for corrections",
+      "reason": "Opened through the writing skill when the PR is written; it is false if it sends such changes anywhere but the log"
+    }
+  ],
+  "format": 5
+}

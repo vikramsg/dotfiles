@@ -1,0 +1,28 @@
+{
+  "description": "Agents never stop, restart or create Herdr servers and sessions, or close terminals they did not start, without asking; a throwaway herdr-core session made for a test is the exception and is removed when done. The person's windows, panes and other agents' work run on the same servers.",
+  "members": [
+    {
+      "path": ".agents/skills/handoff/SKILL.md",
+      "starting_at": "start, stop or restart",
+      "role": "forbids a handoff worker to start, stop or restart services, Herdr or Rex servers or sessions without the user's say-so",
+      "name": "handoff worker limits",
+      "reason": "Goes into every worker's brief, since a worker does not load AGENTS.md's Herdr rule through its own conversation; it is false if a worker restarts a server"
+    },
+    {
+      "path": "AGENTS.md",
+      "section": "Herdr",
+      "starting_at": "- Ask before stopping",
+      "role": "asks before stopping, restarting or creating Herdr servers and sessions, except a test session the agent removes",
+      "name": "AGENTS Herdr ask",
+      "reason": "AGENTS.md loads in every session here, and agents usually run inside Herdr; it is false if an agent restarts a Herdr server without asking"
+    },
+    {
+      "path": "skills/herdr/SKILL.md",
+      "section": "Safety",
+      "role": "limits an agent to terminals and sessions it started and asks before creating or restarting servers",
+      "name": "herdr skill safety",
+      "reason": "Loads with the herdr skill, when an agent is about to drive terminals; it is false if an agent closes a pane it did not start"
+    }
+  ],
+  "format": 5
+}
