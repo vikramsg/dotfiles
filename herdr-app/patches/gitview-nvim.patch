@@ -1,0 +1,31 @@
+--- a/nvim.js
++++ b/nvim.js
+@@ -21,7 +21,7 @@
+ //    the diff's place, and `:q` brings the diff back.) In a remote space it
+ //    runs on that machine.
+ 
+-import { exec, layout, notify, terminals } from "herdr";
++import { exec, layout, notify, panes, terminals } from "herdr";
+ import { event, run } from "./telemetry.js";
+ import { liveEditor, setEditor, socketFor } from "./editors.js";
+ import { gv, message, onArgs } from "./engine.js";
+@@ -129,6 +129,19 @@
+     if (o.tab) setEditor(o.tab, { kind: editor.kind, name: editor.name, bin: editor.argv[0], sock, file, terminal: null, at: Date.now(), before: [...before] });
+     if (pane) run("pane.focus", { pane: pane.pane });
+     run("terminal.open", { argv: [...editor.argv, ...listen, ...line, file], folder: o.root, place: "right" });
++    // This repository's patch: the app gives a closed pane's width to the pane
++    // before it, so closing the diff pane right away left the editor half the
++    // diff's width. Once the editor's pane is laid out, it swaps places with the
++    // diff pane, and closing the diff pane then gives the editor all its width.
++    if (replace && o.cx) {
++      let opened = null;
++      for (let i = 0; i < 30 && !opened; i++) {
++        const t = liveEditor(o.tab)?.terminal;
++        opened = t ? panes().find((p) => p.tab === o.tab && p.terminal === t) : null;
++        if (!opened) await o.cx.sleep(100);
++      }
++      if (opened) run("pane.swap", { pane: pane.pane, target: opened.pane });
++    }
+     if (replace) run("pane.close", { pane: pane.pane });
+     // Its terminal, once listed (the list's looks find it too, when this copy
+     // went with the diff pane).
