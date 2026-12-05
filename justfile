@@ -405,10 +405,33 @@ git-doctor:
         echo "Git push.default and branch.autoSetupMerge are correct."; \
         echo "Git identity resolves without printing PII."
 
-# Link the principles OpenCode skill; mise installs the principles CLI (mise/config.toml)
+# The principles version both machines run: a newer principles writes map formats an older one cannot read.
+principles_version := "0.1.7"
+
+# Install the pinned principles CLI (on mise ruby@3.4), wrapper binary, and OpenCode skill
 principles:
-    mkdir -p "$HOME/.config/opencode/skills"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! command -v mise >/dev/null 2>&1; then
+        echo "ERROR: mise is required to install principles on Ruby 3.4." >&2
+        exit 1
+    fi
+    GEM_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/principles-gem"
+    echo "Ensuring Ruby 3.4 is installed via mise..."
+    mise install ruby@3.4
+    RUBY_PREFIX="$(mise where ruby@3.4)"
+    gem() {
+        env -u GEM_PATH -u RUBYOPT -u RUBYLIB -u BUNDLE_GEMFILE GEM_HOME="$GEM_DIR" "$RUBY_PREFIX/bin/gem" "$@"
+    }
+    # The binstub runs the newest installed version, so only the pinned one stays.
+    echo "Installing principles {{principles_version}} into $GEM_DIR..."
+    gem uninstall principles --all --executables --ignore-dependencies >/dev/null 2>&1 || true
+    gem install principles --version "{{principles_version}}" --no-document
+    mkdir -p "$HOME/.local/bin" "$HOME/.config/opencode/skills"
+    ln -sfn "{{justfile_directory()}}/bin/principles" "$HOME/.local/bin/principles"
     ln -sfn "{{justfile_directory()}}/skills/principles" "$HOME/.config/opencode/skills/principles"
+    echo "principles wrapper symlinked at ~/.local/bin/principles -> {{justfile_directory()}}/bin/principles"
+    echo "OpenCode principles skill symlinked at ~/.config/opencode/skills/principles -> {{justfile_directory()}}/skills/principles"
 
 # Set up all symlinks
 all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile bin zsh lazygit ziggity pax

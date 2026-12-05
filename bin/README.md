@@ -79,10 +79,10 @@ Install into `~/.local/bin/pbcopy` with `just bin` so tools like `herdr-reviewr`
 
 ## principles
 
-mise installs the `principles` gem at the version `mise/config.toml` pins, on mise's Ruby 3.4, so a target repo's own Ruby version cannot affect it. Both machines must run the same version: a newer `principles` can write map formats an older one cannot read.
+Runs the `principles` gem (installed in a dedicated gem dir on `mise`'s Ruby 3.4) so a target repo's own Ruby version or Bundler setup cannot affect it.
 
-- Install or upgrade: change the pin, then `just mise` on the Mac and on `vm-us`
-- Skill: `skills/principles/SKILL.md`, linked into `~/.config/opencode/skills/principles` by `just principles`
+- Install or upgrade: set `principles_version` in the root `justfile`, then `just principles` on the Mac and on `vm-us`; both must run the same version, since a newer `principles` writes map formats an older one cannot read
+- Skill: `skills/principles/SKILL.md` (linked into `~/.config/opencode/skills/principles`)
 
 ## pax
 

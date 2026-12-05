@@ -12,7 +12,3 @@ gh = { version = "latest", auto_update = true }
 # fails for uv (it calls `uv __tool-update`), so `mise up uv` moves it to a newer release.
 uv = "latest"
 "pypi:pydantic-ai-pax" = { version = "latest", auto_update = true }
-# Ruby for gem: tools; mise points their executables at this Ruby, so a project's own Ruby or Bundler cannot affect them.
-ruby = "3.4"
-# Pinned so the Mac and vm-us run the same version: a newer principles writes map formats an older one cannot read.
-"gem:principles" = "0.1.7"
