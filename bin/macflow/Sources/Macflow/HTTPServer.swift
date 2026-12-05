@@ -201,7 +201,6 @@ final class HTTPServer {
                         directory: .path(directory)
                     )],
                     extensions: body["extensions"] as? [String] ?? ["png", "jpg", "jpeg", "webp"],
-                    width: body["width"] as? Double ?? 1200,
                     height: body["height"] as? Double ?? 420,
                     thumbnailWidth: body["thumbnail_width"] as? Double ?? 240,
                     spacing: body["spacing"] as? Double ?? 12,

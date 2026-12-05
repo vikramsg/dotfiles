@@ -30,7 +30,6 @@
       ],
       "extensions": ["png", "jpg", "jpeg", "webp"],
       "max_items": 5,
-      "width": 1255,
       "height": 250,
       "thumbnail_width": 220,
       "spacing": 8,

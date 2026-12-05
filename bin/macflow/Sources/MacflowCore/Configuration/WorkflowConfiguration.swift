@@ -124,7 +124,6 @@ public struct WorkflowConfiguration: Codable, Equatable {
 
         public let sources: [Source]
         public let extensions: [String]
-        public let width: Double
         public let height: Double
         public let thumbnailWidth: Double
         public let spacing: Double
@@ -135,7 +134,7 @@ public struct WorkflowConfiguration: Codable, Equatable {
         public let maxItems: Int
 
         enum CodingKeys: String, CodingKey {
-            case sources, extensions, width, height, spacing, margin
+            case sources, extensions, height, spacing, margin
             case thumbnailWidth = "thumbnail_width"
             case closeAfterDrag = "close_after_drag"
             case closeDelay = "close_delay"
@@ -146,7 +145,6 @@ public struct WorkflowConfiguration: Codable, Equatable {
         public init(
             sources: [Source],
             extensions: [String],
-            width: Double,
             height: Double,
             thumbnailWidth: Double,
             spacing: Double,
@@ -158,7 +156,6 @@ public struct WorkflowConfiguration: Codable, Equatable {
         ) {
             self.sources = sources
             self.extensions = extensions
-            self.width = width
             self.height = height
             self.thumbnailWidth = thumbnailWidth
             self.spacing = spacing
@@ -173,7 +170,6 @@ public struct WorkflowConfiguration: Codable, Equatable {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             sources = try container.decode([Source].self, forKey: .sources)
             extensions = try container.decode([String].self, forKey: .extensions)
-            width = try container.decode(Double.self, forKey: .width)
             height = try container.decode(Double.self, forKey: .height)
             thumbnailWidth = try container.decode(Double.self, forKey: .thumbnailWidth)
             spacing = try container.decode(Double.self, forKey: .spacing)
@@ -321,7 +317,6 @@ public struct WorkflowConfiguration: Codable, Equatable {
                 }
             guard sourcesAreValid,
                   !shelf.extensions.isEmpty,
-                  shelf.width > 0,
                   shelf.height > 0,
                   shelf.thumbnailWidth > 0,
                   shelf.closeDelay >= 0,

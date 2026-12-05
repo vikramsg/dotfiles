@@ -103,24 +103,12 @@ private final class FileShelfContentView: NSView {
             return
         }
 
-        let thumbnailHeight = max(40, contentHeight - configuration.margin * 2)
-        let contentWidth = max(
-            scroll.bounds.width,
-            configuration.margin * 2
-                + Double(items.count) * configuration.thumbnailWidth
-                + Double(max(0, items.count - 1)) * configuration.spacing
-        )
-        document.frame = NSRect(x: 0, y: 0, width: contentWidth, height: contentHeight)
+        let strip = ShelfStrip(shelf: configuration)
+        document.frame = NSRect(x: 0, y: 0, width: max(scroll.bounds.width, strip.panelWidth), height: contentHeight)
         for (index, item) in items.enumerated() {
             guard let image = NSImage(contentsOf: item.url) else { continue }
-            let x = configuration.margin + Double(index) * (configuration.thumbnailWidth + configuration.spacing)
             document.addSubview(FileThumbnailView(
-                frame: NSRect(
-                    x: x,
-                    y: configuration.margin,
-                    width: configuration.thumbnailWidth,
-                    height: thumbnailHeight
-                ),
+                frame: strip.cardFrame(at: index, height: contentHeight),
                 fileURL: item.url,
                 image: image,
                 theme: theme,

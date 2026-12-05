@@ -27,7 +27,6 @@ import Testing
                 }
               ],
               "extensions": ["png"],
-              "width": 800,
               "height": 300,
               "thumbnail_width": 200,
               "spacing": 10,

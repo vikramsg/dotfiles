@@ -33,7 +33,7 @@ final class FileShelfController {
         let shown: NSPanel?
         do {
             shown = try session.show(
-                width: configuration.width,
+                width: ShelfStrip(shelf: configuration).panelWidth,
                 height: configuration.height,
                 margin: configuration.margin,
                 onEscape: { [weak self] in self?.hide(restoreFocus: configuration.restoreFocus) }
