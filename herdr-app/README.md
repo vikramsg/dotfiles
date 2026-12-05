@@ -89,6 +89,7 @@ Mods' keys:
 | `Cmd+Shift+R` | Reopen OpenCode sessions in terminals restored after a restart |
 | `Cmd+Shift+F` | Fork the focused pane's OpenCode session into a pane to its right |
 | `Cmd+Shift+G` / `Cmd+G` | gitview in the Changes panel / in a tab of its own |
+| `Cmd`-click a file path in a terminal | Open the file in an editor pane beside it ([File Editor](#file-editor)) |
 
 ## Our mods
 
@@ -239,6 +240,28 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 
 The [patches](patches/) to usage-limits and Codex resets make the changes described in these two sections.
 
+### File Editor
+
+[File Editor](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/file-editor.md), from Herdr Power Tools: `Cmd`-click a file path in a terminal and the file opens in an editor pane beside it.
+
+- Images fit the pane. PDFs, Markdown, CSV, SVG and HTML have a preview, and text files can be edited and saved with `Cmd+S`.
+- A file on the VM opens from a `vm-us` terminal too: images are copied to the Mac to be drawn, and saves run a shell script on the VM. The footer says `SSH`.
+- Another path opens as a new file tab in the same pane, at the line and column the path ends with (`src/app.ts:42:7`).
+- Herdr only makes a path clickable when it has a folder in it: `./shot.png` or `/tmp/shot.png`, not `shot.png`.
+- Its link handler is `editor-links`. Paths it doesn't handle, such as folders, archives and missing files, go to Herdr's own opener.
+- Only the editor and its link handler are installed, not the rest of Power Tools or its layout.
+
+The editor's keys, under `mod:file-editor` in `keys.json`, apply only while the keyboard is in the editor. There they take over these global keys:
+
+| Keys | In the editor | Elsewhere |
+| --- | --- | --- |
+| `Cmd+W` | Close the file tab | Close the pane |
+| `Cmd+D` / `Cmd+Shift+D` | Next match of the word / duplicate lines | Split right / down |
+| `Cmd+E` | Markdown code | Show or hide the sidebar's nvim |
+| `Cmd+B` | Markdown bold | Show or hide the left sidebar |
+| `Cmd+G` / `Cmd+Shift+G` | Next / previous find match | gitview |
+| `Cmd+/` | Comment lines | Help |
+
 ## Install and upgrade
 
 ```sh
@@ -247,9 +270,9 @@ just --justfile herdr-app/justfile uninstall  # stock Changes panel again
 just --justfile herdr-app/justfile test       # test session-picker, and the usage patches on the pinned sources (fetches them)
 ```
 
-To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`gitview_version`, `space_ports_commit`, `filetree_commit`, `usage_limits_commit`, `codex_usage_commit` or `terminal_ids_commit`) and run `just herdr-app`, with the app open.
+To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`gitview_version`, `space_ports_commit`, `filetree_commit`, `usage_limits_commit`, `codex_usage_commit`, `terminal_ids_commit` or `powertools_commit`) and run `just herdr-app`, with the app open.
 
-Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, filetree, usage-limits, codex-resets and Terminal IDs are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
+Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, filetree, usage-limits, codex-resets, Terminal IDs and File Editor are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
 
 The installers all change `main-copy`, in this order:
 
@@ -261,6 +284,7 @@ The installers all change `main-copy`, in this order:
 6. filetree's step puts filetree in the Files tab.
 7. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
 8. Terminal IDs' step puts its header on the panes.
+9. File Editor's step makes `editor-links` the link handler.
 
 ## Profiles
 
@@ -291,7 +315,7 @@ The profile's home gets the main home's setup:
 | Item | In the profile's home |
 | --- | --- |
 | `settings.json`, `keys.json`, `themes/`, the mods in `herdr-app/mods/` | linked to this repository, so edits reach every window |
-| gitview, Space Ports, filetree, file-icons, usage-limits, codex-resets and Terminal IDs | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
+| gitview, Space Ports, filetree, file-icons, usage-limits, codex-resets, Terminal IDs, file-editor and editor-links | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
 | `layouts/main-copy.json` | copied from the main home with the sidebar block hidden and empty, since the sidebar records which terminal it shows in the layout |
 | `shared.json` (mod state and the window's layout), `view.json`, `window.json`, `data/` | the window's own; a new profile starts on `main-copy` |
 | Machines (`hc machine ls` in the profile's session) | the main session's machines, each reached in a session of the profile's name there, so the profile's VM spaces are apart from the main window's |
