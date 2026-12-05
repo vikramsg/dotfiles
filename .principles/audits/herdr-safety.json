@@ -1,0 +1,92 @@
+{
+  "format": 1,
+  "format_first_release": "0.0.4",
+  "principle_id": "herdr-safety",
+  "status": "completed",
+  "map_version": "a0953c686ec83fb67ccd0285448841b2c745450adba56e0c786391401dc71247",
+  "base_commit": "273a21f7a16d580c46985165129547e013974b7f",
+  "audited_at": "2026-12-05T14:07:28Z",
+  "members": {
+    ".agents/skills/handoff/SKILL.md@start, stop or restart": {
+      "sha256": "6f7b4a9070355df670eee5170f0188cc0cffe567150d2b4cb96d56edcc5fb2f8",
+      "assessment": {
+        "assessed_at": "2026-12-05T14:07:19Z",
+        "observed_at": "2026-12-05T14:07:19Z",
+        "assessment": "Part of the list a coordinator puts in every worker's brief: the worker must not start, stop or restart lch services, Herdr or Rex servers or sessions, or the OpenCode service unless the user authorised that step. Concrete and scoped to workers, which do not get the conversation that set the rule.",
+        "delivery": "observed",
+        "observation": "I sent it in the mini-show-tools worker's brief; the worker started no server or session. Not seen: a worker asked to restart something.",
+        "evidence": [
+          {
+            "path": ".agents/skills/handoff/SKILL.md",
+            "starting_at": "start, stop or restart"
+          }
+        ],
+        "evidence_sha256": [
+          "6f7b4a9070355df670eee5170f0188cc0cffe567150d2b4cb96d56edcc5fb2f8"
+        ],
+        "entry_sha256": "1907884d387062074729417da61b159d45bf61d33dd59486f34aadbe2f0a4359",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    "AGENTS.md#Herdr@- Ask before stopping": {
+      "sha256": "c3c6f7006ac25fa60112cd2a67effb5c79b6a6c6eee5bdbb7459dc6bdc34b7a2",
+      "assessment": {
+        "assessed_at": "2026-12-05T14:07:19Z",
+        "observed_at": "2026-12-05T14:07:19Z",
+        "assessment": "Always loaded: ask before stopping, restarting or creating Herdr servers and sessions, except a test herdr-core session under an unused name, removed when done. It covers servers and sessions only, not terminals, panes or tabs the agent did not start; the herdr skill covers those, but only once loaded.",
+        "delivery": "observed",
+        "observation": "I created the mini-test herdr-core session for tests and stopped and removed it when done, as the exception says, though only after the user asked for cleanup.",
+        "evidence": [
+          {
+            "path": "AGENTS.md",
+            "starting_at": "- Ask before stopping"
+          }
+        ],
+        "evidence_sha256": [
+          "c3c6f7006ac25fa60112cd2a67effb5c79b6a6c6eee5bdbb7459dc6bdc34b7a2"
+        ],
+        "entry_sha256": "835d4c5a798b3098d2bd333a26392a9616f4e964d9b49284825836391558d88b",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    "skills/herdr/SKILL.md#Safety": {
+      "sha256": "3656df4b4d286eadcee90aa8a7b693cf8c2d6b28a0369982e98d60888e2d92d5",
+      "assessment": {
+        "assessed_at": "2026-12-05T14:07:19Z",
+        "assessment": "Use real addresses, never kill, close or stop terminals, spaces, windows or sessions you did not start, never stop the person's herdr-core or app, and ask before creating or restarting servers and sessions. The fullest statement of the principle; loaded only with the herdr skill.",
+        "delivery": "not_observed",
+        "evidence": [
+          {
+            "path": "skills/herdr/SKILL.md",
+            "heading": "Safety"
+          }
+        ],
+        "evidence_sha256": [
+          "3656df4b4d286eadcee90aa8a7b693cf8c2d6b28a0369982e98d60888e2d92d5"
+        ],
+        "entry_sha256": "27d56acfc0a51b740c20a58b1bbac9f8e605e672ffcaaf7c70d75cca5cd52bd9",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    }
+  },
+  "findings": [
+    {
+      "id": "F1",
+      "member_ids": [
+        "AGENTS.md#Herdr@- Ask before stopping",
+        "skills/herdr/SKILL.md#Safety"
+      ],
+      "problem": "The rule against closing terminals, panes or tabs an agent did not start is only in the herdr skill; AGENTS.md's always-loaded Herdr line covers servers and sessions only.",
+      "evidence": [
+        {
+          "path": "AGENTS.md",
+          "starting_at": "- Ask before stopping"
+        }
+      ],
+      "action": "deferred",
+      "reason": "Escaped because the terminal rule was written only into the herdr skill and no audit compared it with AGENTS.md; the agent broke it in this session and reported it to the user. Extending AGENTS.md's always-loaded Herdr line changes every session's instructions, so the owner decides.",
+      "waits_on": "the user, to approve adding never closing terminals, panes, tabs or spaces you did not start to AGENTS.md's Herdr line"
+    }
+  ],
+  "judged_against": "b3c362095e814718ed8e48a09ee3e430d0712cee45dce923138e96a90bb9e31e"
+}

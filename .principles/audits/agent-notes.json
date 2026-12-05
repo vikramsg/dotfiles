@@ -1,0 +1,91 @@
+{
+  "format": 1,
+  "format_first_release": "0.0.4",
+  "principle_id": "agent-notes",
+  "status": "completed",
+  "map_version": "23cc8069765a71819b273566b0573aa4e13211e283452408a2720e0fd807ae0e",
+  "base_commit": "782cc758e036c4332cef9c7f488c8f84d67d2d65",
+  "audited_at": "2026-12-05T14:07:56Z",
+  "members": {
+    "AGENTS.md@When the user's correction": {
+      "sha256": "23b72de291b029d496f01b09d2e97bb193f6215f521951f6acf66a26c006f368",
+      "assessment": {
+        "assessed_at": "2026-12-05T14:07:48Z",
+        "observed_at": "2026-12-05T14:07:48Z",
+        "assessment": "One always-loaded sentence: when a user's correction leads to a change in agent instructions, the same PR adds a row to docs/agent-notes.md. Says when and what, with examples of agent instructions; the full list lives in the log, so the sentence stays short.",
+        "delivery": "observed",
+        "observation": "Since the line arrived with PR 519, two PRs changed agent instructions: PR 521's writing-skill change came from a reviewer finding, and this PR's maps came from a user request, not a correction; neither added a row, as the rule says. Not seen: a correction-driven PR after the rule landed.",
+        "evidence": [
+          {
+            "path": "AGENTS.md",
+            "starting_at": "When the user's correction"
+          }
+        ],
+        "evidence_sha256": [
+          "23b72de291b029d496f01b09d2e97bb193f6215f521951f6acf66a26c006f368"
+        ],
+        "entry_sha256": "27018318f527e409f0ae1895d2736121c6ced96b09a737683fb9b5518308009e",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    "docs/agent-notes.md": {
+      "sha256": "b47c173085ea1702917e30302b5f5ab0aaf44d431bec91aaf777a1a23044d812",
+      "assessment": {
+        "assessed_at": "2026-12-05T14:07:48Z",
+        "observed_at": "2026-12-05T14:07:48Z",
+        "assessment": "States what counts as agent instructions, that the PR making the change adds the row, the five columns and an appendix for long rows. Its scope list is wider than AGENTS.md's examples and agrees with them. Opened only when a row is due.",
+        "delivery": "observed",
+        "observation": "Its two rows were added by PR 519 for the corrections behind PRs 518 and 519.",
+        "evidence": [
+          {
+            "path": "docs/agent-notes.md",
+            "heading": "Agent notes"
+          }
+        ],
+        "evidence_sha256": [
+          "b47c173085ea1702917e30302b5f5ab0aaf44d431bec91aaf777a1a23044d812"
+        ],
+        "entry_sha256": "6edbc95994b01a852942dafa28cbe0f6b92c2c9ae8eab802c838b029c3cc2deb",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    "docs/writing.md@| A change to agent instructions": {
+      "sha256": "79d66791d9f454e2969b3b0e1baddc24fcfaed2f2139be24716fdff4b66389b7",
+      "assessment": {
+        "assessed_at": "2026-12-05T14:07:48Z",
+        "assessment": "One row of the Where content goes table that sends a correction-driven change to agent instructions, and the correction, to the log. Agrees with the other two members.",
+        "delivery": "not_observed",
+        "evidence": [
+          {
+            "path": "docs/writing.md",
+            "starting_at": "| A change to agent instructions"
+          }
+        ],
+        "evidence_sha256": [
+          "79d66791d9f454e2969b3b0e1baddc24fcfaed2f2139be24716fdff4b66389b7"
+        ],
+        "entry_sha256": "46f1414308fa93ec5797d5c6ff5afa9c021187000e2c372b699b233f3dd27fd1",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    }
+  },
+  "findings": [
+    {
+      "id": "F1",
+      "member_ids": [
+        "AGENTS.md@When the user's correction",
+        "docs/agent-notes.md"
+      ],
+      "problem": "No member enforces the rule: nothing checks that a correction-driven change to agent instructions adds a row.",
+      "evidence": [
+        {
+          "path": "AGENTS.md",
+          "starting_at": "When the user's correction"
+        }
+      ],
+      "action": "accepted",
+      "reason": "Kept as prose: whether a change follows a user's correction is not in the diff, so no check can decide it. The rule is always loaded through AGENTS.md, and a reviewer can ask for a row when a PR description names a correction."
+    }
+  ],
+  "judged_against": "d379fdef6197007d603929cd84c7b405ec73e7c62549b5e50d8e042d89fecbc2"
+}
