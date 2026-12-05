@@ -1,54 +1,5 @@
 import Foundation
 
-public enum JSONValue: Codable, Equatable {
-    case object([String: JSONValue])
-    case array([JSONValue])
-    case string(String)
-    case number(Double)
-    case boolean(Bool)
-    case null
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if container.decodeNil() {
-            self = .null
-        } else if let value = try? container.decode(Bool.self) {
-            self = .boolean(value)
-        } else if let value = try? container.decode(Double.self) {
-            self = .number(value)
-        } else if let value = try? container.decode(String.self) {
-            self = .string(value)
-        } else if let value = try? container.decode([JSONValue].self) {
-            self = .array(value)
-        } else {
-            self = .object(try container.decode([String: JSONValue].self))
-        }
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        switch self {
-        case let .object(value): try container.encode(value)
-        case let .array(value): try container.encode(value)
-        case let .string(value): try container.encode(value)
-        case let .number(value): try container.encode(value)
-        case let .boolean(value): try container.encode(value)
-        case .null: try container.encodeNil()
-        }
-    }
-
-    public var foundationObject: Any {
-        switch self {
-        case let .object(value): return value.mapValues(\.foundationObject)
-        case let .array(value): return value.map(\.foundationObject)
-        case let .string(value): return value
-        case let .number(value): return value
-        case let .boolean(value): return value
-        case .null: return NSNull()
-        }
-    }
-}
-
 /// A configured folder: a path, or wherever macOS saves screenshots.
 /// JSON: `"~/Pictures"` or `{"macos": "screenshot-location"}`.
 public enum FolderLocation: Codable, Equatable {
@@ -234,52 +185,10 @@ public struct WorkflowConfiguration: Codable, Equatable {
         }
     }
 
-    public struct Surface: Codable, Equatable {
-        public let document: String
-        public let width: Double
-        public let height: Double
-        public let margin: Double
-        public let activates: Bool
-        public let closeAfterDrag: Bool
-        public let closeDelay: Double
-        public let restoreFocus: Bool
-        public let configuration: [String: JSONValue]
-
-        enum CodingKeys: String, CodingKey {
-            case document, width, height, margin, activates, configuration
-            case closeAfterDrag = "close_after_drag"
-            case closeDelay = "close_delay"
-            case restoreFocus = "restore_focus"
-        }
-
-        public init(
-            document: String,
-            width: Double,
-            height: Double,
-            margin: Double,
-            activates: Bool,
-            closeAfterDrag: Bool,
-            closeDelay: Double,
-            restoreFocus: Bool,
-            configuration: [String: JSONValue]
-        ) {
-            self.document = document
-            self.width = width
-            self.height = height
-            self.margin = margin
-            self.activates = activates
-            self.closeAfterDrag = closeAfterDrag
-            self.closeDelay = closeDelay
-            self.restoreFocus = restoreFocus
-            self.configuration = configuration
-        }
-    }
-
     public struct Action: Codable, Equatable {
         public let type: AutomationActionType
         public let layout: String?
         public let shelf: String?
-        public let surface: String?
     }
 
     public struct HotKey: Codable, Equatable {
@@ -325,12 +234,11 @@ public struct WorkflowConfiguration: Codable, Equatable {
     public let applications: [String: Application]
     public let layouts: [String: Layout]
     public let shelves: [String: Shelf]
-    public let surfaces: [String: Surface]
     public let hotkeys: [HotKey]
     public let screenshots: Screenshots
 
     enum CodingKeys: String, CodingKey {
-        case server, appearance, applications, layouts, shelves, surfaces, hotkeys, screenshots
+        case server, appearance, applications, layouts, shelves, hotkeys, screenshots
     }
 
     public init(from decoder: Decoder) throws {
@@ -340,7 +248,6 @@ public struct WorkflowConfiguration: Codable, Equatable {
         applications = try container.decode([String: Application].self, forKey: .applications)
         layouts = try container.decode([String: Layout].self, forKey: .layouts)
         shelves = try container.decode([String: Shelf].self, forKey: .shelves)
-        surfaces = try container.decodeIfPresent([String: Surface].self, forKey: .surfaces) ?? [:]
         hotkeys = try container.decode([HotKey].self, forKey: .hotkeys)
         screenshots = try container.decode(Screenshots.self, forKey: .screenshots)
     }
@@ -352,7 +259,6 @@ public struct WorkflowConfiguration: Codable, Equatable {
         try container.encode(applications, forKey: .applications)
         try container.encode(layouts, forKey: .layouts)
         try container.encode(shelves, forKey: .shelves)
-        try container.encode(surfaces, forKey: .surfaces)
         try container.encode(hotkeys, forKey: .hotkeys)
         try container.encode(screenshots, forKey: .screenshots)
     }
@@ -391,8 +297,6 @@ public struct WorkflowConfiguration: Codable, Equatable {
                 valid = hotkey.action.layout.map { layouts[$0] != nil } == true
             case .showFileShelf:
                 valid = hotkey.action.shelf.map { shelves[$0] != nil } == true
-            case .showSurface:
-                valid = hotkey.action.surface.map { surfaces[$0] != nil } == true
             }
             let modifiersAreValid = hotkey.modifiers.allSatisfy {
                 KeyCodeResolver.supportedModifiers.contains($0.lowercased())
@@ -424,19 +328,6 @@ public struct WorkflowConfiguration: Codable, Equatable {
                   shelf.maxItems > 0
             else {
                 throw WorkflowValidationError.invalidShelf(name)
-            }
-        }
-        for (name, surface) in surfaces {
-            let document = NSString(string: surface.document)
-            guard !surface.document.isEmpty,
-                  !document.isAbsolutePath,
-                  !document.pathComponents.contains(".."),
-                  surface.width > 0,
-                  surface.height > 0,
-                  surface.margin >= 0,
-                  surface.closeDelay >= 0
-            else {
-                throw WorkflowValidationError.invalidSurface(name)
             }
         }
         guard !screenshots.directory.isBlankPath else {

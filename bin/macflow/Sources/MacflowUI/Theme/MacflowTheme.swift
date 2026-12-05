@@ -27,23 +27,6 @@ public struct MacflowTheme {
     public let cornerRadius: CGFloat
     public let controlCornerRadius: CGFloat
     public let tabs: TabStyle
-
-    public var webValues: [String: Any] {
-        [
-            "background": background.cssValue,
-            "surface": surface.cssValue,
-            "raised-surface": raisedSurface.cssValue,
-            "selected-surface": selectedSurface.cssValue,
-            "border": border.cssValue,
-            "focused-border": focusedBorder.cssValue,
-            "primary-text": primaryText.cssValue,
-            "secondary-text": secondaryText.cssValue,
-            "muted-text": mutedText.cssValue,
-            "accent": accent.cssValue,
-            "corner-radius": "\(cornerRadius)px",
-            "control-corner-radius": "\(controlCornerRadius)px",
-        ]
-    }
 }
 
 public enum ThemeResolutionError: LocalizedError, Equatable {
@@ -127,17 +110,6 @@ private extension NSColor {
             green: CGFloat((hex >> 8) & 0xff) / 255,
             blue: CGFloat(hex & 0xff) / 255,
             alpha: 1
-        )
-    }
-
-    var cssValue: String {
-        guard let color = usingColorSpace(.sRGB) else { return "transparent" }
-        return String(
-            format: "rgba(%d, %d, %d, %.3f)",
-            Int((color.redComponent * 255).rounded()),
-            Int((color.greenComponent * 255).rounded()),
-            Int((color.blueComponent * 255).rounded()),
-            color.alphaComponent
         )
     }
 }

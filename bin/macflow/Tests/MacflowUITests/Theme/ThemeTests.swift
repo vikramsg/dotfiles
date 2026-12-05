@@ -34,13 +34,4 @@ struct ThemeTests {
             | UInt32(round(value.blueComponent * 255))
     }
 
-    @Test
-    func tokyoNightExportsSemanticWebValues() throws {
-        let values = try BuiltInThemeCatalog.resolve("tokyo-night").webValues
-
-        #expect(values["corner-radius"] as? String == "14.0px")
-        #expect(values["accent"] as? String == "rgba(122, 162, 247, 1.000)")
-        #expect(values["primary-text"] != nil)
-        #expect(values["raised-surface"] != nil)
-    }
 }

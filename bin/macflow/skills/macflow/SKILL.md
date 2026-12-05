@@ -1,6 +1,6 @@
 ---
 name: macflow
-description: Use Macflow on macOS to inspect and arrange windows, capture screenshots, send keyboard or mouse input, present image overlays and file shelves, and diagnose its service and permissions. Use for Macflow CLI workflows and configuration, including native and WebKit UI.
+description: Use Macflow on macOS to inspect and arrange windows, capture screenshots, send keyboard or mouse input, present image overlays and file shelves, and diagnose its service and permissions. Use for Macflow CLI workflows and configuration.
 ---
 
 # Macflow
@@ -59,15 +59,8 @@ wants a visible surface. `screenshot capture --preview` is an explicit opt-in.
   the target reacted or a drag finished. Verify the visible or file outcome.
 - **Overlay:** `ui overlay show <image-path> [timeout-seconds]`, then
   `ui overlay list`; `ui overlay hide` dismisses it without capturing anything.
-- **Shelf:** `ui shelf show <directory>` currently opens the native shelf.
-  It does not accept a configured shelf name. Use `ui shelf list` to inspect
-  paths and the ID; close with `ui shelf close <id>` or Escape. Shelf frame
-  coordinates use AppKit's bottom-origin, unlike top-origin input coordinates.
-  Verify real file delivery after a drag, not just the HTTP response.
-- **Configured workflows:** inspect the user's config before sending a hotkey.
-  Native shelves, WebKit surfaces, and layouts can be bound there. Do not assume
-  a shortcut, invent `layout apply`, or claim the CLI can select a WebKit
-  renderer. Confirm dismissal and focus restoration visually when relevant.
+- **Shelf:** `ui shelf show <directory>` opens a file shelf. It does not accept a configured shelf name. Use `ui shelf list` to inspect paths and the ID; close with `ui shelf close <id>` or Escape. Shelf frame coordinates use AppKit's bottom-origin, unlike top-origin input coordinates. Verify real file delivery after a drag, not just the HTTP response.
+- **Configured workflows:** inspect the user's config before sending a hotkey. Shelves and layouts can be bound there. Do not assume a shortcut or invent `layout apply`. Confirm dismissal and focus restoration visually when relevant.
 
 ## Configuration and installation
 
