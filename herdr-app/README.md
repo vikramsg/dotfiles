@@ -302,21 +302,6 @@ The editor's keys, under `mod:file-editor` in `keys.json`, apply only while the 
 - The history is kept across restarts: up to 100 tab visits and 100 spaces.
 - Alt plus a mouse side button goes back or forward anywhere in the window. A side button without Alt does nothing over a terminal, since that needs Power Tools' `pane-names` header, which isn't installed.
 
-### Issues
-
-[Issues](https://github.com/VladTemp27/herdr-mods/tree/main/issues): `Cmd+Shift+I` opens the focused pane's GitHub repository's issues and pull requests, its GitHub Projects board, and a viewer for either, with a pull request's checks, changed files and a merge button.
-
-- It runs `gh` on the repository's machine, the Mac or the VM, with that machine's login.
-- It has no Start or Open buttons, which upstream uses to make or open a worktree for a row. `just herdr-app` patches them out with [`patches/issues-no-start.patch`](patches/issues-no-start.patch); make worktrees with `prefix+n`.
-- Projects needs `gh`'s `project` scope: `gh auth refresh -s project`.
-
-### Live ports
-
-[Live ports](https://github.com/VladTemp27/herdr-mods/tree/main/live-ports): a plug and a count at the status bar's right end, the ports listening in your spaces. Click it for the list, grouped by space, with Open and Stop.
-
-- It scans the Mac and every machine with spaces every 4 seconds, while the window is in front.
-- A VM port has Stop but no Open, since the VM's `localhost` isn't the Mac's. To open one, click it in [Space Ports](#space-ports), which forwards it over ssh.
-
 ## Install and upgrade
 
 ```sh
@@ -325,9 +310,9 @@ just --justfile herdr-app/justfile uninstall  # stock Changes panel again
 just --justfile herdr-app/justfile test       # test session-picker, and the usage patches on the pinned sources (fetches them)
 ```
 
-To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`gitview_version`, `space_ports_commit`, `usage_limits_commit`, `codex_usage_commit`, `terminal_ids_commit`, `powertools_commit` or `vlad_mods_commit`) and run `just herdr-app`, with the app open.
+To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`gitview_version`, `space_ports_commit`, `usage_limits_commit`, `codex_usage_commit`, `terminal_ids_commit` or `powertools_commit`) and run `just herdr-app`, with the app open.
 
-Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, usage-limits, codex-resets, Terminal IDs, the Power Tools mods, Issues and Live ports are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
+Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, usage-limits, codex-resets, Terminal IDs and the Power Tools mods are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
 
 The installers all change `main-copy`, in this order:
 
@@ -339,7 +324,6 @@ The installers all change `main-copy`, in this order:
 6. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
 7. Terminal IDs' step puts its header on the panes.
 8. Power Tools' step puts File Explorer in the Files tab, adds Project Search's panel tab, its `search-keys` block and Back and Forward's `back-forward` block at the status bar's right end as upstream's layout has them, and makes `editor-links` the link handler. usage-limits' step keeps the status bar it made with that block after it.
-9. Issues and Live ports' step adds the `live-ports` block at the status bar's right end. usage-limits' step keeps that block too.
 
 ## Profiles
 
@@ -370,7 +354,7 @@ The profile's home gets the main home's setup:
 | Item | In the profile's home |
 | --- | --- |
 | `settings.json`, `keys.json`, `themes/`, the mods in `herdr-app/mods/` | linked to this repository, so edits reach every window |
-| gitview, Space Ports, usage-limits, codex-resets, Terminal IDs, the Power Tools, Issues and Live ports mods | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
+| gitview, Space Ports, usage-limits, codex-resets, Terminal IDs and the Power Tools mods | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
 | `layouts/main-copy.json` | copied from the main home with the sidebar block hidden and empty, since the sidebar records which terminal it shows in the layout |
 | `shared.json` (mod state and the window's layout), `view.json`, `window.json`, `data/` | the window's own; a new profile starts on `main-copy` |
 | Machines (`hc machine ls` in the profile's session) | the main session's machines, each reached in a session of the profile's name there, so the profile's VM spaces are apart from the main window's |
