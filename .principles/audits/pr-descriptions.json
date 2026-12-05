@@ -4,17 +4,17 @@
   "principle_id": "pr-descriptions",
   "status": "completed",
   "map_version": "e4168d4ca41993a8a07c5e3a27bb8eaa1cbf318aa942331bff39c4397e0cc9f3",
-  "base_commit": "3719f2f84d4178e8ac57a0d9b91d7487ffaf2925",
-  "audited_at": "2026-12-05T13:22:30Z",
+  "base_commit": "d3a3dc77a0e7819ac87f493bd257198cb52a64f6",
+  "audited_at": "2026-12-05T13:25:30Z",
   "members": {
     "REVIEW.md#Review focus@- Writing:": {
       "sha256": "7e316baaa741a178e48ebe351eb46cc0bff3389e63c77afc3597c6c2213781d6",
       "assessment": {
-        "assessed_at": "2026-12-05T13:22:14Z",
-        "observed_at": "2026-12-05T13:22:14Z",
-        "assessment": "The line now names docs/writing.md, whose Where content goes table says what a PR description holds and sends check results to implementation notes. That gives the review a concrete test for PR descriptions. Cost is one line read by reviewers.",
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "observed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Text unchanged since the last assessment; its new reason matches: reviews check PR descriptions against docs/writing.md.",
         "delivery": "observed",
-        "observation": "The reviewer for PR 519 used it: it found that docs/writing.md sent 'how it was tested' to the PR description, against the macflow and /next members, and the PR body's Checks section was removed. Not seen: a review rejecting a PR body on its own.",
+        "observation": "The PR 519 reviewer raised the finding that moved check results out of PR descriptions.",
         "evidence": [
           {
             "path": "REVIEW.md",
@@ -24,15 +24,15 @@
         "evidence_sha256": [
           "7e316baaa741a178e48ebe351eb46cc0bff3389e63c77afc3597c6c2213781d6"
         ],
-        "entry_sha256": "582876c74cd2b0aa84151fe9006d1af668880d59af37af71afeb6e0ed3156ff8",
+        "entry_sha256": "2d0d48de07b89871747a8cb81cc80301d524e2e01733c29c729a169507eb5bf7",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
     "bin/macflow/AGENTS.md#PR description": {
       "sha256": "90a9fd06303f75b558d73e1bdc759bde9219908ed138e9948c61559b5d1a2d4c",
       "assessment": {
-        "assessed_at": "2026-11-21T12:49:14Z",
-        "assessment": "Clear 2-bullet macflow instruction requiring concise PR descriptions noting only the main change without test or implementation notes. Scoped to bin/macflow/ with minimal context cost.",
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Keeps macflow PR descriptions to the main change, without tests run; agrees with docs/writing.md's table. Its reason holds.",
         "delivery": "not_observed",
         "evidence": [
           {
@@ -43,15 +43,36 @@
         "evidence_sha256": [
           "90a9fd06303f75b558d73e1bdc759bde9219908ed138e9948c61559b5d1a2d4c"
         ],
-        "entry_sha256": "764e418f77b4256072a4296609f432bf9f8fdb74ef1c1f637533e23f7e269ef2",
+        "entry_sha256": "8a669c72a21e2bb8e0a4ad6ec190e2f424f96322b11b6173031d000d6e158449",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    "docs/writing.md#Where content goes": {
+      "sha256": "55af1f37ba1734ba95f279c3b110f705c0b4818ca4a6dcb20c7a6a9e7ce2f22a",
+      "assessment": {
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "observed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Says a PR description holds what a change does, why and what it leaves out, and sends checks and their results to implementation notes. States the rule for the whole repository and agrees with the macflow and /next members.",
+        "delivery": "observed",
+        "observation": "After the PR 519 fix, the PR body's Checks section was removed and the checks went to implementation notes, as the table says.",
+        "evidence": [
+          {
+            "path": "docs/writing.md",
+            "heading": "Where content goes"
+          }
+        ],
+        "evidence_sha256": [
+          "55af1f37ba1734ba95f279c3b110f705c0b4818ca4a6dcb20c7a6a9e7ce2f22a"
+        ],
+        "entry_sha256": "b2f8609369157804a5f2d9968d1eb60434f933cef8159798093b08bdc8d5c2da",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
     "opencode/commands/next.md#PR description": {
       "sha256": "d7ee8315c4ae3d5f3831fc48e5e4dfce6453928a10ea774b6377946ae8c312d2",
       "assessment": {
-        "assessed_at": "2026-11-21T12:49:14Z",
-        "assessment": "Actionable command template giving bullet-point PR summary rules plus a concrete counter-example of a forbidden Verification block. On-demand only (invoked via /next), so zero always-on context cost.",
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Asks for a bullet summary of what was done and forbids a Verification section; its new reason holds.",
         "delivery": "not_observed",
         "evidence": [
           {
@@ -62,44 +83,11 @@
         "evidence_sha256": [
           "d7ee8315c4ae3d5f3831fc48e5e4dfce6453928a10ea774b6377946ae8c312d2"
         ],
-        "entry_sha256": "fbca397dc48b86c0617b7cb34bdf8b5093247c93b9ef4fac0d7ff83dca8ecf9f",
+        "entry_sha256": "4e335cd0c83b8489629dbd6406b36584a295e2a1e287d53aa0e49d082211b1fc",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     }
   },
-  "findings": [
-    {
-      "id": "F1",
-      "member_ids": [
-        "REVIEW.md#Review focus@- Writing:"
-      ],
-      "problem": "docs/writing.md's Where content goes table states this principle for the whole repository (PR description: what and why; implementation notes: checks and their results) but is not a member.",
-      "evidence": [
-        {
-          "path": "docs/writing.md",
-          "heading": "Where content goes"
-        }
-      ],
-      "action": "fixed",
-      "reason": "Mapped docs/writing.md#Where content goes. Escaped because no survey ran after #479 added the table; the reviewer of PR 519 caught the contradiction first, not the user. Countermeasure: the table is now a member, so a change to it shows as drift."
-    },
-    {
-      "id": "F2",
-      "member_ids": [
-        "REVIEW.md#Review focus@- Writing:",
-        "bin/macflow/AGENTS.md#PR description",
-        "opencode/commands/next.md#PR description"
-      ],
-      "problem": "Every member's reason is null.",
-      "evidence": [
-        {
-          "path": "opencode/commands/next.md",
-          "heading": "PR description"
-        }
-      ],
-      "action": "fixed",
-      "reason": "Set a reason on each member. Escaped because the map was written in format 1, which had no reasons; the format-5 map now requires one for every new member."
-    }
-  ],
+  "findings": [],
   "judged_against": "33ca964be3fef56c5d0d712bfd5ba13905f85408d43bb94fe9c94fd6f762167c"
 }
