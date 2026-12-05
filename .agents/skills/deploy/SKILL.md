@@ -36,6 +36,7 @@ Updating the checkout never removes what an earlier version installed. When a PR
 | A second install of a tool that mise now provides | `which -a <tool>` | Uninstall the brew or apt copy only once `mise which <tool>` runs. For apt, also remove the vendor's source list and key so apt does not reinstall it. |
 | A process the old version of a service started, such as a tmux session | the old service's code | Stop it only after the new version is installed, so the old service does not start it again. |
 | A tool installed from older code | a config or code error in `lch logs` | Rerun the tool's install recipe, such as `just opener-tunnel`. |
+| Worktrees, branches, panes, sessions and files that the handoff skill or a similar skill created for the merged PR | `git worktree list` shows the PR's branch, `$(git rev-parse --git-common-dir)/handoff/<branch>.json` exists, or the skill's own records | That skill's cleanup, such as `.agents/skills/handoff/cli/handoff.py remove <branch>`. Saying "deploy" counts as the user asking for it. |
 | Git worktree entries whose directory is gone | `git worktree list --porcelain` shows `prunable` | `git worktree prune` |
 | OpenCode worktree records whose directory is gone | `GET /api/worktree?projectID=…` | `POST /api/worktree/refresh` for the project; `DELETE` refuses a missing directory. |
 | Skill links that other tools' setup commands put in `~/.agents/skills/` | `/api/skill` lists them outside this repository | `rm` the link, and record how that tool's upgrade skips its setup step. |
