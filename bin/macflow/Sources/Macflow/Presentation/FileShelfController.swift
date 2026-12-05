@@ -36,7 +36,6 @@ final class FileShelfController {
                 width: configuration.width,
                 height: configuration.height,
                 margin: configuration.margin,
-                activates: false,
                 onEscape: { [weak self] in self?.hide(restoreFocus: configuration.restoreFocus) }
             ) { [weak self] panelFrame in
                 FileShelfPanel(

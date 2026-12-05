@@ -7,9 +7,6 @@ This directory contains the repo-managed configuration for the `macflow` tool.
 ```text
 repo: macflow/config.json
 live: ${XDG_CONFIG_HOME:-~/.config}/macflow/config.json
-
-repo: macflow/ui/
-live: ${XDG_CONFIG_HOME:-~/.config}/macflow/ui/
 ```
 
 Run `just macflow` to link the configuration and delegate build and installation
@@ -30,17 +27,13 @@ the [action](../bin/macflow/docs/actions.md) and [UI](../bin/macflow/docs/ui.md)
 | `hotkeys` | Global shortcuts that invoke configured layouts or show UI |
 | `screenshots` | Capture folder, supported images, debounce, and preview behavior |
 | `shelves` | Native shelf sources, size, limits, and dismissal/focus behavior |
-| `surfaces` | Local WebKit documents, panel behavior, and page configuration |
 | `appearance` | Built-in theme selection |
 
-The format is JSON; see [config.json](config.json) for the complete working
-example. Layout and hotkey changes require restarting the app. Shelf/surface
-configuration is reloaded when shown through configured actions; do not assume
-every setting is live-reloaded.
+The format is JSON; see [config.json](config.json) for the complete working example. Layout and hotkey changes require restarting the app. Shelf configuration is reloaded when shown through configured actions; do not assume every setting is live-reloaded.
 
 ## Screenshot folders
 
-`screenshots.directory`, each `shelves.*.sources[].directory` and each source `directory` in a surface's `configuration` take either form:
+`screenshots.directory` and each `shelves.*.sources[].directory` take either form:
 
 ```json
 "directory": { "macos": "screenshot-location" }
@@ -51,18 +44,7 @@ every setting is live-reloaded.
 
 Macflow needs access to the folder it reads. For `~/Desktop`, macOS asks on first read; it can be changed later under **System Settings > Privacy & Security > Files and Folders**.
 
-## Web surfaces
-
-`config.json` can register a local WebKit surface by document path, panel size,
-placement margin, activation behavior, drag-close behavior, and an opaque
-`configuration` object. Macflow passes that object to the page without
-interpreting its domain fields.
-
-The checked-in `screenshots-web` surface loads
-`ui/screenshot-shelf/index.html`. Its HTML, CSS, and JavaScript define the
-entire shelf UI; changing those files does not require recompiling Macflow.
-Macflow provides only the native panel lifecycle, semantic theme variables,
-and generic file operations.
+## Shelves
 
 The screenshot shelf shows one tab per configured source. Each source has a stable ID, label, SF Symbol name, and directory. The checked-in configuration has one source, so the shelf shows no tabs.
 
@@ -80,9 +62,7 @@ that chord for Macflow across all applications and consumes the event before
 macOS or the focused application receives it. Removing the binding and
 restarting Macflow restores normal handling.
 
-`cmd + shift + h` opens the native shelf. `cmd + shift + j` opens the WebKit
-shelf so both implementations can be compared without replacing the existing
-workflow.
+`cmd + shift + h` opens the screenshot shelf.
 
 ## Configured layouts
 
