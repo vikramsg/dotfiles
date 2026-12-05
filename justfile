@@ -285,15 +285,8 @@ link-macflow-config:
     set -euo pipefail
     CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
     CONFIG_DIR="$CONFIG_HOME/macflow"
-    UI_SOURCE="{{justfile_directory()}}/macflow/ui"
-    UI_TARGET="$CONFIG_DIR/ui"
     mkdir -p "$CONFIG_DIR"
     ln -sfn "{{justfile_directory()}}/macflow/config.json" "$CONFIG_DIR/config.json"
-    if [ -e "$UI_TARGET" ] && [ ! -L "$UI_TARGET" ]; then
-        echo "ERROR: $UI_TARGET exists and is not a symlink."
-        exit 1
-    fi
-    ln -sfn "$UI_SOURCE" "$UI_TARGET"
 
 # Link macflow configuration and delegate installation to its package.
 macflow: link-macflow-config

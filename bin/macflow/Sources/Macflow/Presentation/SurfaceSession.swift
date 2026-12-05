@@ -21,7 +21,6 @@ final class SurfaceSession {
         width: Double,
         height: Double,
         margin: Double,
-        activates: Bool,
         onEscape: @escaping () -> Void,
         makePanel: (NSRect) throws -> NSPanel
     ) throws -> NSPanel? {
@@ -62,12 +61,7 @@ final class SurfaceSession {
             throw error
         }
         self.panel = panel
-        if activates {
-            NSApplication.shared.activate()
-            panel.makeKeyAndOrderFront(nil)
-        } else {
-            panel.orderFrontRegardless()
-        }
+        panel.orderFrontRegardless()
         do {
             escapeHotKey = try hotKeys.register(modifiers: [], key: "escape", callback: onEscape)
         } catch {

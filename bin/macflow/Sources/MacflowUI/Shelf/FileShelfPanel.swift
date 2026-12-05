@@ -18,7 +18,7 @@ public final class FileShelfPanel: FloatingSurfacePanel {
             onSelectSource: onSelectSource,
             onCompletedDrag: onCompletedDrag
         )
-        super.init(contentRect: contentRect, theme: theme, activates: false)
+        super.init(contentRect: contentRect, theme: theme)
         contentView = shelfContent
     }
 

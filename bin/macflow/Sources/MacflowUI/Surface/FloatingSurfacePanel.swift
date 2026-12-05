@@ -1,21 +1,10 @@
 import AppKit
 
 open class FloatingSurfacePanel: NSPanel {
-    private let activatesSurface: Bool
-
-    public init(
-        contentRect: NSRect,
-        theme: MacflowTheme,
-        activates: Bool
-    ) {
-        activatesSurface = activates
-        var styleMask: NSWindow.StyleMask = [.borderless]
-        if !activates {
-            styleMask.insert(.nonactivatingPanel)
-        }
+    public init(contentRect: NSRect, theme: MacflowTheme) {
         super.init(
             contentRect: contentRect,
-            styleMask: styleMask,
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
@@ -28,6 +17,6 @@ open class FloatingSurfacePanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
     }
 
-    public override var canBecomeKey: Bool { activatesSurface }
+    public override var canBecomeKey: Bool { false }
     public override var canBecomeMain: Bool { false }
 }

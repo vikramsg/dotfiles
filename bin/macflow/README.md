@@ -74,7 +74,5 @@ Recording approval belong to the signed app, not the terminal or CLI.
 
 ## References
 
-- [HTTP and WebKit API index](docs/api.md)
 - [HTTP reference](docs/http-api.md): authentication, routes, and payloads
-- [WebKit bridge](docs/ui-api.md): `window.macflow` contract
 - [Roadmap](ROADMAP.md): ideas, not a description of available commands
