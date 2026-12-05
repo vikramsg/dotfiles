@@ -7,6 +7,7 @@ final class SurfaceSession {
     private var panel: NSPanel?
     private var escapeHotKey: UInt32?
     private var focusSnapshot: FocusSnapshot?
+    private var pendingClose: DispatchWorkItem?
 
     init(windows: WindowService, screens: ScreenService, hotKeys: HotKeyService) {
         self.windows = windows
@@ -70,7 +71,17 @@ final class SurfaceSession {
         return panel
     }
 
+    /// Runs `close` after `delay` seconds unless the panel is hidden first.
+    func scheduleClose(after delay: Double, _ close: @escaping () -> Void) {
+        pendingClose?.cancel()
+        let work = DispatchWorkItem(block: close)
+        pendingClose = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
     func hide(restoreFocus: Bool, preserveFocus: Bool = false) {
+        pendingClose?.cancel()
+        pendingClose = nil
         if let escapeHotKey { hotKeys.unregister(escapeHotKey) }
         escapeHotKey = nil
         panel?.orderOut(nil)

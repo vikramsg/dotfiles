@@ -44,3 +44,16 @@ or reinstalling Macflow. Run the doctor again to confirm every check passes:
 ```bash
 macflow system doctor
 ```
+
+## Notes actions fail
+
+The notes shelf and `macflow notes` need macOS to let Macflow control Notes. `macflow system doctor` reports it:
+
+| Doctor line | Meaning and fix |
+| --- | --- |
+| `✓ notes automation granted` | Allowed. |
+| `✓ notes automation not checked: Notes is not running` | macOS answers only while Notes runs. Open Notes and run the doctor again. |
+| `✗ notes automation not requested` | macOS has not asked yet. Run `macflow notes list` and choose Allow. |
+| `✗ notes automation denied` | Turn on Notes under Macflow in **System Settings > Privacy & Security > Automation**. |
+
+Re-signing Macflow with a different identity makes macOS ask again.

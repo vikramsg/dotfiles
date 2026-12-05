@@ -8,7 +8,6 @@ final class FileShelfController {
     private var panel: FileShelfPanel?
     private var watchers: [PathWatcherService] = []
     private var activeConfiguration: WorkflowConfiguration.Shelf?
-    private var closeWork: DispatchWorkItem?
     private(set) var identifier: String?
     private(set) var paths: [String] = []
 
@@ -33,7 +32,7 @@ final class FileShelfController {
         let shown: NSPanel?
         do {
             shown = try session.show(
-                width: configuration.width,
+                width: ShelfStrip(shelf: configuration).panelWidth,
                 height: configuration.height,
                 margin: configuration.margin,
                 onEscape: { [weak self] in self?.hide(restoreFocus: configuration.restoreFocus) }
@@ -45,7 +44,9 @@ final class FileShelfController {
                     onSelectSource: { [weak self] sourceID in self?.selectSource(sourceID) },
                     onCompletedDrag: { [weak self] in
                         guard configuration.closeAfterDrag else { return }
-                        self?.scheduleClose(delay: configuration.closeDelay, restoreFocus: configuration.restoreFocus)
+                        self?.session.scheduleClose(after: configuration.closeDelay) { [weak self] in
+                            self?.hide(restoreFocus: configuration.restoreFocus)
+                        }
                     }
                 )
             }
@@ -72,8 +73,6 @@ final class FileShelfController {
     }
 
     func hide(restoreFocus: Bool = true, preserveFocus: Bool = false) {
-        closeWork?.cancel()
-        closeWork = nil
         watchers.forEach { $0.stop() }
         watchers = []
         panel = nil
@@ -148,16 +147,10 @@ final class FileShelfController {
     var json: [String: Any] {
         [
             "id": identifier ?? NSNull(),
+            "kind": "files",
             "visible": session.isVisible,
             "paths": paths,
             "frame": session.frame.map { ["x": $0.minX, "y": $0.minY, "width": $0.width, "height": $0.height] } ?? NSNull(),
         ]
-    }
-
-    private func scheduleClose(delay: Double, restoreFocus: Bool) {
-        closeWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.hide(restoreFocus: restoreFocus) }
-        closeWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 }

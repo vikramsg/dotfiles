@@ -1,6 +1,6 @@
 ---
 name: macflow
-description: Use Macflow on macOS to inspect and arrange windows, capture screenshots, send keyboard or mouse input, present image overlays and file shelves, and diagnose its service and permissions. Use for Macflow CLI workflows and configuration.
+description: Use Macflow on macOS to inspect and arrange windows, capture screenshots, send keyboard or mouse input, present image overlays and file shelves, list, create and open Apple Notes, and diagnose its service and permissions. Use for Macflow CLI workflows and configuration.
 ---
 
 # Macflow
@@ -35,6 +35,7 @@ screen       inspect display geometry
 input        send keystrokes, clicks, or drags
 screenshot   capture a display
 ui           show, inspect, or dismiss Macflow-owned UI
+notes        list, create, or open notes in Notes
 system       health, doctor, permissions
 ```
 
@@ -59,7 +60,8 @@ wants a visible surface. `screenshot capture --preview` is an explicit opt-in.
   the target reacted or a drag finished. Verify the visible or file outcome.
 - **Overlay:** `ui overlay show <image-path> [timeout-seconds]`, then
   `ui overlay list`; `ui overlay hide` dismisses it without capturing anything.
-- **Shelf:** `ui shelf show <directory>` opens a file shelf. It does not accept a configured shelf name. Use `ui shelf list` to inspect paths and the ID; close with `ui shelf close <id>` or Escape. Shelf frame coordinates use AppKit's bottom-origin, unlike top-origin input coordinates. Verify real file delivery after a drag, not just the HTTP response.
+- **Shelf:** `ui shelf show <directory>` opens a file shelf. It does not accept a configured shelf name. Use `ui shelf list` to inspect both shelves (file paths or note IDs) and their IDs; close with `ui shelf close <id>` or Escape. Shelf frame coordinates use AppKit's bottom-origin, unlike top-origin input coordinates. Verify real file delivery after a drag, not just the HTTP response.
+- **Notes:** `notes list --limit N` prints IDs, titles and text; `notes create` and `notes open <id>` bring Notes to the front. Creating a note changes the user's Notes library; only do it when asked. If `system doctor` reports Notes automation as not granted, explain it rather than working around it.
 - **Configured workflows:** inspect the user's config before sending a hotkey. Shelves and layouts can be bound there. Do not assume a shortcut or invent `layout apply`. Confirm dismissal and focus restoration visually when relevant.
 
 ## Configuration and installation

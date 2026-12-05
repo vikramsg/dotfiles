@@ -23,7 +23,7 @@ Failures return `{"error":"message"}`.
 
 | Method | Path | Action | Input |
 | --- | --- | --- | --- |
-| `GET` | `/permissions` | Report current macOS permission states. | None |
+| `GET` | `/permissions` | Report current macOS permission states, including `notes_automation`: `granted`, `denied`, `not_determined` or `notes_not_running`. | None |
 | `POST` | `/permissions/request` | Ask macOS for the selected permission. | `{"permission":"accessibility\|screen_recording"}` |
 
 ## Hotkeys
@@ -72,13 +72,36 @@ Example response:
 | `GET` | `/overlays` | Report the current overlay. | None |
 | `DELETE` | `/overlays` | Hide the current overlay. | None |
 
-## File Shelves
+## Shelves
 
 | Method | Path | Action | Input |
 | --- | --- | --- | --- |
-| `POST` | `/file-shelves` | Show a shelf for a directory. | `{"directory":"..."}` plus optional sizing and behavior fields |
-| `GET` | `/file-shelves` | Report the current native shelf. | None |
-| `DELETE` | `/file-shelves/<id>` | Close the identified shelf. | None |
+| `POST` | `/shelves` | Show a file shelf for a directory and report it. | `{"directory":"..."}` plus optional sizing and behavior fields |
+| `GET` | `/shelves` | Report the file shelf and the notes shelf, each with its `kind`. | None |
+| `DELETE` | `/shelves/<id>` | Close the shelf with that ID, of either kind. | None |
+
+## Notes
+
+| Method | Path | Action | Input |
+| --- | --- | --- | --- |
+| `GET` | `/notes?limit=5` | List the newest notes, leaving out Recently Deleted. | Positive `limit` query parameter |
+| `POST` | `/notes` | Create an empty note in the default folder, show it and bring Notes forward. | None |
+| `POST` | `/notes/<id>/open` | Show a note and bring Notes forward. | Percent-encoded note ID, `/` and `:` included |
+
+Example `GET /notes?limit=1` response:
+
+```json
+{
+  "notes": [
+    {
+      "id": "x-coredata://1F0E…/ICNote/p123",
+      "modified_at": "2026-12-05T14:02:11Z",
+      "text": "Groceries\nmilk\neggs",
+      "title": "Groceries"
+    }
+  ]
+}
+```
 
 ## Input
 

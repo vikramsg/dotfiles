@@ -39,6 +39,16 @@ import Testing
         }
     }
 
+    @Test(arguments: [["notes", "list"], ["notes", "create"], ["notes", "open", "id"]])
+    func notesCommandsOutlastTheAutomationPrompt(arguments: [String]) throws {
+        let command = try #require(try MacflowCommand.parseAsRoot(arguments) as? any HTTPCommand)
+        #expect(try command.requestPlan().timeout > 120)
+    }
+
+    @Test func notesListRejectsANonPositiveLimit() {
+        #expect(parsingError(["notes", "list", "--limit", "0"]).contains("--limit must be at least 1."))
+    }
+
     @Test func typedArgumentsRejectUnsupportedValues() {
         let permissionError = parsingError(["system", "permissions", "request", "camera"])
         #expect(permissionError.contains("The value 'camera' is invalid for '<permission>'"))
@@ -63,7 +73,9 @@ import Testing
         )
         try expectRequest(["screen", "list"], method: "GET", path: "/v1/screens")
         try expectRequest(["ui", "overlay", "list"], method: "GET", path: "/v1/overlays")
-        try expectRequest(["ui", "shelf", "list"], method: "GET", path: "/v1/file-shelves")
+        try expectRequest(["ui", "shelf", "list"], method: "GET", path: "/v1/shelves")
+        try expectRequest(["notes", "list"], method: "GET", path: "/v1/notes?limit=5")
+        try expectRequest(["notes", "list", "--limit", "3"], method: "GET", path: "/v1/notes?limit=3")
     }
 
     @Test func actionCommandsBuildExpectedRequests() throws {
@@ -95,13 +107,19 @@ import Testing
         try expectRequest(
             ["ui", "shelf", "show", "/tmp/screenshots"],
             method: "POST",
-            path: "/v1/file-shelves",
+            path: "/v1/shelves",
             body: ["directory": "/tmp/screenshots"]
         )
         try expectRequest(
             ["ui", "shelf", "close", "shelf 1"],
             method: "DELETE",
-            path: "/v1/file-shelves/shelf%201"
+            path: "/v1/shelves/shelf%201"
+        )
+        try expectRequest(["notes", "create"], method: "POST", path: "/v1/notes")
+        try expectRequest(
+            ["notes", "open", "x-coredata://A-1/ICNote/p12"],
+            method: "POST",
+            path: "/v1/notes/x-coredata%3A%2F%2FA-1%2FICNote%2Fp12/open"
         )
     }
 
@@ -158,7 +176,7 @@ import Testing
 
     @Test(arguments: [
         ["app"], ["window"], ["screen"], ["input"], ["screenshot"],
-        ["ui"], ["ui", "overlay"], ["ui", "shelf"], ["system"],
+        ["ui"], ["ui", "overlay"], ["ui", "shelf"], ["notes"], ["system"],
     ])
     func groupsOfferHelpWithoutPerformingAnAction(arguments: [String]) throws {
         var command = try MacflowCommand.parseAsRoot(arguments)

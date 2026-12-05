@@ -132,7 +132,6 @@ struct FileShelfPanelTests {
                 .init(id: "second", label: "Second", icon: "folder", directory: .path("/second")),
             ],
             extensions: ["png"],
-            width: 800,
             height: 180,
             thumbnailWidth: 200,
             spacing: 8,

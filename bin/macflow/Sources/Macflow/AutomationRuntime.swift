@@ -12,7 +12,7 @@ final class AutomationRuntime {
     private let overlay: ImageOverlayController
     private let automaticPreview: AutomaticPreviewController
     private let layout: LayoutController
-    private let shelf: FileShelfController
+    private let shelves: ShelfPresenter
     private let capture: ScreenshotCaptureService
     private let server: HTTPServer
 
@@ -43,7 +43,11 @@ final class AutomationRuntime {
             windows: windows,
             screens: screens
         )
-        let shelf = FileShelfController(windows: windows, screens: screens, hotKeys: hotKeys, theme: theme)
+        let notes = NotesService()
+        let shelves = ShelfPresenter(
+            files: FileShelfController(windows: windows, screens: screens, hotKeys: hotKeys, theme: theme),
+            notes: NotesShelfController(notes: notes, windows: windows, screens: screens, hotKeys: hotKeys, theme: theme)
+        )
         let capture = ScreenshotCaptureService(defaultDirectory: screenshotDirectory)
         let server = HTTPServer(
             configuration: configuration.server,
@@ -56,7 +60,8 @@ final class AutomationRuntime {
                 capture: capture, preview: overlay, watcher: automaticPreview,
                 settleSeconds: configuration.screenshots.captureSettleSeconds
             ),
-            shelf: shelf,
+            shelves: shelves,
+            notes: notes,
             hotKeyStatus: { hotKeys.status },
             permissions: permissions
         )
@@ -68,7 +73,7 @@ final class AutomationRuntime {
         self.overlay = overlay
         self.automaticPreview = automaticPreview
         self.layout = layout
-        self.shelf = shelf
+        self.shelves = shelves
         self.capture = capture
         self.server = server
     }
@@ -130,6 +135,8 @@ final class AutomationRuntime {
         case .showFileShelf:
             guard let name = action.shelf else { return report("show_file_shelf requires shelf") }
             showShelf(named: name)
+        case .showNotesShelf:
+            showNotesShelf()
         }
     }
 
@@ -142,8 +149,18 @@ final class AutomationRuntime {
     }
 
     private func presentShelf(named name: String, configuration: WorkflowConfiguration.Shelf) {
-        if !shelf.show(configuration: configuration) {
+        if shelves.showFiles(configuration: configuration) == nil {
             report("Could not show shelf: \(name)")
+        }
+    }
+
+    private func showNotesShelf() {
+        guard let workflow = loadCurrentConfigurationOrReport() else { return }
+        guard let configuration = workflow.notesShelf else {
+            return report("notes_shelf is not configured")
+        }
+        if shelves.showNotes(configuration: configuration) == nil {
+            report("Could not show the notes shelf")
         }
     }
 

@@ -4,6 +4,7 @@ import Foundation
 public enum AutomationActionType: String, Codable, Equatable {
     case applyLayout = "apply_layout"
     case showFileShelf = "show_file_shelf"
+    case showNotesShelf = "show_notes_shelf"
 }
 
 public enum LayoutType: String, Codable, Equatable {
@@ -17,6 +18,7 @@ public enum WorkflowValidationError: LocalizedError, Equatable {
     case invalidAction(Int)
     case duplicateHotKey(Int)
     case invalidShelf(String)
+    case invalidNotesShelf
     case invalidTheme
     case invalidScreenshotDirectory
 
@@ -27,6 +29,7 @@ public enum WorkflowValidationError: LocalizedError, Equatable {
         case let .invalidAction(index): return "Invalid hotkey action at index \(index)"
         case let .duplicateHotKey(index): return "Duplicate hotkey at index \(index)"
         case let .invalidShelf(name): return "Invalid shelf configuration: \(name)"
+        case .invalidNotesShelf: return "Invalid notes_shelf configuration"
         case .invalidTheme: return "Theme name must not be empty"
         case .invalidScreenshotDirectory: return "Screenshot directory must not be empty"
         }
