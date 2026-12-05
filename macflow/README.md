@@ -26,7 +26,8 @@ the [action](../bin/macflow/docs/actions.md) and [UI](../bin/macflow/docs/ui.md)
 | `layouts` | Maximize/column participants, ratios, target screen, gap, and focus |
 | `hotkeys` | Global shortcuts that invoke configured layouts or show UI |
 | `screenshots` | Capture folder, supported images, debounce, and preview behavior |
-| `shelves` | Native shelf sources, size, limits, and dismissal/focus behavior |
+| `shelves` | File shelf sources, size, limits, and dismissal/focus behavior |
+| `notes_shelf` | Notes shelf size, number of notes, and dismissal/focus behavior |
 | `appearance` | Built-in theme selection |
 
 The format is JSON; see [config.json](config.json) for the complete working example. Layout and hotkey changes require restarting the app. Shelf configuration is reloaded when shown through configured actions; do not assume every setting is live-reloaded.
@@ -48,10 +49,15 @@ Macflow needs access to the folder it reads. For `~/Desktop`, macOS asks on firs
 
 The screenshot shelf shows one tab per configured source. Each source has a stable ID, label, SF Symbol name, and directory. The checked-in configuration has one source, so the shelf shows no tabs.
 
-Each tab shows the newest `max_items` supported images. The value defaults to
-five when omitted. The fixed `width`, `height`, `thumbnail_width`, `spacing`,
-and `margin` values control the shelf's compact layout. Visible shelves watch
-their source directories and refresh when files change.
+Each tab shows the newest `max_items` supported images. The value defaults to five when omitted. Visible shelves watch their source directories and refresh when files change.
+
+`height`, `thumbnail_width`, `spacing` and `margin` are in points. The shelf is always wide enough for `max_items` thumbnails, even when fewer are shown:
+
+```text
+width = 2 × margin + max_items × thumbnail_width + (max_items − 1) × spacing
+```
+
+The checked-in values give 2 × 12 + 5 × 220 + 4 × 8 = 1156. On a screen narrower than that plus 40, the shelf shrinks to fit and scrolls.
 
 `appearance.theme` selects a theme built into Macflow. `system` and
 `tokyo-night` are supported. Theme definitions are application resources, not
@@ -62,7 +68,20 @@ that chord for Macflow across all applications and consumes the event before
 macOS or the focused application receives it. Removing the binding and
 restarting Macflow restores normal handling.
 
-`cmd + shift + h` opens the screenshot shelf.
+`cmd + shift + h` opens the screenshot shelf. `cmd + shift + k` opens the notes shelf.
+
+## Notes shelf
+
+`notes_shelf` is optional; a `show_notes_shelf` hotkey requires it. All keys are required:
+
+| Key | Meaning |
+| --- | --- |
+| `max_items` | Number of notes shown, newest first |
+| `card_width`, `height`, `spacing`, `margin` | Card width, panel height and gaps, in points |
+| `close_after_drag`, `close_delay` | Close the shelf this many seconds after a note is dropped |
+| `restore_focus` | Bring back the previous app after Escape or a drop |
+
+The panel is as wide as a 44-point `+` tile and `max_items` cards: `2 × margin + 44 + spacing + max_items × card_width + (max_items − 1) × spacing`. See the [UI guide](../bin/macflow/docs/ui.md#notes-shelf) for what the shelf does.
 
 ## Configured layouts
 

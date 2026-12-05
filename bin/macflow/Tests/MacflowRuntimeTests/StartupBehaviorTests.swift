@@ -13,7 +13,7 @@ struct StartupBehaviorTests {
         try JSONEncoder().encode(runtimeConfiguration(directory: directory)).write(to: configurationURL)
         var accessibility = false
         let permissions = PermissionAccess(
-            status: { PermissionStatus(accessibility: accessibility, screenRecording: false) },
+            status: { PermissionStatus(accessibility: accessibility, screenRecording: false, notesAutomation: .notesNotRunning) },
             request: { permission in
                 if permission == .accessibility { accessibility = true }
                 return accessibility

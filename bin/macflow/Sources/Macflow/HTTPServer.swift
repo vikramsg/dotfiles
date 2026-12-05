@@ -36,7 +36,8 @@ final class HTTPServer {
     private let screens: ScreenService
     private let preview: any ScreenshotPreviewing
     private let screenshots: ScreenshotController
-    private let shelf: FileShelfController
+    private let shelves: ShelfPresenter
+    private let notes: NotesService
     private let hotKeyStatus: () -> HotKeyStatus
     private let permissions: PermissionAccess
     private var listener: NWListener?
@@ -50,7 +51,8 @@ final class HTTPServer {
         screens: ScreenService,
         preview: any ScreenshotPreviewing,
         screenshots: ScreenshotController,
-        shelf: FileShelfController,
+        shelves: ShelfPresenter,
+        notes: NotesService,
         hotKeyStatus: @escaping () -> HotKeyStatus,
         permissions: PermissionAccess = .live
     ) {
@@ -61,7 +63,8 @@ final class HTTPServer {
         self.screens = screens
         self.preview = preview
         self.screenshots = screenshots
-        self.shelf = shelf
+        self.shelves = shelves
+        self.notes = notes
         self.hotKeyStatus = hotKeyStatus
         self.permissions = permissions
     }
@@ -185,9 +188,9 @@ final class HTTPServer {
             case ("DELETE", "/v1/overlays"):
                 preview.hide()
                 completion(.ok(["hidden": true]))
-            case ("GET", "/v1/file-shelves"):
-                completion(.ok(["file_shelves": [shelf.json]]))
-            case ("POST", "/v1/file-shelves"):
+            case ("GET", "/v1/shelves"):
+                completion(.ok(["shelves": shelves.json]))
+            case ("POST", "/v1/shelves"):
                 let body = try jsonBody(request)
                 guard let directory = body["directory"] as? String else {
                     completion(.error(400, "directory is required"))
@@ -201,7 +204,6 @@ final class HTTPServer {
                         directory: .path(directory)
                     )],
                     extensions: body["extensions"] as? [String] ?? ["png", "jpg", "jpeg", "webp"],
-                    width: body["width"] as? Double ?? 1200,
                     height: body["height"] as? Double ?? 420,
                     thumbnailWidth: body["thumbnail_width"] as? Double ?? 240,
                     spacing: body["spacing"] as? Double ?? 12,
@@ -210,9 +212,26 @@ final class HTTPServer {
                     closeDelay: body["close_delay"] as? Double ?? 0.2,
                     restoreFocus: body["restore_focus"] as? Bool ?? true
                 )
-                completion(shelf.show(configuration: options, allowsEmpty: false)
-                    ? .ok(shelf.json)
-                    : .error(422, "No supported files available"))
+                completion(shelves.showFiles(configuration: options, allowsEmpty: false)
+                    .map(HTTPResponse.ok) ?? .error(422, "No supported files available"))
+            case ("GET", "/v1/notes"):
+                guard let limit = request.queryItems["limit"].flatMap(Int.init), limit > 0 else {
+                    completion(.error(400, "limit must be a positive integer"))
+                    return
+                }
+                notes.list(limit: limit) { result in
+                    switch result {
+                    case let .success(notes): completion(.ok(["notes": notes.map(\.json)]))
+                    case let .failure(error): completion(.error(422, error.localizedDescription))
+                    }
+                }
+            case ("POST", "/v1/notes"):
+                notes.create { result in
+                    switch result {
+                    case let .success(id): completion(.ok(["id": id]))
+                    case let .failure(error): completion(.error(422, error.localizedDescription))
+                    }
+                }
             case ("POST", "/v1/input/keystroke"):
                 let body = try jsonBody(request)
                 guard let key = body["key"] as? String,
@@ -265,14 +284,22 @@ final class HTTPServer {
                     }
                 }
             default:
-                if request.method == "DELETE", request.path.hasPrefix("/v1/file-shelves/") {
-                    let identifier = String(request.path.dropFirst("/v1/file-shelves/".count))
-                    guard shelf.identifier == identifier else {
-                        completion(.error(404, "File shelf not found"))
+                if request.method == "DELETE", request.path.hasPrefix("/v1/shelves/") {
+                    let identifier = String(request.path.dropFirst("/v1/shelves/".count))
+                    guard shelves.close(identifier: identifier) else {
+                        completion(.error(404, "Shelf not found"))
                         return
                     }
-                    shelf.hide()
                     completion(.ok(["closed": true, "id": identifier]))
+                } else if request.method == "POST", request.path.hasPrefix("/v1/notes/"), request.path.hasSuffix("/open") {
+                    let encoded = String(request.path.dropFirst("/v1/notes/".count).dropLast("/open".count))
+                    let identifier = encoded.removingPercentEncoding ?? encoded
+                    notes.open(id: identifier) { result in
+                        switch result {
+                        case .success: completion(.ok(["opened": true, "id": identifier]))
+                        case let .failure(error): completion(.error(422, error.localizedDescription))
+                        }
+                    }
                 } else if request.path.hasPrefix("/v1/windows/") {
                     routeWindow(request, completion: completion)
                 } else {

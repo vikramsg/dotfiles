@@ -1,24 +1,73 @@
 import Foundation
 
+/// Whether macOS lets Macflow send Apple Events to Notes. macOS can only tell while Notes is running.
+public enum AutomationAccess: String, Codable, Equatable {
+    case granted
+    case denied
+    case notDetermined = "not_determined"
+    case notesNotRunning = "notes_not_running"
+}
+
 public struct PermissionStatus: Codable, Equatable {
     public let accessibility: Bool
     public let screenRecording: Bool
+    public let notesAutomation: AutomationAccess
 
-    public init(accessibility: Bool, screenRecording: Bool) {
+    public init(accessibility: Bool, screenRecording: Bool, notesAutomation: AutomationAccess) {
         self.accessibility = accessibility
         self.screenRecording = screenRecording
+        self.notesAutomation = notesAutomation
     }
 
     enum CodingKeys: String, CodingKey {
         case accessibility
         case screenRecording = "screen_recording"
+        case notesAutomation = "notes_automation"
     }
 
-    public var json: [String: Bool] {
+    public var json: [String: Any] {
         [
             "accessibility": accessibility,
             "screen_recording": screenRecording,
+            "notes_automation": notesAutomation.rawValue,
         ]
+    }
+
+    var checks: [DoctorCheck] {
+        [
+            DoctorCheck(
+                passed: accessibility,
+                message: accessibility ? "accessibility granted" : "accessibility not granted",
+                help: accessibility ? [] : ["Run `macflow system permissions request accessibility`."]
+            ),
+            DoctorCheck(
+                passed: screenRecording,
+                message: screenRecording ? "screen recording granted" : "screen recording not granted",
+                help: screenRecording ? [] : ["Run `macflow system permissions request screen-recording`."]
+            ),
+            notesAutomationCheck,
+        ]
+    }
+
+    private var notesAutomationCheck: DoctorCheck {
+        switch notesAutomation {
+        case .granted:
+            return DoctorCheck(passed: true, message: "notes automation granted")
+        case .denied:
+            return DoctorCheck(
+                passed: false,
+                message: "notes automation denied",
+                help: ["Allow Macflow to control Notes in System Settings > Privacy & Security > Automation."]
+            )
+        case .notDetermined:
+            return DoctorCheck(
+                passed: false,
+                message: "notes automation not requested",
+                help: ["Run `macflow notes list` and allow Macflow to control Notes."]
+            )
+        case .notesNotRunning:
+            return DoctorCheck(passed: true, message: "notes automation not checked: Notes is not running")
+        }
     }
 }
 
@@ -64,20 +113,7 @@ public struct DoctorReport: Equatable {
     }
 
     public init(permissions: PermissionStatus, hotKeys: HotKeyStatus) {
-        checks = [
-            DoctorCheck(passed: true, message: "service reachable"),
-            DoctorCheck(
-                passed: permissions.accessibility,
-                message: permissions.accessibility ? "accessibility granted" : "accessibility not granted",
-                help: permissions.accessibility ? [] : ["Run `macflow system permissions request accessibility`."]
-            ),
-            DoctorCheck(
-                passed: permissions.screenRecording,
-                message: permissions.screenRecording
-                    ? "screen recording granted" : "screen recording not granted",
-                help: permissions.screenRecording
-                    ? [] : ["Run `macflow system permissions request screen-recording`."]
-            ),
+        checks = [DoctorCheck(passed: true, message: "service reachable")] + permissions.checks + [
             DoctorCheck(
                 passed: hotKeys.eventTapEnabled,
                 message: hotKeys.eventTapEnabled
@@ -162,28 +198,13 @@ public enum DoctorCommand {
     private static func hotKeyFailure(permissions: PermissionStatus, message: String) -> DoctorReport {
         DoctorReport(checks: [
             DoctorCheck(passed: true, message: "service reachable"),
-        ] + permissionChecks(permissions) + [
+        ] + permissions.checks + [
             DoctorCheck(
                 passed: false,
                 message: "hotkey status unavailable",
                 help: ["Could not read Macflow hotkey status: \(message)"]
             ),
         ])
-    }
-
-    private static func permissionChecks(_ status: PermissionStatus) -> [DoctorCheck] {
-        [
-            DoctorCheck(
-                passed: status.accessibility,
-                message: status.accessibility ? "accessibility granted" : "accessibility not granted",
-                help: status.accessibility ? [] : ["Run `macflow system permissions request accessibility`."]
-            ),
-            DoctorCheck(
-                passed: status.screenRecording,
-                message: status.screenRecording ? "screen recording granted" : "screen recording not granted",
-                help: status.screenRecording ? [] : ["Run `macflow system permissions request screen-recording`."]
-            ),
-        ]
     }
 }
 

@@ -27,7 +27,6 @@ import Testing
                 }
               ],
               "extensions": ["png"],
-              "width": 800,
               "height": 300,
               "thumbnail_width": 200,
               "spacing": 10,
@@ -288,6 +287,62 @@ import Testing
         } catch {
             #expect(error as? WorkflowValidationError == .duplicateHotKey(1))
         }
+    }
+
+    @Test func testNotesShelfDecodesAndItsHotKeyResolves() throws {
+        let configuration = try notesConfiguration(notesShelf: notesShelfObject)
+        try configuration.validate()
+        #expect(configuration.notesShelf?.maxItems == 5)
+        #expect(configuration.notesShelf?.cardWidth == 220)
+        #expect(configuration.hotkeys.first?.action.type == .showNotesShelf)
+    }
+
+    @Test(arguments: ["max_items", "card_width", "height"])
+    func testNotesShelfRejectsNonPositiveSizes(key: String) throws {
+        var shelf = notesShelfObject
+        shelf[key] = 0
+        do {
+            try notesConfiguration(notesShelf: shelf).validate()
+            Issue.record("Expected \(key) = 0 to fail validation")
+        } catch {
+            #expect(error as? WorkflowValidationError == .invalidNotesShelf)
+        }
+    }
+
+    @Test func testNotesShelfHotKeyRequiresTheNotesShelf() throws {
+        do {
+            try notesConfiguration(notesShelf: nil).validate()
+            Issue.record("Expected show_notes_shelf without notes_shelf to fail validation")
+        } catch {
+            #expect(error as? WorkflowValidationError == .invalidAction(0))
+        }
+    }
+
+    private var notesShelfObject: [String: Any] {
+        [
+            "max_items": 5,
+            "card_width": 220,
+            "height": 250,
+            "spacing": 8,
+            "margin": 12,
+            "close_after_drag": true,
+            "close_delay": 0.2,
+            "restore_focus": true,
+        ]
+    }
+
+    private func notesConfiguration(notesShelf: [String: Any]?) throws -> WorkflowConfiguration {
+        var object = try #require(
+            JSONSerialization.jsonObject(with: Data(validConfigurationJSON.utf8)) as? [String: Any]
+        )
+        object["notes_shelf"] = notesShelf
+        object["hotkeys"] = [[
+            "modifiers": ["cmd", "shift"],
+            "key": "k",
+            "scope": "global",
+            "action": ["type": "show_notes_shelf"],
+        ]]
+        return try JSONDecoder().decode(WorkflowConfiguration.self, from: JSONSerialization.data(withJSONObject: object))
     }
 
     private func decode(_ json: String) throws -> WorkflowConfiguration {
