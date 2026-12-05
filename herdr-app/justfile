@@ -199,7 +199,7 @@ stage dir:
     cp "$pkg/mods/codex-resets/mod.json" "$pkg/mods/codex-resets/main.js" "$pkg/shared/i18n.js" \
         "$pkg/mods/codex-quota/read-quota.cjs" "$pkg/mods/codex-quota/locale.cjs" "$dir/mods/codex-resets/"
 
-# Test gitview, usage-limits and codex-resets on the pinned sources, then the
+# Test usage-limits and codex-resets on the pinned sources, then the
 # repository suites, including session-picker. Fetches from GitHub.
 test:
     #!/usr/bin/env bash

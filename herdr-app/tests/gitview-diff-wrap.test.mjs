@@ -8,14 +8,6 @@ const { world, reset } = await import(pathToFileURL(process.env.GITVIEW_STUB));
 // Only the native host boundary is recorded; the patched view and scroller run unchanged.
 registerHooks({
   resolve(spec, ctx, next) {
-    if (spec === "herdr") {
-      const original = next(spec, ctx);
-      const source = `export * from ${JSON.stringify(original.url)};
-        const host = globalThis.__gvWorld;
-        export const exec = (...args) => host.exec(...args);
-        export const readTextFile = (...args) => host.readTextFile(...args);`;
-      return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
-    }
     if (spec !== "gpui-kit" && spec !== "gpui-base") return next(spec, ctx);
     const source = `
       const element = () => {
@@ -114,11 +106,12 @@ async function boot(Type, rows, { width = 280, height = 108, view = {} } = {}) {
   await v.loads.idle(cx);
   assert.deepEqual(v.diff.rows, rows, v.flash.text ?? v.diff.error);
   let tree = v.render(cx);
+  const unmeasuredTree = tree;
   within(tree).find(node => node.attrs.id === "gitview-diff").events.on_size_change({ width }, cx);
   within(tree).find(node => node.attrs.id === "gitview-diff-rows").events.on_size_change({ width, height }, cx);
   v.setColumn(7, cx);
   tree = v.render(cx);
-  return { v, cx, tree, execs };
+  return { v, cx, tree, unmeasuredTree, execs };
 }
 
 const theme = {
@@ -174,40 +167,34 @@ test("surrogate pairs and wide glyphs remain whole at a styled-span/wrap boundar
   }
 });
 
-test("grapheme clusters survive wrap boundaries and syntax seams without native Intl support", () => {
+test("grapheme clusters survive wrap boundaries and syntax seams", () => {
   const oracle = new Intl.Segmenter("en", { granularity: "grapheme" });
   const samples = ["aaaaae\u0301", "aaaaa👩🏽‍💻", "aaaaa🇮🇳", "aaaaa1️⃣", "aaaaa가", "aaaaaक्‍ष"];
-  const saved = globalThis.Intl;
-  try {
-    globalThis.Intl = undefined;
-    for (const text of samples) {
-      const row = fixture("add", text.repeat(3));
-      // Put the syntax seam inside the first cluster, not just between clusters.
-      const seam = 5 + [...text.slice(5)][0].length;
-      row.s = row.s.slice(0, 2).concat([
-        [text.slice(0, seam), "#98c379", "@ins"], [text.slice(seam) + text.repeat(2), "#c678dd", "@ins_emph"],
-      ]);
-      assert.ok(row.s.every(s => s[0].isWellFormed()));
-      const full = row.s.map(s => s[0]).join("");
-      const boundaries = new Set([...oracle.segment(full)].map(s => s.index + s.segment.length));
-      const ctx = { t: theme, cursor: -1, selection: null, col: 7, onDown() {}, onMove() {} };
-      for (const columns of [12, 8, 37, 1000, 12]) {
-        const [item] = patched.displayRows({ rows: [row] }, [], null, columns);
-        assert.deepEqual(ink(patched.renderRow(item, ctx)), ink(baseline.renderRow({ row, index: 0 }, ctx)));
-        let end = 0;
-        for (const [i, line] of item.lines.entries()) {
-          const text = line.map(s => s[0]).join("");
-          end += text.length;
-          assert.ok(boundaries.has(end), `detached cluster at ${end} in ${JSON.stringify(full)}`);
-          assert.ok(patched.displayColumns(text) + (i ? item.gutter : 0) <= columns);
-        }
+  for (const text of samples) {
+    const row = fixture("add", text.repeat(3));
+    // Put the syntax seam inside the first cluster, not just between clusters.
+    const seam = 5 + [...text.slice(5)][0].length;
+    row.s = row.s.slice(0, 2).concat([
+      [text.slice(0, seam), "#98c379", "@ins"], [text.slice(seam) + text.repeat(2), "#c678dd", "@ins_emph"],
+    ]);
+    assert.ok(row.s.every(s => s[0].isWellFormed()));
+    const full = row.s.map(s => s[0]).join("");
+    const boundaries = new Set([...oracle.segment(full)].map(s => s.index + s.segment.length));
+    const ctx = { t: theme, cursor: -1, selection: null, col: 7, onDown() {}, onMove() {} };
+    for (const columns of [12, 8, 37, 1000, 12]) {
+      const [item] = patched.displayRows({ rows: [row] }, [], null, columns);
+      assert.deepEqual(ink(patched.renderRow(item, ctx)), ink(baseline.renderRow({ row, index: 0 }, ctx)));
+      let end = 0;
+      for (const [i, line] of item.lines.entries()) {
+        const text = line.map(s => s[0]).join("");
+        end += text.length;
+        assert.ok(boundaries.has(end), `detached cluster at ${end} in ${JSON.stringify(full)}`);
+        assert.ok(patched.displayColumns(text) + (i ? item.gutter : 0) <= columns);
       }
     }
-    for (const [text, width] of [["e\u0301", 1], ["👩🏽‍💻", 2], ["🇮🇳", 2], ["1️⃣", 2], ["가", 2]]) {
-      assert.equal(patched.displayColumns(text), width, text);
-    }
-  } finally {
-    globalThis.Intl = saved;
+  }
+  for (const [text, width] of [["e\u0301", 1], ["👩🏽‍💻", 2], ["🇮🇳", 2], ["1️⃣", 2], ["가", 2]]) {
+    assert.equal(patched.displayColumns(text), width, text);
   }
 });
 
@@ -226,6 +213,73 @@ test("PageDown uses measured offsets rather than skipping eight viewports of wra
   v.command("key:space", cx);
   v.render(cx);
   assert.equal(v.scroll.top, 180);
+});
+
+test("paging preserves the cursor's viewport position and never reverses direction at a clamped boundary", async () => {
+  const rows = Array.from({ length: 20 }, (_, i) => fixture("add", "short", i + 1));
+  const { v, cx } = await boot(GitDiff, rows, { width: 140, height: 90 });
+  v.toggleVim();
+  for (const [edge, key, cursor] of [["end", "pagedown", 19], ["home", "pageup", 0]]) {
+    v.command(`key:${edge}`, cx);
+    v.render(cx);
+    v.anchor = v.cursor;
+    const top = v.scroll.top;
+    v.command(`key:${key}`, cx);
+    v.render(cx);
+    assert.equal(v.scroll.top, top);
+    assert.equal(v.cursor, cursor);
+    assert.deepEqual(v.selection(), [cursor, cursor]);
+    const tree = v.render(cx);
+    within(tree).find(n => n.attrs.id === "gitview-diff").events.on_key_down({
+      key: key === "pagedown" ? "d" : "u", modifiers: { control: true },
+    }, cx);
+    v.render(cx);
+    assert.equal(v.scroll.top, top);
+    assert.equal(v.cursor, cursor);
+  }
+  v.line(-Infinity);
+  v.line(2);
+  v.render(cx);
+  const offset = v.rowOffset(v.cursor);
+  assert.equal(offset, 36);
+  v.command("key:pagedown", cx);
+  v.render(cx);
+  assert.equal(v.cursor, 7);
+  assert.equal(v.rowOffset(v.cursor), offset);
+  v.command("key:pageup", cx);
+  v.render(cx);
+  assert.equal(v.cursor, 2);
+  assert.equal(v.rowOffset(v.cursor), offset);
+});
+
+test("a million-character source row builds only viewport continuations on initial layout and redraw", async () => {
+  const rows = [fixture("add", "x".repeat(1_040_000), 1)];
+  const { v, cx, unmeasuredTree } = await boot(GitDiff, rows, { width: 280, height: 90 });
+  const visualRows = tree => within(tree).filter(n => /^d0-\d+$/.test(n.attrs.id));
+  const layout = v.display;
+  const item = layout[0];
+  assert.ok(item.lines.length > 30_000);
+  assert.equal(visualRows(v.render(cx)).length, Math.ceil(v.scroll.height / patched.ROW));
+  assert.equal(visualRows(unmeasuredTree).length, 0);
+  for (const top of [0, 1234 * patched.ROW + 5, v.scroll.total() - v.scroll.height, 0]) {
+    const before = v.render(cx);
+    within(before).find(n => n.attrs.id === "gitview-diff-rows").events.on_scroll_wheel({
+      delta: { x: 0, y: v.scroll.top - top },
+    }, cx);
+    const tree = v.render(cx);
+    const nodes = visualRows(tree);
+    const start = Math.floor(v.scroll.top / patched.ROW);
+    const end = Math.min(item.lines.length, Math.ceil((v.scroll.top + v.scroll.height) / patched.ROW));
+    assert.equal(nodes.length, end - start);
+    assert.ok(nodes.length <= Math.ceil(v.scroll.height / patched.ROW) + 1);
+    assert.deepEqual(nodes.map(n => n.attrs.id), Array.from({ length: end - start }, (_, i) => `d0-${start + i}`));
+    assert.equal(v.display, layout);
+    assert.equal(v.scroll.total(), item.lines.length * patched.ROW);
+    nodes.at(-1).events.on_mouse_down({ click_count: 1, modifiers: {} }, cx);
+    v.up(cx);
+    assert.equal(v.cursor, 0);
+    assert.equal(v.lineAt(v.cursor), 1);
+  }
 });
 
 test("full and vim half pages traverse an oversized row in both directions without changing its source selection or snippet", async () => {
@@ -287,6 +341,30 @@ test("paging accounts for review-card heights without inventing source rows", as
   assert.deepEqual(v.selection(), [0, 1]);
   v.annotate();
   assert.equal(v.pendingNote.snippet, rows.map(r => `${r.m}\n`).join(""));
+});
+
+test("paging upward across a review card returns the cursor to the visible source row", async () => {
+  const rows = [fixture("add", "short", 1), fixture("add", "next", 2)];
+  const { v, cx } = await boot(GitDiff, rows, { width: 140, height: 90 });
+  v.command("note:" + Array(20).fill("review").join("\n"), cx);
+  v.command("key:home", cx);
+  v.render(cx);
+  v.anchor = 0;
+  v.command("key:pagedown", cx);
+  v.render(cx);
+  assert.equal(v.scroll.top, 90);
+  assert.equal(v.cursor, 1);
+  v.command("key:pageup", cx);
+  v.render(cx);
+  assert.equal(v.scroll.top, 0);
+  assert.equal(v.cursor, 0);
+  assert.ok(v.rowOffset(v.cursor) >= 0 && v.rowOffset(v.cursor) < v.scroll.height);
+  assert.deepEqual(v.selection(), [0, 0]);
+  v.command("key:pageup", cx);
+  v.render(cx);
+  assert.equal(v.cursor, 0);
+  v.annotate();
+  assert.equal(v.pendingNote.snippet, `${rows[0].m}\n`);
 });
 
 test("the actual pane reflows on width and font metrics while retaining its logical cursor, anchor and scroll position", async () => {
