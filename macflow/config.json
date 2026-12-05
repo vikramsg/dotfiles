@@ -64,7 +64,7 @@
     },
     {
       "modifiers": ["cmd", "shift"],
-      "key": "k",
+      "key": "j",
       "scope": "global",
       "action": { "type": "show_notes_shelf" }
     }

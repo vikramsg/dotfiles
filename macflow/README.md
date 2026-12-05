@@ -68,7 +68,7 @@ that chord for Macflow across all applications and consumes the event before
 macOS or the focused application receives it. Removing the binding and
 restarting Macflow restores normal handling.
 
-`cmd + shift + h` opens the screenshot shelf. `cmd + shift + k` opens the notes shelf.
+`cmd + shift + h` opens the screenshot shelf. `cmd + shift + j` opens the notes shelf.
 
 ## Notes shelf
 
@@ -79,7 +79,7 @@ restarting Macflow restores normal handling.
 | `max_items` | Number of notes shown, newest first |
 | `card_width`, `height`, `spacing`, `margin` | Card width, panel height and gaps, in points |
 | `close_after_drag`, `close_delay` | Close the shelf this many seconds after a note is dropped |
-| `restore_focus` | Bring back the previous app after Escape or a drop |
+| `restore_focus` | Bring back the previous app after Escape, a drop or a copy |
 
 The panel is as wide as a 44-point `+` tile and `max_items` cards: `2 × margin + 44 + spacing + max_items × card_width + (max_items − 1) × spacing`. See the [UI guide](../bin/macflow/docs/ui.md#notes-shelf) for what the shelf does.
 

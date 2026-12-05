@@ -196,8 +196,8 @@ struct MacflowCommand: ParsableCommand {
     struct NotesCommands: ParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "notes",
-            abstract: "List, create, and open notes in Notes.",
-            subcommands: [NotesList.self, NotesCreate.self, NotesOpen.self]
+            abstract: "List, create, open, and copy notes in Notes.",
+            subcommands: [NotesList.self, NotesCreate.self, NotesOpen.self, NotesCopy.self]
         )
     }
 
@@ -489,6 +489,19 @@ struct MacflowCommand: ParsableCommand {
 
         func requestPlan() throws -> HTTPRequestPlan {
             .notes(method: "POST", path: "/v1/notes/\(pathSegment(id))/open")
+        }
+    }
+
+    struct NotesCopy: HTTPCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "copy",
+            abstract: "Copy a note's text, title first, to the clipboard."
+        )
+
+        @Argument(help: "Note identifier from `notes list`.") var id: String
+
+        func requestPlan() throws -> HTTPRequestPlan {
+            .notes(method: "POST", path: "/v1/notes/\(pathSegment(id))/copy")
         }
     }
 

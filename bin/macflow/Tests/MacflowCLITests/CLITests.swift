@@ -39,7 +39,7 @@ import Testing
         }
     }
 
-    @Test(arguments: [["notes", "list"], ["notes", "create"], ["notes", "open", "id"]])
+    @Test(arguments: [["notes", "list"], ["notes", "create"], ["notes", "open", "id"], ["notes", "copy", "id"]])
     func notesCommandsOutlastTheAutomationPrompt(arguments: [String]) throws {
         let command = try #require(try MacflowCommand.parseAsRoot(arguments) as? any HTTPCommand)
         #expect(try command.requestPlan().timeout > 120)
@@ -120,6 +120,11 @@ import Testing
             ["notes", "open", "x-coredata://A-1/ICNote/p12"],
             method: "POST",
             path: "/v1/notes/x-coredata%3A%2F%2FA-1%2FICNote%2Fp12/open"
+        )
+        try expectRequest(
+            ["notes", "copy", "x-coredata://A-1/ICNote/p12"],
+            method: "POST",
+            path: "/v1/notes/x-coredata%3A%2F%2FA-1%2FICNote%2Fp12/copy"
         )
     }
 

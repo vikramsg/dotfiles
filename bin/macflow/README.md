@@ -22,7 +22,7 @@ never falls back to controlling macOS itself.
 | `input` | Send keyboard shortcuts, clicks, and drags |
 | `screenshot` | Capture displays to PNG files |
 | `ui` | Show, inspect, and dismiss Macflow-owned overlays and shelves |
-| `notes` | List, create, and open notes in Notes |
+| `notes` | List, create, open, and copy notes in Notes |
 | `system` | Inspect service health, permissions, and global shortcuts |
 
 Actions on macOS do not require Macflow UI. Capture is an action;

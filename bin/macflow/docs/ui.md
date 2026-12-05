@@ -48,19 +48,20 @@ Configured shelves open from their hotkeys; the checked-in configuration uses Cm
 
 ### Notes shelf
 
-The notes shelf opens only from its `show_notes_shelf` hotkey (Cmd+Shift+K in the checked-in configuration). It shows a `+` tile, then the `max_items` most recently modified notes from every Notes account and folder, leaving out Recently Deleted. The list is read once when the shelf opens; it does not refresh while open.
+The notes shelf opens only from its `show_notes_shelf` hotkey (Cmd+Shift+J in the checked-in configuration). It shows a `+` tile, then the `max_items` most recently modified notes from every Notes account and folder, leaving out Recently Deleted. The list is read once when the shelf opens; it does not refresh while open.
 
 | Action | Result |
 | --- | --- |
 | Click `+` | Creates an empty note in the default folder, shows it in Notes and closes the shelf |
 | Click a card | Shows that note in Notes and closes the shelf |
+| Click a card's copy icon (top right) | Copies the note as plain text, title first, then closes the shelf, restoring the previous app when `restore_focus` is set. Press Cmd+V there to paste it |
 | Drag a card | Drops the note, title first, then closes after `close_delay` when `close_after_drag` is set. See below for what the drop carries |
 | Escape | Closes the shelf, restoring the previous app when `restore_focus` is set |
 
 A dragged note carries the same text in two forms, and the app it is dropped on takes the one it accepts:
 
 - Plain text, for apps that take text, such as TextEdit.
-- A Markdown file, `~/Library/Caches/Macflow/notes/<note-id>/<title>.md`, for apps that take only files. Herdr accepts only files, so OpenCode in Herdr gets the note as a file. `<title>` is the note title with `/`, `:`, `\` and line breaks replaced by `-`, cut to 80 characters. `<note-id>` is the note's ID with everything but letters and digits replaced by `-`, so each note has its own file. Dragging a note again rewrites its file; Macflow never deletes these files.
+- A Markdown file, `~/Library/Caches/Macflow/notes/<note-id>/<title>.md`, for apps that take only files. Herdr accepts only files, so OpenCode in Herdr gets the note as a file; to paste the text there instead, use the copy icon. `<title>` is the note title with `/`, `:`, `\` and line breaks replaced by `-`, cut to 80 characters. `<note-id>` is the note's ID with everything but letters and digits replaced by `-`, so each note has its own file. Dragging a note again rewrites its file; Macflow never deletes these files.
 
 The same note actions are available without the shelf:
 
@@ -68,6 +69,7 @@ The same note actions are available without the shelf:
 macflow notes list --limit 5
 macflow notes create
 macflow notes open '<note-id>'
+macflow notes copy '<note-id>'
 ```
 
 `list` prints each note's `id`, `title`, `modified_at` and `text`. Note IDs look like `x-coredata://…/ICNote/p123`; quote them in the shell.
