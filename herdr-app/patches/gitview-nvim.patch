@@ -1,0 +1,62 @@
+--- a/nvim.js
++++ b/nvim.js
+@@ -21,9 +21,9 @@
+ //    the diff's place, and `:q` brings the diff back.) In a remote space it
+ //    runs on that machine.
+ 
+-import { exec, layout, notify, terminals } from "herdr";
++import { exec, layout, notify, panes, terminals } from "herdr";
+ import { event, run } from "./telemetry.js";
+-import { liveEditor, setEditor, socketFor } from "./editors.js";
++import { editorIn, liveEditor, setEditor, socketFor } from "./editors.js";
+ import { gv, message, onArgs } from "./engine.js";
+ import { setHandoff, viewIn } from "./shared.js";
+ import { diffPane } from "./layout.js";
+@@ -73,7 +73,18 @@
+ // {root, on, path, line, tab, space, closeDiff, view, cx}; `view`: the diff
+ // shown for the file (with closeDiff, the handoff remembers it: the diff
+ // comes back when nvim's pane goes).
++// This repository's patch: tabs this copy is opening an editor in.
++const opening = new Set();
++
+ export async function openNvim(o) {
++  // This repository's patch: the diff pane stays until the editor's pane is
++  // laid out (below), so an Enter meanwhile opens nothing instead of a second
++  // editor: one this copy is opening (`opening`, set before the first await),
++  // or one another copy started (the tab's editor record, still without its
++  // terminal).
++  const starting = o.tab ? editorIn(o.tab) : null;
++  if (o.tab && (opening.has(o.tab) || (starting && !starting.terminal && Date.now() - (starting.at ?? 0) < 3000))) return null;
++  if (o.tab) opening.add(o.tab);
+   try {
+     const args = ["nvim", "--repo", o.root, "--root", "--path", o.path, "--line", String(o.line || 1)];
+     if (o.tab) args.push("--tab", o.tab);
+@@ -129,14 +140,25 @@
+     if (o.tab) setEditor(o.tab, { kind: editor.kind, name: editor.name, bin: editor.argv[0], sock, file, terminal: null, at: Date.now(), before: [...before] });
+     if (pane) run("pane.focus", { pane: pane.pane });
+     run("terminal.open", { argv: [...editor.argv, ...listen, ...line, file], folder: o.root, place: "right" });
++    // This repository's patch: the app gives a closed pane's width to the pane
++    // before it, so closing the diff pane right away left the editor half the
++    // diff's width. Once the editor's pane is laid out, it swaps places with the
++    // diff pane, and closing the diff pane then gives the editor all its width.
++    // Without a cx or a pane within 3 s, the diff pane closes without the swap.
++    let opened = null;
++    for (let i = 0; o.tab && o.cx && i < 30 && !opened; i++) {
++      const t = liveEditor(o.tab)?.terminal;
++      opened = t ? panes().find((p) => p.tab === o.tab && p.terminal === t) : null;
++      if (!opened) await o.cx.sleep(100);
++    }
++    if (replace && opened) run("pane.swap", { pane: pane.pane, target: opened.pane });
+     if (replace) run("pane.close", { pane: pane.pane });
+-    // Its terminal, once listed (the list's looks find it too, when this copy
+-    // went with the diff pane).
+-    for (let i = 0; o.tab && o.cx && i < 30 && !liveEditor(o.tab)?.terminal; i++) await o.cx.sleep(100);
+     return "new";
+   } catch (e) {
+     event("nvim", { failed: message(e) });
+     notify({ title: "gitview", body: message(e), level: "error" });
+     return null;
++  } finally {
++    if (o.tab) opening.delete(o.tab);
+   }
+ }
