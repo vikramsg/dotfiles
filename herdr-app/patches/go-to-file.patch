@@ -1,0 +1,25 @@
+diff --git a/packages/go-to-file/mods/go-to-file/ops.js b/packages/go-to-file/mods/go-to-file/ops.js
+index 079ccf1..076a29b 100644
+--- a/packages/go-to-file/mods/go-to-file/ops.js
++++ b/packages/go-to-file/mods/go-to-file/ops.js
+@@ -10,8 +10,9 @@ const RECENT = "go-to-file.recent";
+ // How many are kept for a project, and for how many projects.
+ const PER = 12, PROJECTS = 40;
+ 
+-// The project's files, as ripgrep lists them: all but what git ignores and git's own folder,
+-// dotfiles too. That is what the Search panel searches.
++// The project's files, as ripgrep lists them: dotfiles and what git ignores too, but not git's
++// own folder or the names in ~/.config/nvim/file-excludes on the project's machine, as nvim's
++// Find Files lists them. Without that file, nothing is left out but git's folder.
+ //   $1: the most lines, $2: the most bytes. The rest: patterns, each of which a path must match
+ //   (match.pattern()). A word typed is only ever one of these arguments, never part of this text.
+ // It says the repository's top folder (empty outside one) and the folder it runs in, under that
+@@ -22,7 +23,7 @@ const LIST = `command -v rg >/dev/null 2>&1 || exit 127
+ n=$1; c=$2; shift 2
+ if top=$(git rev-parse --show-toplevel 2>/dev/null); then pre=$(git rev-parse --show-prefix 2>/dev/null); cd "$top" || exit 1; else top=; pre=; fi
+ narrow() { if [ $# -eq 0 ]; then cat; else p=$1; shift; rg --ignore-case --no-line-number --no-filename --color never --regexp "$p" - | narrow "$@"; fi; }
+-{ printf '%s\\n%s\\n' "$top" "$pre"; rg --files --hidden --glob '!.git' ./ 2>/dev/null | narrow "$@" | head -n "$n" | LC_ALL=C sort; echo; } | head -c "$c"`;
++{ printf '%s\\n%s\\n' "$top" "$pre"; rg --files --hidden --no-ignore --ignore-file "$HOME/.config/nvim/file-excludes" --glob '!.git' ./ 2>/dev/null | narrow "$@" | head -n "$n" | LC_ALL=C sort; echo; } | head -c "$c"`;
+ 
+ // Lists the files of the project the folder `cwd` is in, on the machine `on`: those that match
+ // every one of `patterns`, all of them with none. Resolves with what match.read() gives, or

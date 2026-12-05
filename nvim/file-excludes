@@ -1,0 +1,18 @@
+# Names left out when finding files, at any depth: dependency, cache and build folders.
+# Read by nvim's Find Files (`Space + f`) and by the Herdr app's Go to File (`Cmd+O`), which
+# both list dotfiles and git-ignored files. One name per line, in .gitignore syntax.
+node_modules
+.venv
+venv
+__pycache__
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.DS_Store
+dist
+build
+.next
+target
+.terraform
+.build
+.archive
