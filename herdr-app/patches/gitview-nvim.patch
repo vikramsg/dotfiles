@@ -12,29 +12,20 @@
  import { gv, message, onArgs } from "./engine.js";
  import { setHandoff, viewIn } from "./shared.js";
  import { diffPane } from "./layout.js";
-@@ -73,7 +73,21 @@
- // {root, on, path, line, tab, space, closeDiff, view, cx}; `view`: the diff
+@@ -74,6 +74,12 @@
  // shown for the file (with closeDiff, the handoff remembers it: the diff
  // comes back when nvim's pane goes).
-+// This repository's patch: when this mod last started opening an editor in
-+// each tab. An entry older than 3 s counts as finished, so one left behind by
-+// a cancelled open (its diff pane closed meanwhile) blocks nothing for long.
-+const opening = new Map();
-+
  export async function openNvim(o) {
 +  // This repository's patch: the diff pane stays until the editor's pane is
-+  // laid out (below), so an Enter meanwhile opens nothing instead of a second
-+  // editor: one this mod is opening (`opening`, set before the first await),
-+  // or one another copy started (the tab's editor record, still without its
-+  // terminal).
++  // laid out (below). While the tab's editor starts (its record has no terminal
++  // yet), an Enter from another copy, such as the list, opens nothing instead
++  // of a second editor. gitview-diff's main.js holds the diff pane's own Enter.
 +  const starting = o.tab ? editorIn(o.tab) : null;
-+  const recent = (at) => Date.now() - (at ?? 0) < 3000;
-+  if (o.tab && (recent(opening.get(o.tab)) || (starting && !starting.terminal && recent(starting.at)))) return null;
-+  if (o.tab) opening.set(o.tab, Date.now());
++  if (starting && !starting.terminal && Date.now() - (starting.at ?? 0) < 3000) return null;
    try {
      const args = ["nvim", "--repo", o.root, "--root", "--path", o.path, "--line", String(o.line || 1)];
      if (o.tab) args.push("--tab", o.tab);
-@@ -129,14 +143,25 @@
+@@ -129,10 +135,19 @@
      if (o.tab) setEditor(o.tab, { kind: editor.kind, name: editor.name, bin: editor.argv[0], sock, file, terminal: null, at: Date.now(), before: [...before] });
      if (pane) run("pane.focus", { pane: pane.pane });
      run("terminal.open", { argv: [...editor.argv, ...listen, ...line, file], folder: o.root, place: "right" });
@@ -57,9 +48,3 @@
      return "new";
    } catch (e) {
      event("nvim", { failed: message(e) });
-     notify({ title: "gitview", body: message(e), level: "error" });
-     return null;
-+  } finally {
-+    if (o.tab) opening.delete(o.tab);
-   }
- }
