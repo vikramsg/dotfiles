@@ -8,7 +8,7 @@
   "audited_at": "2026-12-05T14:07:56Z",
   "members": {
     "AGENTS.md@When the user's correction": {
-      "sha256": "23b72de291b029d496f01b09d2e97bb193f6215f521951f6acf66a26c006f368",
+      "sha256": "0bf49fb584e0e4aad91a03b58038d67307c38d5da8d32ecb6031eda74bf120a6",
       "assessment": {
         "assessed_at": "2026-12-05T14:07:48Z",
         "observed_at": "2026-12-05T14:07:48Z",
@@ -26,10 +26,23 @@
         ],
         "entry_sha256": "27018318f527e409f0ae1895d2736121c6ced96b09a737683fb9b5518308009e",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
-      }
+      },
+      "acknowledgements": [
+        {
+          "from_sha256": "23b72de291b029d496f01b09d2e97bb193f6215f521951f6acf66a26c006f368",
+          "to_sha256": "0bf49fb584e0e4aad91a03b58038d67307c38d5da8d32ecb6031eda74bf120a6",
+          "commit": "0876de9b0a8cf2051687889997bbd84d2a016d04",
+          "reason": "Only the link to the log changed, to its new path docs/agents/agent-notes.md; the rule's trigger and required row are unchanged.",
+          "acknowledged_at": "2026-12-05T23:27:50Z",
+          "deferred_findings": [],
+          "accepted_findings": [
+            "F1"
+          ]
+        }
+      ]
     },
     "docs/agent-notes.md": {
-      "sha256": "b47c173085ea1702917e30302b5f5ab0aaf44d431bec91aaf777a1a23044d812",
+      "sha256": "89388cc276771cefc771c8079baf9553b1d92aa7eae02cf36c1489fea7664412",
       "assessment": {
         "assessed_at": "2026-12-05T14:07:48Z",
         "observed_at": "2026-12-05T14:07:48Z",
@@ -47,10 +60,23 @@
         ],
         "entry_sha256": "6edbc95994b01a852942dafa28cbe0f6b92c2c9ae8eab802c838b029c3cc2deb",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
-      }
+      },
+      "acknowledgements": [
+        {
+          "from_sha256": "b47c173085ea1702917e30302b5f5ab0aaf44d431bec91aaf777a1a23044d812",
+          "to_sha256": "89388cc276771cefc771c8079baf9553b1d92aa7eae02cf36c1489fea7664412",
+          "commit": "0876de9b0a8cf2051687889997bbd84d2a016d04",
+          "reason": "Since the last audit the log gained PR 532's correction row and then moved to docs/agents/ unchanged; the row is a log entry, and its scope, columns and appendix rule are unchanged.",
+          "acknowledged_at": "2026-12-05T23:27:50Z",
+          "deferred_findings": [],
+          "accepted_findings": [
+            "F1"
+          ]
+        }
+      ]
     },
     "docs/writing.md@| A change to agent instructions": {
-      "sha256": "79d66791d9f454e2969b3b0e1baddc24fcfaed2f2139be24716fdff4b66389b7",
+      "sha256": "448b9fe37b26a58726bd6f622d2c17a50a2bc28f272ebb1916ceb7217a9b65cd",
       "assessment": {
         "assessed_at": "2026-12-05T14:07:48Z",
         "assessment": "One row of the Where content goes table that sends a correction-driven change to agent instructions, and the correction, to the log. Agrees with the other two members.",
@@ -66,7 +92,18 @@
         ],
         "entry_sha256": "46f1414308fa93ec5797d5c6ff5afa9c021187000e2c372b699b233f3dd27fd1",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
-      }
+      },
+      "acknowledgements": [
+        {
+          "from_sha256": "79d66791d9f454e2969b3b0e1baddc24fcfaed2f2139be24716fdff4b66389b7",
+          "to_sha256": "448b9fe37b26a58726bd6f622d2c17a50a2bc28f272ebb1916ceb7217a9b65cd",
+          "commit": "0876de9b0a8cf2051687889997bbd84d2a016d04",
+          "reason": "The row still sends correction-driven instruction changes to the log; only its link target changed to agents/agent-notes.md.",
+          "acknowledged_at": "2026-12-05T23:27:50Z",
+          "deferred_findings": [],
+          "accepted_findings": []
+        }
+      ]
     }
   },
   "findings": [
