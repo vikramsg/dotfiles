@@ -24,10 +24,10 @@ app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 # Each gitview mod has its own copies of shared.js, nvim.js, editors.js and modkit.js, and the
 # patches go into every copy: gitview-tree.patch lists changes as a tree until the person switches
 # to the list, and gitview-nvim.patch gives Enter's nvim the diff pane's whole width, which
-# gitview-diff-width.patch keeps per tab in gitview-diff's main.js. On `:q` that nvim labels its
-# terminal and waits (gitview-editors.patch), the list puts the diff back in its place
-# (gitview-quit.patch), and the new diff pane loads again when a closing pane dropped its first
-# load (gitview-modkit.patch).
+# gitview-diff-width.patch keeps per tab in gitview-diff's main.js. On `:q` that nvim sets its
+# terminal's title and waits (gitview-editors.patch), the list puts the diff back in its place
+# (gitview-quit.patch), and the list and the new diff pane load again what closing nvim's pane
+# dropped (gitview-modkit.patch, gitview-diff-quit.patch).
 install: && space-ports app-sidebar space-history quiet-toast usage-limits terminal-ids powertools
     #!/usr/bin/env bash
     set -euo pipefail
@@ -45,6 +45,7 @@ install: && space-ports app-sidebar space-history quiet-toast usage-limits termi
         patch -s -p1 -d "$(dirname "$file")" < "{{justfile_directory()}}/patches/gitview-modkit.patch"
     done
     patch -s -p1 -d "{{app_home}}/mods/gitview-diff" < "{{justfile_directory()}}/patches/gitview-diff-width.patch"
+    patch -s -p1 -d "{{app_home}}/mods/gitview-diff" < "{{justfile_directory()}}/patches/gitview-diff-quit.patch"
     patch -s -p1 -d "{{app_home}}/mods/gitview" < "{{justfile_directory()}}/patches/gitview-quit.patch"
     for mod in "{{app_home}}"/mods/gitview*/; do herdr-app check "$mod"; done
 

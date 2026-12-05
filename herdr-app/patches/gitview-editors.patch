@@ -9,38 +9,42 @@
  import * as fs from "fs/promises";
  import { event, tracer } from "./telemetry.js";
  
-@@ -93,8 +93,35 @@
+@@ -93,8 +93,39 @@
  }
  
  // "qa" (quit; clean), "wqa" (save all, quit), "qa!" (discard, quit).
 -const quitArgv = (rec, how) => ["--server", rec.sock, "--remote-send", `<C-\\><C-N>:${how}<CR>`];
-+// This repository's patch: g:gitview_closing first, so the quit doesn't
-+// wait (signalQuitArgs): gitview's own quits leave as before.
-+const quitArgv = (rec, how) => ["--server", rec.sock, "--remote-send", `<C-\\><C-N>:let g:gitview_closing = 1 | ${how}<CR>`];
++// This repository's patch: g:gitview_closing while the quit runs, so it
++// doesn't wait (signalQuitArgs): gitview's own quits leave as before. A quit
++// that fails (unsaved changes, a readonly file) unsets it again, so the
++// person's own quit later still signals.
++const quitArgv = (rec, how) => ["--server", rec.sock, "--remote-send", `<C-\\><C-N>:let g:gitview_closing = 1 | try | ${how} | finally | unlet! g:gitview_closing | endtry<CR>`];
  
 +// This repository's patch: nvim's extra arguments when it takes the diff
 +// pane's place. Herdr closes a pane as soon as its program exits and gives
 +// its width to the pane before it, so the diff could only come back after
 +// the column on the left had filled the tab. On a quit the person types,
-+// nvim labels its terminal gitview.quit=1 and waits, and the list puts the
-+// diff in its place in one turn (main.js ensurePane) while the pane is
-+// still there; closing the pane ends the wait. hc runs detached, so a slow
-+// or hung hc can't hold the quit. The wait is 1000 ms: in tests the list
-+// put the diff back 130 to 610 ms after the quit, on this Mac and on a VM
-+// (the label takes about 100 ms, then the list's next look, at most its
-+// 300 ms timer, or longer while it reloads a saved file). If nothing
-+// answers, nvim exits then, as before. VimLeave comes after the ShaDa file
-+// is written. Not on a signal (v:dying), or without hc.
++// nvim sets its terminal's title to gitview:quit and waits, and the list
++// puts the diff in its place in one turn (main.js ensurePane) while the pane
++// is still there; closing the pane ends the wait.
++// - The title, not an `hc label`: the app shows a title in panes() within
++//   about 15 ms here and 75 ms from a VM, a label in terminals() only after
++//   100 to 530 ms. nvim's stderr is its terminal, so no process is started.
++// - VimLeave: after every plugin's VimLeavePre (formatters finishing,
++//   helpers stopped) and the ShaDa write, which closing the pane would
++//   otherwise cut off. The screen is blank by then (noice.nvim clears it in
++//   its VimLeavePre).
++// - 1000 ms: if nothing answers, nvim exits then, as before. Not on a
++//   signal (v:dying).
 +export function signalQuitArgs() {
-+  return ["--cmd", "autocmd VimLeave * if !v:dying && !get(g:, 'gitview_closing') && executable('hc') && !empty($HC_TERMINAL_ID) | call jobstart(['hc', 'label', $HC_TERMINAL_ID, 'gitview.quit=1'], {'detach': v:true}) | sleep 1000m | endif"];
++  return ["--cmd", `autocmd VimLeave * if !v:dying && !get(g:, 'gitview_closing') | call chansend(v:stderr, "\\e]2;gitview:quit\\x07") | sleep 1000m | endif`];
 +}
 +
 +// This repository's patch: the pane of the tab's editor once it quit and
-+// waits for the diff (signalQuitArgs), else null.
++// waits for the diff (its title is signalQuitArgs's), else null.
 +export function quittingPane(tab) {
 +  const t = editorIn(tab)?.terminal;
-+  if (!t || !terminals().some((x) => x.address === t && x.labels?.["gitview.quit"] === "1")) return null;
-+  return panes().find((p) => p.tab === tab && p.terminal === t) ?? null;
++  return t ? panes().find((p) => p.tab === tab && p.terminal === t && p.title === "gitview:quit") ?? null : null;
 +}
 +
  export async function quitEditor(rec, how) {
