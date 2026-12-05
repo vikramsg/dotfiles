@@ -1,0 +1,63 @@
+--- a/modkit.js
++++ b/modkit.js
+@@ -27,11 +27,11 @@
+     this.waiters = [];
+     this.onError = onError;
+     this.slots = new Map(); // what → {started, at, next}: latest()'s
+-    this.panes = new ModPanes(); // for revive: app bug #1 (a dropped exec)
++    this.panes = new Panes(); // for revive: app bug #1 (a dropped exec)
+     this.onLost = null; // (cx, whats): the copy's own state about lost loads
+   }
+ 
+-  // A mod pane went since the last look: the loads running are taken as
++  // A pane went since the last look: the loads running are taken as
+   // lost and loaded again (revive). Call where the copy notices things.
+   panesClosed(cx) {
+     if (this.panes.gone()) this.afterClose(cx);
+@@ -118,12 +118,14 @@
+   // when a mod pane closed: herdr-app 0.1.12 can drop an exec another copy
+   // is waiting on then (the list's `status` never settled when the diff
+   // pane closed for herdr-nvim's nvim), which held the commands for
+-  // LOST_MS. A pane leaves panes() a moment before its copy goes, so
++  // LOST_MS. This repository's patch: a terminal pane closing does it too
++  // (the diff pane that takes a quit nvim's place in the same turn lost
++  // its first diff). A pane leaves panes() a moment before its copy goes, so
+   // `afterClose` looks again a moment later.
+   revive(cx, before = Date.now()) {
+     const lost = [...this.running].filter(([, l]) => l.at <= before);
+     if (!lost.length) return;
+-    tracer().warn(`gitview: a mod pane closed during ${lost.map(([, l]) => l.what).join(", ")}: not waiting for that, loading again`, { lost: lost.map(([, l]) => l.what), revived: true });
++    tracer().warn(`gitview: a pane closed during ${lost.map(([, l]) => l.what).join(", ")}: not waiting for that, loading again`, { lost: lost.map(([, l]) => l.what), revived: true });
+     for (const [id] of lost) this.running.delete(id);
+     this.onLost?.(cx, lost.map(([, l]) => l.what));
+     for (const [what, slot] of this.slots) {
+@@ -136,7 +138,7 @@
+     if (!this.busy()) this.waiters.splice(0).forEach((resolve) => resolve());
+   }
+ 
+-  // A mod pane closed: revive now, and the loads started in the next
++  // A pane closed: revive now, and the loads started in the next
+   // second that are still running 1.5 s after it.
+   afterClose(cx) {
+     const at = Date.now();
+@@ -187,15 +189,16 @@
+   };
+ }
+ 
+-// Whether a mod pane went since the last look (any mod's: the app's drop
+-// of in-flight execs isn't limited to ours); `changed()` only peeks.
+-class ModPanes {
++// Whether a pane went since the last look (any pane: the app's drop of
++// in-flight execs isn't limited to ours, nor to mod panes); `changed()`
++// only peeks.
++class Panes {
+   constructor() {
+     this.ids = new Set(this.now());
+   }
+ 
+   now() {
+-    return panes().filter((p) => p.mod).map((p) => p.pane);
++    return panes().map((p) => p.pane);
+   }
+ 
+   changed() {

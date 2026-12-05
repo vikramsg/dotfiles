@@ -21,10 +21,13 @@ powertools_commit := "c2f56b4b7f3f50f8c847cc31ec705238d22fda75"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
 # Install or upgrade the pinned mods into the running app; gitview first, as it makes main-copy.
-# Each gitview mod has its own copies of shared.js and nvim.js, and the patches go into every
-# copy: gitview-tree.patch lists changes as a tree until the person switches to the list, and
-# gitview-nvim.patch gives Enter's nvim the diff pane's whole width, which gitview-diff-width.patch
-# keeps per tab in gitview-diff's main.js.
+# Each gitview mod has its own copies of shared.js, nvim.js, editors.js and modkit.js, and the
+# patches go into every copy: gitview-tree.patch lists changes as a tree until the person switches
+# to the list, and gitview-nvim.patch gives Enter's nvim the diff pane's whole width, which
+# gitview-diff-width.patch keeps per tab in gitview-diff's main.js. On `:q` that nvim labels its
+# terminal and waits (gitview-editors.patch), the list puts the diff back in its place
+# (gitview-quit.patch), and the new diff pane loads again when a closing pane dropped its first
+# load (gitview-modkit.patch).
 install: && space-ports app-sidebar space-history quiet-toast usage-limits terminal-ids powertools
     #!/usr/bin/env bash
     set -euo pipefail
@@ -35,7 +38,14 @@ install: && space-ports app-sidebar space-history quiet-toast usage-limits termi
     for file in "{{app_home}}"/mods/gitview*/nvim.js; do
         patch -s -p1 -d "$(dirname "$file")" < "{{justfile_directory()}}/patches/gitview-nvim.patch"
     done
+    for file in "{{app_home}}"/mods/gitview*/editors.js; do
+        patch -s -p1 -d "$(dirname "$file")" < "{{justfile_directory()}}/patches/gitview-editors.patch"
+    done
+    for file in "{{app_home}}"/mods/gitview*/modkit.js; do
+        patch -s -p1 -d "$(dirname "$file")" < "{{justfile_directory()}}/patches/gitview-modkit.patch"
+    done
     patch -s -p1 -d "{{app_home}}/mods/gitview-diff" < "{{justfile_directory()}}/patches/gitview-diff-width.patch"
+    patch -s -p1 -d "{{app_home}}/mods/gitview" < "{{justfile_directory()}}/patches/gitview-quit.patch"
     for mod in "{{app_home}}"/mods/gitview*/; do herdr-app check "$mod"; done
 
 # Copy Space Ports (Herdr's spaces list, with worktrees and branches, plus each space's

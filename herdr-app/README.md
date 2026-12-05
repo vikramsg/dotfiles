@@ -193,6 +193,7 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 
 - `gitview.toml` is its config, linked to `~/.config/herdr/plugins/config/chmarax.gitview/config.toml`. It sets the diff pane to 35% of the tab (`view_width_percent = 35`).
 - Enter opens the file in nvim in the diff pane's place, at the diff pane's full width through `patches/gitview-nvim.patch` (upstream leaves it half), and `:q` brings the diff back.
+- On `:q` the diff takes nvim's place in one step, so the panes on the left keep their width, through `patches/gitview-editors.patch`, `patches/gitview-quit.patch` and `patches/gitview-modkit.patch`.
 - The Changes list starts as a tree, through `patches/gitview-tree.patch`. Its list button switches to a flat list, and gitview remembers the choice.
 - Its installer adds its keys only where they are free, and replaces the `keys.json` symlink with a file while doing so. `just herdr-app` copies that file back to `herdr-app/keys.json` and relinks it, so its keys show up as a change to commit.
 
