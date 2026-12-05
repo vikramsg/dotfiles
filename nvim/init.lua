@@ -688,15 +688,12 @@ require("lazy").setup({
 			{
 				"<leader>f",
 				function()
-					-- Show dotfiles and git-ignored files, minus the names in file-excludes, which
-					-- the Herdr app's Go to File reads too.
-					local excludes = vim.fn.readfile(vim.fn.stdpath("config") .. "/file-excludes")
+					-- Show dotfiles and git-ignored files, minus what file-excludes leaves out. fd or
+					-- ripgrep reads it as an ignore file, as the Herdr app's Go to File does.
 					Snacks.picker.files({
 						hidden = true,
 						ignored = true,
-						exclude = vim.tbl_filter(function(line)
-							return line ~= "" and not line:match("^#")
-						end, excludes),
+						args = { "--ignore-file", vim.fn.stdpath("config") .. "/file-excludes" },
 					})
 				end,
 				desc = "Find Files",
