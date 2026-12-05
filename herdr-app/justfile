@@ -11,6 +11,9 @@ gitview_commit := "e4b4686c445938477ec73256c76b7398b70dcf16"
 # The Rust toolchain that builds gitview's engine, through mise, which installs it where it is
 # missing; the pinned commit's dependencies need 1.88 or newer.
 gitview_rust := "1.93"
+# unicode-segmenter: Herdr's native host has no Intl.Segmenter.
+gitview_segmenter_version := "0.17.3"
+gitview_segmenter_integrity := "hKZwqBjJDmqNrq1+LjDxck1qLzJFcLLJM2Xq92ORRHOuau6GSHeELmn+uyk6zNH1CK9mogrUJGP9WJCJUQXMAw=="
 # teknologist/herdr-space-ports has no releases; pin a commit.
 space_ports_commit := "b4c4e00d3efd48b9d070896d598421177818641a"
 # nozikov/herdr-usage-limits: no releases either.
@@ -39,6 +42,7 @@ install: && space-ports app-sidebar space-history quiet-toast usage-limits termi
 # Fetch gitview at its pin into the empty or new folder `dir`, apply this repository's patches and
 # build its engine there (`target/release/herdr-gitview`). gitview-tree.patch lists changes as a
 # tree until the person switches to the list; gitview-base.patch adds the base-branch picker (`b`).
+# gitview-diff-wrap.patch wraps source rows and pages by their measured heights.
 # Writes nothing outside `dir` but mise's toolchain and cargo's download cache.
 gitview-source dir:
     #!/usr/bin/env bash
@@ -51,10 +55,17 @@ gitview-source dir:
     git -C "$dir" checkout -q FETCH_HEAD
     git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-tree.patch"
     git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-base.patch"
+    curl -fsSL "https://registry.npmjs.org/unicode-segmenter/-/unicode-segmenter-{{gitview_segmenter_version}}.tgz" -o "$dir/unicode-segmenter.tgz"
+    integrity="$(openssl dgst -sha512 -binary "$dir/unicode-segmenter.tgz" | openssl base64 -A)"
+    [ "$integrity" = "{{gitview_segmenter_integrity}}" ] || { echo "gitview-source: unicode-segmenter integrity mismatch" >&2; exit 1; }
+    mkdir -p "$dir/herdr-app/mods/gitview-diff/unicode-segmenter"
+    tar -xzf "$dir/unicode-segmenter.tgz" --strip-components=1 -C "$dir/herdr-app/mods/gitview-diff/unicode-segmenter" \
+        package/grapheme.js package/core.js package/_grapheme_data.js package/LICENSE
+    git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-diff-wrap.patch"
     (cd "$dir" && mise exec rust@{{gitview_rust}} -- cargo build --release --locked --quiet)
 
 # Test gitview at its pin with this repository's patches: upstream's engine and mod tests, then
-# tests/gitview-base.test.mjs, which drives the engine and the file list on disposable git repos.
+# the base-picker engine/file-list tests and the wrapping renderer/paging tests.
 # Fetches and builds gitview, so it is not part of `test`.
 test-gitview:
     #!/usr/bin/env bash
@@ -65,6 +76,11 @@ test-gitview:
     (cd "$src" && mise exec rust@{{gitview_rust}} -- cargo test --release --locked --quiet)
     node --test "$src/herdr-app/test/"*.test.mjs
     GITVIEW="$src" node --test "{{justfile_directory()}}/tests/gitview-base.test.mjs"
+    mkdir -p "$src/baseline"
+    cp -RL "$src/herdr-app" "$src/baseline/"
+    git -C "$src" apply --reverse --directory=baseline "{{justfile_directory()}}/patches/gitview-diff-wrap.patch"
+    GITVIEW_DIFF="$src/herdr-app/mods/gitview-diff" GITVIEW_BASELINE="$src/baseline/herdr-app/mods/gitview-diff" \
+        GITVIEW_STUB="$src/herdr-app/test/stub.mjs" node --test "{{justfile_directory()}}/tests/gitview-diff-wrap.test.mjs"
 
 # Copy Space Ports (Herdr's spaces list, with worktrees and branches, plus each space's
 # listening ports; a VM port is forwarded over ssh when clicked) into the app, and show
@@ -183,9 +199,8 @@ stage dir:
     cp "$pkg/mods/codex-resets/mod.json" "$pkg/mods/codex-resets/main.js" "$pkg/shared/i18n.js" \
         "$pkg/mods/codex-quota/read-quota.cjs" "$pkg/mods/codex-quota/locale.cjs" "$dir/mods/codex-resets/"
 
-# Test the usage-limits and codex-resets patches on the pinned sources: both upstream suites,
-# then herdr-app/tests, which also holds session-picker's. Fetches from GitHub, so it is not
-# part of `just python-tests`.
+# Test gitview, usage-limits and codex-resets on the pinned sources, then the
+# repository suites, including session-picker. Fetches from GitHub.
 test:
     #!/usr/bin/env bash
     set -euo pipefail
