@@ -4,6 +4,8 @@ Before writing a README or other doc, a skill, a code comment or a PR descriptio
 
 When the user's correction of agent work leads you to change agent instructions, such as an `AGENTS.md`, a skill, `REVIEW.md` or a doc they send agents to, add a row to [docs/agent-notes.md](docs/agent-notes.md) in the same PR.
 
+Before writing implementation notes, read the [implementation-note format](opencode/AGENTS.md#implementation-notes).
+
 ## Config
 
 This repo contains all settings for
