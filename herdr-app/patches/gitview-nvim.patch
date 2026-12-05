@@ -12,20 +12,21 @@
  import { gv, message, onArgs } from "./engine.js";
  import { setHandoff, viewIn } from "./shared.js";
  import { diffPane } from "./layout.js";
-@@ -74,6 +74,12 @@
+@@ -74,6 +74,13 @@
  // shown for the file (with closeDiff, the handoff remembers it: the diff
  // comes back when nvim's pane goes).
  export async function openNvim(o) {
 +  // This repository's patch: the diff pane stays until the editor's pane is
 +  // laid out (below). While the tab's editor starts (its record has no terminal
-+  // yet), an Enter from another copy, such as the list, opens nothing instead
-+  // of a second editor. gitview-diff's main.js holds the diff pane's own Enter.
++  // yet), an Enter from another copy opens nothing instead of a second editor.
++  // The list and the diff pane each hold their own Enter while their open runs
++  // (their main.js patches).
 +  const starting = o.tab ? editorIn(o.tab) : null;
 +  if (starting && !starting.terminal && Date.now() - (starting.at ?? 0) < 3000) return null;
    try {
      const args = ["nvim", "--repo", o.root, "--root", "--path", o.path, "--line", String(o.line || 1)];
      if (o.tab) args.push("--tab", o.tab);
-@@ -129,10 +135,19 @@
+@@ -129,10 +136,19 @@
      if (o.tab) setEditor(o.tab, { kind: editor.kind, name: editor.name, bin: editor.argv[0], sock, file, terminal: null, at: Date.now(), before: [...before] });
      if (pane) run("pane.focus", { pane: pane.pane });
      run("terminal.open", { argv: [...editor.argv, ...listen, ...line, file], folder: o.root, place: "right" });
