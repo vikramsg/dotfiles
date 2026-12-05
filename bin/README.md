@@ -81,7 +81,7 @@ Install into `~/.local/bin/pbcopy` with `just bin` so tools like `herdr-reviewr`
 
 Runs the `principles` gem (installed in a dedicated gem dir on `mise`'s Ruby 3.4) so a target repo's own Ruby version or Bundler setup cannot affect it.
 
-- Install: `just principles`
+- Install or upgrade: set `principles_version` in the root `justfile`, then `just principles` on the Mac and on `vm-us`; both must run the same version, since a newer `principles` writes map formats an older one cannot read
 - Skill: `skills/principles/SKILL.md` (linked into `~/.config/opencode/skills/principles`)
 
 ## pax

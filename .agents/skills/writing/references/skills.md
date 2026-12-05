@@ -10,7 +10,7 @@ A skill is read by an agent deciding what to do: whether to load the skill, whic
 ## Layering
 
 - `SKILL.md` is the only file that holds the order of the work and routes into the references. Only it points to sections of a reference.
-- A reference stands on its own. It never mentions `SKILL.md`, "the skill", a step number of `SKILL.md`, a sibling reference or an `AGENTS.md`, neither as a link nor in the text. A reader who opens only the reference can act on it.
+- A reference stands on its own. It never sends its reader to the skill that loads it, a sibling reference or an `AGENTS.md`: no link to them, no "see the skill" and no step number of the skill's `SKILL.md`. A reader who opens only the reference can act on it. A reference about writing skills or `AGENTS.md` files still names them as its subject.
 - A workflow that combines steps of `SKILL.md` with sections of a reference is an ordered list in `SKILL.md`, with a link to each reference section it uses.
 
 ## Other skills

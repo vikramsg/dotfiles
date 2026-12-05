@@ -3,35 +3,36 @@
   "format_first_release": "0.0.4",
   "principle_id": "pr-descriptions",
   "status": "completed",
-  "map_version": "337e7c0ddd6fbabfae7975a1c633cc0b2ee6a63f56bf63c9399d8bc99954db37",
-  "base_commit": "f1f8bd5dce4c25ef262a8f243c51f9f8ea8e779b",
-  "audited_at": "2026-11-21T12:49:14Z",
+  "map_version": "e4168d4ca41993a8a07c5e3a27bb8eaa1cbf318aa942331bff39c4397e0cc9f3",
+  "base_commit": "d3a3dc77a0e7819ac87f493bd257198cb52a64f6",
+  "audited_at": "2026-12-05T13:25:30Z",
   "members": {
     "REVIEW.md#Review focus@- Writing:": {
-      "sha256": "23d2ef581d513e8fc14aa8340907f17b82f3e36bd050084d9f8128d6e645df59",
+      "sha256": "7e316baaa741a178e48ebe351eb46cc0bff3389e63c77afc3597c6c2213781d6",
       "assessment": {
-        "assessed_at": "2026-11-21T12:49:14Z",
-        "assessment": "Concise 1-line review check asking whether a reader with only the PR description, comments, or docs and their links can follow it. Zero always-on context cost. Compatible with code-review and docs-and-comments.",
-        "delivery": "not_observed",
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "observed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Text unchanged since the last assessment; its new reason matches: reviews check PR descriptions against docs/writing.md.",
+        "delivery": "observed",
+        "observation": "The PR 519 reviewer raised the finding that moved check results out of PR descriptions.",
         "evidence": [
           {
             "path": "REVIEW.md",
-            "heading": "Review focus",
             "starting_at": "- Writing:"
           }
         ],
         "evidence_sha256": [
-          "23d2ef581d513e8fc14aa8340907f17b82f3e36bd050084d9f8128d6e645df59"
+          "7e316baaa741a178e48ebe351eb46cc0bff3389e63c77afc3597c6c2213781d6"
         ],
-        "entry_sha256": "582876c74cd2b0aa84151fe9006d1af668880d59af37af71afeb6e0ed3156ff8",
+        "entry_sha256": "2d0d48de07b89871747a8cb81cc80301d524e2e01733c29c729a169507eb5bf7",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
     "bin/macflow/AGENTS.md#PR description": {
       "sha256": "90a9fd06303f75b558d73e1bdc759bde9219908ed138e9948c61559b5d1a2d4c",
       "assessment": {
-        "assessed_at": "2026-11-21T12:49:14Z",
-        "assessment": "Clear 2-bullet macflow instruction requiring concise PR descriptions noting only the main change without test or implementation notes. Scoped to bin/macflow/ with minimal context cost.",
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Keeps macflow PR descriptions to the main change, without tests run; agrees with docs/writing.md's table. Its reason holds.",
         "delivery": "not_observed",
         "evidence": [
           {
@@ -42,15 +43,36 @@
         "evidence_sha256": [
           "90a9fd06303f75b558d73e1bdc759bde9219908ed138e9948c61559b5d1a2d4c"
         ],
-        "entry_sha256": "764e418f77b4256072a4296609f432bf9f8fdb74ef1c1f637533e23f7e269ef2",
+        "entry_sha256": "8a669c72a21e2bb8e0a4ad6ec190e2f424f96322b11b6173031d000d6e158449",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    "docs/writing.md#Where content goes": {
+      "sha256": "55af1f37ba1734ba95f279c3b110f705c0b4818ca4a6dcb20c7a6a9e7ce2f22a",
+      "assessment": {
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "observed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Says a PR description holds what a change does, why and what it leaves out, and sends checks and their results to implementation notes. States the rule for the whole repository and agrees with the macflow and /next members.",
+        "delivery": "observed",
+        "observation": "After the PR 519 fix, the PR body's Checks section was removed and the checks went to implementation notes, as the table says.",
+        "evidence": [
+          {
+            "path": "docs/writing.md",
+            "heading": "Where content goes"
+          }
+        ],
+        "evidence_sha256": [
+          "55af1f37ba1734ba95f279c3b110f705c0b4818ca4a6dcb20c7a6a9e7ce2f22a"
+        ],
+        "entry_sha256": "b2f8609369157804a5f2d9968d1eb60434f933cef8159798093b08bdc8d5c2da",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
     "opencode/commands/next.md#PR description": {
       "sha256": "d7ee8315c4ae3d5f3831fc48e5e4dfce6453928a10ea774b6377946ae8c312d2",
       "assessment": {
-        "assessed_at": "2026-11-21T12:49:14Z",
-        "assessment": "Actionable command template giving bullet-point PR summary rules plus a concrete counter-example of a forbidden Verification block. On-demand only (invoked via /next), so zero always-on context cost.",
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Asks for a bullet summary of what was done and forbids a Verification section; its new reason holds.",
         "delivery": "not_observed",
         "evidence": [
           {
@@ -61,7 +83,7 @@
         "evidence_sha256": [
           "d7ee8315c4ae3d5f3831fc48e5e4dfce6453928a10ea774b6377946ae8c312d2"
         ],
-        "entry_sha256": "fbca397dc48b86c0617b7cb34bdf8b5093247c93b9ef4fac0d7ff83dca8ecf9f",
+        "entry_sha256": "4e335cd0c83b8489629dbd6406b36584a295e2a1e287d53aa0e49d082211b1fc",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     }

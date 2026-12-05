@@ -2,28 +2,53 @@
   "description": "Keep docs and comments concise, operational, and clear to an unfamiliar reader, explaining why rather than repeating code or storing implementation notes.",
   "members": [
     {
+      "path": ".agents/skills/writing/SKILL.md",
+      "query": "$.description",
+      "role": "makes the writing skill load for docs, skills, comments, docstrings, PR descriptions and implementation notes",
+      "name": "writing skill trigger",
+      "reason": "The description is what makes OpenCode offer the skill; it is false if a request to write a README or comment does not load the skill"
+    },
+    {
+      "path": "AGENTS.md",
+      "starting_at": "Before writing a README",
+      "role": "sends every writer to the writing skill and docs/writing.md before writing a doc, skill, comment or PR description",
+      "name": "AGENTS writing line",
+      "reason": "AGENTS.md loads in every session in this repository, so this line reaches an agent before it writes; it is false if an agent writes a doc or comment without loading the writing skill"
+    },
+    {
       "path": "REVIEW.md",
       "section": "Review focus",
       "starting_at": "- Writing:",
-      "role": "checks during review that comments and docs stand on their own for a reader (shared line with pr-descriptions)"
+      "role": "checks during review that comments and docs stand on their own for a reader (shared line with pr-descriptions)",
+      "reason": "Reviewers read REVIEW.md for every change, so the writing check runs when text changes; it is false if a review passes changed text that breaks docs/writing.md"
     },
     {
       "path": "bin/macflow/AGENTS.md",
       "section": "Testing and Dcoumentation hygiene",
       "starting_at": "- Documentation should be short",
-      "role": "requires short, clear macflow documentation with examples"
+      "role": "requires short, clear macflow documentation with examples",
+      "reason": "Loads when an agent works in bin/macflow, where the docs are; it is false if macflow docs grow long without examples"
     },
     {
       "path": "bin/macflow/AGENTS.md",
       "section": "Testing and Dcoumentation hygiene",
       "starting_at": "- Tests and documentation are not implementation notes.",
-      "role": "forbids treating macflow documentation as implementation notes (shared line with behavioural-tests)"
+      "role": "forbids treating macflow documentation as implementation notes (shared line with behavioural-tests)",
+      "reason": "Loads when an agent works in bin/macflow; it is false if macflow docs carry implementation history"
+    },
+    {
+      "path": "docs/writing.md",
+      "role": "holds the shared writing rules: principles, where content goes, anti-patterns and examples",
+      "name": "writing rules",
+      "reason": "Agents open it through the writing skill, AGENTS.md and REVIEW.md, so it costs nothing until writing is in hand; it is false if a review cites a writing rule that is not in it"
     },
     {
       "path": "opencode/commands/next.md",
       "section": "Reply right now",
       "starting_at": "5. How will you maintain code comments",
-      "role": "prompts the agent to state how it will maintain code comments, documentation, and naming hygiene"
+      "role": "prompts the agent to state how it will maintain code comments, documentation, and naming hygiene",
+      "reason": "Prints when the user runs /next before implementing, so the agent states its comment and doc plan before it writes; it is false if /next replies omit it"
     }
-  ]
+  ],
+  "format": 5
 }

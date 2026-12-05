@@ -3,87 +3,148 @@
   "format_first_release": "0.0.4",
   "principle_id": "docs-and-comments",
   "status": "completed",
-  "map_version": "60bb226a6e3119e2a1f8daa445dbe990650eb2a75e86fc723ad623b5c019339b",
-  "base_commit": "f1f8bd5dce4c25ef262a8f243c51f9f8ea8e779b",
-  "audited_at": "2026-11-21T12:49:16Z",
+  "map_version": "42ce25e49a9452790630992c0707d30722e0b810639ebc6c7843aafe2db7fa2f",
+  "base_commit": "d3a3dc77a0e7819ac87f493bd257198cb52a64f6",
+  "audited_at": "2026-12-05T13:25:30Z",
   "members": {
-    "REVIEW.md#Review focus@- Writing:": {
-      "sha256": "23d2ef581d513e8fc14aa8340907f17b82f3e36bd050084d9f8128d6e645df59",
+    ".agents/skills/writing/SKILL.md$.description": {
+      "sha256": "6b98b2aca7b57121f72ba3043d34cc8c8e707450e5f8fa18a13b0d4aeab7be27",
       "assessment": {
-        "assessed_at": "2026-11-21T12:49:16Z",
-        "assessment": "Concise 1-line review check requiring comments, docs, and PR descriptions to be understandable from the text and its links alone. Loaded on demand during review. Shares line 12 compatibly with pr-descriptions and sits within code-review's REVIEW.md#Review focus.",
-        "delivery": "not_observed",
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "observed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Names every kind of text the principle covers (docs, READMEs, skills, comments, docstrings, PR descriptions, implementation notes), in the words a request uses, so the skill loads when writing is in hand. One sentence in the skill list, a fair cost for a skill used in most changes.",
+        "delivery": "observed",
+        "observation": "OpenCode lists the writing skill in this session's available skills with this description, from the main checkout on the Mac and on vm-us. Not seen: an agent loading it unprompted for a README edit.",
+        "evidence": [
+          {
+            "path": ".agents/skills/writing/SKILL.md",
+            "query": "$.description"
+          }
+        ],
+        "evidence_sha256": [
+          "6b98b2aca7b57121f72ba3043d34cc8c8e707450e5f8fa18a13b0d4aeab7be27"
+        ],
+        "entry_sha256": "ad6df97c87e0dad2be4476261d1dc0f9f6ca7638415253d5b63300323fdeca8a",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    "AGENTS.md@Before writing a README": {
+      "sha256": "a2f422fa97a4fb97dc20866b35e9fc32ac32d2593e3845753c074c029dc41df3",
+      "assessment": {
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "observed_at": "2026-12-05T13:25:30Z",
+        "assessment": "An always-loaded line that says when (before writing a doc, skill, comment or PR description) and what to do (load the writing skill), and that new text follows the rules even where surrounding text does not. Short and actionable.",
+        "delivery": "observed",
+        "observation": "This session received the line in its instructions after PR 519 deployed. Not seen yet: a write that followed it, since the line arrived at the end of the work.",
+        "evidence": [
+          {
+            "path": "AGENTS.md",
+            "starting_at": "Before writing a README"
+          }
+        ],
+        "evidence_sha256": [
+          "a2f422fa97a4fb97dc20866b35e9fc32ac32d2593e3845753c074c029dc41df3"
+        ],
+        "entry_sha256": "91fe0e89dffe9e4e52d0fab2cf1a425785678f0b8b8bcf8e4bc0c3259f504141",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    "REVIEW.md#Review focus@- Writing:": {
+      "sha256": "7e316baaa741a178e48ebe351eb46cc0bff3389e63c77afc3597c6c2213781d6",
+      "assessment": {
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "observed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Text unchanged since the last assessment; the new reason matches its use: every review checks changed text against docs/writing.md.",
+        "delivery": "observed",
+        "observation": "The PR 519 reviewer raised writing findings under it.",
         "evidence": [
           {
             "path": "REVIEW.md",
-            "heading": "Review focus",
             "starting_at": "- Writing:"
           }
         ],
         "evidence_sha256": [
-          "23d2ef581d513e8fc14aa8340907f17b82f3e36bd050084d9f8128d6e645df59"
+          "7e316baaa741a178e48ebe351eb46cc0bff3389e63c77afc3597c6c2213781d6"
         ],
-        "entry_sha256": "6d3ffd7c3817e18abeccf4f43352a393e061b46204db3cf4afd30d439c4b35be",
+        "entry_sha256": "e349bf7b7db54311d73653285e2a7e24ac6e9199dcc5bf8caa4f6a04ad433c04",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
     "bin/macflow/AGENTS.md#Testing and Dcoumentation hygiene@- Documentation should be short": {
       "sha256": "21edac06e616f989b3086f610b23457639fde61da5bb34072dc89bc8a4b21a6f",
       "assessment": {
-        "assessed_at": "2026-11-21T12:49:16Z",
-        "assessment": "Clear 1-line macflow rule requiring short, clear documentation with examples. Low context cost and loaded only in macflow work.",
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Asks for short, clear macflow docs with examples; agrees with docs/writing.md's principles. Its reason holds: it loads with work in bin/macflow.",
         "delivery": "not_observed",
         "evidence": [
           {
             "path": "bin/macflow/AGENTS.md",
-            "heading": "Testing and Dcoumentation hygiene",
             "starting_at": "- Documentation should be short"
           }
         ],
         "evidence_sha256": [
           "21edac06e616f989b3086f610b23457639fde61da5bb34072dc89bc8a4b21a6f"
         ],
-        "entry_sha256": "7094edaf75c50bf836af5c451044b18eccb177f1538055c259babc934bf3ae10",
+        "entry_sha256": "d3954cac4df7928c0cd54361428be2f2c6a92b34845554779a013465fe070994",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
     "bin/macflow/AGENTS.md#Testing and Dcoumentation hygiene@- Tests and documentation are not implementation notes.": {
       "sha256": "0be18390d2b171a2d3b00a7cd9bd01d35af7665eb117a88362b90d54ec95b7dc",
       "assessment": {
-        "assessed_at": "2026-11-21T12:49:16Z",
-        "assessment": "Clear 1-line macflow rule separating documentation from implementation notes. Shares line 62 compatibly with behavioural-tests, which covers the tests half of the same bullet.",
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Keeps implementation history out of macflow docs; the same rule docs/writing.md states for the whole repository as WP5. Its reason holds.",
         "delivery": "not_observed",
         "evidence": [
           {
             "path": "bin/macflow/AGENTS.md",
-            "heading": "Testing and Dcoumentation hygiene",
             "starting_at": "- Tests and documentation are not implementation notes."
           }
         ],
         "evidence_sha256": [
           "0be18390d2b171a2d3b00a7cd9bd01d35af7665eb117a88362b90d54ec95b7dc"
         ],
-        "entry_sha256": "0bc30f6df2e1f8e6c4750688c365e889045694bf02bf00449613ec089f765fec",
+        "entry_sha256": "05b159e0f2826d1b2b7d4decc60193b4c89dd4a2c6793cd3110fc3ebc3e345f3",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    "docs/writing.md": {
+      "sha256": "ffa83bbb6b29d4540c0008c3cf1ff3d7a4f1db491a9a7a143849f0239513d636",
+      "assessment": {
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "observed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Holds the principles, the content-homes table, the anti-patterns and examples. Opened on demand through the skill, AGENTS.md and REVIEW.md, so it costs nothing until writing is in hand. Agrees with the macflow rules and next.md after PR 519's fix.",
+        "delivery": "observed",
+        "observation": "The PR 519 reviewer checked text against it and raised findings citing its entries. Not seen: a review citing W-8 or W-9.",
+        "evidence": [
+          {
+            "path": "docs/writing.md",
+            "heading": "Where content goes"
+          }
+        ],
+        "evidence_sha256": [
+          "55af1f37ba1734ba95f279c3b110f705c0b4818ca4a6dcb20c7a6a9e7ce2f22a"
+        ],
+        "entry_sha256": "d5f8097eb70cca79ee818d659c36dccb455b83cf554381c88a15d45b36054631",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
     "opencode/commands/next.md#Reply right now@5. How will you maintain code comments": {
       "sha256": "f02d89c5e0d9e39d31a32e3235ed11cc132fd5a495671509f104c6a675f21076",
       "assessment": {
-        "assessed_at": "2026-11-21T12:49:16Z",
-        "assessment": "On-demand checklist prompt asking the agent to explain how it will maintain code comments, documentation, and naming hygiene when /next is invoked. Zero always-on context cost.",
+        "assessed_at": "2026-12-05T13:25:30Z",
+        "assessment": "Item 5 of /next's reply list asks the agent how it will maintain comments, docs and naming before it implements, which puts the principle in front of the plan. One line in a command the user runs on demand; the new reason holds.",
         "delivery": "not_observed",
         "evidence": [
           {
             "path": "opencode/commands/next.md",
-            "heading": "Reply right now",
             "starting_at": "5. How will you maintain code comments"
           }
         ],
         "evidence_sha256": [
           "f02d89c5e0d9e39d31a32e3235ed11cc132fd5a495671509f104c6a675f21076"
         ],
-        "entry_sha256": "9ba7481450433aba16315f840bb9136482ef75b272f56d9cc13dbe7e826da905",
+        "entry_sha256": "81c848d8342fcc7d4872a3820329929ff902de6891f9fd63fed7dfef0aa82f3c",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     }
