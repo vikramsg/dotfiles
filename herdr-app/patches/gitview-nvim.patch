@@ -20,7 +20,7 @@
 +  // laid out (below). While the tab's editor starts (its record has no terminal
 +  // yet), an Enter from another copy opens nothing instead of a second editor.
 +  // The list and the diff pane each hold their own Enter while their open runs
-+  // (their main.js patches).
++  // (their `nvim` load, in their main.js patches).
 +  const starting = o.tab ? editorIn(o.tab) : null;
 +  if (starting && !starting.terminal && Date.now() - (starting.at ?? 0) < 3000) return null;
    try {

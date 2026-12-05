@@ -1,0 +1,16 @@
+--- a/modkit.js
++++ b/modkit.js
+@@ -159,6 +159,13 @@
+   names() {
+     return [...this.running.values()].map((l) => l.what).join(", ");
+   }
++
++  // This repository's patch: whether a load named `what` runs. A lost load
++  // (live() drops it) doesn't count, so a dropped exec never holds a caller.
++  has(what) {
++    this.live();
++    return [...this.running.values()].some((l) => l.what === what);
++  }
+ }
+ 
+ // work() at most once per `ms`, after the last kick (trailing): returns

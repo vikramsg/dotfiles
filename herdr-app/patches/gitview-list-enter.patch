@@ -1,36 +1,15 @@
 --- a/main.js
 +++ b/main.js
-@@ -744,15 +744,25 @@
+@@ -744,6 +744,12 @@
      const tab = this.tab();
      const list = this.list();
      const space = this.ctx?.space;
-+    // This repository's patch: one open at a time from this list, as in the
-+    // diff pane (gitview-diff-enter.patch): an Enter while one starts would
-+    // start a second editor. The flag goes with this view, so a cancelled open
-+    // leaves nothing behind.
-+    if (this.editorOpening) return;
-+    this.editorOpening = true;
++    // This repository's patch: one open at a time from this list. The diff
++    // pane stays until the editor's pane is laid out (nvim.js), so an Enter
++    // while this view's `nvim` load runs would start a second editor. A lost
++    // load (an exec the app dropped) doesn't count (Loads.has), so Enter
++    // never stays blocked.
++    if (this.loads.has("nvim")) return;
      this.loads.run(cx, "nvim", async (cx) => {
--      // A move's leave and the diff pane it opens first (its nvim quitting
--      // would take this file; the pane would open beside nvim).
--      for (let i = 0; (this.leaving || this.opening) && i < 50; i++) await cx.sleep(100);
--      const view = list.viewFor(row);
--      const cursor = cursorIn(tab);
--      let line = cursor && sameFile(cursor, view) ? cursor.line : null;
--      if (!line) line = (await gv(diffArgs(view, { dark: isDark(theme().background), unfold: false })))?.first_change ?? 1;
--      await openNvim({ root: list.where.root, on: list.where.on, path: row.file.path, line, tab, space, view, closeDiff: this.place.closesForHerdrNvim, cx });
-+      try {
-+        // A move's leave and the diff pane it opens first (its nvim quitting
-+        // would take this file; the pane would open beside nvim).
-+        for (let i = 0; (this.leaving || this.opening) && i < 50; i++) await cx.sleep(100);
-+        const view = list.viewFor(row);
-+        const cursor = cursorIn(tab);
-+        let line = cursor && sameFile(cursor, view) ? cursor.line : null;
-+        if (!line) line = (await gv(diffArgs(view, { dark: isDark(theme().background), unfold: false })))?.first_change ?? 1;
-+        await openNvim({ root: list.where.root, on: list.where.on, path: row.file.path, line, tab, space, view, closeDiff: this.place.closesForHerdrNvim, cx });
-+      } finally {
-+        this.editorOpening = false;
-+      }
-     });
-   }
- 
+       // A move's leave and the diff pane it opens first (its nvim quitting
+       // would take this file; the pane would open beside nvim).
