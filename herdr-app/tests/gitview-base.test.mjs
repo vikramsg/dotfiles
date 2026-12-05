@@ -30,7 +30,7 @@ class Field {
   on(event, f) { (this.handlers[event] ??= []).push(f); return true; }
   emit(event, cx) { for (const f of this.handlers[event] ?? []) f({}, cx); }
   edit(text, cx) { this.text = text; this.emit("change", cx); }
-  focus() {}
+  focus() { this.focused = (this.focused ?? 0) + 1; }
   blur() {}
 }
 export const div = factory, svg = factory, image = factory, h_flex = factory, v_flex = factory;
@@ -282,6 +282,21 @@ test("Enter with no match and Esc both leave the scope and the choice as they we
   assert.equal(p.list.mode, "files");
   assert.equal(p.list.scope, "worktree");
   assert.equal(chosen()[`:${root}`], undefined);
+});
+
+test("the search field stops taking the keys once the picker closes", async () => {
+  const { repo } = fixture();
+  const p = panel(repo);
+  await p.settle();
+  p.list.viaApp = true; // the app's focus is on the list
+  p.key("b");
+  await p.settle();
+  assert.ok(p.list.baseQuery.focused >= 1, "opening gives the field the keys");
+  p.key("escape");
+  const asked = p.list.baseQuery.focused;
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(p.list.mode, "files");
+  assert.equal(p.list.baseQuery.focused, asked, "no retry focuses the closed picker's field");
 });
 
 test("a worktree that chose a remote-tracking branch keeps comparing with it; the picker starts on Automatic", async () => {

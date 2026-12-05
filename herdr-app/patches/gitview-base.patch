@@ -456,7 +456,7 @@ index 8d41c63..b004fe2 100644
          this.tr.line("input", { key: e.key, mode: this.mode, scope: this.scope, row: this.list()?.row()?.key ?? null });
          this.flash.clear();
 diff --git a/herdr-app/mods/gitview/modes.js b/herdr-app/mods/gitview/modes.js
-index e2582e2..7a9abd8 100644
+index e2582e2..26913a6 100644
 --- a/herdr-app/mods/gitview/modes.js
 +++ b/herdr-app/mods/gitview/modes.js
 @@ -5,9 +5,11 @@
@@ -496,7 +496,7 @@ index e2582e2..7a9abd8 100644
        { caps: ["h", "right"], label: "fold / unfold a folder", on: { h: (v, cx) => v.fold(true, cx), left: (v, cx) => v.fold(true, cx), right: (v, cx) => v.fold(false, cx) } },
        { caps: ["g", "G"], label: "first / last", on: { g: (v, cx) => v.edge(false, cx), G: (v, cx) => v.edge(true, cx) } },
      ],
-@@ -139,6 +144,48 @@ export const MODES = {
+@@ -139,6 +144,52 @@ export const MODES = {
        { caps: ["escape"], label: "back", rank: 3, on: { escape: back("files"), h: back("files"), left: back("files"), l: back("files") } },
      ],
    },
@@ -515,8 +515,12 @@ index e2582e2..7a9abd8 100644
 +    },
 +    // The search field, which has the list's keys while the picker shows.
 +    textBox: (v) => v.baseQuery,
-+    // The rows get the keys back from the field, which is no longer drawn.
-+    leave: (v) => { if (v.typing) v.handle.focus(); },
++    // The rows get the keys back from the field, which is no longer drawn;
++    // a takeKeyboard still giving them to the field stops.
++    leave: (v) => {
++      v.arrival = null;
++      if (v.typing) v.handle.focus();
++    },
 +    header: (v, t) => v_flex()
 +      .flex_none()
 +      .child(subHeader(t, {
