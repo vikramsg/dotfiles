@@ -9,14 +9,14 @@ Deploy makes the merged `main` live on both machines. Config is symlinked into e
 
 1. On each machine (the Mac, and `ssh vm-us`), find the live checkout with `readlink ~/.config/mise/config.toml`. The VM's is `~/personal/dotfiles`.
 2. Stop if `git status --short` shows changes.
-3. Note the deployed commit with `OLD=$(git rev-parse HEAD)`, then `git fetch origin && git switch --detach origin/main`, and delete the merged PR's local branch. A machine counts as deployed only once steps 4 to 6 succeed; when retrying a deploy that failed after this step, reuse its `OLD`, since `HEAD` has already moved.
+3. Note the deployed commit with `OLD=$(git rev-parse HEAD)`, then `git fetch origin && git switch --detach origin/main`. A machine counts as deployed only once steps 4 to 6 succeed; when retrying a deploy that failed after this step, reuse its `OLD`, since `HEAD` has already moved.
 4. For each file in `git diff --name-status "$OLD" HEAD`, run what makes it live. The diff covers every PR since this machine's last deploy, not only the one just merged:
     - Only symlinked config: nothing.
     - `lch/config.toml`: `lch install <job>` for each added or changed service that runs on this machine; a running service keeps its old command until it is reinstalled. Application services run on the Mac only, and a removed service goes to cleanup.
     - `mise/config.toml`: `just mise`.
     - `bin/<tool>/`: that tool's install recipe.
     - New or removed skill links: the matching `ln -sfn` or `rm` from the `opencode` recipe. Do not run all of `just opencode`; it reinstalls the OpenCode CLI.
-5. Clean up, below.
+5. Clean up, below, then delete the merged PR's local branch if cleanup has not already deleted it. Git refuses to delete a branch that a worktree has checked out, so the branch goes after cleanup has removed its worktree.
 6. Check the running program, not just the file: `mise which`, `lch list` with `launchctl print`, OpenCode's `/api/config` or `/api/skill`. If OpenCode still has the old config, `POST /api/location/reload`.
 7. If something fails because of the repo, fix it in a new PR.
 
@@ -36,7 +36,7 @@ Updating the checkout never removes what an earlier version installed. When a PR
 | A second install of a tool that mise now provides | `which -a <tool>` | Uninstall the brew or apt copy only once `mise which <tool>` runs. For apt, also remove the vendor's source list and key so apt does not reinstall it. |
 | A process the old version of a service started, such as a tmux session | the old service's code | Stop it only after the new version is installed, so the old service does not start it again. |
 | A tool installed from older code | a config or code error in `lch logs` | Rerun the tool's install recipe, such as `just opener-tunnel`. |
-| Worktrees, branches, panes, sessions and files that the handoff skill or a similar skill created for the merged PR | `git worktree list` shows the PR's branch, `$(git rev-parse --git-common-dir)/handoff/<branch>.json` exists, or the skill's own records | That skill's cleanup, such as `.agents/skills/handoff/cli/handoff.py remove <branch>`. |
+| Worktrees, branches, panes, sessions and files that the handoff skill or a similar skill created for the merged PR | `git worktree list` shows the PR's branch, or the skill's own records | That skill's cleanup; `git worktree remove` for a worktree that no skill created. |
 | Git worktree entries whose directory is gone | `git worktree list --porcelain` shows `prunable` | `git worktree prune` |
 | OpenCode worktree records whose directory is gone | `GET /api/worktree?projectID=…` | `POST /api/worktree/refresh` for the project; `DELETE` refuses a missing directory. |
 | Skill links that other tools' setup commands put in `~/.agents/skills/` | `/api/skill` lists them outside this repository | `rm` the link, and record how that tool's upgrade skips its setup step. |
