@@ -1,0 +1,93 @@
+--- a/main.js
++++ b/main.js
+@@ -23,7 +23,7 @@
+ import { Flash, Loads, commandLoop, debounced, followStamp, stampMoved, watch } from "./modkit.js";
+ import { listPlacement } from "./placement.js";
+ import { staleWhy } from "./notice.js";
+-import { closeEditorOf, editorIn, editorState, liveEditor, quitEditor, setEditor } from "./editors.js";
++import { closeEditorOf, editorIn, editorState, liveEditor, quitEditor, quittingPane, setEditor } from "./editors.js";
+ import { FileList } from "./filelist.js";
+ import { History } from "./history.js";
+ import { knowEditor, openNvim } from "./nvim.js";
+@@ -285,19 +285,34 @@
+     }
+     if (nvim) return;
+     setHandoff(tab, null);
+-    if (diffPane(tab)) return;
++    if (diffPane(tab)) return this.closeQuitting(tab);
+     const list = this.list();
+     // Another file selected while the editor held the diff's place: that
+     // file's diff comes (v1: the preview showed the selection once nvim quit).
+     if (!this.restorable(tab, rec)) {
+       if (list?.row()?.kind === "file" && this.place.opensDiffPane) this.ensurePane(tab, cx);
+-      return;
++      return this.closeQuitting(tab);
+     }
+-    const row = list && list.where.root === rec.root && (list.where.commit ?? null) === rec.commit ? list.findFile(rec.path, rec.section) : null;
++    const same = list && list.where.root === rec.root && (list.where.commit ?? null) === rec.commit;
++    const row = same ? list.findFile(rec.path, rec.section) : null;
+     // Back on the diff, the keys on the list (v1: :q came back to the list).
+     if (row) this.select(row, cx, { line: rec.line });
++    // This repository's patch: the diff takes a quit editor's place even
++    // without the row (a reload of the list on its way), from the view the
++    // handoff kept; the reload's followSelection corrects that view. Not
++    // when the list shows another repo or commit: followSelection leaves
++    // that view alone, so the editor's pane just closes (closeQuitting).
++    else if (same && quittingPane(tab) && this.place.opensDiffPane) this.ensurePane(tab, cx);
++    this.closeQuitting(tab);
+   }
+ 
++  // This repository's patch: the quit editor's pane, when no diff is taking
++  // its place (ensurePane), goes now rather than at the end of its wait.
++  closeQuitting(tab) {
++    const quit = quittingPane(tab);
++    if (quit && !this.opening) run("pane.close", { pane: quit.pane });
++  }
++
+   // The person hid the panel: the rest of gitview's unit closes with it, as
+   // v1's toggle closed the editor with the view. The nvim gitview handed a
+   // file to (herdr-nvim's daemon keeps its buffers, unsaved edits and
+@@ -433,11 +448,12 @@
+   }
+ 
+   // What holds the file the handoff gave away: herdr-nvim's panes, or the
+-  // pane of the editor gitview started in the diff's place.
++  // pane of the editor gitview started in the diff's place until that editor
++  // quits (this repository's patch: its pane only waits for the diff then).
+   handoffPanes(tab, rec) {
+     if (!rec?.editor) return herdrNvimPanes(tab);
+     const t = liveEditor(tab)?.terminal;
+-    return t ? panes().filter((p) => p.tab === tab && p.terminal === t) : [];
++    return t && !quittingPane(tab) ? panes().filter((p) => p.tab === tab && p.terminal === t) : [];
+   }
+ 
+   // The handoff can still bring its diff back: no other file shown since.
+@@ -650,6 +666,10 @@
+   ensurePane(tab, cx, { focusPane = false } = {}) {
+     // `opening`: a split on its way (bounded: a dropped exec never ends it).
+     if (diffPane(tab) || (this.opening?.tab === tab && Date.now() - this.opening.at < 15000)) return;
++    // This repository's patch: an editor that quit holds the diff's place
++    // until the diff takes it, in one turn.
++    const quit = quittingPane(tab);
++    if (quit) return this.replaceWithDiff(tab, quit.pane, () => run("pane.close", { pane: quit.pane }), cx);
+     this.opening = { tab, at: Date.now() };
+     cx.spawn(async (cx) => {
+       try {
+@@ -673,7 +693,16 @@
+   replaceWithDiff(tab, pane, close, cx) {
+     if (diffPane(tab)) return close();
+     this.opening = { tab, at: Date.now() };
+-    run("pane.split", { direction: "right", pane, mod: "gitview-diff", props: { tab } });
++    // This repository's patch: as nvim.js's open, the pane first grows left
++    // by the tab's diff pane width (gitview-diff stores it), so the diff
++    // gets that width and the pane before keeps its own; none stored, no
++    // resize.
++    const width = shared("gitview.diffWidths")?.[tab];
++    if (width) run("pane.resize", { pane, direction: "left", px: width });
++    // This repository's patch: the loads of this copy and of the new pane
++    // (`replaces`) come back if this close drops them (modkit.js watchClose).
++    this.loads.watchClose(pane);
++    run("pane.split", { direction: "right", pane, mod: "gitview-diff", props: { tab, replaces: pane } });
+     close();
+     cx.spawn(async (cx) => {
+       for (let i = 0; i < 40 && !diffPane(tab); i++) await cx.sleep(25);
