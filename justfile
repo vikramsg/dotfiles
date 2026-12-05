@@ -423,10 +423,12 @@ principles:
     gem() {
         env -u GEM_PATH -u RUBYOPT -u RUBYLIB -u BUNDLE_GEMFILE GEM_HOME="$GEM_DIR" "$RUBY_PREFIX/bin/gem" "$@"
     }
-    # The binstub runs the newest installed version, so only the pinned one stays.
     echo "Installing principles {{principles_version}} into $GEM_DIR..."
-    gem uninstall principles --all --executables --ignore-dependencies >/dev/null 2>&1 || true
     gem install principles --version "{{principles_version}}" --no-document
+    # The binstub runs the newest installed version, so only the pinned one stays, removed once it is installed.
+    for version in $(gem list principles --exact | sed -E 's/^principles \((.*)\)$/\1/; s/,/ /g'); do
+        [ "$version" = "{{principles_version}}" ] || gem uninstall principles --version "$version" --ignore-dependencies
+    done
     mkdir -p "$HOME/.local/bin" "$HOME/.config/opencode/skills"
     ln -sfn "{{justfile_directory()}}/bin/principles" "$HOME/.local/bin/principles"
     ln -sfn "{{justfile_directory()}}/skills/principles" "$HOME/.config/opencode/skills/principles"
