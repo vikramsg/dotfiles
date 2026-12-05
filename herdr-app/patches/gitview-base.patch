@@ -1,9 +1,9 @@
 diff --git a/herdr-app/mods/gitview/bases.js b/herdr-app/mods/gitview/bases.js
 new file mode 100644
-index 0000000..92b932d
+index 0000000..83a9dc8
 --- /dev/null
 +++ b/herdr-app/mods/gitview/bases.js
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,130 @@
 +// The base-branch picker (`b`): the repo's local and remote branches (the
 +// engine's `branches`, read on the repo's machine), Automatic first, and
 +// only those whose name holds what was typed. Choosing one compares the
@@ -77,10 +77,14 @@ index 0000000..92b932d
 +  v.setMode("bases", cx, { picker: new BasePicker({ root: where.root, on: where.on }) });
 +}
 +
-+// A reply for a picker that is no longer shown fills only that picker.
++// A reply for a picker that is no longer shown fills only that picker; the
++// shown one scrolls to the worktree's choice.
 +export function loadBases(v, cx) {
 +  const picker = v.bases;
-+  v.loads.run(cx, "branches", () => picker.load());
++  v.loads.run(cx, "branches", async () => {
++    await picker.load();
++    if (v.bases === picker && v.mode === "bases") v.reveal(picker.selected, { center: true });
++  });
 +}
 +
 +export function basesMove(v, delta) {

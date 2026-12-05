@@ -14,6 +14,7 @@ import { join } from "node:path";
 const src = process.env.GITVIEW;
 const { world, reset } = await import(`${src}/herdr-app/test/stub.mjs`);
 const { default: GitList } = await import(`${src}/herdr-app/mods/gitview/main.js`);
+const { MODES } = await import(`${src}/herdr-app/mods/gitview/modes.js`);
 
 const bin = `${src}/target/release/herdr-gitview`;
 const scratch = mkdtempSync(join(tmpdir(), "gitview-base-"));
@@ -261,6 +262,28 @@ test("escape leaves the scope and the choice as they were; Automatic forgets the
   assert.equal(chosen()[`:${root}`], undefined);
   assert.equal(p.list.scope, "branch");
   assert.deepEqual(p.list.work.where.base, engine("status", "--repo", root, "--scope", "branch").base);
+});
+
+test("reopened, the picker scrolls to the worktree's choice below the first rows", async () => {
+  const { repo } = fixture();
+  for (let i = 10; i < 30; i++) git(repo, "branch", `zz-${i}`, "main");
+  const p = panel(repo);
+  await p.settle();
+  p.key("b");
+  await p.settle();
+  p.type("zz-29");
+  p.key("enter");
+  await p.settle();
+  p.key("b");
+  await p.settle();
+  const picker = p.list.bases;
+  assert.equal(picker.current().ref, "refs/heads/zz-29");
+  // A viewport of four rows, then one draw of the picker's body.
+  p.list.scroll.height = 112;
+  MODES.bases.body(p.list, {}, true);
+  const { top, height, offsets } = p.list.scroll;
+  const row = picker.selected + 1; // after the 6 px pad
+  assert.ok(offsets[row] >= top && offsets[row + 1] <= top + height, `row ${row} at ${offsets[row]}, viewport ${top}..${top + height}`);
 });
 
 test("a chosen base that moves under an unchanged HEAD is followed on the next poll", async () => {
