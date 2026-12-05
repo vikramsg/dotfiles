@@ -17,10 +17,12 @@ usage_limits_commit := "aee21fbdd737c91921e90b4a84cd5abfdd4caeaf"
 codex_usage_commit := "abcf4d27a5e3b1e3d76dfc48d4f5368d87218972"
 # dendenlarin/herdr-terminal-ids: no releases either; only its pane header is used.
 terminal_ids_commit := "1b7eaff0fb9af82793a6a20ca0b96d907f580003"
+# stefanoginella/herdr-powertools: only its File Editor package; no releases either.
+powertools_commit := "67b8538d77f2d8b82be36b4c13b82e8bdfc4bd99"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
 # Install or upgrade the pinned mods into the running app; gitview first, as it makes main-copy.
-install: && space-ports app-sidebar space-history quiet-toast filetree usage-limits terminal-ids
+install: && space-ports app-sidebar space-history quiet-toast filetree usage-limits terminal-ids file-editor
     curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/{{gitview_version}}/install.sh | sh -s -- --app --version {{gitview_version}}
 
 # Copy Space Ports (Herdr's spaces list, with worktrees and branches, plus each space's
@@ -212,6 +214,31 @@ terminal-ids:
     jq '(.. | objects | select(.content.tab? == "active") | .content.pane.header.content) = {mod: "terminal-ids", props: {role: "pane"}}' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
     echo "terminal-ids: pane headers in main-copy"
+
+# Copy Power Tools' File Editor and its link handler, editor-links, into the app, and make
+# editor-links main-copy's link handler: a file path Cmd-clicked in a terminal opens in an
+# editor pane beside it, on this Mac or the VM.
+file-editor:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    src="$(mktemp -d)"
+    trap 'rm -rf "$src"' EXIT
+    git -C "$src" init -q
+    git -C "$src" fetch -q --depth 1 https://github.com/stefanoginella/herdr-powertools.git "{{powertools_commit}}"
+    git -C "$src" checkout -q FETCH_HEAD
+    for name in file-editor editor-links; do
+        # mod.json first: the app docks a new mod folder that has none into the shown layout.
+        mod="{{app_home}}/mods/$name"
+        mkdir -p "$mod"
+        cp "$src/packages/file-editor/mods/$name/mod.json" "$mod/mod.json"
+        rsync -a --delete "$src/packages/file-editor/mods/$name/" "$mod/"
+        herdr-app check "$mod"
+    done
+    layout="{{app_home}}/layouts/main-copy.json"
+    [ -f "$layout" ] || { echo "file-editor: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    jq '.link_handlers = ((.link_handlers // []) - ["editor-links"] + ["editor-links"])' "$layout" > "$layout.tmp"
+    mv "$layout.tmp" "$layout"
+    echo "file-editor: editor-links is main-copy's link handler"
 
 # Remove it; the stock Changes panel comes back.
 uninstall:
