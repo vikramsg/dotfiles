@@ -1,0 +1,45 @@
+{
+  "description": "Each tool's parts live in fixed places: implementation, build, tests and implementation docs in bin/<tool>/; user configuration and its docs in <tool>/; services in lch/config.toml; the root justfile only links and delegates; global skills in skills/ and this repository's skills in .agents/skills/. Agents and reviewers find and change a tool without searching, and global skills stay free of this repository.",
+  "members": [
+    {
+      "path": ".agents/skills/writing/references/documentation.md",
+      "section": "Where a tool's docs go",
+      "role": "tells a writer which README holds a tool's user docs and which its implementation docs",
+      "name": "writing tool docs",
+      "reason": "Opened through the writing skill when a tool's docs are written; it is false if user-facing docs land in bin/<tool>/ or implementation docs in <tool>/"
+    },
+    {
+      "path": ".agents/skills/writing/references/skills.md",
+      "section": "Where a skill lives",
+      "role": "tells a writer that global skills go in skills/ and name nothing of this repository, and this repository's skills go in .agents/skills/",
+      "name": "writing skill homes",
+      "reason": "Opened through the writing skill when a skill is written; it is false if a skill in skills/ names a path or tool of this repository"
+    },
+    {
+      "path": "AGENTS.md",
+      "section": "Custom Tool Layout",
+      "starting_at": "- Keep each custom tool",
+      "ending_at": "go in",
+      "role": "states where a tool's implementation, configuration, services, root recipes and skills go",
+      "name": "AGENTS tool layout",
+      "reason": "AGENTS.md loads in every session here, so the layout is in context whenever an agent adds or moves a tool; it is false if a new tool's code or config lands outside bin/<tool>/ or <tool>/",
+      "key": "AGENTS.md#Custom Tool Layout"
+    },
+    {
+      "path": "README.md",
+      "section": "Custom tools",
+      "role": "describes the same layout for a person reading the repository",
+      "name": "README tool layout",
+      "reason": "The README is what a person reads first; it is false if it and AGENTS.md disagree on where a tool's parts go"
+    },
+    {
+      "path": "REVIEW.md",
+      "section": "Review focus",
+      "starting_at": "- Layering:",
+      "role": "checks during review that tools, their config and services sit where AGENTS.md says",
+      "name": "review layering check",
+      "reason": "The reviewer reads REVIEW.md for every change, so a misplaced tool is caught before merge; it is false if a review passes a tool placed outside the layout"
+    }
+  ],
+  "format": 5
+}
