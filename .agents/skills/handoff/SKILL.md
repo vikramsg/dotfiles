@@ -127,7 +127,6 @@ You are the user's single point of contact: the user talks to you, not to the wo
 
   `terminal_live: false` (Herdr only) means the worker's pane is gone. The worker runs in the OpenCode service, so it can still work and reply; tell the user, who sees no pane. Do not run `diagnose` again and again to see whether the status changed: that is polling, and the watch tells you.
 - **Stop.** When the user says the work is done or merged, run `stop <b>`. It also stops the watch; run `watch <b>` again after you send more work.
-- **Clean up.** Remove the worker only when the user asks, as [Clean up](#clean-up) describes.
 - **Trouble.** When the worker stops replying, a watch message reports trouble, or its screen shows an error: run `diagnose <b>` and read it as [session diagnostics](references/session-diagnostics.md) describes. Report the cause and its evidence to the user.
 
 ### Clean up
