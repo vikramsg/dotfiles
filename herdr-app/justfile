@@ -21,19 +21,14 @@ powertools_commit := "c2f56b4b7f3f50f8c847cc31ec705238d22fda75"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
 # Install or upgrade the pinned mods into the running app; gitview first, as it makes main-copy.
-# Each gitview mod has its own copy of nvim.js and shared.js, and the patches go into every copy:
-# gitview-nvim.patch gives the nvim that Enter opens all of the diff pane's width, and
-# gitview-tree.patch lists changes as a tree until the person switches to the list.
-# gitview-diff-enter.patch and gitview-list-enter.patch, in the diff pane's and the list's
-# main.js, hold their Enter while nvim starts.
+# Each gitview mod has its own copy of shared.js, and gitview-tree.patch goes into every copy:
+# it lists changes as a tree until the person switches to the list.
 install: && space-ports app-sidebar space-history quiet-toast usage-limits terminal-ids powertools
     #!/usr/bin/env bash
     set -euo pipefail
     curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/{{gitview_version}}/install.sh | sh -s -- --app --version {{gitview_version}}
-    for pair in 'gitview*/nvim.js:gitview-nvim.patch' 'gitview*/shared.js:gitview-tree.patch' 'gitview-diff/main.js:gitview-diff-enter.patch' 'gitview/main.js:gitview-list-enter.patch'; do
-        for file in "{{app_home}}"/mods/${pair%%:*}; do
-            patch -s -p1 -d "$(dirname "$file")" < "{{justfile_directory()}}/patches/${pair#*:}"
-        done
+    for file in "{{app_home}}"/mods/gitview*/shared.js; do
+        patch -s -p1 -d "$(dirname "$file")" < "{{justfile_directory()}}/patches/gitview-tree.patch"
     done
     for mod in "{{app_home}}"/mods/gitview*/; do herdr-app check "$mod"; done
 
