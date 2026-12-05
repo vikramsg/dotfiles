@@ -1,20 +1,41 @@
 {
-  "format": 1,
-  "format_first_release": "0.0.4",
+  "format": 5,
+  "format_first_release": "0.1.7",
   "principle_id": "code-review",
   "status": "completed",
-  "map_version": "c5b7c2a6112f8dd4b6bf09f4561c9d62bb05965af9041359126443d31acd305f",
-  "base_commit": "aaacda9b368a0b1b828ca58d70807095775c0b04",
-  "audited_at": "2026-12-05T13:04:28Z",
+  "map_version": "7c3fffe0554aa4754ee4675b70e5cfbaebaaecc673f1000e680d1e4681a44fb4",
+  "base_commit": "4154dd20564f2e3a41134a802036b41a5696f505",
+  "audited_at": "2026-12-05T13:24:36Z",
   "members": {
+    ".agents/skills/handoff/SKILL.md@- **Review before push.**": {
+      "sha256": "5e81390e7474814e79ecfde1ab6a6b00b3a78627b37b7a2c90dec4327437354c",
+      "assessment": {
+        "assessed_at": "2026-12-05T13:24:36Z",
+        "observed_at": "2026-12-05T13:24:36Z",
+        "assessment": "States that the coordinator reviews a worker's diff against REVIEW.md before telling it to push, for trivial changes too, and that only the user can skip it. Actionable, scoped to handoff coordination and consistent with rules.md and REVIEW.md. Loads only with the handoff skill, so it costs nothing elsewhere.",
+        "delivery": "observed",
+        "observation": "In this session I coordinated the mini-show-tools worker: it committed and waited, I read its diff against origin/main and only then told it to push (PR 517). Not seen: a worker whose diff I sent back.",
+        "evidence": [
+          {
+            "path": ".agents/skills/handoff/SKILL.md",
+            "starting_at": "- **Review before push.**"
+          }
+        ],
+        "evidence_sha256": [
+          "5e81390e7474814e79ecfde1ab6a6b00b3a78627b37b7a2c90dec4327437354c"
+        ],
+        "entry_sha256": "e503dfddf71405978362787f1a9505e22151cdf4afb3f83aafab769ad7e33f9e",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
     ".opencode/agents/reviewer.md": {
       "sha256": "009c28a9110c662a6dcd0ee27024f3eec56df633fb2a33acc3e0f562db370167",
       "assessment": {
-        "assessed_at": "2026-11-21T13:08:49Z",
-        "observed_at": "2026-11-21T13:08:49Z",
-        "assessment": "Read-only subagent definition with explicit tool/git denials, unbiased input handling, concrete steps requiring reading REVIEW.md and every file it links, and structured reporting. Zero always-on context cost.",
+        "assessed_at": "2026-12-05T13:24:36Z",
+        "observed_at": "2026-12-05T13:24:36Z",
+        "assessment": "Defines a read-only reviewer: edits, subagents and branch switching denied, scope and verifications as input. Its new reason holds: the limits travel with every review because OpenCode starts the subagent from this file.",
         "delivery": "observed",
-        "observation": "Launched background reviewer subagent on origin/main..wt2 in this session: it followed REVIEW.md and its linked stick-to-your-principles.md guide, applied the checklist independently, and returned a structured verdict and findings.",
+        "observation": "The reviewer subagent ran four times in this session and made no edits; one run noted the review worktree disappeared after it read the branch, which it did not cause. Not seen: a denied edit attempt.",
         "evidence": [
           {
             "path": ".opencode/agents/reviewer.md"
@@ -23,18 +44,18 @@
         "evidence_sha256": [
           "009c28a9110c662a6dcd0ee27024f3eec56df633fb2a33acc3e0f562db370167"
         ],
-        "entry_sha256": "1feebfb0902caf019f83c6c34f379a4623769d5f52ef5703a75a5e409e5f234a",
+        "entry_sha256": "57fd6b107e63a712de9f2ff835fbe6526268443e06f389860290b2206cc86b5f",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
     ".opencode/opencode.jsonc": {
       "sha256": "748df21067fea34f295f3c4125d2f89dda814673ff2214f1fe409de148452b4b",
       "assessment": {
-        "assessed_at": "2026-12-05T13:03:46Z",
-        "observed_at": "2026-12-05T13:03:46Z",
-        "assessment": "Still loads .opencode/rules.md into every OpenCode session in this repository, and now sets experimental.subagent_depth 2 so a handoff worker, itself a subagent, can launch the reviewer rules.md asks for. Both lines serve the principle; the comments state why each exists. Context cost is nil: this is config, not text an agent reads.",
+        "assessed_at": "2026-12-05T13:24:36Z",
+        "observed_at": "2026-12-05T13:24:36Z",
+        "assessment": "Loads rules.md and sets subagent depth 2; the new reason states both and what would show it false.",
         "delivery": "observed",
-        "observation": "In this session OpenCode loaded .opencode/rules.md as instructions (it appears in the session's instructions) and I launched the reviewer under it three times for PR 519. Not seen: a handoff worker launching the reviewer at depth 2; the one worker in this session committed a two-line change without a reviewer.",
+        "observation": "rules.md is in this session's instructions. Not seen: a worker at depth 2 launching the reviewer.",
         "evidence": [
           {
             "path": ".opencode/opencode.jsonc"
@@ -43,18 +64,18 @@
         "evidence_sha256": [
           "748df21067fea34f295f3c4125d2f89dda814673ff2214f1fe409de148452b4b"
         ],
-        "entry_sha256": "5515964a8ea6f7ab17b0b6ad625ebcd197c37d51e9a76651158cc6ea4221730e",
+        "entry_sha256": "37cb4994ea3ab5b39470198851f14223d50f35654b4c58d8ea5d8e776ac0cfb2",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
     ".opencode/rules.md#Review": {
       "sha256": "c9706c0654f7567f1b46329b0579eb9245ccc9d86e515579cdc2cca8d5626c6d",
       "assessment": {
-        "assessed_at": "2026-12-05T13:03:46Z",
-        "observed_at": "2026-12-05T13:03:46Z",
-        "assessment": "The added paragraph and template make the launch concrete: only scope and verifications, no summary, no paths, nothing answering a finding in advance. Actionable and scoped to OpenCode sessions; the template ends in evidence (commands with results). Always loaded, about 1.2 KB, which earns its place since every change here gets a review. It does not say when a review must finish relative to a merge; the user merges, so that is outside an agent's control.",
+        "assessed_at": "2026-12-05T13:24:36Z",
+        "observed_at": "2026-12-05T13:24:36Z",
+        "assessment": "Unchanged text; the new reason matches how it reaches the agent and what would show it false.",
         "delivery": "observed",
-        "observation": "I filled the template exactly for three reviews of PR 519 and one of PR 518; each reviewer returned findings without design reasons in its prompt. I fixed or declined every finding and reported declined ones with a one-line reason. Not seen: a gh stack review.",
+        "observation": "I used its template for every review in this session.",
         "evidence": [
           {
             "path": ".opencode/rules.md",
@@ -64,18 +85,18 @@
         "evidence_sha256": [
           "c9706c0654f7567f1b46329b0579eb9245ccc9d86e515579cdc2cca8d5626c6d"
         ],
-        "entry_sha256": "ccbeff90c5b906355ac1338f4696abe7d9ad13b388f435a5271ed91d00e55c40",
+        "entry_sha256": "c3b93a6ff63a9cb32100ba5d81ce4c2f94c15571503f67f2faa7037b83696045",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
     "REVIEW.md#Review focus": {
       "sha256": "684d561efa8d77793c6918afa7678b3c40e485a7bf7d82b2010fee7b5c6578f5",
       "assessment": {
-        "assessed_at": "2026-12-05T13:03:46Z",
-        "observed_at": "2026-12-05T13:03:46Z",
-        "assessment": "The checklist gained links to docs/writing.md under Writing and a new Anti-patterns line pointing at docs/anti-patterns.md. Both make the review concrete and match the AGENTS.md lines that send writers and coders to the same files. Each line leads with what to check. Read only by reviewers, so its cost is bounded.",
+        "assessed_at": "2026-12-05T13:24:36Z",
+        "observed_at": "2026-12-05T13:24:36Z",
+        "assessment": "Unchanged text; the new reason matches its use as the one review checklist.",
         "delivery": "observed",
-        "observation": "The reviewer for PR 519 applied the Writing line: it checked changed text against docs/writing.md and the principles line (it ran principles list-principles and show-principle). Not seen: a finding under Boundaries, State or Resources in this session.",
+        "observation": "Reviewers for PRs 518 and 519 cited its Writing and Principles lines.",
         "evidence": [
           {
             "path": "REVIEW.md",
@@ -85,12 +106,14 @@
         "evidence_sha256": [
           "684d561efa8d77793c6918afa7678b3c40e485a7bf7d82b2010fee7b5c6578f5"
         ],
-        "entry_sha256": "38c69aca7093dd1a6718ff708bc4b2dce8e070a1a63ce2d30d5c7c43bfc2d95f",
+        "entry_sha256": "259f832cf242625c6f51eaa34f0ab6de3a00ea4512352875c0cf3de3d6b84a82",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     }
   },
-  "findings": [
+  "findings": [],
+  "judged_against": "535597bbf282a048521622efed95af5d9b50ca21b17fa04d245159b5d8e6b4a6",
+  "resolved_prior_findings": [
     {
       "id": "F1",
       "member_ids": [
@@ -98,15 +121,7 @@
         "REVIEW.md#Review focus"
       ],
       "problem": "The handoff skill states this principle for coordinators and workers (review the diff against REVIEW.md before push; the worker may launch the reviewer rules.md asks for) but is not a member of the map.",
-      "evidence": [
-        {
-          "path": ".agents/skills/handoff/SKILL.md",
-          "starting_at": "- **Review before push.**"
-        }
-      ],
-      "action": "deferred",
-      "reason": "Escaped because the map predates the handoff skill's review rules and no survey ran after #493 added them; the user did not hit it. Adding the member needs a name and reason, which raise the map to format 5, and principles on vm-us is 0.0.10, which cannot read format 5. Add the member once vm-us runs principles 0.1.5 or later.",
-      "waits_on": "the user, to upgrade principles on vm-us with just principles"
+      "reason": "The handoff skill's Review before push item is now a member."
     },
     {
       "id": "F2",
@@ -117,16 +132,7 @@
         "REVIEW.md#Review focus"
       ],
       "problem": "Every member's reason is null.",
-      "evidence": [
-        {
-          "path": ".opencode/rules.md",
-          "heading": "Review"
-        }
-      ],
-      "action": "deferred",
-      "reason": "Escaped because the map was written in format 1, which has no reasons; no audit asked for them until this release. Setting reasons raises the map to format 5, which principles 0.0.10 on vm-us cannot read. Set them once vm-us runs 0.1.5 or later.",
-      "waits_on": "the user, to upgrade principles on vm-us with just principles"
+      "reason": "Every member now has a reason; principles is pinned through mise so both machines read the format-5 map."
     }
-  ],
-  "judged_against": "535597bbf282a048521622efed95af5d9b50ca21b17fa04d245159b5d8e6b4a6"
+  ]
 }
