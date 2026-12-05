@@ -33,8 +33,8 @@ Scope: <which local notes, sessions and PRs were read, and what was missing>.
 The commands run from the repository checkout that holds the implementation notes, and need `jq`, `rg` and a running OpenCode service. Set the window for each survey; `until` is the day after the last day surveyed:
 
 ```sh
-since='2026-12-04 00:00:00'
-until='2026-12-06 00:00:00'
+since='YYYY-MM-DD 00:00:00'
+until='YYYY-MM-DD 00:00:00'
 ```
 
 #### 1. Inventory
