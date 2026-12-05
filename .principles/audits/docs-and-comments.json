@@ -3,25 +3,26 @@
   "format_first_release": "0.0.4",
   "principle_id": "docs-and-comments",
   "status": "completed",
-  "map_version": "60bb226a6e3119e2a1f8daa445dbe990650eb2a75e86fc723ad623b5c019339b",
-  "base_commit": "f1f8bd5dce4c25ef262a8f243c51f9f8ea8e779b",
-  "audited_at": "2026-11-21T12:49:16Z",
+  "map_version": "42ce25e49a9452790630992c0707d30722e0b810639ebc6c7843aafe2db7fa2f",
+  "base_commit": "db097c134de0638e0c0cd5a144c2e4915532d87f",
+  "audited_at": "2026-12-05T13:08:56Z",
   "members": {
     "REVIEW.md#Review focus@- Writing:": {
-      "sha256": "23d2ef581d513e8fc14aa8340907f17b82f3e36bd050084d9f8128d6e645df59",
+      "sha256": "7e316baaa741a178e48ebe351eb46cc0bff3389e63c77afc3597c6c2213781d6",
       "assessment": {
-        "assessed_at": "2026-11-21T12:49:16Z",
-        "assessment": "Concise 1-line review check requiring comments, docs, and PR descriptions to be understandable from the text and its links alone. Loaded on demand during review. Shares line 12 compatibly with pr-descriptions and sits within code-review's REVIEW.md#Review focus.",
-        "delivery": "not_observed",
+        "assessed_at": "2026-12-05T13:08:24Z",
+        "observed_at": "2026-12-05T13:08:24Z",
+        "assessment": "The line now names docs/writing.md as what changed text is checked against, which turns a question into a concrete check. One line in a file only reviewers read, so the cost is small.",
+        "delivery": "observed",
+        "observation": "The reviewer for PR 519 checked changed text against docs/writing.md and raised a writing finding (a rule in a reference that contradicted its own subject). Not seen: a review of a code comment under this line.",
         "evidence": [
           {
             "path": "REVIEW.md",
-            "heading": "Review focus",
             "starting_at": "- Writing:"
           }
         ],
         "evidence_sha256": [
-          "23d2ef581d513e8fc14aa8340907f17b82f3e36bd050084d9f8128d6e645df59"
+          "7e316baaa741a178e48ebe351eb46cc0bff3389e63c77afc3597c6c2213781d6"
         ],
         "entry_sha256": "6d3ffd7c3817e18abeccf4f43352a393e061b46204db3cf4afd30d439c4b35be",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
@@ -88,6 +89,48 @@
       }
     }
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "F1",
+      "member_ids": [
+        "REVIEW.md#Review focus@- Writing:"
+      ],
+      "problem": "The places that state this principle for every writer are not members: the AGENTS.md line that sends writers to the writing skill, the writing skill's description, and docs/writing.md.",
+      "evidence": [
+        {
+          "path": "AGENTS.md",
+          "starting_at": "Before writing a README"
+        },
+        {
+          "path": ".agents/skills/writing/SKILL.md",
+          "query": "$.description"
+        },
+        {
+          "path": "docs/writing.md",
+          "heading": "Writing"
+        }
+      ],
+      "action": "fixed",
+      "reason": "Mapped the AGENTS.md writing line, the writing skill's description and docs/writing.md. Escaped because no survey ran after #479 and #519 added them; the user did not hit it. Countermeasure: the same members are now mapped, so a later change to them shows as drift."
+    },
+    {
+      "id": "F2",
+      "member_ids": [
+        "REVIEW.md#Review focus@- Writing:",
+        "bin/macflow/AGENTS.md#Testing and Dcoumentation hygiene@- Documentation should be short",
+        "bin/macflow/AGENTS.md#Testing and Dcoumentation hygiene@- Tests and documentation are not implementation notes.",
+        "opencode/commands/next.md#Reply right now@5. How will you maintain code comments"
+      ],
+      "problem": "Every member's reason is null.",
+      "evidence": [
+        {
+          "path": "REVIEW.md",
+          "starting_at": "- Writing:"
+        }
+      ],
+      "action": "fixed",
+      "reason": "Set a reason on each mapped member. Escaped because the map was written in format 1, which had no reasons; the countermeasure is the format-5 map, where every new member needs one."
+    }
+  ],
   "judged_against": "d7321add3640a05733250f28d29a879cd3662749415879d5eb2347448a4c9604"
 }
