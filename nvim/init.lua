@@ -688,27 +688,15 @@ require("lazy").setup({
 			{
 				"<leader>f",
 				function()
-					-- Show dotfiles and git-ignored files, minus dependency, cache and build folders.
+					-- Show dotfiles and git-ignored files, minus the names in file-excludes, which
+					-- the Herdr app's Go to File reads too.
+					local excludes = vim.fn.readfile(vim.fn.stdpath("config") .. "/file-excludes")
 					Snacks.picker.files({
 						hidden = true,
 						ignored = true,
-						exclude = {
-							"node_modules",
-							".venv",
-							"venv",
-							"__pycache__",
-							".mypy_cache",
-							".pytest_cache",
-							".ruff_cache",
-							".DS_Store",
-							"dist",
-							"build",
-							".next",
-							"target",
-							".terraform",
-							".build",
-							".archive",
-						},
+						exclude = vim.tbl_filter(function(line)
+							return line ~= "" and not line:match("^#")
+						end, excludes),
 					})
 				end,
 				desc = "Find Files",

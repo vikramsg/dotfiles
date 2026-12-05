@@ -182,7 +182,8 @@ terminal-ids:
     echo "terminal-ids: pane headers in main-copy"
 
 # Copy Herdr Power Tools' File Editor, Go to File, File Explorer, Git Diff and Project Search
-# into the app, with File Explorer's double-click opening the tab's sidebar nvim, and lay them
+# into the app, with File Explorer's double-click opening the tab's sidebar nvim and Go to File
+# listing files as nvim's Find Files does, and lay them
 # out in main-copy: File Explorer in the Files tab, Project Search's panel and its keys' block
 # as upstream's layout has them, and editor-links as the link handler, so a file path
 # Cmd-clicked in a terminal opens in an editor pane beside it.
@@ -195,6 +196,7 @@ powertools:
     git -C "$src" fetch -q --depth 1 https://github.com/stefanoginella/herdr-powertools.git "{{powertools_commit}}"
     git -C "$src" checkout -q FETCH_HEAD
     git -C "$src" apply "{{justfile_directory()}}/patches/file-explorer.patch"
+    git -C "$src" apply "{{justfile_directory()}}/patches/go-to-file.patch"
     for dir in "$src"/packages/{file-editor,go-to-file,file-explorer,git-diff,project-search}/mods/*/; do
         # mod.json first: the app docks a new mod folder that has none into the shown layout.
         mod="{{app_home}}/mods/$(basename "$dir")"
