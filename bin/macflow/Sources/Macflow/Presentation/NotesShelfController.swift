@@ -41,6 +41,7 @@ final class NotesShelfController {
                     theme: self?.theme ?? BuiltInThemeCatalog.system,
                     onCreate: { [weak self] in self?.create() },
                     onOpen: { [weak self] note in self?.open(note) },
+                    onCopy: { [weak self] note in self?.copy(note, restoreFocus: configuration.restoreFocus) },
                     dragFile: RuntimeFiles.writeDraggedNote,
                     onCompletedDrag: { [weak self] in
                         guard configuration.closeAfterDrag else { return }
@@ -89,6 +90,12 @@ final class NotesShelfController {
             "note_ids": active?.noteIDs ?? [],
             "frame": session.frame.map { ["x": $0.minX, "y": $0.minY, "width": $0.width, "height": $0.height] } ?? NSNull(),
         ]
+    }
+
+    /// Copies the note and closes the shelf; with `restoreFocus` the previous app comes back to take the paste.
+    private func copy(_ note: Note, restoreFocus: Bool) {
+        notes.copy(note)
+        hide(restoreFocus: restoreFocus)
     }
 
     // Opening and creating hand focus to Notes, so the shelf closes without restoring the previous app.

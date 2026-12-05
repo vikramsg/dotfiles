@@ -51,6 +51,7 @@ private final class ScreenshotFixture {
     let camera: Camera
     let watcher: AutomaticPreviewController
     let server: HTTPServer
+    let pasteboard = NSPasteboard.withUniqueName()
 
     init() throws {
         directory = try testDirectory()
@@ -62,7 +63,7 @@ private final class ScreenshotFixture {
         let windows = WindowService(applications: applications)
         let screens = ScreenService()
         let hotKeys = HotKeyService()
-        let notes = NotesService()
+        let notes = NotesService(pasteboard: pasteboard)
         server = HTTPServer(
             configuration: configuration.server, token: "test-token", applications: applications,
             windows: windows, screens: screens, preview: preview,
@@ -94,6 +95,7 @@ private final class ScreenshotFixture {
     func stop() {
         server.stop()
         watcher.stop()
+        pasteboard.releaseGlobally()
         try? FileManager.default.removeItem(at: directory)
     }
 }
