@@ -1,6 +1,6 @@
 Before writing code, read [docs/anti-patterns.md](docs/anti-patterns.md): new and changed code avoids those anti-patterns even where the surrounding code uses them.
 
-Before writing a README or other doc, a skill, a code comment or a PR description, read [docs/writing.md](docs/writing.md): new and changed text follows it even where the surrounding text does not.
+Before writing a README or other doc, a skill, a code comment or a PR description, load the `writing` skill: new and changed text follows it and [docs/writing.md](docs/writing.md) even where the surrounding text does not.
 
 ## Config
 
