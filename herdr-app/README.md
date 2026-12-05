@@ -307,7 +307,7 @@ The editor's keys, under `mod:file-editor` in `keys.json`, apply only while the 
 [Issues](https://github.com/VladTemp27/herdr-mods/tree/main/issues): `Cmd+Shift+I` opens the focused pane's GitHub repository's issues and pull requests, its GitHub Projects board, and a viewer for either, with a pull request's checks, changed files and a merge button.
 
 - It runs `gh` on the repository's machine, the Mac or the VM, with that machine's login.
-- Start on a row opens its Create worktree dialog (the `new-worktree` mod) for that issue or pull request; the `worktree-new` dialog on `prefix+n` stays as it is.
+- It has no Start or Open buttons, which upstream uses to make or open a worktree for a row. `just herdr-app` patches them out with [`patches/issues-no-start.patch`](patches/issues-no-start.patch); make worktrees with `prefix+n`.
 - Projects needs `gh`'s `project` scope: `gh auth refresh -s project`.
 
 ### Live ports
@@ -327,7 +327,7 @@ just --justfile herdr-app/justfile test       # test session-picker, and the usa
 
 To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`gitview_version`, `space_ports_commit`, `usage_limits_commit`, `codex_usage_commit`, `terminal_ids_commit`, `powertools_commit` or `vlad_mods_commit`) and run `just herdr-app`, with the app open.
 
-Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, usage-limits, codex-resets, Terminal IDs, the Power Tools mods, Issues, `new-worktree` and Live ports are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
+Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, usage-limits, codex-resets, Terminal IDs, the Power Tools mods, Issues and Live ports are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
 
 The installers all change `main-copy`, in this order:
 

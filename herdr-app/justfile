@@ -18,8 +18,7 @@ terminal_ids_commit := "1b7eaff0fb9af82793a6a20ca0b96d907f580003"
 # stefanoginella/herdr-powertools: File Editor, Go to File, File Explorer, Git Diff, Project
 # Search, and Back and Forward; no releases either.
 powertools_commit := "c2f56b4b7f3f50f8c847cc31ec705238d22fda75"
-# VladTemp27/herdr-mods: only Issues (with the Create worktree dialog it opens) and Live ports;
-# no releases either.
+# VladTemp27/herdr-mods: only Issues and Live ports; no releases either.
 vlad_mods_commit := "4f6d54e3737e0ef7629c49c3da1145832e471b34"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
@@ -233,9 +232,9 @@ powertools:
     mv "$layout.tmp" "$layout"
     echo "powertools: File Explorer in the Files tab, Project Search in the panel, Back and Forward in the status bar, editor-links as the link handler"
 
-# Copy VladTemp27's Issues, the Create worktree dialog its Start opens, and Live ports into the
-# app, and add Live ports' button at the status bar's right end in main-copy. Issues opens with
-# Cmd+Shift+I (keys.json).
+# Copy VladTemp27's Issues, without its Start / Open buttons (patches/issues-no-start.patch:
+# worktrees come from prefix+n), and Live ports into the app, and add Live ports' button at the
+# status bar's right end in main-copy. Issues opens with Cmd+Shift+I (keys.json).
 issues-and-ports:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -244,7 +243,8 @@ issues-and-ports:
     git -C "$src" init -q
     git -C "$src" fetch -q --depth 1 https://github.com/VladTemp27/herdr-mods.git "{{vlad_mods_commit}}"
     git -C "$src" checkout -q FETCH_HEAD
-    for dir in "$src"/issues/mods/{issues,new-worktree}/ "$src"/live-ports/mods/live-ports/; do
+    git -C "$src" apply "{{justfile_directory()}}/patches/issues-no-start.patch"
+    for dir in "$src"/issues/mods/issues/ "$src"/live-ports/mods/live-ports/; do
         # mod.json first: the app docks a new mod folder that has none into the shown layout.
         mod="{{app_home}}/mods/$(basename "$dir")"
         mkdir -p "$mod"
