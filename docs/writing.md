@@ -28,6 +28,7 @@ Each anti-pattern below names the question to answer, not a fix, because the fix
 | When an agent takes on a task and the order of its work | A skill |
 | What a change does and why, and what it leaves out | PR description |
 | Decisions taken while implementing, what was tried, the checks run and their results, reviewer findings and how they were handled | Implementation notes |
+| A change to agent instructions made because the user corrected an agent, and that correction | [Agent notes](agent-notes.md) |
 
 ## Anti-patterns
 
