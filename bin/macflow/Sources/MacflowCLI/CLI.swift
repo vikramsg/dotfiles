@@ -13,12 +13,28 @@ struct HTTPRequestPlan {
     let path: String
     let body: [String: Any]?
     let authenticated: Bool
+    /// Seconds to wait for the response.
+    let timeout: TimeInterval
 
-    init(method: String, path: String, body: [String: Any]? = nil, authenticated: Bool = true) {
+    init(
+        method: String,
+        path: String,
+        body: [String: Any]? = nil,
+        authenticated: Bool = true,
+        timeout: TimeInterval = 5
+    ) {
         self.method = method
         self.path = path
         self.body = body
         self.authenticated = authenticated
+        self.timeout = timeout
+    }
+
+    /// Notes requests wait for Notes, and the first one for the user to answer macOS's Automation prompt.
+    /// Macflow's scripts give up after the default two-minute Apple Event timeout; waiting longer than that
+    /// means the CLI reports the app's answer instead of abandoning a note that is still being created.
+    static func notes(method: String, path: String) -> HTTPRequestPlan {
+        HTTPRequestPlan(method: method, path: path, timeout: 150)
     }
 }
 
@@ -34,7 +50,7 @@ struct MacflowHTTPClient {
         }
         var request = URLRequest(url: url)
         request.httpMethod = plan.method
-        request.timeoutInterval = 5
+        request.timeoutInterval = plan.timeout
         if plan.authenticated {
             let token = try String(contentsOf: runtimeFile("api-token"), encoding: .utf8)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -113,7 +129,7 @@ struct MacflowCommand: ParsableCommand {
         abstract: "Control the Macflow automation application.",
         subcommands: [
             App.self, Window.self, Screen.self, Input.self,
-            ScreenshotCommands.self, UI.self, System.self,
+            ScreenshotCommands.self, UI.self, NotesCommands.self, System.self,
         ]
     )
 
@@ -172,8 +188,16 @@ struct MacflowCommand: ParsableCommand {
     struct ShelfCommands: ParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "shelf",
-            abstract: "Show, inspect, and close file shelves.",
+            abstract: "Show a file shelf, and inspect or close the open shelves.",
             subcommands: [Shelf.self, Shelves.self, CloseShelf.self]
+        )
+    }
+
+    struct NotesCommands: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "notes",
+            abstract: "List, create, and open notes in Notes.",
+            subcommands: [NotesList.self, NotesCreate.self, NotesOpen.self]
         )
     }
 
@@ -403,10 +427,10 @@ struct MacflowCommand: ParsableCommand {
     }
 
     struct Shelves: HTTPCommand {
-        static let configuration = CommandConfiguration(commandName: "list", abstract: "List native file shelves.")
+        static let configuration = CommandConfiguration(commandName: "list", abstract: "List the file and notes shelves.")
 
         func requestPlan() throws -> HTTPRequestPlan {
-            HTTPRequestPlan(method: "GET", path: "/v1/file-shelves")
+            HTTPRequestPlan(method: "GET", path: "/v1/shelves")
         }
     }
 
@@ -416,17 +440,55 @@ struct MacflowCommand: ParsableCommand {
         @Argument(help: "Directory containing files for the shelf.") var directory: String
 
         func requestPlan() throws -> HTTPRequestPlan {
-            HTTPRequestPlan(method: "POST", path: "/v1/file-shelves", body: ["directory": directory])
+            HTTPRequestPlan(method: "POST", path: "/v1/shelves", body: ["directory": directory])
         }
     }
 
     struct CloseShelf: HTTPCommand {
-        static let configuration = CommandConfiguration(commandName: "close", abstract: "Close a file shelf.")
+        static let configuration = CommandConfiguration(commandName: "close", abstract: "Close a shelf.")
 
-        @Argument(help: "File shelf identifier.") var id: String
+        @Argument(help: "Shelf identifier from `ui shelf list`.") var id: String
 
         func requestPlan() throws -> HTTPRequestPlan {
-            HTTPRequestPlan(method: "DELETE", path: "/v1/file-shelves/\(encoded(id))")
+            HTTPRequestPlan(method: "DELETE", path: "/v1/shelves/\(encoded(id))")
+        }
+    }
+
+    struct NotesList: HTTPCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "list",
+            abstract: "List the most recently modified notes, leaving out Recently Deleted."
+        )
+
+        @Option(help: "Number of notes to list.") var limit = 5
+
+        func validate() throws {
+            guard limit > 0 else { throw ValidationError("--limit must be at least 1.") }
+        }
+
+        func requestPlan() throws -> HTTPRequestPlan {
+            .notes(method: "GET", path: "/v1/notes?limit=\(limit)")
+        }
+    }
+
+    struct NotesCreate: HTTPCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "create",
+            abstract: "Create an empty note in the default folder and show it in Notes."
+        )
+
+        func requestPlan() throws -> HTTPRequestPlan {
+            .notes(method: "POST", path: "/v1/notes")
+        }
+    }
+
+    struct NotesOpen: HTTPCommand {
+        static let configuration = CommandConfiguration(commandName: "open", abstract: "Show a note in Notes.")
+
+        @Argument(help: "Note identifier from `notes list`.") var id: String
+
+        func requestPlan() throws -> HTTPRequestPlan {
+            .notes(method: "POST", path: "/v1/notes/\(pathSegment(id))/open")
         }
     }
 
@@ -454,6 +516,11 @@ struct MacflowCommand: ParsableCommand {
 
 private func encoded(_ value: String) -> String {
     value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
+}
+
+/// `value` as one path segment: note IDs such as `x-coredata://…/ICNote/p1` contain `/` and `:`.
+private func pathSegment(_ value: String) -> String {
+    value.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "-._~").union(.alphanumerics)) ?? value
 }
 
 public func runCLI(arguments: [String]) {

@@ -33,14 +33,59 @@ public final class FileShelfPanel: FloatingSurfacePanel {
     }
 }
 
-private final class FileShelfContentView: NSView {
+/// A shelf panel's root view: the themed background and border, and a horizontally scrolling strip that
+/// holds the cards or a message. Subclasses place `scroll`; the strip scrolls only when the panel is
+/// narrower than the strip, which happens when the screen is.
+class ShelfContentView: NSView {
+    let theme: MacflowTheme
+    let scroll = NSScrollView()
+    private let document = FlippedShelfView()
+
+    init(frame frameRect: NSRect, theme: MacflowTheme) {
+        self.theme = theme
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = theme.background.withAlphaComponent(0.98).cgColor
+        layer?.cornerRadius = theme.cornerRadius
+        layer?.borderWidth = 1
+        layer?.borderColor = theme.border.cgColor
+        layer?.masksToBounds = true
+
+        scroll.drawsBackground = false
+        scroll.hasHorizontalScroller = true
+        scroll.hasVerticalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.borderType = .noBorder
+        scroll.documentView = document
+        addSubview(scroll)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// Replaces the strip's content with `views`, placed in a strip `width` points wide and as tall as `scroll`.
+    func showStrip(_ views: [NSView], width: Double) {
+        document.subviews.forEach { $0.removeFromSuperview() }
+        document.frame = NSRect(x: 0, y: 0, width: max(scroll.bounds.width, width), height: scroll.bounds.height)
+        views.forEach(document.addSubview)
+    }
+
+    /// A one-line message centred vertically in `area`.
+    func messageLabel(_ message: String, in area: NSRect) -> NSTextField {
+        let label = NSTextField(labelWithString: message)
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.textColor = theme.mutedText
+        label.alignment = .center
+        label.lineBreakMode = .byTruncatingTail
+        label.frame = NSRect(x: area.minX, y: max(area.minY, area.midY - 10), width: area.width, height: 20)
+        return label
+    }
+}
+
+private final class FileShelfContentView: ShelfContentView {
     private let configuration: WorkflowConfiguration.Shelf
-    private let theme: MacflowTheme
     private let onSelectSource: (String) -> Void
     private let onCompletedDrag: () -> Void
     private let tabBar = NSView()
-    private let scroll = NSScrollView()
-    private let document = FlippedShelfView()
     private var state: FileShelfState
     private var tabButtons: [ShelfTabButton] = []
 
@@ -57,30 +102,14 @@ private final class FileShelfContentView: NSView {
             preconditionFailure("Validated shelf configuration must have unique sources")
         }
         self.configuration = configuration
-        self.theme = theme
         self.onSelectSource = onSelectSource
         self.onCompletedDrag = onCompletedDrag
         self.state = state
-        super.init(frame: frameRect)
-
-        wantsLayer = true
-        layer?.backgroundColor = theme.background.withAlphaComponent(0.98).cgColor
-        layer?.cornerRadius = theme.cornerRadius
-        layer?.borderWidth = 1
-        layer?.borderColor = theme.border.cgColor
-        layer?.masksToBounds = true
+        super.init(frame: frameRect, theme: theme)
 
         tabBar.wantsLayer = true
         tabBar.layer?.backgroundColor = theme.surface.cgColor
         addSubview(tabBar)
-
-        scroll.drawsBackground = false
-        scroll.hasHorizontalScroller = true
-        scroll.hasVerticalScroller = false
-        scroll.autohidesScrollers = true
-        scroll.borderType = .noBorder
-        scroll.documentView = document
-        addSubview(scroll)
 
         configureTabs()
         layoutContent()
@@ -95,38 +124,28 @@ private final class FileShelfContentView: NSView {
 
     func display(items: [FileCatalogItem], for sourceID: String) {
         guard sourceID == state.selectedSourceID else { return }
-        document.subviews.forEach { $0.removeFromSuperview() }
-
-        let contentHeight = scroll.bounds.height
         guard !items.isEmpty else {
             display(message: "No files available", for: sourceID)
             return
         }
 
         let strip = ShelfStrip(shelf: configuration)
-        document.frame = NSRect(x: 0, y: 0, width: max(scroll.bounds.width, strip.panelWidth), height: contentHeight)
-        for (index, item) in items.enumerated() {
-            guard let image = NSImage(contentsOf: item.url) else { continue }
-            document.addSubview(FileThumbnailView(
-                frame: strip.cardFrame(at: index, height: contentHeight),
+        let thumbnails = items.enumerated().compactMap { index, item -> NSView? in
+            guard let image = NSImage(contentsOf: item.url) else { return nil }
+            return FileThumbnailView(
+                frame: strip.cardFrame(at: index, height: scroll.bounds.height),
                 fileURL: item.url,
                 image: image,
                 theme: theme,
                 onCompletedDrag: onCompletedDrag
-            ))
+            )
         }
+        showStrip(thumbnails, width: strip.panelWidth)
     }
 
     func display(message: String, for sourceID: String) {
         guard sourceID == state.selectedSourceID else { return }
-        document.subviews.forEach { $0.removeFromSuperview() }
-        let label = NSTextField(labelWithString: message)
-        label.font = .systemFont(ofSize: 13, weight: .medium)
-        label.textColor = theme.mutedText
-        label.alignment = .center
-        label.frame = NSRect(x: 0, y: max(0, scroll.bounds.height / 2 - 10), width: scroll.bounds.width, height: 20)
-        document.frame = NSRect(origin: .zero, size: scroll.bounds.size)
-        document.addSubview(label)
+        showStrip([messageLabel(message, in: NSRect(origin: .zero, size: scroll.bounds.size))], width: 0)
     }
 
     private func configureTabs() {

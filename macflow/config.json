@@ -39,6 +39,16 @@
       "restore_focus": true
     }
   },
+  "notes_shelf": {
+    "max_items": 5,
+    "card_width": 220,
+    "height": 250,
+    "spacing": 8,
+    "margin": 12,
+    "close_after_drag": true,
+    "close_delay": 0.2,
+    "restore_focus": true
+  },
   "hotkeys": [
     {
       "modifiers": ["cmd", "shift"],
@@ -51,6 +61,12 @@
       "key": "h",
       "scope": "global",
       "action": { "type": "show_file_shelf", "shelf": "screenshots" }
+    },
+    {
+      "modifiers": ["cmd", "shift"],
+      "key": "k",
+      "scope": "global",
+      "action": { "type": "show_notes_shelf" }
     }
   ],
   "screenshots": {

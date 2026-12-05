@@ -21,4 +21,17 @@ import Testing
         #expect(first.minY == 12)
         #expect(first.height == 226)
     }
+
+    @Test func leadingTileWidensThePanelAndShiftsTheCardsByItsSpan() throws {
+        let withTile = ShelfStrip(margin: 12, spacing: 8, cardWidth: 220, maxItems: 5, leadingWidth: 44)
+
+        let tile = try #require(withTile.leadingFrame(height: 250))
+        let first = withTile.cardFrame(at: 0, height: 250)
+        let last = withTile.cardFrame(at: 4, height: 250)
+        #expect(withTile.panelWidth == strip.panelWidth + 44 + 8)
+        #expect(tile.minX == 12)
+        #expect(first.minX - tile.maxX == 8)
+        #expect(last.maxX + 12 == withTile.panelWidth)
+        #expect(strip.leadingFrame(height: 250) == nil)
+    }
 }

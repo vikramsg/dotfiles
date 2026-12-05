@@ -5,10 +5,12 @@ import Testing
 
 @Suite struct DiagnosticsTests {
     @Test func statusPayloadsUseTheHTTPContract() throws {
-        let permissions = PermissionStatus(accessibility: true, screenRecording: false)
+        let permissions = PermissionStatus(accessibility: true, screenRecording: false, notesAutomation: .granted)
         let hotKeys = HotKeyStatus(eventTapEnabled: true, secureInputEnabled: false)
 
-        #expect(permissions.json == ["accessibility": true, "screen_recording": false])
+        #expect(NSDictionary(dictionary: permissions.json).isEqual(to: [
+            "accessibility": true, "screen_recording": false, "notes_automation": "granted",
+        ]))
         #expect(hotKeys.json == ["event_tap_enabled": true, "secure_input_enabled": false])
 
         let permissionData = try JSONSerialization.data(withJSONObject: permissions.json)
@@ -19,7 +21,7 @@ import Testing
 
     @Test func healthyDoctorReportShowsEveryPassingCheck() {
         let report = DoctorReport(
-            permissions: PermissionStatus(accessibility: true, screenRecording: true),
+            permissions: PermissionStatus(accessibility: true, screenRecording: true, notesAutomation: .granted),
             hotKeys: HotKeyStatus(eventTapEnabled: true, secureInputEnabled: false)
         )
 
@@ -30,6 +32,7 @@ import Testing
                 ✓ service reachable
                 ✓ accessibility granted
                 ✓ screen recording granted
+                ✓ notes automation granted
                 ✓ global shortcut listener enabled
                 ✓ secure input disabled
                 """
@@ -42,7 +45,7 @@ import Testing
             requests.append(request)
             switch request.path {
             case "/v1/permissions":
-                return try JSONEncoder().encode(PermissionStatus(accessibility: true, screenRecording: true))
+                return try JSONEncoder().encode(PermissionStatus(accessibility: true, screenRecording: true, notesAutomation: .granted))
             case "/v1/hotkeys":
                 return try JSONEncoder().encode(HotKeyStatus(eventTapEnabled: true, secureInputEnabled: false))
             default:
@@ -87,7 +90,7 @@ import Testing
         let report = DoctorCommand.run { request in
             if request.path == "/v1/permissions" {
                 return try JSONEncoder().encode(
-                    PermissionStatus(accessibility: true, screenRecording: false)
+                    PermissionStatus(accessibility: true, screenRecording: false, notesAutomation: .granted)
                 )
             }
             return Data("not json".utf8)
@@ -102,7 +105,7 @@ import Testing
 
     @Test func doctorReportsActionableFailures() {
         let report = DoctorReport(
-            permissions: PermissionStatus(accessibility: false, screenRecording: false),
+            permissions: PermissionStatus(accessibility: false, screenRecording: false, notesAutomation: .granted),
             hotKeys: HotKeyStatus(eventTapEnabled: false, secureInputEnabled: true)
         )
 
@@ -121,6 +124,34 @@ import Testing
         ]
         let output = DoctorRenderer.render(report, color: false)
         for message in messages { #expect(output.contains(message)) }
+    }
+
+    @Test(arguments: [
+        (AutomationAccess.denied, "✗ notes automation denied", "Privacy & Security > Automation"),
+        (AutomationAccess.notDetermined, "✗ notes automation not requested", "Run `macflow notes list`"),
+    ])
+    func doctorFailsNotesAutomationThatIsNotGranted(access: AutomationAccess, message: String, help: String) {
+        let report = DoctorReport(
+            permissions: PermissionStatus(accessibility: true, screenRecording: true, notesAutomation: access),
+            hotKeys: HotKeyStatus(eventTapEnabled: true, secureInputEnabled: false)
+        )
+
+        let output = DoctorRenderer.render(report, color: false)
+        #expect(!report.passed)
+        #expect(output.contains(message))
+        #expect(output.contains(help))
+    }
+
+    @Test func doctorPassesNotesAutomationWhileNotesIsClosed() throws {
+        let report = DoctorCommand.run { request in
+            if request.path == "/v1/permissions" {
+                return Data(#"{"accessibility":true,"screen_recording":true,"notes_automation":"notes_not_running"}"#.utf8)
+            }
+            return try JSONEncoder().encode(HotKeyStatus(eventTapEnabled: true, secureInputEnabled: false))
+        }
+
+        #expect(report.passed)
+        #expect(DoctorRenderer.render(report, color: false).contains("✓ notes automation not checked: Notes is not running"))
     }
 
     @Test func doctorUsesTerminalColorsOnlyWhenRequested() {

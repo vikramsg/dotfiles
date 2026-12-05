@@ -61,11 +61,19 @@ private final class ScreenshotFixture {
         let applications = ApplicationService()
         let windows = WindowService(applications: applications)
         let screens = ScreenService()
+        let hotKeys = HotKeyService()
+        let notes = NotesService()
         server = HTTPServer(
             configuration: configuration.server, token: "test-token", applications: applications,
             windows: windows, screens: screens, preview: preview,
             screenshots: ScreenshotController(capture: camera, preview: preview, watcher: watcher, settleSeconds: 0.01),
-            shelf: FileShelfController(windows: windows, screens: screens, hotKeys: HotKeyService(), theme: BuiltInThemeCatalog.system),
+            shelves: ShelfPresenter(
+                files: FileShelfController(windows: windows, screens: screens, hotKeys: hotKeys, theme: BuiltInThemeCatalog.system),
+                notes: NotesShelfController(
+                    notes: notes, windows: windows, screens: screens, hotKeys: hotKeys, theme: BuiltInThemeCatalog.system
+                )
+            ),
+            notes: notes,
             hotKeyStatus: { HotKeyStatus(eventTapEnabled: false, secureInputEnabled: false) }
         )
         try watcher.start()

@@ -181,6 +181,50 @@ public struct WorkflowConfiguration: Codable, Equatable {
         }
     }
 
+    public struct NotesShelf: Codable, Equatable {
+        public let maxItems: Int
+        public let cardWidth: Double
+        public let height: Double
+        public let spacing: Double
+        public let margin: Double
+        public let closeAfterDrag: Bool
+        public let closeDelay: Double
+        public let restoreFocus: Bool
+
+        enum CodingKeys: String, CodingKey {
+            case height, spacing, margin
+            case maxItems = "max_items"
+            case cardWidth = "card_width"
+            case closeAfterDrag = "close_after_drag"
+            case closeDelay = "close_delay"
+            case restoreFocus = "restore_focus"
+        }
+
+        public init(
+            maxItems: Int,
+            cardWidth: Double,
+            height: Double,
+            spacing: Double,
+            margin: Double,
+            closeAfterDrag: Bool,
+            closeDelay: Double,
+            restoreFocus: Bool
+        ) {
+            self.maxItems = maxItems
+            self.cardWidth = cardWidth
+            self.height = height
+            self.spacing = spacing
+            self.margin = margin
+            self.closeAfterDrag = closeAfterDrag
+            self.closeDelay = closeDelay
+            self.restoreFocus = restoreFocus
+        }
+
+        var isValid: Bool {
+            maxItems > 0 && cardWidth > 0 && height > 0 && spacing >= 0 && margin >= 0 && closeDelay >= 0
+        }
+    }
+
     public struct Action: Codable, Equatable {
         public let type: AutomationActionType
         public let layout: String?
@@ -230,11 +274,13 @@ public struct WorkflowConfiguration: Codable, Equatable {
     public let applications: [String: Application]
     public let layouts: [String: Layout]
     public let shelves: [String: Shelf]
+    public let notesShelf: NotesShelf?
     public let hotkeys: [HotKey]
     public let screenshots: Screenshots
 
     enum CodingKeys: String, CodingKey {
         case server, appearance, applications, layouts, shelves, hotkeys, screenshots
+        case notesShelf = "notes_shelf"
     }
 
     public init(from decoder: Decoder) throws {
@@ -244,6 +290,7 @@ public struct WorkflowConfiguration: Codable, Equatable {
         applications = try container.decode([String: Application].self, forKey: .applications)
         layouts = try container.decode([String: Layout].self, forKey: .layouts)
         shelves = try container.decode([String: Shelf].self, forKey: .shelves)
+        notesShelf = try container.decodeIfPresent(NotesShelf.self, forKey: .notesShelf)
         hotkeys = try container.decode([HotKey].self, forKey: .hotkeys)
         screenshots = try container.decode(Screenshots.self, forKey: .screenshots)
     }
@@ -255,6 +302,7 @@ public struct WorkflowConfiguration: Codable, Equatable {
         try container.encode(applications, forKey: .applications)
         try container.encode(layouts, forKey: .layouts)
         try container.encode(shelves, forKey: .shelves)
+        try container.encodeIfPresent(notesShelf, forKey: .notesShelf)
         try container.encode(hotkeys, forKey: .hotkeys)
         try container.encode(screenshots, forKey: .screenshots)
     }
@@ -293,6 +341,8 @@ public struct WorkflowConfiguration: Codable, Equatable {
                 valid = hotkey.action.layout.map { layouts[$0] != nil } == true
             case .showFileShelf:
                 valid = hotkey.action.shelf.map { shelves[$0] != nil } == true
+            case .showNotesShelf:
+                valid = notesShelf != nil
             }
             let modifiersAreValid = hotkey.modifiers.allSatisfy {
                 KeyCodeResolver.supportedModifiers.contains($0.lowercased())
@@ -324,6 +374,9 @@ public struct WorkflowConfiguration: Codable, Equatable {
             else {
                 throw WorkflowValidationError.invalidShelf(name)
             }
+        }
+        if let notesShelf, !notesShelf.isValid {
+            throw WorkflowValidationError.invalidNotesShelf
         }
         guard !screenshots.directory.isBlankPath else {
             throw WorkflowValidationError.invalidScreenshotDirectory

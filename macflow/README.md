@@ -26,7 +26,8 @@ the [action](../bin/macflow/docs/actions.md) and [UI](../bin/macflow/docs/ui.md)
 | `layouts` | Maximize/column participants, ratios, target screen, gap, and focus |
 | `hotkeys` | Global shortcuts that invoke configured layouts or show UI |
 | `screenshots` | Capture folder, supported images, debounce, and preview behavior |
-| `shelves` | Native shelf sources, size, limits, and dismissal/focus behavior |
+| `shelves` | File shelf sources, size, limits, and dismissal/focus behavior |
+| `notes_shelf` | Notes shelf size, number of notes, and dismissal/focus behavior |
 | `appearance` | Built-in theme selection |
 
 The format is JSON; see [config.json](config.json) for the complete working example. Layout and hotkey changes require restarting the app. Shelf configuration is reloaded when shown through configured actions; do not assume every setting is live-reloaded.
@@ -67,7 +68,20 @@ that chord for Macflow across all applications and consumes the event before
 macOS or the focused application receives it. Removing the binding and
 restarting Macflow restores normal handling.
 
-`cmd + shift + h` opens the screenshot shelf.
+`cmd + shift + h` opens the screenshot shelf. `cmd + shift + k` opens the notes shelf.
+
+## Notes shelf
+
+`notes_shelf` is optional; a `show_notes_shelf` hotkey requires it. All keys are required:
+
+| Key | Meaning |
+| --- | --- |
+| `max_items` | Number of notes shown, newest first |
+| `card_width`, `height`, `spacing`, `margin` | Card width, panel height and gaps, in points |
+| `close_after_drag`, `close_delay` | Close the shelf this many seconds after a note is dropped |
+| `restore_focus` | Bring back the previous app after Escape or a drop |
+
+The panel is as wide as a 44-point `+` tile and `max_items` cards: `2 × margin + 44 + spacing + max_items × card_width + (max_items − 1) × spacing`. See the [UI guide](../bin/macflow/docs/ui.md#notes-shelf) for what the shelf does.
 
 ## Configured layouts
 
