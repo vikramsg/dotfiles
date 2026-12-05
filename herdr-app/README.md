@@ -236,7 +236,7 @@ The [patches](patches/) to usage-limits and Codex resets make the changes descri
 
 ### Herdr Power Tools
 
-Five mods from [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools): File Editor, File Explorer, Go to File, Project Search and Git Diff. Its other mods and its layout are not installed. Project Search and Go to File need ripgrep (`rg`) on the machine of the project they read; the Mac and the VM have it from Homebrew.
+Six mods from [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools): File Editor, File Explorer, Go to File, Project Search, Git Diff, and Back and Forward. Its other mods and its layout are not installed. Project Search and Go to File need ripgrep (`rg`) on the machine of the project they read; the Mac and the VM have it from Homebrew.
 
 #### File Editor
 
@@ -292,6 +292,16 @@ The editor's keys, under `mod:file-editor` in `keys.json`, apply only while the 
 
 [Git Diff](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/git-diff.md): a diff pane beside the terminals, opened from File Explorer's Open Diff or File Editor. gitview stays the Changes panel.
 
+#### Back and Forward
+
+[Back and Forward](https://github.com/stefanoginella/herdr-powertools/blob/main/packages/back-and-forward/RECIPE.md): two arrows at the right end of the status bar that go back and forward through the tabs and spaces you visited, as a browser does through pages.
+
+- `Cmd+Shift+Left` and `Cmd+Shift+Right` go back and forward, as the arrows and the palette's Go Back and Go Forward do.
+- Each step brings back the pane that had focus and the panel that showed (Files, Search, Changes or none). Closed tabs are skipped.
+- Right-click an arrow for Recent workspaces, the spaces you visited, newest first.
+- The history is kept across restarts: up to 100 tab visits and 100 spaces.
+- Alt plus a mouse side button goes back or forward anywhere in the window. A side button without Alt does nothing over a terminal, since that needs Power Tools' `pane-names` header, which isn't installed.
+
 ## Install and upgrade
 
 ```sh
@@ -313,7 +323,7 @@ The installers all change `main-copy`, in this order:
 5. quiet-toast's step makes it the mod that shows notifications.
 6. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
 7. Terminal IDs' step puts its header on the panes.
-8. Power Tools' step puts File Explorer in the Files tab, adds Project Search's panel tab and its `search-keys` block as upstream's layout has them, and makes `editor-links` the link handler.
+8. Power Tools' step puts File Explorer in the Files tab, adds Project Search's panel tab, its `search-keys` block and Back and Forward's `back-forward` block at the status bar's right end as upstream's layout has them, and makes `editor-links` the link handler. usage-limits' step keeps the status bar it made with that block after it.
 
 ## Profiles
 
