@@ -205,7 +205,8 @@
     "alt-shift-f3": "file-editor.prev-change",
     "cmd-\\": "file-editor.split-right",
     "cmd-alt-\\": "file-editor.other-side",
-    "cmd-shift-s": "file-editor.search-project"
+    "cmd-shift-s": "file-editor.search-project",
+    "cmd-shift-b": "file-editor.open-browser"
   },
   "mod:file-editor > Input": {
     "cmd-f": "file-editor.find",
@@ -215,7 +216,8 @@
     "ctrl-shift-v": "file-editor.preview",
     "cmd-\\": "file-editor.split-right",
     "cmd-alt-\\": "file-editor.other-side",
-    "cmd-shift-s": "file-editor.search-project"
+    "cmd-shift-s": "file-editor.search-project",
+    "cmd-shift-b": "file-editor.open-browser"
   },
   "mod:go-to-file > Input": {
     "up": "go-to-file.up",
