@@ -1,0 +1,12 @@
+--- a/shared.js
++++ b/shared.js
+@@ -132,7 +132,8 @@
+ }
+ 
+ export function treeMode() {
+-  return Boolean(shared("gitview.tree"));
++  // This repository's patch: a tree until the person picks the list.
++  return shared("gitview.tree") ?? true;
+ }
+ 
+ export function setTreeMode(on) {

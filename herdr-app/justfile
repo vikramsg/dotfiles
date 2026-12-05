@@ -21,8 +21,19 @@ powertools_commit := "c2f56b4b7f3f50f8c847cc31ec705238d22fda75"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
 # Install or upgrade the pinned mods into the running app; gitview first, as it makes main-copy.
+# Each gitview mod has its own copy of nvim.js and shared.js, and the patches go into every copy:
+# gitview-nvim.patch gives the nvim that Enter opens all of the diff pane's width, and
+# gitview-tree.patch lists changes as a tree until the person switches to the list.
 install: && space-ports app-sidebar space-history quiet-toast usage-limits terminal-ids powertools
+    #!/usr/bin/env bash
+    set -euo pipefail
     curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/{{gitview_version}}/install.sh | sh -s -- --app --version {{gitview_version}}
+    for pair in nvim.js:gitview-nvim.patch shared.js:gitview-tree.patch; do
+        for file in "{{app_home}}"/mods/gitview*/"${pair%%:*}"; do
+            patch -s -p1 -d "$(dirname "$file")" < "{{justfile_directory()}}/patches/${pair#*:}"
+        done
+    done
+    for mod in "{{app_home}}"/mods/gitview*/; do herdr-app check "$mod"; done
 
 # Copy Space Ports (Herdr's spaces list, with worktrees and branches, plus each space's
 # listening ports; a VM port is forwarded over ssh when clicked) into the app, and show
