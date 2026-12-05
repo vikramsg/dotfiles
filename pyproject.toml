@@ -6,7 +6,7 @@ requires-python = ">=3.14"
 dependencies = []
 
 [tool.uv.workspace]
-members = ["bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile", "bin/opencode_split"]
+members = ["bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile", "bin/rex_profile", "bin/opencode_split"]
 
 [tool.uv]
 package = false
@@ -23,5 +23,5 @@ opencode-split = { workspace = true }
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
-pythonpath = ["bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile"]
-testpaths = ["bin/lch/tests", "bin/opener_tunnel/tests", "bin/gh_stats/tests", "bin/ocost/tests", "bin/opencode_resume/tests", "bin/herdr_profile/tests", "bin/opencode_split/tests", "tests/unit/scripts"]
+pythonpath = ["bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile", "bin/rex_profile"]
+testpaths = ["bin/lch/tests", "bin/opener_tunnel/tests", "bin/gh_stats/tests", "bin/ocost/tests", "bin/opencode_resume/tests", "bin/herdr_profile/tests", "bin/rex_profile/tests", "bin/opencode_split/tests", "tests/unit/scripts"]
