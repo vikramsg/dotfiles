@@ -15,15 +15,17 @@ usage_limits_commit := "aee21fbdd737c91921e90b4a84cd5abfdd4caeaf"
 codex_usage_commit := "abcf4d27a5e3b1e3d76dfc48d4f5368d87218972"
 # dendenlarin/herdr-terminal-ids: no releases either; only its pane header is used.
 terminal_ids_commit := "1b7eaff0fb9af82793a6a20ca0b96d907f580003"
-# stefanoginella/herdr-powertools: File Editor, Go to File, File Explorer, Git Diff and Project
-# Search; no releases either.
+# stefanoginella/herdr-powertools: File Editor, Go to File, File Explorer, Git Diff, Project
+# Search, and Back and Forward; no releases either.
 powertools_commit := "c2f56b4b7f3f50f8c847cc31ec705238d22fda75"
+# VladTemp27/herdr-mods: only Issues and Live ports; no releases either.
+vlad_mods_commit := "4f6d54e3737e0ef7629c49c3da1145832e471b34"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
 # Install or upgrade the pinned mods into the running app; gitview first, as it makes main-copy.
 # Each gitview mod has its own copy of shared.js, and gitview-tree.patch goes into every copy:
 # it lists changes as a tree until the person switches to the list.
-install: && space-ports app-sidebar space-history quiet-toast usage-limits terminal-ids powertools
+install: && space-ports app-sidebar space-history quiet-toast usage-limits terminal-ids powertools issues-and-ports
     #!/usr/bin/env bash
     set -euo pipefail
     curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/{{gitview_version}}/install.sh | sh -s -- --app --version {{gitview_version}}
@@ -229,6 +231,36 @@ powertools:
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
     echo "powertools: File Explorer in the Files tab, Project Search in the panel, Back and Forward in the status bar, editor-links as the link handler"
+
+# Copy VladTemp27's Issues, without its Start / Open buttons (patches/issues-no-start.patch:
+# worktrees come from prefix+n), and Live ports into the app, and add Live ports' button at the
+# status bar's right end in main-copy. Issues opens with Cmd+Shift+I (keys.json).
+issues-and-ports:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    src="$(mktemp -d)"
+    trap 'rm -rf "$src"' EXIT
+    git -C "$src" init -q
+    git -C "$src" fetch -q --depth 1 https://github.com/VladTemp27/herdr-mods.git "{{vlad_mods_commit}}"
+    git -C "$src" checkout -q FETCH_HEAD
+    git -C "$src" apply "{{justfile_directory()}}/patches/issues-no-start.patch"
+    for dir in "$src"/issues/mods/issues/ "$src"/live-ports/mods/live-ports/; do
+        # mod.json first: the app docks a new mod folder that has none into the shown layout.
+        mod="{{app_home}}/mods/$(basename "$dir")"
+        mkdir -p "$mod"
+        cp "$dir/mod.json" "$mod/mod.json"
+        # Copied: Herdr loads a linked mod's code but not its icons.
+        rsync -a --delete "$dir" "$mod/"
+        herdr-app check "$mod"
+    done
+    layout="{{app_home}}/layouts/main-copy.json"
+    [ -f "$layout" ] || { echo "issues-and-ports: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    jq '(.. | objects | select(.id? == "status-row") | .children) |=
+          if any(.[]; .id == "live-ports") then .
+          else . + [{id: "live-ports", type: "block", size: {px: 64}, content: {mod: "live-ports"}}] end
+    ' "$layout" > "$layout.tmp"
+    mv "$layout.tmp" "$layout"
+    echo "issues-and-ports: Issues on Cmd+Shift+I, Live ports in the status bar"
 
 # Remove it; the stock Changes panel comes back.
 uninstall:
