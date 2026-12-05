@@ -55,20 +55,22 @@ public struct Note: Equatable {
         self.text = text
     }
 
-    /// The notes for `stamps`, in their order, from the details script's reply: one `{name, plaintext}` per stamp.
-    public static func list(fromDetails reply: NSAppleEventDescriptor, stamps: [NoteStamp]) throws -> [Note] {
+    /// The notes for `ids`, in their order, from the details script's reply: one
+    /// `{name, plaintext, modification date}` per ID.
+    public static func list(fromDetails reply: NSAppleEventDescriptor, ids: [String]) throws -> [Note] {
         let details = reply.items
-        guard details.count == stamps.count else { throw NotesReplyError.unexpectedShape("note details") }
-        return try zip(stamps, details).map { stamp, detail in
-            guard detail.numberOfItems == 2,
+        guard details.count == ids.count else { throw NotesReplyError.unexpectedShape("note details") }
+        return try zip(ids, details).map { id, detail in
+            guard detail.numberOfItems == 3,
                   let title = detail.atIndex(1)?.stringValue,
-                  let text = detail.atIndex(2)?.stringValue
+                  let text = detail.atIndex(2)?.stringValue,
+                  let modified = detail.atIndex(3)?.dateValue
             else { throw NotesReplyError.unexpectedShape("note details") }
-            return Note(id: stamp.id, title: title, modified: stamp.modified, text: text)
+            return Note(id: id, title: title, modified: modified, text: text)
         }
     }
 
-    /// The text a dragged note carries: the title once, then the rest of the body.
+    /// The text a dragged or copied note carries: the title once, then the rest of the body.
     public var dragText: String {
         body.hasPrefix(title) ? body : title + "\n" + body
     }

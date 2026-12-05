@@ -43,7 +43,7 @@ final class AutomationRuntime {
             windows: windows,
             screens: screens
         )
-        let notes = NotesService()
+        let notes = NotesService(pasteboard: .general)
         let shelves = ShelfPresenter(
             files: FileShelfController(windows: windows, screens: screens, hotKeys: hotKeys, theme: theme),
             notes: NotesShelfController(notes: notes, windows: windows, screens: screens, hotKeys: hotKeys, theme: theme)

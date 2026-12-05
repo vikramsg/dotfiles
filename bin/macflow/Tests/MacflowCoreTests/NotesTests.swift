@@ -38,20 +38,19 @@ import Testing
         }
     }
 
-    @Test func detailsPairWithTheirStampsInOrder() throws {
-        let stamps = [
-            NoteStamp(id: "b", modified: Date(timeIntervalSince1970: 2 * day)),
-            NoteStamp(id: "a", modified: Date(timeIntervalSince1970: day)),
-        ]
+    @Test func detailsPairWithTheirIDsInOrder() throws {
+        let second = Date(timeIntervalSince1970: 2 * day)
+        let first = Date(timeIntervalSince1970: day)
         let reply = list([
-            list([NSAppleEventDescriptor(string: "Second"), NSAppleEventDescriptor(string: "Second\nbody b")]),
-            list([NSAppleEventDescriptor(string: "First"), NSAppleEventDescriptor(string: "First\nbody a")]),
+            list([NSAppleEventDescriptor(string: "Second"), NSAppleEventDescriptor(string: "Second\nbody b"), NSAppleEventDescriptor(date: second)]),
+            list([NSAppleEventDescriptor(string: "First"), NSAppleEventDescriptor(string: "First\nbody a"), NSAppleEventDescriptor(date: first)]),
         ])
 
-        let notes = try Note.list(fromDetails: reply, stamps: stamps)
+        let notes = try Note.list(fromDetails: reply, ids: ["b", "a"])
 
         #expect(notes.map(\.id) == ["b", "a"])
         #expect(notes.map(\.title) == ["Second", "First"])
+        #expect(notes.map(\.modified) == [second, first])
         #expect(notes.first?.bodyPreview == "body b")
     }
 

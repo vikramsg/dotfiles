@@ -291,15 +291,8 @@ final class HTTPServer {
                         return
                     }
                     completion(.ok(["closed": true, "id": identifier]))
-                } else if request.method == "POST", request.path.hasPrefix("/v1/notes/"), request.path.hasSuffix("/open") {
-                    let encoded = String(request.path.dropFirst("/v1/notes/".count).dropLast("/open".count))
-                    let identifier = encoded.removingPercentEncoding ?? encoded
-                    notes.open(id: identifier) { result in
-                        switch result {
-                        case .success: completion(.ok(["opened": true, "id": identifier]))
-                        case let .failure(error): completion(.error(422, error.localizedDescription))
-                        }
-                    }
+                } else if request.method == "POST", request.path.hasPrefix("/v1/notes/") {
+                    routeNote(request, completion: completion)
                 } else if request.path.hasPrefix("/v1/windows/") {
                     routeWindow(request, completion: completion)
                 } else {
@@ -308,6 +301,32 @@ final class HTTPServer {
             }
         } catch {
             completion(.error(422, error.localizedDescription))
+        }
+    }
+
+    /// `POST /v1/notes/<id>/open` and `POST /v1/notes/<id>/copy`, with a percent-encoded ID.
+    private func routeNote(_ request: HTTPRequest, completion: @escaping (HTTPResponse) -> Void) {
+        let suffix = request.path.dropFirst("/v1/notes/".count)
+        guard let slash = suffix.lastIndex(of: "/") else { return completion(.error(404, "Not found")) }
+        let encoded = String(suffix[..<slash])
+        let identifier = encoded.removingPercentEncoding ?? encoded
+        switch suffix[suffix.index(after: slash)...] {
+        case "open":
+            notes.open(id: identifier) { result in
+                switch result {
+                case .success: completion(.ok(["opened": true, "id": identifier]))
+                case let .failure(error): completion(.error(422, error.localizedDescription))
+                }
+            }
+        case "copy":
+            notes.copy(id: identifier) { result in
+                switch result {
+                case .success: completion(.ok(["copied": true, "id": identifier]))
+                case let .failure(error): completion(.error(422, error.localizedDescription))
+                }
+            }
+        default:
+            completion(.error(404, "Not found"))
         }
     }
 

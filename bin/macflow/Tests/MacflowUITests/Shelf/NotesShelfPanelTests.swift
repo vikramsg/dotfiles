@@ -18,6 +18,7 @@ struct NotesShelfPanelTests {
             theme: BuiltInThemeCatalog.system,
             onCreate: {},
             onOpen: { _ in },
+            onCopy: { _ in },
             dragFile: { _ in URL(fileURLWithPath: "/tmp/note.md") },
             onCompletedDrag: {}
         )
@@ -32,6 +33,31 @@ struct NotesShelfPanelTests {
         #expect(cards.count == 5)
         #expect(scroll.frame.width == 800)
         #expect(cards.allSatisfy { document.bounds.contains($0.frame) })
+    }
+
+    @Test
+    func copyIconClickCopiesWithoutOpening() throws {
+        var opened = 0
+        var copied = 0
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let card = NoteCardView(
+            frame: NSRect(x: 20, y: 30, width: 220, height: 226),
+            note: Note(id: "1", title: "Plan", modified: Date(), text: "Plan\nstep one"),
+            theme: BuiltInThemeCatalog.system,
+            onOpen: { opened += 1 },
+            onCopy: { copied += 1 },
+            dragFile: { URL(fileURLWithPath: "/tmp/note.md") },
+            onCompletedDrag: {}
+        )
+        host.addSubview(card)
+
+        let iconCentre = card.convert(NSPoint(x: card.copyButton.frame.midX, y: card.copyButton.frame.midY), to: host)
+        let target = try #require(card.hitTest(iconCentre) as? NSButton)
+        target.performClick(nil)
+
+        #expect(copied == 1)
+        #expect(opened == 0)
+        #expect(card.hitTest(card.convert(NSPoint(x: 20, y: 20), to: host)) === card)
     }
 
     private func descendants(of view: NSView) -> [NSView] {

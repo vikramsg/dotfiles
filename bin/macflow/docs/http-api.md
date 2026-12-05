@@ -87,6 +87,7 @@ Example response:
 | `GET` | `/notes?limit=5` | List the newest notes, leaving out Recently Deleted. | Positive `limit` query parameter |
 | `POST` | `/notes` | Create an empty note in the default folder, show it and bring Notes forward. | None |
 | `POST` | `/notes/<id>/open` | Show a note and bring Notes forward. | Percent-encoded note ID, `/` and `:` included |
+| `POST` | `/notes/<id>/copy` | Put the note's text, title first, on the clipboard as plain text. | Percent-encoded note ID, `/` and `:` included |
 
 Example `GET /notes?limit=1` response:
 
