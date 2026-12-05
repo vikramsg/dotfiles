@@ -12,7 +12,7 @@
 //
 // gitview's Enter opens files in an nvim a layout block shows (this computer
 // only), so it uses the sidebar's nvim while it shows. `app-sidebar.open:<path>`
-// (filetree's Enter) opens a file in the tab's sidebar nvim, through the socket
+// (File Explorer's double-click) opens a file in the tab's sidebar nvim, through the socket
 // each app is given as $APP_SIDEBAR_SOCK, on the tab's machine.
 
 import { View, div } from "gpui-kit";

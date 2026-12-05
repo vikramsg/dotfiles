@@ -1,0 +1,13 @@
+diff --git a/packages/file-explorer/mods/file-explorer/main.js b/packages/file-explorer/mods/file-explorer/main.js
+index dd1911d..ad5af95 100644
+--- a/packages/file-explorer/mods/file-explorer/main.js
++++ b/packages/file-explorer/mods/file-explorer/main.js
+@@ -603,6 +603,8 @@ export default class Files extends View {
+       this.act({ op: "move", root: this.root, on: this.on, from: d.path, to, dropped: true }, cx);
+     } else if (d && !d.moving && d.path === path) {
+       if (d.dir) this.toggle(path, cx);
++      // A double-click opens the file in the tab's sidebar nvim (app-sidebar), on its machine.
++      else if (clickCount > 1 && !alt) run(`app-sidebar.open:${ops.under(this.root, path)}`);
+       // With Alt the file opens on the editor's other side, to stay.
+       else this.open(path, clickCount === 1 && !alt, alt);
+     }
