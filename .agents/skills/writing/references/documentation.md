@@ -33,6 +33,5 @@ Some wording signals a sentence about a moment or about the work. Inspect the me
 
 ## Format
 
-- Do not hard-wrap Markdown lines; one paragraph per line.
 - Link to the code or config that owns each value instead of copying values that can drift.
 - An `AGENTS.md` or `SKILL.md` links to the documents it relies on; a document does not point back to an `AGENTS.md` or `SKILL.md`, neither as a link nor in the text, such as "step 2 of the skill".

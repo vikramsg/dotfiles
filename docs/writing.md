@@ -26,8 +26,8 @@ Each anti-pattern below names the question to answer, not a fix, because the fix
 | A reason or constraint tied to one line or block that the code cannot show | A code comment beside it |
 | A constraint that makes a step necessary | Next to that step, in the README |
 | When an agent takes on a task and the order of its work | A skill |
-| Why a change was made, what was dropped or tried, how it was tested | PR description |
-| Decisions taken while implementing, reviewer findings and how they were handled | Implementation notes |
+| What a change does and why, and what it leaves out | PR description |
+| Decisions taken while implementing, what was tried, the checks run and their results, reviewer findings and how they were handled | Implementation notes |
 
 ## Anti-patterns
 
