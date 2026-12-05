@@ -1,6 +1,9 @@
 [tools]
 # GitHub CLI for repository and pull-request workflows, on its latest release.
 gh = { version = "latest", auto_update = true }
+# gh runs extensions only from its own extensions directory, not from PATH, so the hook links
+# each installed release there as the `stack` extension.
+"github:github/gh-stack" = { version = "latest", auto_update = true, bin = "gh-stack", postinstall = 'mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions" && ln -sfn "$MISE_TOOL_INSTALL_PATH" "${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions/gh-stack"' }
 # Releases also ship the desktop app; the regex keeps mise on the CLI tarballs.
 "github:jordond/dfdu" = { version = "0.6.0", matching_regex = '^dfdu-(aarch64|x86_64)-' }
 "github:jesseduffield/lazygit" = "0.66.3"
