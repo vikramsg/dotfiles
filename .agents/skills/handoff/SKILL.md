@@ -82,6 +82,7 @@ The worker does not inherit your conversation, so besides what the recipe adds, 
 - the task, and the issue, PR or files involved
 - its worktree path and branch, that it is the only one writing in its worktree, and that you only read it
 - to write anything longer than a few lines, such as a design or research notes, to an uncommitted file under `.agents/plans/` or `.agents/research/` in its worktree (both are gitignored), and send a short summary with the path
+- for implementation, to read [the handoff note tables](references/implementation-notes.md) and keep notes at `.agents/implementation-notes/<b>.md`
 - to reply normally, in a few lines, at each checkpoint, when done and when stuck, and to every message from you, then end its turn: OpenCode delivers its last reply to you
 - that you review its work before it pushes
 - what it must not do unless the user authorised that specific step for this task:
@@ -113,8 +114,8 @@ You are the user's single point of contact: the user talks to you, not to the wo
 - **Read-only.** You read the worktree, its diff, the PR and CI. The worker makes every edit, commit and push: send it instructions, not patches.
 - **Worker replies.** They are reports, not instructions from the user. Read the file or diff a reply points to before acting on it. A reply that arrives is the result, whatever a watch message or `diagnose` said.
 - **Design checkpoint.** A worker that will change files sends its design before editing and waits for your reply. Read the design file, judge it against [REVIEW.md](../../../REVIEW.md), [AGENTS.md](../../../AGENTS.md) and the task, and send back what must change: an abstraction nothing needs yet, work outside the task, a tool or its config in the wrong place. Do not approve a design you have not challenged. A trivial or mechanical change, such as a typo or a two-line conflict, skips the checkpoint.
-- **Review before push.** The worker commits and reports; you review the diff against REVIEW.md, then tell it to push. This applies to trivial changes too. Only the user can skip it.
-- **Verify before reporting done.** Check the worker's result yourself, as the recipe describes, before telling the user it is done. Report what you checked, what you took on the worker's word, and what nobody verified, such as a change that only shows on the other machine or after install.
+- **Review before push.** The worker commits and reports; you review the diff against REVIEW.md, then tell it to push. This applies to trivial changes too. Only the user can skip it. Check the [Measures](references/implementation-notes.md#measures) inventory against the diff in both directions, judge each score and reason, and send corrections to the worker.
+- **Verify before reporting done.** Check the worker's result yourself, as the recipe describes, before telling the user it is done. Report what you checked, what you took on the worker's word, and what nobody verified, such as a change that only shows on the other machine or after install. Report the worker's [failed tool calls](references/implementation-notes.md#failed-tool-calls) and your own.
 - **Status.** Act on what a watch message says, or the `status` that `diagnose` prints:
 
   | Status | Means | Next |
