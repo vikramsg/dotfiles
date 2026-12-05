@@ -43,6 +43,7 @@ Each anti-pattern below names the question to answer, not a fix, because the fix
 | W-7 | The same thing goes by several names | WP6 | Which one term does this text use? |
 | W-8 | An unconfirmed cause, or one task's choice, is stated as a general fact | WP5, WP7 | What supports this claim, and what is its actual scope? |
 | W-9 | A comment or docstring repeats a type, a name or what the next line of code plainly does | WP2, WP4 | What constraint or consequence does this add beyond the code? |
+| W-10 | Docs and skills must not rely on agent-instruction files (`AGENTS.md`, `CLAUDE.md`, `.opencode/rules.md`) as governing references; naming them as documentation subjects is fine | WP2, WP3 | Can the reader follow the doc or skill without agent instructions governing it? |
 
 ## Format
 
