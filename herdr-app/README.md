@@ -241,6 +241,7 @@ Five mods from [Herdr Power Tools](https://github.com/stefanoginella/herdr-power
 [File Editor](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/file-editor.md): `Cmd`-click a file path in a terminal and the file opens in an editor pane beside it.
 
 - Images fit the pane. PDFs, Markdown, CSV, SVG and HTML have a preview, and text files can be edited and saved with `Cmd+S`.
+- `Cmd+Shift+B` opens an HTML file in the browser, as its Open in Browser button does. Upstream leaves this unbound.
 - A file on the VM opens from a `vm-us` terminal too: images are copied to the Mac to be drawn, and saves run a shell script on the VM. The footer says `SSH`.
 - Another path opens as a new file tab in the same pane, at the line and column the path ends with (`src/app.ts:42:7`).
 - Herdr only makes a path clickable when it has a folder in it: `./shot.png` or `/tmp/shot.png`, not `shot.png`.
