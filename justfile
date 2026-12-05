@@ -200,6 +200,10 @@ ocost:
 herdr-profile:
     just --justfile "{{justfile_directory()}}/bin/herdr_profile/justfile" install
 
+# Install rex-profile, which sets up, opens and removes Rex profiles, each on a Rex server of its own
+rex-profile:
+    just --justfile "{{justfile_directory()}}/bin/rex_profile/justfile" install
+
 # Install opencode-resume and its lch service, which saves each Herdr terminal's OpenCode session
 opencode-resume: lch
     just --justfile "{{justfile_directory()}}/bin/opencode_resume/justfile" install
@@ -430,7 +434,7 @@ principles:
     echo "OpenCode principles skill symlinked at ~/.config/opencode/skills/principles -> {{justfile_directory()}}/skills/principles"
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile bin zsh lazygit ziggity pax
+all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests
