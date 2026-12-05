@@ -1,8 +1,8 @@
 # main-copy's status bar as three blocks: Herdr's status, usage-limits centered between,
 # and the palette hint on the right. Only a bar this repository's installers made is
 # changed: an earlier one becomes the three blocks, and the three blocks themselves stay as
-# they are, sizes and props included. Any other bar fails, the layout left as it was,
-# rather than lose a block.
+# they are, sizes and props included, also with Power Tools' Back and Forward block after
+# them. Any other bar fails, the layout left as it was, rather than lose a block.
 
 # Paths to status bars. A status row or block is not searched inside: a status block in a
 # row this file doesn't know is part of that row, not the bar.
@@ -13,7 +13,8 @@ def bars:
 # This bar as the three blocks, or nothing if it is not one the installers made.
 def migrated:
   [.id, .content.mod?, [.children[]? | [.id, .content.mod?, .content.props.side?]]] as $shape
-  | if $shape == ["status-row", null, [["status", "status-side", "left"], ["usage-limits", "usage-limits", null], ["status-hint", "status-side", "right"]]] then .
+  | [["status", "status-side", "left"], ["usage-limits", "usage-limits", null], ["status-hint", "status-side", "right"]] as $three
+  | if $shape == ["status-row", null, $three] or $shape == ["status-row", null, $three + [["back-forward", "back-and-forward", null]]] then .
     elif [
       ["status", "workspace-status", []],
       ["status", "usage-status", []],
