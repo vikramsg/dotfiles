@@ -1,6 +1,8 @@
---- a/shared.js
-+++ b/shared.js
-@@ -132,7 +132,8 @@
+diff --git a/herdr-app/mods/gitview/shared.js b/herdr-app/mods/gitview/shared.js
+index 8948c6b..c54361f 100644
+--- a/herdr-app/mods/gitview/shared.js
++++ b/herdr-app/mods/gitview/shared.js
+@@ -140,7 +140,8 @@ export function setCursor(tab, cursor) {
  }
  
  export function treeMode() {
