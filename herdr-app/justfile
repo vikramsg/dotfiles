@@ -24,12 +24,13 @@ app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 # Each gitview mod has its own copy of nvim.js and shared.js, and the patches go into every copy:
 # gitview-nvim.patch gives the nvim that Enter opens all of the diff pane's width, and
 # gitview-tree.patch lists changes as a tree until the person switches to the list.
+# gitview-diff-enter.patch, in the diff pane's main.js, holds its Enter while nvim starts.
 install: && space-ports app-sidebar space-history quiet-toast usage-limits terminal-ids powertools
     #!/usr/bin/env bash
     set -euo pipefail
     curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/{{gitview_version}}/install.sh | sh -s -- --app --version {{gitview_version}}
-    for pair in nvim.js:gitview-nvim.patch shared.js:gitview-tree.patch; do
-        for file in "{{app_home}}"/mods/gitview*/"${pair%%:*}"; do
+    for pair in 'gitview*/nvim.js:gitview-nvim.patch' 'gitview*/shared.js:gitview-tree.patch' 'gitview-diff/main.js:gitview-diff-enter.patch'; do
+        for file in "{{app_home}}"/mods/${pair%%:*}; do
             patch -s -p1 -d "$(dirname "$file")" < "{{justfile_directory()}}/patches/${pair#*:}"
         done
     done
