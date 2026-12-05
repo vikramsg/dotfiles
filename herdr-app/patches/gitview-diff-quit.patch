@@ -1,0 +1,13 @@
+--- a/main.js
++++ b/main.js
+@@ -115,6 +115,10 @@
+     this.dark = isDark(theme().background);
+     this.flash = new Flash(cx);
+     this.loads = new Loads((m) => this.flash.set(m));
++    // This repository's patch: the pane this one took the place of (the
++    // list's replaceWithDiff), whose close can drop this pane's first diff
++    // (modkit.js watchClose). Read in init, as placement.js reads its props.
++    if (props()?.replaces) this.loads.watchClose(props().replaces);
+     // What render notices (a new view, a theme switch) loads from here.
+     this.kick = debounced(cx, 0, (cx) => this.sync(cx));
+     // This repository's patch: stores the settled width, not every step of a

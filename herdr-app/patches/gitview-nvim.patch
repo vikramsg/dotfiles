@@ -1,18 +1,22 @@
 --- a/nvim.js
 +++ b/nvim.js
-@@ -21,7 +21,7 @@
+@@ -21,9 +21,9 @@
  //    the diff's place, and `:q` brings the diff back.) In a remote space it
  //    runs on that machine.
  
 -import { exec, layout, notify, terminals } from "herdr";
 +import { exec, layout, notify, shared, terminals } from "herdr";
  import { event, run } from "./telemetry.js";
- import { liveEditor, setEditor, socketFor } from "./editors.js";
+-import { liveEditor, setEditor, socketFor } from "./editors.js";
++import { liveEditor, setEditor, signalQuitArgs, socketFor } from "./editors.js";
  import { gv, message, onArgs } from "./engine.js";
-@@ -128,6 +128,17 @@
+ import { setHandoff, viewIn } from "./shared.js";
+ import { diffPane } from "./layout.js";
+@@ -128,7 +128,21 @@
      // Its terminal: found by liveEditor (the terminals there before aren't it).
      if (o.tab) setEditor(o.tab, { kind: editor.kind, name: editor.name, bin: editor.argv[0], sock, file, terminal: null, at: Date.now(), before: [...before] });
      if (pane) run("pane.focus", { pane: pane.pane });
+-    run("terminal.open", { argv: [...editor.argv, ...listen, ...line, file], folder: o.root, place: "right" });
 +    // This repository's patch: the editor's pane opens with half the diff
 +    // pane's width, and the app gives the closed diff pane's width to the pane
 +    // before it. So the diff pane first grows left by its own width, in this
@@ -24,6 +28,10 @@
 +    // little narrower.
 +    const width = replace ? shared("gitview.diffWidths")?.[o.tab] : 0;
 +    if (width) run("pane.resize", { pane: pane.pane, direction: "left", px: width });
-     run("terminal.open", { argv: [...editor.argv, ...listen, ...line, file], folder: o.root, place: "right" });
++    // nvim in the diff's place tells the list when it quits, so the diff
++    // takes its place back in one turn too (editors.js signalQuitArgs).
++    const signal = replace && editor.kind === "nvim" ? signalQuitArgs() : [];
++    run("terminal.open", { argv: [...editor.argv, ...listen, ...signal, ...line, file], folder: o.root, place: "right" });
      if (replace) run("pane.close", { pane: pane.pane });
      // Its terminal, once listed (the list's looks find it too, when this copy
+     // went with the diff pane).
