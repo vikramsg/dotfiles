@@ -191,10 +191,15 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 
 [herdr-gitview](https://github.com/ChmaraX/herdr-gitview): diffs, staging, commits and review notes for agents in the Changes panel.
 
+- It is pinned to a commit of upstream's `main` (`gitview_commit`), not a release, and built from that source: `gitview-source` fetches it, applies the two patches below and builds its engine with the Rust toolchain `gitview_rust` names, which mise installs where it is missing. Then gitview's own installer copies its mods and engine into the app.
 - `gitview.toml` is its config, linked to `~/.config/herdr/plugins/config/chmarax.gitview/config.toml`. It sets the diff pane to 35% of the tab (`view_width_percent = 35`).
-- Enter opens the file in nvim in the diff pane's place, at the diff pane's full width through `patches/gitview-nvim.patch` (upstream leaves it half), and `:q` brings the diff back.
-- On `:q` the diff takes nvim's place in one step, so the panes on the left keep their width, through `patches/gitview-editors.patch`, `patches/gitview-quit.patch`, `patches/gitview-modkit.patch` and `patches/gitview-diff-quit.patch`.
+- Enter opens the file in nvim in the diff pane's place, and `:q` brings the diff back, as upstream does.
 - The Changes list starts as a tree, through `patches/gitview-tree.patch`. Its list button switches to a flat list, and gitview remembers the choice.
+- `b` in the Changes list, or a click on its title (`uncommitted` or `vs <base>`), picks the branch that `w`'s branch view compares with, through `patches/gitview-base.patch`:
+  - The picker lists Automatic (gitview's own guess), then the repository's local and remote branches as they are on the repository's machine, also on the VM. Nothing is fetched, checked out or changed.
+  - Typing filters the list; letters such as `j` and `k` go into the filter, so the arrows and `Ctrl+N` / `Ctrl+P` move. Enter compares with the selected branch, Esc leaves everything as it was.
+  - Choosing a branch shows the branch view at once: the changes since the branch's merge-base with HEAD. `w` still switches between it and the uncommitted changes.
+  - Each worktree keeps its own choice in the app's shared state, also after a restart. Automatic forgets it.
 - Its installer adds its keys only where they are free, and replaces the `keys.json` symlink with a file while doing so. `just herdr-app` copies that file back to `herdr-app/keys.json` and relinks it, so its keys show up as a change to commit.
 
 ### Space Ports
@@ -309,9 +314,10 @@ The editor's keys, under `mod:file-editor` in `keys.json`, apply only while the 
 just --justfile herdr-app/justfile install    # reinstall the pinned versions
 just --justfile herdr-app/justfile uninstall  # stock Changes panel again
 just --justfile herdr-app/justfile test       # test session-picker, and the usage patches on the pinned sources (fetches them)
+just --justfile herdr-app/justfile test-gitview  # test gitview's patches on its pinned source (fetches and builds it)
 ```
 
-To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`gitview_version`, `space_ports_commit`, `usage_limits_commit`, `codex_usage_commit`, `terminal_ids_commit` or `powertools_commit`) and run `just herdr-app`, with the app open.
+To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`gitview_commit`, `space_ports_commit`, `usage_limits_commit`, `codex_usage_commit`, `terminal_ids_commit` or `powertools_commit`) and run `just herdr-app`, with the app open.
 
 Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, usage-limits, codex-resets, Terminal IDs and the Power Tools mods are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
 

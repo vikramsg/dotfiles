@@ -1,0 +1,644 @@
+diff --git a/herdr-app/mods/gitview/bases.js b/herdr-app/mods/gitview/bases.js
+new file mode 100644
+index 0000000..83a9dc8
+--- /dev/null
++++ b/herdr-app/mods/gitview/bases.js
+@@ -0,0 +1,130 @@
++// The base-branch picker (`b`): the repo's local and remote branches (the
++// engine's `branches`, read on the repo's machine), Automatic first, and
++// only those whose name holds what was typed. Choosing one compares the
++// branch with it from then on, for that worktree (shared.js "gitview.base";
++// the list's chooseBase); nothing in the repo changes.
++
++import { div } from "gpui-kit";
++import { h_flex } from "gpui-base";
++import { gv, onArgs } from "./engine.js";
++import { baseOf, notesKey } from "./shared.js";
++
++export class BasePicker {
++  static ROW = 28;
++
++  // where: the worktree it chooses for, {root, on}.
++  constructor(where) {
++    this.where = where;
++    this.branches = []; // [{ref, label, kind}]
++    this.filter = "";
++    this.selected = 0;
++    this.loading = true;
++  }
++
++  // The worktree's key in shared state.
++  key() {
++    return notesKey(this.where.on, this.where.root);
++  }
++
++  // The worktree's choice now: a full ref, or null for Automatic.
++  chosen() {
++    return baseOf(this.key());
++  }
++
++  // The rows the filter leaves: Automatic ({ref: null}), then the branches.
++  rows() {
++    const f = this.filter.toLowerCase();
++    return [{ ref: null, label: "Automatic", kind: "auto" }, ...this.branches].filter((r) => r.label.toLowerCase().includes(f));
++  }
++
++  current() {
++    return this.rows()[this.selected] ?? null;
++  }
++
++  async load() {
++    try {
++      const r = await gv(["branches", "--repo", this.where.root, "--root", ...onArgs(this.where.on)]);
++      this.branches = r.branches ?? [];
++      this.selected = Math.max(0, this.rows().findIndex((row) => row.ref === this.chosen()));
++    } finally {
++      this.loading = false;
++    }
++  }
++
++  move(delta) {
++    const n = this.rows().length;
++    if (n) this.selected = Math.min(n - 1, Math.max(0, this.selected + delta));
++  }
++
++  // `text` null: the filter's last character goes.
++  type(text) {
++    this.filter = text === null ? this.filter.slice(0, -1) : this.filter + text;
++    this.selected = 0;
++  }
++}
++
++// ---- what the list does in it (v: the list's view) ---------------------
++
++export function openBases(v, cx) {
++  const where = v.work?.where;
++  if (!where) return v.flash.set("no repository to pick a base for");
++  v.setMode("bases", cx, { picker: new BasePicker({ root: where.root, on: where.on }) });
++}
++
++// A reply for a picker that is no longer shown fills only that picker; the
++// shown one scrolls to the worktree's choice.
++export function loadBases(v, cx) {
++  const picker = v.bases;
++  v.loads.run(cx, "branches", async () => {
++    await picker.load();
++    if (v.bases === picker && v.mode === "bases") v.reveal(picker.selected, { center: true });
++  });
++}
++
++export function basesMove(v, delta) {
++  v.bases.move(delta);
++  v.reveal(v.bases.selected, { margin: BasePicker.ROW });
++}
++
++// A key the picker's table has no entry for: Ctrl-N and Ctrl-P move, a
++// character a branch name can hold extends the filter. Anything else (a
++// chord with Cmd or Alt, `?`) is left to the list's other keys and the app.
++export function basesTyped(v, e, cx) {
++  const m = e.modifiers ?? {};
++  if (m.platform || m.alt) return false;
++  if (m.control) {
++    const delta = { n: 1, p: -1 }[e.key];
++    if (!delta) return false;
++    basesMove(v, delta);
++    return true;
++  }
++  const ch = e.key_char ?? (e.key.length === 1 ? (m.shift ? e.key.toUpperCase() : e.key) : null);
++  // What git refuses in a ref name (git check-ref-format).
++  if (!ch || ch.length !== 1 || /[\s~^:?*[\\\x00-\x1f\x7f]/.test(ch)) return false;
++  v.bases.type(ch);
++  v.reveal(0, { margin: BasePicker.ROW });
++  cx.notify();
++  return true;
++}
++
++// ctx: {t, selected (index), chosen (ref or null), focused, onClick(i, cx)}
++export function baseRow(row, i, ctx) {
++  const { t } = ctx;
++  const on = i === ctx.selected;
++  return h_flex()
++    .id(`base-${row.ref ?? "auto"}`)
++    .h(BasePicker.ROW)
++    .flex_none()
++    .mx(6)
++    .px(10)
++    .gap(8)
++    .items_center()
++    .rounded(7)
++    .cursor_pointer()
++    .when(on, (e) => e.bg(ctx.focused ? t.selected : t.hover))
++    .when(!on, (e) => e.hover((s) => s.bg(t.hover)))
++    .on_click((_e, cx) => ctx.onClick(i, cx))
++    .child(div().w(12).flex_none().text_color(t.accent).child(row.ref === ctx.chosen ? "✓" : ""))
++    .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(row.label))
++    .child(div().flex_none().text_size(11).text_color(t.dim).child(row.kind === "auto" ? "detected" : row.kind));
++}
+diff --git a/herdr-app/mods/gitview/chrome.js b/herdr-app/mods/gitview/chrome.js
+index e456643..f2adf21 100644
+--- a/herdr-app/mods/gitview/chrome.js
++++ b/herdr-app/mods/gitview/chrome.js
+@@ -89,12 +89,12 @@ function bar(t) {
+   return h_flex().h(HEADER_H).flex_none().pl(14).pr(8).gap(8).items_center().border_b(1).border_color(t.border);
+ }
+ 
+-// The changed files: {status, files, notes, loading, wide, tree, onNotes, onTree, onLog}.
++// The changed files: {status, files, notes, loading, wide, tree, onNotes, onTree, onLog, onBase}.
+ export function filesHeader(t, h) {
+   const s = h.status;
+   const what = !s ? "gitview" : s.scope === "branch" ? `vs ${s.base?.label ?? "base"}` : "uncommitted";
+   return bar(t)
+-    .child(div().flex_none().font_semibold().child(what))
++    .child(div().id("gitview-scope").flex_none().font_semibold().cursor_pointer().tooltip("Base branch (b)").on_click((_e, cx) => h.onBase(cx)).child(what))
+     .child(
+       h_flex()
+         .flex_1()
+diff --git a/herdr-app/mods/gitview/history.js b/herdr-app/mods/gitview/history.js
+index 64b3bed..70a33a3 100644
+--- a/herdr-app/mods/gitview/history.js
++++ b/herdr-app/mods/gitview/history.js
+@@ -6,7 +6,7 @@ import { div } from "gpui-kit";
+ import { h_flex, v_flex } from "gpui-base";
+ import { gv, onArgs } from "./engine.js";
+ import { FileList } from "./filelist.js";
+-import { treeMode } from "./shared.js";
++import { baseOf, notesKey, treeMode } from "./shared.js";
+ 
+ export const COMMIT_ROW = 44;
+ 
+@@ -26,7 +26,11 @@ export class History {
+       const args = ["log", "--repo", where.root, "--root", "--limit", "200", ...onArgs(where.on)];
+       if (this.filter) {
+         let base = where.base?.merge_base;
+-        if (!base) base = (await gv(["status", "--repo", where.root, "--scope", "branch", ...onArgs(where.on)])).base?.merge_base;
++        if (!base) {
++          const chosen = baseOf(notesKey(where.on, where.root));
++          const ref = chosen ? ["--base-ref", chosen] : [];
++          base = (await gv(["status", "--repo", where.root, "--scope", "branch", ...ref, ...onArgs(where.on)])).base?.merge_base;
++        }
+         if (base) args.push("--merge-base", base);
+         else this.filter = false;
+       }
+diff --git a/herdr-app/mods/gitview/keys.js b/herdr-app/mods/gitview/keys.js
+index c5d9ed8..b966050 100644
+--- a/herdr-app/mods/gitview/keys.js
++++ b/herdr-app/mods/gitview/keys.js
+@@ -17,17 +17,27 @@ const EVERYWHERE = [
+ 
+ const tables = (view) => [MODES[view.mode].keys, EVERYWHERE];
+ 
+-// Returns false for keys it leaves to the app.
++// Returns false for keys it leaves to the app. A view with `typed` (the
++// base picker's filter) gets the keys its own table has no entry for before
++// the ones every view has.
+ export function handleKey(view, e, cx) {
+   const k = keyName(e);
+-  const act = k && actionFor(tables(view), k);
++  const mode = MODES[view.mode];
++  const own = k && actionFor([mode.keys], k);
++  if (own) {
++    own(view, cx);
++    return true;
++  }
++  if (mode.typed?.(view, e, cx)) return true;
++  const act = k && actionFor([EVERYWHERE], k);
+   if (!act) return false;
+   act(view, cx);
+   return true;
+ }
+ 
+-// The footer's keycaps for the shown view.
+-export const chipsFor = (view) => chipsOf(tables(view), view);
++// The footer's keycaps for the shown view; a view that types takes the
++// letters of the keys every view has, so it shows only its own.
++export const chipsFor = (view) => chipsOf(MODES[view.mode].typed ? [MODES[view.mode].keys] : tables(view), view);
+ 
+ // Every key of the list, the shown view's first.
+ export function showKeys(view) {
+diff --git a/herdr-app/mods/gitview/main.js b/herdr-app/mods/gitview/main.js
+index 8d41c63..77f60ae 100644
+--- a/herdr-app/mods/gitview/main.js
++++ b/herdr-app/mods/gitview/main.js
+@@ -7,7 +7,7 @@
+ // only through shared state (shared.js).
+ //
+ // Views (modes.js): the changed files (flat or as a tree, `t`), the history
+-// (`l`) and a commit's files, the notes (`n`). Herdr-gitview's engine does
++// (`l`) and a commit's files, the notes (`n`), the base-branch picker (`b`). Herdr-gitview's engine does
+ // the git (`herdr-gitview json …`, `--on <machine>` for a remote space).
+ // Commands: `gitview.key:<key>`, `gitview.file:<path>`, `gitview.commit:<msg>`.
+ 
+@@ -18,7 +18,7 @@ import { Tracer, event, run } from "./telemetry.js";
+ import { endTerminal, gv, labelled, message, onArgs } from "./engine.js";
+ import { diffArgs, isDark, sameFile, sameShown } from "./model.js";
+ import { allowed, confirmDiscard, sendNotes, takeDiscard } from "./actions.js";
+-import { answer, askIn, cursorIn, handoffIn, setIgnoredDirs, handoffs, liveView, notesKey, notesOf, setHandoff, setTreeMode, setView, treeMode, viewIn } from "./shared.js";
++import { answer, askIn, baseOf, cursorIn, handoffIn, setBase, setIgnoredDirs, handoffs, liveView, notesKey, notesOf, setHandoff, setTreeMode, setView, treeMode, viewIn } from "./shared.js";
+ import { diffPane, panelDiffPanes, panelState, herdrNvimPanes, takePlace } from "./layout.js";
+ import { Flash, Loads, commandLoop, debounced, followStamp, stampMoved, takeKeyboard, watch } from "./modkit.js";
+ import { listPlacement } from "./placement.js";
+@@ -67,6 +67,7 @@ export default class GitList extends View {
+     this.work = null; // FileList: the changed files
+     this.commitFiles = null; // FileList: a commit's files (history)
+     this.history = new History(false);
++    this.bases = null; // BasePicker: the base-branch picker's (bases.js)
+     this.noteSel = 0;
+     this.seen = { asks: {} };
+     this.roots = new Map(); // "<machine>:<folder>" → its repo's root
+@@ -167,10 +168,22 @@ export default class GitList extends View {
+   // Keyed by the repo, not the folder: two terminals in one repo's
+   // folders (or /tmp and /private/tmp) are the same list. A folder not seen
+   // yet keys by itself until its status says which repo it's in.
++  // `base`: the base chosen for the repo, in branch scope (else null).
+   context() {
+     const loc = this.place.context(this.ctx);
+     const repo = this.roots.get(`${loc.on ?? ""}:${loc.cwd}`) ?? loc.cwd;
+-    return { ...loc, key: JSON.stringify([repo, loc.on, this.scope]) };
++    return { ...loc, key: this.listKey(repo, loc.on), base: this.baseFor(repo, loc.on) };
++  }
++
++  // What the list shows, as one key: the repo, its machine, the scope and
++  // the base chosen for it; a change of any of them is another list.
++  listKey(repo, on) {
++    return JSON.stringify([repo, on ?? null, this.scope, this.baseFor(repo, on)]);
++  }
++
++  // The base branch chosen for the repo (shared.js baseOf), in branch scope.
++  baseFor(repo, on) {
++    return this.scope === "branch" ? baseOf(notesKey(on ?? null, repo)) : null;
+   }
+ 
+   // Whether something notice() acts on changed (render and the timer ask;
+@@ -524,8 +537,11 @@ export default class GitList extends View {
+       this.statusAt = started;
+       const ctx = this.ctx;
+       const old = this.work;
+-      const base = poll && this.scope === "branch" && this.loadedKey === ctx.key ? old?.where.base : null;
+-      const known = base ? ["--base", base.label, "--merge-base", base.merge_base, ...(old.status.head ? ["--head", old.status.head] : [])] : [];
++      // A chosen base is asked for by its ref each time (its branch can move
++      // while HEAD stays); only Automatic's is passed back.
++      const base = poll && this.scope === "branch" && !ctx.base && this.loadedKey === ctx.key ? old?.where.base : null;
++      const known = ctx.base ? ["--base-ref", ctx.base]
++        : base ? ["--base", base.label, "--merge-base", base.merge_base, ...(old.status.head ? ["--head", old.status.head] : [])] : [];
+       let status;
+       try {
+         // A repo whose plain status failed on a submodule (the engine said
+@@ -550,9 +566,15 @@ export default class GitList extends View {
+       }
+       if (!current() || ctx.key !== this.ctx.key) return;
+       this.roots.set(`${ctx.on ?? ""}:${ctx.cwd}`, status.root);
+-      if (status.ignore_submodules) this.noSubmodules.add(JSON.stringify([status.root, ctx.on ?? null, this.scope]));
++      // A folder not seen yet was asked for without its repo's chosen base:
++      // asked again, with it, before anything shows.
++      if (this.baseFor(status.root, ctx.on) !== ctx.base) {
++        this.refresh(cx, { poll, quiet, why: "base" });
++        return;
++      }
+       // The key by repo from now on (the same list for this folder).
+-      ctx.key = this.ctx.key = JSON.stringify([status.root, ctx.on ?? null, this.scope]);
++      ctx.key = this.ctx.key = this.listKey(status.root, ctx.on);
++      if (status.ignore_submodules) this.noSubmodules.add(ctx.key);
+       const where = { root: status.root, on: ctx.on ?? null, base: status.base ?? null };
+       const same = old && old.where.root === where.root && old.where.on === where.on && old.status.scope === status.scope;
+       if (same) old.update(status, where);
+@@ -884,6 +906,19 @@ export default class GitList extends View {
+     this.refresh(cx);
+   }
+ 
++  // The picker's row (bases.js): its worktree compares with that base (null
++  // ref: Automatic) from now on, in branch scope. A picker opened for
++  // another worktree than the list shows now only closes.
++  chooseBase(picker, row, cx) {
++    const where = this.work?.where;
++    if (row && where && where.root === picker.where.root && where.on === picker.where.on) {
++      setBase(picker.key(), row.ref);
++      this.scope = "branch";
++    }
++    this.setMode("files", cx);
++    this.refresh(cx);
++  }
++
+   // The one way the view changes: the mode's `enter` runs (modes.js) when
+   // it changes, or when `how` says what to enter with.
+   // Each view keeps its own scroll: back in one, it's where it was.
+diff --git a/herdr-app/mods/gitview/modes.js b/herdr-app/mods/gitview/modes.js
+index e2582e2..100a3b3 100644
+--- a/herdr-app/mods/gitview/modes.js
++++ b/herdr-app/mods/gitview/modes.js
+@@ -5,7 +5,8 @@
+ // mode?" everywhere; only the list's setMode() changes the mode, and it
+ // runs the entry's `enter(v, cx, how)`.
+ //   files: the changed files · commit: one commit's files (from history)
+-//   log: the history · notes: the review notes
++//   log: the history · notes: the review notes · bases: the base-branch
++//   picker
+ 
+ import { div } from "gpui-kit";
+ import { commitBox, filesHeader, subHeader } from "./chrome.js";
+@@ -18,6 +19,7 @@ import { editorLabel } from "./nvim.js";
+ // On the row handed to herdr-nvim it brings the diff back.
+ const enterLabel = (v) => (v.handedOff(v.list()?.row()) ? "diff" : editorLabel(v.list()?.where.root, v.list()?.where.on));
+ import { NOTE_ROW, deleteNote, jumpToNote, noteMove, noteRow } from "./notesview.js";
++import { BasePicker, baseRow, basesMove, basesTyped, loadBases, openBases } from "./bases.js";
+ 
+ const down = (v, cx) => v.move(1, cx);
+ const up = (v, cx) => v.move(-1, cx);
+@@ -64,6 +66,7 @@ export const MODES = {
+       onNotes: (cx) => { v.setMode("notes", cx); cx.notify(); },
+       onTree: (cx) => v.toggleTree(cx),
+       onLog: (cx) => { openLog(v, cx); cx.notify(); },
++      onBase: (cx) => { openBases(v, cx); cx.notify(); },
+     }),
+     body: (v, t, focused) => filesBody(v, t, focused, v.work),
+     under: (v, t) => (v.scope === "worktree" && v.work
+@@ -80,6 +83,7 @@ export const MODES = {
+       { caps: ["t"], label: "tree", rank: 7, on: { t: (v, cx) => v.toggleTree(cx) } },
+       { caps: ["n"], label: "notes", rank: 8, on: { n: back("notes") } },
+       { caps: ["w"], label: "uncommitted / vs base", on: { w: (v, cx) => v.toggleScope(cx) } },
++      { caps: ["b"], label: "base branch", on: { b: (v, cx) => openBases(v, cx) } },
+       { caps: ["h", "right"], label: "fold / unfold a folder", on: { h: (v, cx) => v.fold(true, cx), left: (v, cx) => v.fold(true, cx), right: (v, cx) => v.fold(false, cx) } },
+       { caps: ["g", "G"], label: "first / last", on: { g: (v, cx) => v.edge(false, cx), G: (v, cx) => v.edge(true, cx) } },
+     ],
+@@ -139,6 +143,41 @@ export const MODES = {
+       { caps: ["escape"], label: "back", rank: 3, on: { escape: back("files"), h: back("files"), left: back("files"), l: back("files") } },
+     ],
+   },
++  bases: {
++    title: "Base branch",
++    list: () => null,
++    // `picker`: a fresh one (`b`), its branches loaded on entering.
++    enter: (v, cx, { picker } = {}) => {
++      if (!picker) return;
++      v.bases = picker;
++      v.scroll.top = 0;
++      loadBases(v, cx);
++    },
++    header: (v, t) => subHeader(t, {
++      title: "Base branch",
++      detail: v.bases.filter ? `“${v.bases.filter}”` : "type to filter",
++      loading: v.loads.shown(),
++      onBack: (cx) => { v.setMode("files", cx); cx.notify(); },
++    }),
++    body: (v, t, focused) => {
++      const p = v.bases;
++      const rows = p.rows();
++      if (!rows.length) return empty(t, p.loading ? "" : "No branch matches");
++      p.selected = Math.min(p.selected, rows.length - 1);
++      v.scroll.measure(padded(rows.map(() => BasePicker.ROW)));
++      const ctx = { t, selected: p.selected, chosen: p.chosen(), focused, onClick: (i, cx) => { v.focusHere(cx); v.chooseBase(p, rows[i], cx); cx.notify(); } };
++      return v.scroll.view(t, (i) => (i === 0 || i > rows.length ? div().h(6) : baseRow(rows[i - 1], i - 1, ctx)));
++    },
++    // Letters type into the filter (typed), so moving is on the arrows and
++    // Ctrl-N / Ctrl-P.
++    typed: basesTyped,
++    keys: [
++      { caps: ["up", "down"], label: "move (or ctrl-p / ctrl-n)", on: { down: (v) => basesMove(v, 1), up: (v) => basesMove(v, -1) } },
++      { caps: ["enter"], label: "compare with it", rank: 1, on: { enter: (v, cx) => v.chooseBase(v.bases, v.bases.current(), cx) } },
++      { caps: ["escape"], label: "cancel", rank: 2, on: { escape: back("files") } },
++      { caps: ["backspace"], label: "erase a character", on: { backspace: (v) => v.bases.type(null) } },
++    ],
++  },
+   notes: {
+     title: "Notes",
+     list: () => null,
+diff --git a/herdr-app/mods/gitview/shared.js b/herdr-app/mods/gitview/shared.js
+index c54361f..38a592b 100644
+--- a/herdr-app/mods/gitview/shared.js
++++ b/herdr-app/mods/gitview/shared.js
+@@ -55,6 +55,9 @@
+ //   switch; off by default; vim.js).
+ // - "gitview.vim.relative": false: the diff pane's gutter shows absolute
+ //   numbers with vim on (`:set nornu`); relative otherwise.
++// - "gitview.base": {"<machine or ''>:<repo root>": ref}: the base branch
++//   chosen for that worktree (`b`, bases.js), as a full ref
++//   (`refs/heads/…`, `refs/remotes/…`); none: Automatic, the engine's own.
+ // - "gitview.own": {<space>: <tab>}: the space's gitview tab (cmd-g).
+ // - "gitview.origins": {<space>: <tab>}: where cmd-g was pressed (it goes
+ //   back there).
+@@ -263,6 +266,20 @@ export function removeNotes(key, ids) {
+   setNotes(key, notesOf(key).filter((n) => !ids.includes(n.id)));
+ }
+ 
++// ---- the base branch ----------------------------------------------------------
++
++// The worktree's chosen base (a full ref), null for Automatic; `key`:
++// notesKey(on, root).
++export const baseOf = (key) => (shared("gitview.base") ?? {})[key] ?? null;
++
++// `ref` null: Automatic again.
++export function setBase(key, ref) {
++  const all = { ...(shared("gitview.base") ?? {}) };
++  if (ref) all[key] = ref;
++  else delete all[key];
++  setShared("gitview.base", all);
++}
++
+ // ---- cmd-g's tabs -----------------------------------------------------------
+ 
+ // One of cmd-g's gitview tabs.
+diff --git a/src/appjson.rs b/src/appjson.rs
+index 852214d..bc90ee9 100644
+--- a/src/appjson.rs
++++ b/src/appjson.rs
+@@ -46,8 +46,9 @@
+ //!
+ //! Ops (exact usage):
+ //!
+-//! - `status --repo DIR [--scope worktree|branch] [--base LABEL --merge-base
+-//!   SHA --head SHA] [--ignore-submodules] [--on M]` → `{root, branch, head,
++//! - `status --repo DIR [--scope worktree|branch] [--base-ref REF] [--base
++//!   LABEL --merge-base SHA --head SHA] [--ignore-submodules] [--on M]` →
++//!   `{root, branch, head,
+ //!   scope, sections: [{id, title, cached, files: [FILE]}], editor,
+ //!   ignored_dirs, ignore_submodules}`; `head` is
+ //!   HEAD's sha (`null` before the first commit); branch scope adds `base:
+@@ -56,7 +57,10 @@
+ //!   branch scope, `--base`/`--merge-base`/`--head` (what the last reply
+ //!   said) skip the base detection, a dozen git calls, while HEAD is still
+ //!   at `--head`; when it moved (or `--head` is missing), the base is
+-//!   resolved again.
++//!   resolved again. `--base-ref REF` (a full `refs/heads/…` or
++//!   `refs/remotes/…` ref, as `branches` lists it) is the base in place of
++//!   the config's or the detected one, resolved on every call, the passed
++//!   back base ignored; `base.label` is git's unambiguous short name for it.
+ //!   - FILE is `{path, orig, kind, letter, add, del, rev}`.
+ //!   - `rev` (16 hex digits, opaque) moves when anything the file's diffs
+ //!     are made of may have. In worktree scope: what git status says of it
+@@ -138,6 +142,12 @@
+ //!   `{commits: [{sha, short, subject, author, when, refs}]}`, newest first,
+ //!   at most N (200). `--merge-base`: only `SHA..HEAD`. `when`: relative
+ //!   (`3 days ago`); `refs`: decorations (`HEAD -> main`, `tag: v1`).
++//! - `branches --repo DIR [--on M]` → `{branches: [{ref, label, kind}]}`:
++//!   every local (`kind: "local"`, `refs/heads/…`) and remote-tracking
++//!   (`"remote"`, `refs/remotes/…`) branch, local first, without symbolic
++//!   refs such as `origin/HEAD`; `label` is git's unambiguous short name
++//!   (`heads/origin/main` for a local branch named like a remote one).
++//!   Reads refs only: nothing is fetched or changed.
+ //! - `commit-files --repo DIR --sha SHA [--on M]` → `{files: [FILE]}` (the
+ //!   commit vs its first parent).
+ //! - `nvim --repo DIR --path P --line N [--tab T] [--space S] [--shown
+@@ -203,7 +213,9 @@ use anyhow::{Context, Result, bail};
+ use serde::{Deserialize, Serialize};
+ use serde_json::{Value, json};
+ 
+-use crate::git::{AppStatus, ChangeKind, CommitInfo, FileEntry, Repo, Scope, StageState};
++use crate::git::{
++    AppStatus, BranchKind, ChangeKind, CommitInfo, FileEntry, Repo, Scope, StageState,
++};
+ use crate::ipc::{BranchBase, ShowReq};
+ use crate::list::rows::Section;
+ 
+@@ -270,6 +282,7 @@ fn dispatch(op: &str, a: &Args) -> Result<Value> {
+         "unstage" => change_index(a, IndexOp::Unstage),
+         "discard" => discard(a),
+         "log" => log(a),
++        "branches" => reply(json!({ "branches": a.repo()?.branch_refs()? })),
+         "commit-files" => commit_files(a),
+         "commit" => commit(a),
+         "file" => file(a),
+@@ -525,13 +538,25 @@ fn status(a: &Args) -> Result<Value> {
+         if head.is_none() {
+             bail!("{NO_COMMITS}, so no branch to compare with its base");
+         }
+-        // The caller may pass back the base it got last time: base detection
+-        // costs a dozen git calls, too many for every poll. It holds only
+-        // while HEAD is where it was resolved for: after a rebase or a merge
+-        // of the base, it's resolved again (the TUI's HeadMoved).
++        // A base the person chose (`--base-ref`) is resolved every time: its
++        // branch can move while HEAD stays.
++        let chosen = a.value("base-ref");
++        if let Some(refname) = chosen
++            && BranchKind::of(refname).is_none()
++        {
++            bail!("--base-ref {refname}: not a refs/heads/ or refs/remotes/ branch");
++        }
++        // Else the caller may pass back the base it got last time: base
++        // detection costs a dozen git calls, too many for every poll. It holds
++        // only while HEAD is where it was resolved for: after a rebase or a
++        // merge of the base, it's resolved again (the TUI's HeadMoved).
+         let given = (a.value("base"), a.value("merge-base"), a.value("head"));
+-        let base = match given {
+-            (Some(label), Some(merge_base), Some(was)) if head.as_deref() == Some(was) => {
++        let base = match (chosen, given) {
++            (Some(refname), _) => {
++                let (label, merge_base) = repo.resolve_branch_base(refname)?;
++                BranchBase { label, merge_base }
++            }
++            (None, (Some(label), Some(merge_base), Some(was))) if head.as_deref() == Some(was) => {
+                 BranchBase {
+                     label: label.to_string(),
+                     merge_base: merge_base.to_string(),
+diff --git a/src/git.rs b/src/git.rs
+index a9f96fd..31259ea 100644
+--- a/src/git.rs
++++ b/src/git.rs
+@@ -39,6 +39,39 @@ pub enum ChangeKind {
+     Conflicted,
+ }
+ 
++/// Whether a branch is this repo's own or a remote's copy.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
++#[serde(rename_all = "snake_case")]
++pub enum BranchKind {
++    Local,
++    Remote,
++}
++
++impl BranchKind {
++    /// The kind of a full ref name: `refs/heads/…` or `refs/remotes/…`;
++    /// None for any other ref.
++    pub fn of(refname: &str) -> Option<BranchKind> {
++        if refname.starts_with("refs/heads/") {
++            Some(BranchKind::Local)
++        } else if refname.starts_with("refs/remotes/") {
++            Some(BranchKind::Remote)
++        } else {
++            None
++        }
++    }
++}
++
++/// A branch, by its full ref, which no other branch shares (a local
++/// `origin/main` and the remote's are two refs), with git's unambiguous
++/// short name for showing it.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
++pub struct BranchRef {
++    #[serde(rename = "ref")]
++    pub refname: String,
++    pub label: String,
++    pub kind: BranchKind,
++}
++
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum StageState {
+     Unstaged,
+@@ -361,19 +394,40 @@ impl Repo {
+     /// Every branch ref name, so trunk candidates can be filtered without a
+     /// process per guess.
+     fn ref_names(&self) -> std::collections::HashSet<String> {
+-        String::from_utf8_lossy(
+-            &self
+-                .git(&[
+-                    "for-each-ref",
+-                    "--format=%(refname:short)",
+-                    "refs/heads",
+-                    "refs/remotes",
+-                ])
+-                .unwrap_or_default(),
+-        )
+-        .lines()
+-        .map(str::to_string)
+-        .collect()
++        self.branch_refs()
++            .unwrap_or_default()
++            .into_iter()
++            .map(|b| b.label)
++            .collect()
++    }
++
++    /// Every local and remote-tracking branch, in ref name order (local
++    /// first). Symbolic refs, such as a remote's `HEAD`, are left out: they
++    /// name another branch of the list.
++    pub fn branch_refs(&self) -> Result<Vec<BranchRef>> {
++        // A ref name has no spaces (git check-ref-format), so they separate
++        // the fields; %(symref) is empty for a branch that is not one.
++        let raw = self.git(&[
++            "for-each-ref",
++            "--format=%(refname) %(refname:short) %(symref)",
++            "refs/heads",
++            "refs/remotes",
++        ])?;
++        Ok(String::from_utf8_lossy(&raw)
++            .lines()
++            .filter_map(|line| {
++                let mut fields = line.split(' ');
++                let (refname, label) = (fields.next()?, fields.next()?);
++                if !fields.next().unwrap_or("").is_empty() {
++                    return None;
++                }
++                Some(BranchRef {
++                    kind: BranchKind::of(refname)?,
++                    refname: refname.to_string(),
++                    label: label.to_string(),
++                })
++            })
++            .collect())
+     }
+ 
+     /// The trunk candidates that exist here, `origin/HEAD` first.
+@@ -460,6 +514,15 @@ impl Repo {
+         Ok((base, mb))
+     }
+ 
++    /// A base branch the person chose, by its full ref (`BranchKind::of`
++    /// holds for it): git's unambiguous short name for it, and its
++    /// merge-base with HEAD as the branch is now.
++    pub fn resolve_branch_base(&self, refname: &str) -> Result<(String, String)> {
++        let mb = self.merge_base(refname)?;
++        let label = self.git(&["rev-parse", "--abbrev-ref", refname])?;
++        Ok((String::from_utf8_lossy(&label).trim().to_string(), mb))
++    }
++
+     /// How many commits HEAD has on top of `from` (a ref or merge-base),
+     /// so the header can say how much "vs <base>" actually covers. None when
+     /// git cannot answer.

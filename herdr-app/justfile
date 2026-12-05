@@ -1,12 +1,16 @@
 # Mods for the Herdr app, pinned like the tools in mise/config.toml.
 #
-# The installer downloads the release's prebuilt bundle, checks it against its
-# SHA-256 and installs its mods into the running app, so run these with the app
-# open. It adds its keys to keys.json only where free; the mods themselves stay
-# in ~/.config/herdr-app/mods, outside this repository. Re-running `install`
+# gitview is built from its source at a pinned commit and installed by its own
+# installer into the running app, so run these with the app open. It adds its
+# keys to keys.json only where free; the mods themselves stay in
+# ~/.config/herdr-app/mods, outside this repository. Re-running `install`
 # reinstalls the pinned version; bump it here to upgrade.
 
-gitview_version := "v0.6.0"
+# ChmaraX/herdr-gitview: a commit of main, which has fixes its latest release (v0.6.0) lacks.
+gitview_commit := "e4b4686c445938477ec73256c76b7398b70dcf16"
+# The Rust toolchain that builds gitview's engine, through mise, which installs it where it is
+# missing; the pinned commit's dependencies need 1.88 or newer.
+gitview_rust := "1.93"
 # teknologist/herdr-space-ports has no releases; pin a commit.
 space_ports_commit := "b4c4e00d3efd48b9d070896d598421177818641a"
 # nozikov/herdr-usage-limits: no releases either.
@@ -21,33 +25,46 @@ powertools_commit := "c2f56b4b7f3f50f8c847cc31ec705238d22fda75"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
 # Install or upgrade the pinned mods into the running app; gitview first, as it makes main-copy.
-# Each gitview mod has its own copies of shared.js, nvim.js, editors.js and modkit.js, and the
-# patches go into every copy: gitview-tree.patch lists changes as a tree until the person switches
-# to the list, and gitview-nvim.patch gives Enter's nvim the diff pane's whole width, which
-# gitview-diff-width.patch keeps per tab in gitview-diff's main.js. On `:q` that nvim sets its
-# terminal's title and waits (gitview-editors.patch), the list puts the diff back in its place
-# (gitview-quit.patch), and the list and the new diff pane load again what closing nvim's pane
-# dropped (gitview-modkit.patch, gitview-diff-quit.patch).
+# gitview runs its own installer from the patched source: it copies every mod (the shared files
+# with the patches in them) and the engine built there, checks each mod, adds its keys and puts
+# it in main-copy's Changes slot.
 install: && space-ports app-sidebar space-history quiet-toast usage-limits terminal-ids powertools
     #!/usr/bin/env bash
     set -euo pipefail
-    curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/{{gitview_version}}/install.sh | sh -s -- --app --version {{gitview_version}}
-    for file in "{{app_home}}"/mods/gitview*/shared.js; do
-        patch -s -p1 -d "$(dirname "$file")" < "{{justfile_directory()}}/patches/gitview-tree.patch"
-    done
-    for file in "{{app_home}}"/mods/gitview*/nvim.js; do
-        patch -s -p1 -d "$(dirname "$file")" < "{{justfile_directory()}}/patches/gitview-nvim.patch"
-    done
-    for file in "{{app_home}}"/mods/gitview*/editors.js; do
-        patch -s -p1 -d "$(dirname "$file")" < "{{justfile_directory()}}/patches/gitview-editors.patch"
-    done
-    for file in "{{app_home}}"/mods/gitview*/modkit.js; do
-        patch -s -p1 -d "$(dirname "$file")" < "{{justfile_directory()}}/patches/gitview-modkit.patch"
-    done
-    patch -s -p1 -d "{{app_home}}/mods/gitview-diff" < "{{justfile_directory()}}/patches/gitview-diff-width.patch"
-    patch -s -p1 -d "{{app_home}}/mods/gitview-diff" < "{{justfile_directory()}}/patches/gitview-diff-quit.patch"
-    patch -s -p1 -d "{{app_home}}/mods/gitview" < "{{justfile_directory()}}/patches/gitview-quit.patch"
-    for mod in "{{app_home}}"/mods/gitview*/; do herdr-app check "$mod"; done
+    src="$(mktemp -d)"
+    trap 'rm -rf "$src"' EXIT
+    just --justfile "{{justfile()}}" gitview-source "$src"
+    GITVIEW_BIN="$src/target/release/herdr-gitview" HERDR_APP_HOME="{{app_home}}" bash "$src/herdr-app/install.sh"
+
+# Fetch gitview at its pin into the empty or new folder `dir`, apply this repository's patches and
+# build its engine there (`target/release/herdr-gitview`). gitview-tree.patch lists changes as a
+# tree until the person switches to the list; gitview-base.patch adds the base-branch picker (`b`).
+# Writes nothing outside `dir` but mise's toolchain and cargo's download cache.
+gitview-source dir:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir="{{dir}}"
+    [ -z "$(ls -A "$dir" 2>/dev/null)" ] || { echo "gitview-source: $dir is not empty" >&2; exit 1; }
+    mkdir -p "$dir"
+    git -C "$dir" init -q
+    git -C "$dir" fetch -q --depth 1 https://github.com/ChmaraX/herdr-gitview.git "{{gitview_commit}}"
+    git -C "$dir" checkout -q FETCH_HEAD
+    git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-tree.patch"
+    git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-base.patch"
+    (cd "$dir" && mise exec rust@{{gitview_rust}} -- cargo build --release --locked --quiet)
+
+# Test gitview at its pin with this repository's patches: upstream's engine and mod tests, then
+# tests/gitview-base.test.mjs, which drives the engine and the file list on disposable git repos.
+# Fetches and builds gitview, so it is not part of `test`.
+test-gitview:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    src="$(mktemp -d)"
+    trap 'rm -rf "$src"' EXIT
+    just --justfile "{{justfile()}}" gitview-source "$src"
+    (cd "$src" && mise exec rust@{{gitview_rust}} -- cargo test --release --locked --quiet)
+    node --test "$src/herdr-app/test/"*.test.mjs
+    GITVIEW="$src" node --test "{{justfile_directory()}}/tests/gitview-base.test.mjs"
 
 # Copy Space Ports (Herdr's spaces list, with worktrees and branches, plus each space's
 # listening ports; a VM port is forwarded over ssh when clicked) into the app, and show
@@ -247,6 +264,12 @@ powertools:
     mv "$layout.tmp" "$layout"
     echo "powertools: File Explorer in the Files tab, Project Search in the panel, Back and Forward in the status bar, editor-links as the link handler"
 
-# Remove it; the stock Changes panel comes back.
+# Remove gitview with its own installer, from its source at the pin; the stock Changes panel
+# comes back.
 uninstall:
-    curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/{{gitview_version}}/install.sh | sh -s -- --app --uninstall
+    #!/usr/bin/env bash
+    set -euo pipefail
+    src="$(mktemp -d)"
+    trap 'rm -rf "$src"' EXIT
+    just --justfile "{{justfile()}}" gitview-source "$src"
+    GITVIEW_BIN="$src/target/release/herdr-gitview" HERDR_APP_HOME="{{app_home}}" bash "$src/herdr-app/install.sh" --uninstall
