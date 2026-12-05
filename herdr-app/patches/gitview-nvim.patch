@@ -9,19 +9,20 @@
  import { event, run } from "./telemetry.js";
  import { liveEditor, setEditor, socketFor } from "./editors.js";
  import { gv, message, onArgs } from "./engine.js";
-@@ -128,6 +128,15 @@
+@@ -128,6 +128,16 @@
      // Its terminal: found by liveEditor (the terminals there before aren't it).
      if (o.tab) setEditor(o.tab, { kind: editor.kind, name: editor.name, bin: editor.argv[0], sock, file, terminal: null, at: Date.now(), before: [...before] });
      if (pane) run("pane.focus", { pane: pane.pane });
 +    // This repository's patch: the editor's pane opens with half the diff
 +    // pane's width, and the app gives the closed diff pane's width to the pane
-+    // before it. So the diff pane first grows left by its own width
-+    // (`gitview.paneWidth`, px), in this turn: the layout changes once, the
-+    // editor gets the diff's whole width and the pane before it its own back.
-+    // That pane keeps at least 24 px, so when it is narrower than the diff
-+    // pane plus 24 px, the editor comes out up to half the difference narrower.
-+    const width = replace ? shared("gitview.paneWidth") : 0;
-+    if (width) run("pane.resize", { pane: pane.pane, direction: "left", px: Math.round(width) });
++    // before it. So the diff pane first grows left by its own width, in this
++    // turn: the layout changes once and the editor gets the diff's width. The
++    // tab's own width (gitview-diff stores it), as `gitview.paneWidth` is
++    // shared by all tabs and only updated past 20 px; none stored, no resize.
++    // The pane before keeps at least 24 px, which can leave the editor a
++    // little narrower.
++    const width = replace ? shared("gitview.diffWidths")?.[o.tab] : 0;
++    if (width) run("pane.resize", { pane: pane.pane, direction: "left", px: width });
      run("terminal.open", { argv: [...editor.argv, ...listen, ...line, file], folder: o.root, place: "right" });
      if (replace) run("pane.close", { pane: pane.pane });
      // Its terminal, once listed (the list's looks find it too, when this copy
