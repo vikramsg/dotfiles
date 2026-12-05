@@ -1,0 +1,133 @@
+{
+  "format": 1,
+  "format_first_release": "0.0.4",
+  "principle_id": "tool-layout",
+  "status": "completed",
+  "map_version": "a8db1947eea7a8cc67157ff2a4edcaaff50e799524acb4788f4bf684296eedee",
+  "base_commit": "6be7fe04eb9e2e249da4dfd75983d5e04188c679",
+  "audited_at": "2026-12-05T14:06:54Z",
+  "members": {
+    ".agents/skills/writing/references/documentation.md#Where a tool's docs go": {
+      "sha256": "5c1fe81cb017f5ee57899de2b64d883df5c7fcf1324990a5b0df19796f34abfc",
+      "assessment": {
+        "assessed_at": "2026-12-05T14:06:26Z",
+        "assessment": "Two bullets: user docs in the README in <tool>/, implementation docs in the README in bin/<tool>/. Matches AGENTS.md. Loaded only when a writer opens the documentation recipe, so it costs nothing elsewhere.",
+        "delivery": "not_observed",
+        "evidence": [
+          {
+            "path": ".agents/skills/writing/references/documentation.md",
+            "heading": "Where a tool's docs go"
+          }
+        ],
+        "evidence_sha256": [
+          "5c1fe81cb017f5ee57899de2b64d883df5c7fcf1324990a5b0df19796f34abfc"
+        ],
+        "entry_sha256": "1593652f2ee7cf705f44b3b5b0e12cb393e196650ed2a59005fe669adaab8615",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    ".agents/skills/writing/references/skills.md#Where a skill lives": {
+      "sha256": "94a2788569797e14f26f987b4e554ec06192c3b9f09ecec9ca881eb79134132a",
+      "assessment": {
+        "assessed_at": "2026-12-05T14:06:26Z",
+        "assessment": "Global skills in skills/ name nothing of this repository; this repository's skills go in .agents/skills/. Matches AGENTS.md's skills line. Loaded only with the skills recipe.",
+        "delivery": "not_observed",
+        "evidence": [
+          {
+            "path": ".agents/skills/writing/references/skills.md",
+            "heading": "Where a skill lives"
+          }
+        ],
+        "evidence_sha256": [
+          "94a2788569797e14f26f987b4e554ec06192c3b9f09ecec9ca881eb79134132a"
+        ],
+        "entry_sha256": "972cf4e3b671acc8f4a6eb482995c8cc081f4b1db7172160334132de1629485e",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    "AGENTS.md#Custom Tool Layout@- Keep each custom tool": {
+      "sha256": "0000bade2393155dc685f6eaa0b523f09cf62ae490023e4062a96f809405d7bc",
+      "key": "AGENTS.md#Custom Tool Layout",
+      "changed_during_last_audit": true
+    },
+    "README.md#Custom tools": {
+      "sha256": "3911592834332f1ada67ea66bc4966631c9eca6adf3752269caeb889c5dae594",
+      "assessment": {
+        "assessed_at": "2026-12-05T14:06:26Z",
+        "assessment": "Repeats four of AGENTS.md's bullets for a person reading the repository. Agrees with AGENTS.md today; as a second copy it can drift, which is why it is mapped.",
+        "delivery": "not_observed",
+        "evidence": [
+          {
+            "path": "README.md",
+            "heading": "Custom tools"
+          }
+        ],
+        "evidence_sha256": [
+          "3911592834332f1ada67ea66bc4966631c9eca6adf3752269caeb889c5dae594"
+        ],
+        "entry_sha256": "395d7dd43cdf27ab2818e5af76eb776d186f5da0b04d761410375aee199047a1",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    "REVIEW.md#Review focus@- Layering:": {
+      "sha256": "5d271c99c8165403b682b9af4201e4f2d62f4f1ae4af542db7e5d3f99e8337a6",
+      "assessment": {
+        "assessed_at": "2026-12-05T14:06:26Z",
+        "observed_at": "2026-12-05T14:06:26Z",
+        "assessment": "Asks the reviewer whether tools, config and services sit where AGENTS.md says, and names the four places. Concise and checkable.",
+        "delivery": "observed",
+        "observation": "The reviewer of PR 521 cited it with AGENTS.md's Custom Tool Layout when it asked to move the principles install into a bin/<tool>/justfile. Not seen: a review blocking a merge on it.",
+        "evidence": [
+          {
+            "path": "REVIEW.md",
+            "starting_at": "- Layering:"
+          }
+        ],
+        "evidence_sha256": [
+          "5d271c99c8165403b682b9af4201e4f2d62f4f1ae4af542db7e5d3f99e8337a6"
+        ],
+        "entry_sha256": "4cee4dbe1bc8e3663e06fd008ae8adeacdfde21380287f3dec80894801a98613",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    }
+  },
+  "findings": [
+    {
+      "id": "F1",
+      "member_ids": [
+        "AGENTS.md#Custom Tool Layout@- Keep each custom tool",
+        "README.md#Custom tools"
+      ],
+      "problem": "The root justfile is said to only link configuration and delegate builds and installs to bin/<tool>/justfile, but the mise, gh-stats, lch, opener-tunnel-install and principles recipes install their tools in the root justfile.",
+      "evidence": [
+        {
+          "path": "justfile",
+          "starting_at": "principles_version :="
+        },
+        {
+          "path": "AGENTS.md",
+          "heading": "Custom Tool Layout"
+        }
+      ],
+      "action": "deferred",
+      "reason": "Escaped because the rule was written after those recipes existed and nothing checks the root justfile; the reviewer of PR 521 hit it first, not the user. Moving five installs or narrowing the rule changes how tools install on both machines, so the owner decides.",
+      "waits_on": "the user, to choose between moving the root installs into bin/<tool>/justfile and narrowing the rule to new tools"
+    },
+    {
+      "id": "F2",
+      "member_ids": [
+        "AGENTS.md#Custom Tool Layout@- Keep each custom tool"
+      ],
+      "problem": "The section's last bullet, that every Python script runs through uv with a uv shebang, is a different rule from where a tool's parts go.",
+      "evidence": [
+        {
+          "path": "AGENTS.md",
+          "starting_at": "- Run every Python script through uv"
+        }
+      ],
+      "action": "fixed",
+      "reason": "Narrowed the member to the five layout bullets, ending before the uv bullet. Escaped because the member was first mapped as the whole section; the map now holds only this principle's text."
+    }
+  ],
+  "judged_against": "061812d2917f05cebf375287c65309477d2afdf7cd80d29f1453a41b84ed91aa"
+}

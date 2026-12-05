@@ -18,9 +18,12 @@
     {
       "path": "AGENTS.md",
       "section": "Custom Tool Layout",
+      "starting_at": "- Keep each custom tool",
+      "ending_at": "go in",
       "role": "states where a tool's implementation, configuration, services, root recipes and skills go",
       "name": "AGENTS tool layout",
-      "reason": "AGENTS.md loads in every session here, so the layout is in context whenever an agent adds or moves a tool; it is false if a new tool's code or config lands outside bin/<tool>/ or <tool>/"
+      "reason": "AGENTS.md loads in every session here, so the layout is in context whenever an agent adds or moves a tool; it is false if a new tool's code or config lands outside bin/<tool>/ or <tool>/",
+      "key": "AGENTS.md#Custom Tool Layout"
     },
     {
       "path": "README.md",
