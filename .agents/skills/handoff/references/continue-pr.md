@@ -15,7 +15,7 @@ The brief adds:
 - for a conflict or a rebase: rebase onto `origin/<base>`, where `<base>` is `gh pr view <n> --json baseRefName --jq .baseRefName`, after fetching it. Each conflict is resolved so that both sides' changes still hold, and the checks run again afterwards. When the PR is stacked on another PR, ask the user how to rebase before starting.
 - which checks to run: those the instructions of the repository and of each package the work touches name, such as `AGENTS.md` and a `bin/<tool>/justfile`, and to say what it could not verify
 - the commit message
-- to commit, run the independent review `.opencode/rules.md` asks for and handle its findings, then `git push`, or `git push --force-with-lease` after a rebase
+- to commit, run independent review and handle its findings, then `git push`, or `git push --force-with-lease` after a rebase
 - to report the new commits, the PR's head commit, the results of the checks and the commit they ran on, and what it did with each review finding, once `gh pr checks <n>` passes on that head or a check fails
 - not to reply to or resolve review comments on GitHub unless the user asked
 
