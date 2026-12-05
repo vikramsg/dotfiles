@@ -198,8 +198,9 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 - Enter opens the file in nvim in the diff pane's place, and `:q` brings the diff back, as upstream does.
 - The Changes list starts as a tree, through `patches/gitview-tree.patch`. Its list button switches to a flat list, and gitview remembers the choice.
 - `b` in the Changes list, or a click on its title (`uncommitted` or `vs <base>`), picks the branch that `w`'s branch view compares with, through `patches/gitview-base.patch`:
-  - The picker lists Automatic (gitview's own guess), then the repository's local and remote branches as they are on the repository's machine, also on the VM. Nothing is fetched, checked out or changed.
-  - Typing filters the list; letters such as `j` and `k` go into the filter, so the arrows and `Ctrl+N` / `Ctrl+P` move. Enter compares with the selected branch, Esc leaves everything as it was.
+  - The picker lists Automatic (gitview's own guess), then the repository's local branches (`refs/heads/`) as they are on the repository's machine, also on the VM. Remote-tracking branches such as `origin/main` are not listed. Nothing is fetched, checked out or changed.
+  - The picker opens with the keyboard in its search field, which takes ordinary editing and pasting and keeps the branches whose name holds what it says, ignoring case. The arrows and `Ctrl+N` / `Ctrl+P` move, Enter compares with the selected branch, and Esc leaves everything as it was.
+  - A worktree that chose a remote-tracking branch before it was left out keeps comparing with it. The picker then starts on Automatic, and choosing Automatic or a local branch replaces it.
   - Choosing a branch shows the branch view at once: the changes since the branch's merge-base with HEAD. `w` still switches between it and the uncommitted changes.
   - Each worktree keeps its own choice in the app's shared state, also after a restart. Automatic forgets it.
 - Its installer adds its keys only where they are free, and replaces the `keys.json` symlink with a file while doing so. `just herdr-app` copies that file back to `herdr-app/keys.json` and relinks it, so its keys show up as a change to commit.

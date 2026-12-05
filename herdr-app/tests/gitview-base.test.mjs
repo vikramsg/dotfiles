@@ -1,20 +1,52 @@
 // gitview's base-branch picker, as patches/gitview-base.patch adds it, on disposable git repos:
-// the engine's `branches` and `status --base-ref`, and the file list driven by its keys on
-// upstream's stub host. `just --justfile herdr-app/justfile test-gitview` sets GITVIEW, the
-// patched source checkout with the engine built in target/release. Every git command and engine
-// op runs for real; only the app (panes, shared state, drawing) is the stub's.
+// the engine's `branches` and `status --base-ref`, and the file list driven by its keys and its
+// search field on upstream's stub host. `just --justfile herdr-app/justfile test-gitview` sets
+// GITVIEW, the patched source checkout with the engine built in target/release. Every git command
+// and engine op runs for real; only the app (panes, shared state, drawing, the text field) is
+// the stub's.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const src = process.env.GITVIEW;
 const { world, reset } = await import(`${src}/herdr-app/test/stub.mjs`);
+
+// The stub's builders, with an InputState that holds its text and runs its handlers, in place of
+// the stub's inert one: `edit(text, cx)` is the person typing, erasing or pasting (the host's
+// `change`), `emit("submit" | "focus" | "blur", cx)` the rest. Registered after the stub's
+// hooks, so it is the one that answers.
+const FIELD = `
+const el = () => new Proxy({}, { get: (t, k) => (k === "when" ? (c, f) => (c ? f(el()) : el()) : () => el()) });
+const factory = () => el();
+class Field {
+  constructor(o = {}) { this.text = o.value ?? ""; this.handlers = {}; }
+  value() { return this.text; }
+  set_value(text) { this.text = text; }
+  on(event, f) { (this.handlers[event] ??= []).push(f); return true; }
+  emit(event, cx) { for (const f of this.handlers[event] ?? []) f({}, cx); }
+  edit(text, cx) { this.text = text; this.emit("change", cx); }
+  focus() { this.focused = (this.focused ?? 0) + 1; }
+  blur() {}
+}
+export const div = factory, svg = factory, image = factory, h_flex = factory, v_flex = factory;
+export const Input = { new: factory }, Textarea = { new: factory }, TextView = { new: factory };
+export const InputState = { new: (o) => new Field(o) }, TextareaState = { new: factory };
+export class View {}
+`;
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (spec === "gpui-kit" || spec === "gpui-base") return { url: `data:text/javascript,${encodeURIComponent(FIELD)}`, shortCircuit: true };
+    return next(spec, ctx);
+  },
+});
 const { default: GitList } = await import(`${src}/herdr-app/mods/gitview/main.js`);
 const { MODES } = await import(`${src}/herdr-app/mods/gitview/modes.js`);
+const { runCommand } = await import(`${src}/herdr-app/mods/gitview/keys.js`);
 
 const bin = `${src}/target/release/herdr-gitview`;
 const scratch = mkdtempSync(join(tmpdir(), "gitview-base-"));
@@ -144,11 +176,13 @@ function panel(cwd) {
     sleep: () => new Promise((r) => setTimeout(r, 1)),
     notify() {},
     stop_propagation() {},
+    bind_keys: (keys) => keys.length,
   };
   const list = new GitList();
   list.init({}, cx);
   const key = (k, modifiers = {}, keyChar) => list.key({ key: k, modifiers, key_char: keyChar }, cx);
-  const type = (text) => [...text].forEach((ch) => key(ch));
+  // What the person leaves in the base picker's search field.
+  const type = (text) => list.baseQuery.edit(text, cx);
   const moveTo = (dir) => {
     world.panes[0].cwd = dir;
     world.focused.cwd = dir;
@@ -168,7 +202,9 @@ async function settled(list) {
 
 const chosen = () => world.shared["gitview.base"] ?? {};
 
-test("b filters local and remote branches as typed; enter compares with the one chosen, for its worktree only", async () => {
+const refs = (picker) => picker.rows().map((r) => r.ref);
+
+test("b lists Automatic and the local branches, filtered as the search field changes; its Enter compares with the full ref, for its worktree only", async () => {
   const { repo, root, otherRoot } = fixture();
   const before = refState(repo);
   const p = panel(repo);
@@ -177,20 +213,41 @@ test("b filters local and remote branches as typed; enter compares with the one 
   p.key("b");
   await p.settle();
   assert.equal(p.list.mode, "bases");
-  // j and k are part of the filter, not moves.
+  const picker = p.list.bases;
+  assert.deepEqual(refs(picker), [null, "refs/heads/feature", "refs/heads/main", "refs/heads/origin/main", "refs/heads/other"], "no remote-tracking branch");
+  // origin/release exists only as a remote-tracking branch.
+  p.type("release");
+  assert.deepEqual(refs(picker), []);
   p.type("origin/mj");
-  assert.deepEqual(p.list.bases.rows(), []);
-  p.key("backspace");
-  assert.deepEqual(p.list.bases.rows().map((r) => r.ref), ["refs/heads/origin/main", "refs/remotes/origin/main"]);
-  p.key("n", { control: true });
-  assert.equal(p.list.bases.current().ref, "refs/remotes/origin/main");
-  p.key("enter");
+  assert.deepEqual(refs(picker), []);
+  p.type("origin/m");
+  assert.deepEqual(refs(picker), ["refs/heads/origin/main"], "the local origin/main, not the remote one");
+  p.type("");
+  assert.equal(refs(picker).length, 5);
+  // A paste is one change; the match ignores case.
+  p.type("HEADS/Origin");
+  assert.deepEqual(refs(picker), ["refs/heads/origin/main"]);
+  p.type("e");
+  assert.deepEqual(refs(picker), ["refs/heads/feature", "refs/heads/origin/main", "refs/heads/other"]);
+  // Up and Down in the field: only while it has the keys.
+  runCommand(p.list, "bases:down", p.cx);
+  assert.equal(picker.selected, 0);
+  p.list.baseQuery.emit("focus", p.cx);
+  assert.equal(p.list.typing, true);
+  runCommand(p.list, "bases:down", p.cx);
+  runCommand(p.list, "bases:down", p.cx);
+  assert.equal(picker.current().ref, "refs/heads/other");
+  runCommand(p.list, "bases:up", p.cx);
+  assert.equal(picker.current().ref, "refs/heads/origin/main");
+  p.type("ot");
+  assert.equal(picker.current().ref, "refs/heads/other", "a change starts on the first match");
+  p.list.baseQuery.emit("submit", p.cx);
   await p.settle();
   assert.equal(p.list.mode, "files");
   assert.equal(p.list.scope, "branch");
-  assert.deepEqual(chosen(), { [`:${root}`]: "refs/remotes/origin/main" });
-  assert.equal(p.list.work.where.base.merge_base, git(repo, "merge-base", "HEAD", "refs/remotes/origin/main"));
-  assert.deepEqual(files(p.list.work.status), ["sub/feature.txt"]);
+  assert.deepEqual(chosen(), { [`:${root}`]: "refs/heads/other" });
+  assert.equal(p.list.work.where.base.merge_base, git(repo, "merge-base", "HEAD", "refs/heads/other"));
+  assert.deepEqual(files(p.list.work.status), []);
   assert.equal(refState(repo), before, "choosing a base changes no ref");
 
   // The other worktree of the same repo keeps Automatic.
@@ -201,6 +258,60 @@ test("b filters local and remote branches as typed; enter compares with the one 
   assert.equal(p.list.work.where.root, otherRoot);
   assert.deepEqual(files(p.list.work.status), ["sub/feature.txt"]);
   assert.deepEqual(p.list.work.where.base, engine("status", "--repo", otherRoot, "--scope", "branch").base);
+});
+
+test("Enter with no match and Esc both leave the scope and the choice as they were", async () => {
+  const { repo, root } = fixture();
+  const p = panel(repo);
+  await p.settle();
+  p.key("b");
+  await p.settle();
+  p.type("zzz");
+  assert.equal(p.list.bases.current(), null);
+  p.list.baseQuery.emit("submit", p.cx);
+  await p.settle();
+  assert.equal(p.list.mode, "files");
+  assert.equal(p.list.scope, "worktree");
+  assert.equal(chosen()[`:${root}`], undefined);
+  p.key("b");
+  await p.settle();
+  assert.equal(p.list.baseQuery.value(), "", "the search starts empty");
+  p.type("main");
+  p.key("escape");
+  await p.settle();
+  assert.equal(p.list.mode, "files");
+  assert.equal(p.list.scope, "worktree");
+  assert.equal(chosen()[`:${root}`], undefined);
+});
+
+test("the search field stops taking the keys once the picker closes", async () => {
+  const { repo } = fixture();
+  const p = panel(repo);
+  await p.settle();
+  p.list.viaApp = true; // the app's focus is on the list
+  p.key("b");
+  await p.settle();
+  assert.ok(p.list.baseQuery.focused >= 1, "opening gives the field the keys");
+  p.key("escape");
+  const asked = p.list.baseQuery.focused;
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(p.list.mode, "files");
+  assert.equal(p.list.baseQuery.focused, asked, "no retry focuses the closed picker's field");
+});
+
+test("a worktree that chose a remote-tracking branch keeps comparing with it; the picker starts on Automatic", async () => {
+  const { repo, root } = fixture();
+  const p = panel(repo);
+  world.shared["gitview.base"] = { [`:${root}`]: "refs/remotes/origin/main" };
+  await p.settle();
+  p.key("w");
+  await p.settle();
+  assert.equal(p.list.work.where.base.merge_base, git(repo, "merge-base", "HEAD", "refs/remotes/origin/main"));
+  assert.equal(p.list.work.where.base.label, "remotes/origin/main");
+  p.key("b");
+  await p.settle();
+  assert.equal(p.list.bases.current().ref, null);
+  assert.ok(refs(p.list.bases).every((r) => !r?.startsWith("refs/remotes/")));
 });
 
 test("a subfolder of the worktree compares with the worktree's choice, asked once it knows the worktree", async () => {
@@ -226,36 +337,27 @@ test("a subfolder of the worktree compares with the worktree's choice, asked onc
   assert.equal(p.io.statuses.length, asked);
 });
 
-test("escape leaves the scope and the choice as they were; Automatic forgets the choice", async () => {
+test("w goes back to the chosen base; Automatic forgets the choice", async () => {
   const { repo, root } = fixture();
   const p = panel(repo);
   await p.settle();
   p.key("b");
   await p.settle();
-  p.type("release");
-  p.key("escape");
-  await p.settle();
-  assert.equal(p.list.mode, "files");
-  assert.equal(p.list.scope, "worktree");
-  assert.equal(chosen()[`:${root}`], undefined);
-
-  p.key("b");
-  await p.settle();
-  p.type("release");
+  p.type("main");
   p.key("enter");
   await p.settle();
-  assert.equal(chosen()[`:${root}`], "refs/remotes/origin/release");
-  assert.equal(p.list.work.where.base.label, "origin/release");
+  assert.equal(chosen()[`:${root}`], "refs/heads/main");
+  assert.equal(p.list.work.where.base.label, "main");
   p.key("w");
   await p.settle();
   assert.equal(p.list.scope, "worktree");
   p.key("w");
   await p.settle();
-  assert.equal(p.list.work.where.base.label, "origin/release", "w goes back to the chosen base");
+  assert.equal(p.list.work.where.base.label, "main", "w goes back to the chosen base");
 
   p.key("b");
   await p.settle();
-  assert.equal(p.list.bases.current().ref, "refs/remotes/origin/release", "the picker starts on the choice");
+  assert.equal(p.list.bases.current().ref, "refs/heads/main", "the picker starts on the choice");
   p.type("auto");
   p.key("enter");
   await p.settle();
@@ -322,12 +424,12 @@ test("a late branches reply fills only its own picker; the shown one lists its o
   for (let i = 0; i < 400 && second.loading; i++) await new Promise((r) => setTimeout(r, 5));
   assert.equal(second.loading, false);
   const shown = second.rows();
-  second.filter = "zz"; // the person typed meanwhile
+  p.type("zz"); // the person typed meanwhile
   late();
   await p.settle();
   assert.equal(p.list.bases, second);
-  assert.equal(second.filter, "zz");
-  second.filter = "";
+  assert.equal(p.list.baseQuery.value(), "zz");
+  p.type("");
   assert.deepEqual(second.rows(), shown);
   p.key("enter");
   await p.settle();
@@ -343,6 +445,6 @@ test("in the picker, chords with Cmd or Alt are left to the app and ? still show
   assert.equal(p.key("c", { platform: true }), false);
   assert.equal(p.key("x", { alt: true }), false);
   p.key("/", { shift: true }, "?");
-  assert.equal(p.list.bases.filter, "");
+  assert.equal(p.list.baseQuery.value(), "");
   assert.equal(world.shared["gitview.base"], undefined);
 });
