@@ -19,7 +19,9 @@
     "thinking": "hide"
   },
   "mini": {
-    "thinking": "hide"
+    "thinking": "hide",
+    "tools": "show",
+    "turn_summary": "show"
   },
   "animations": true
 }
