@@ -102,6 +102,9 @@ alias vi="nvim"
 
 # Replace standard ls with eza (icons + grid view)
 alias ls='eza --icons --grid'
+# One entry per line, files and folders, by full path: a path with a folder in it can be
+# Cmd-clicked in Herdr to open it.
+alias lsf='eza --icons --oneline --absolute=on'
 
 if [[ "$OSTYPE" == "linux-gnu"* ]]; then
     export BROWSER="xdg-open"
