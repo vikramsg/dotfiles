@@ -6,7 +6,7 @@
       "starting_at": "start, stop or restart",
       "role": "forbids a handoff worker to start, stop or restart services, Herdr or Rex servers or sessions without the user's say-so",
       "name": "handoff worker limits",
-      "reason": "Goes into every worker's brief, since a worker does not load AGENTS.md's Herdr rule through its own conversation; it is false if a worker restarts a server"
+      "reason": "Goes into every worker's brief, because a worker does not inherit the coordinator's conversation or what the user authorised in it; it is false if a worker restarts a server"
     },
     {
       "path": "AGENTS.md",
