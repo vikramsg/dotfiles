@@ -90,6 +90,8 @@ Mods' keys:
 | `Cmd+Shift+F` | Fork the focused pane's OpenCode session into a pane to its right |
 | `Cmd+Shift+G` / `Cmd+G` | gitview in the Changes panel / in a tab of its own |
 | `Cmd`-click a file path in a terminal | Open the file in an editor pane beside it ([File Editor](#file-editor)) |
+| `Cmd+O` | Go to a file of the project ([Go to File](#go-to-file)) |
+| `Cmd+Shift+S` / `F4` / `Shift+F4` | Search the project / next / previous result ([Project Search](#project-search)) |
 
 ## Our mods
 
@@ -200,16 +202,6 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 - For a space on the VM, clicking a port first forwards it with `ssh -L`, in a herdr-core terminal that outlives the window. Right-click the port to stop the forward.
 - Every 5 seconds it runs `ss` (Linux) or `lsof` (macOS) and `ps` on each machine with a space.
 
-### filetree
-
-[filetree](https://github.com/cybertron288/herdr-mods/tree/main/filetree): the panel's Files tab, in place of Herdr's own tree.
-
-- It follows the focused terminal's folder, also on the VM, and shows the branch, changed files with `+N −N`, a filter that searches unopened folders, and a preview.
-- It runs read-only `git`, `ls` and `du`.
-- Enter or a double-click opens the file in the tab's sidebar nvim (`app-sidebar.open:<path>`, set as its config's `open`), starting it if needed, on this Mac or the VM. `p` previews.
-- Upstream filetree previews a file in a VM space instead of opening it; `just herdr-app` patches that out.
-- Its optional Claude Code hook (`bridge.ts`, for the Recent tab) is left off.
-
 ### Terminal IDs
 
 [Terminal IDs](https://github.com/dendenlarin/herdr-terminal-ids): only its pane header is used, in place of Herdr's. The sidebar keeps Herdr's own agents list.
@@ -240,16 +232,20 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 
 The [patches](patches/) to usage-limits and Codex resets make the changes described in these two sections.
 
-### File Editor
+### Herdr Power Tools
 
-[File Editor](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/file-editor.md), from Herdr Power Tools: `Cmd`-click a file path in a terminal and the file opens in an editor pane beside it.
+Five mods from [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools): File Editor, File Explorer, Go to File, Project Search and Git Diff. Its other mods and its layout are not installed. Project Search and Go to File need ripgrep (`rg`) on the machine of the project they read; the Mac and the VM have it from Homebrew.
+
+#### File Editor
+
+[File Editor](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/file-editor.md): `Cmd`-click a file path in a terminal and the file opens in an editor pane beside it.
 
 - Images fit the pane. PDFs, Markdown, CSV, SVG and HTML have a preview, and text files can be edited and saved with `Cmd+S`.
 - A file on the VM opens from a `vm-us` terminal too: images are copied to the Mac to be drawn, and saves run a shell script on the VM. The footer says `SSH`.
 - Another path opens as a new file tab in the same pane, at the line and column the path ends with (`src/app.ts:42:7`).
 - Herdr only makes a path clickable when it has a folder in it: `./shot.png` or `/tmp/shot.png`, not `shot.png`.
 - Its link handler is `editor-links`. Paths it doesn't handle, such as folders, archives and missing files, go to Herdr's own opener.
-- Only the editor and its link handler are installed, not the rest of Power Tools or its layout.
+- `Cmd+\` shows a second file beside the first, and `Cmd+Alt+\` moves to the other side.
 
 The editor's keys, under `mod:file-editor` in `keys.json`, apply only while the keyboard is in the editor. There they take over these global keys:
 
@@ -262,6 +258,34 @@ The editor's keys, under `mod:file-editor` in `keys.json`, apply only while the 
 | `Cmd+G` / `Cmd+Shift+G` | Next / previous find match | gitview |
 | `Cmd+/` | Comment lines | Help |
 
+#### File Explorer
+
+[File Explorer](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/file-actions.md): the panel's Files tab, in place of Herdr's own tree. `Cmd+Shift+E` shows or hides it.
+
+- A single click previews a file in File Editor, in a tab that the next single click reuses.
+- A double-click opens the file in the tab's sidebar nvim, starting it if needed, on this Mac or the VM. `just herdr-app` patches this in with [`patches/file-explorer.patch`](patches/file-explorer.patch); upstream keeps the file open in File Editor.
+- Enter keeps the selected file open in File Editor, and Alt-click opens it on the editor's other side.
+- Right-click a file or folder for New File, New Folder, Rename, Duplicate, Move to Trash, Open Diff (in Git Diff) and Find in Folder (in Project Search).
+- Drag an entry onto a folder to move it, or onto a terminal to paste its path.
+- `Cmd+Z` takes back the last move, rename or Move to Trash, for five minutes while the panel shows the same folder. It is bound globally, so terminal programs never get `Cmd+Z`.
+- On the VM, Move to Trash, Finder copy and paste, and opening in an external app are not offered.
+
+#### Go to File
+
+[Go to File](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/go-to-file.md): `Cmd+O` lists the files of the focused pane's repository, or its folder outside one. Type parts of the name; Enter opens the file in File Editor. End with `:12` to go to a line.
+
+#### Project Search
+
+[Project Search](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/project-search.md): search and replace across the focused terminal's repository, in the panel beside Files and Changes.
+
+- `Cmd+Shift+S` switches the panel between Search and Files. Upstream uses `Cmd+Shift+F`, which here forks an OpenCode session.
+- `F4` and `Shift+F4` go to the next and previous result. A click opens the match in File Editor.
+- Its keys work through a block of 0 px, `search-keys`, at the end of `main-copy`'s work area.
+
+#### Git Diff
+
+[Git Diff](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/git-diff.md): a diff pane beside the terminals, opened from File Explorer's Open Diff or File Editor. gitview stays the Changes panel.
+
 ## Install and upgrade
 
 ```sh
@@ -270,9 +294,9 @@ just --justfile herdr-app/justfile uninstall  # stock Changes panel again
 just --justfile herdr-app/justfile test       # test session-picker, and the usage patches on the pinned sources (fetches them)
 ```
 
-To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`gitview_version`, `space_ports_commit`, `filetree_commit`, `usage_limits_commit`, `codex_usage_commit`, `terminal_ids_commit` or `powertools_commit`) and run `just herdr-app`, with the app open.
+To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`gitview_version`, `space_ports_commit`, `usage_limits_commit`, `codex_usage_commit`, `terminal_ids_commit` or `powertools_commit`) and run `just herdr-app`, with the app open.
 
-Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, filetree, usage-limits, codex-resets, Terminal IDs and File Editor are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
+Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, usage-limits, codex-resets, Terminal IDs and the Power Tools mods are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
 
 The installers all change `main-copy`, in this order:
 
@@ -281,10 +305,9 @@ The installers all change `main-copy`, in this order:
 3. The app sidebar's step adds its block, hidden, and the floating copy of the mod that takes its keys.
 4. space-history's step adds its floating block.
 5. quiet-toast's step makes it the mod that shows notifications.
-6. filetree's step puts filetree in the Files tab.
-7. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
-8. Terminal IDs' step puts its header on the panes.
-9. File Editor's step makes `editor-links` the link handler.
+6. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
+7. Terminal IDs' step puts its header on the panes.
+8. Power Tools' step puts File Explorer in the Files tab, adds Project Search's panel tab and its `search-keys` block as upstream's layout has them, and makes `editor-links` the link handler.
 
 ## Profiles
 
@@ -315,7 +338,7 @@ The profile's home gets the main home's setup:
 | Item | In the profile's home |
 | --- | --- |
 | `settings.json`, `keys.json`, `themes/`, the mods in `herdr-app/mods/` | linked to this repository, so edits reach every window |
-| gitview, Space Ports, filetree, file-icons, usage-limits, codex-resets, Terminal IDs, file-editor and editor-links | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
+| gitview, Space Ports, usage-limits, codex-resets, Terminal IDs and the Power Tools mods | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
 | `layouts/main-copy.json` | copied from the main home with the sidebar block hidden and empty, since the sidebar records which terminal it shows in the layout |
 | `shared.json` (mod state and the window's layout), `view.json`, `window.json`, `data/` | the window's own; a new profile starts on `main-copy` |
 | Machines (`hc machine ls` in the profile's session) | the main session's machines, each reached in a session of the profile's name there, so the profile's VM spaces are apart from the main window's |
