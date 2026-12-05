@@ -9,7 +9,7 @@
  import { event, run } from "./telemetry.js";
  import { liveEditor, setEditor, socketFor } from "./editors.js";
  import { gv, message, onArgs } from "./engine.js";
-@@ -128,6 +128,16 @@
+@@ -128,6 +128,17 @@
      // Its terminal: found by liveEditor (the terminals there before aren't it).
      if (o.tab) setEditor(o.tab, { kind: editor.kind, name: editor.name, bin: editor.argv[0], sock, file, terminal: null, at: Date.now(), before: [...before] });
      if (pane) run("pane.focus", { pane: pane.pane });
@@ -19,6 +19,7 @@
 +    // turn: the layout changes once and the editor gets the diff's width. The
 +    // tab's own width (gitview-diff stores it), as `gitview.paneWidth` is
 +    // shared by all tabs and only updated past 20 px; none stored, no resize.
++    // Within 200 ms of a divider drag it is still the width from before it.
 +    // The pane before keeps at least 24 px, which can leave the editor a
 +    // little narrower.
 +    const width = replace ? shared("gitview.diffWidths")?.[o.tab] : 0;

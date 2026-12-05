@@ -1,9 +1,10 @@
 --- a/main.js
 +++ b/main.js
-@@ -67,6 +67,17 @@
+@@ -66,6 +66,17 @@
+   { caps: ["?"], label: "all keys", on: { "?": (v) => toggleKeys("gitview: the diff pane", [{ title: "Diff pane", table: KEYS }], v) } },
  ];
  const NOTE_KEYS = [{ caps: ["enter"], label: "save the note", rank: 1, on: {} }, { caps: ["escape"], label: "cancel", rank: 2, on: {} }];
- 
++
 +// This repository's patch: the tab's diff pane width in px, for nvim.js's
 +// resize. Kept per tab, as `gitview.paneWidth` is one for every tab and only
 +// moves past 20 px. Tabs that are gone go too (shared.json stays bounded).
@@ -14,27 +15,31 @@
 +  const live = new Set(spaces().flatMap((s) => s.tabs.map((t) => t.id)));
 +  setShared("gitview.diffWidths", { ...Object.fromEntries(Object.entries(all).filter(([t]) => live.has(t))), [tab]: px });
 +}
-+
+ 
  // Notes are written on staged or unstaged changes, as the TUI's: the side
  // (cached or not) of a view that takes them, null for a commit's or the
- // branch's diff.
-@@ -106,6 +117,9 @@
+@@ -106,6 +117,10 @@
      this.loads = new Loads((m) => this.flash.set(m));
      // What render notices (a new view, a theme switch) loads from here.
      this.kick = debounced(cx, 0, (cx) => this.sync(cx));
 +    // This repository's patch: stores the settled width, not every step of a
 +    // drag (setShared redraws every mod).
 +    this.widthKick = debounced(cx, 200, () => storeWidth(this.tab(), this.width));
++    this.sized = false; // its first width is stored at once (on_size_change)
      this.sync(cx);
      commandLoop(cx, { tr: this.tr, loads: this.loads, flash: this.flash, name: "gitview-diff", before: (cx) => this.sync(cx), handle: (c, cx) => this.command(c, cx) });
    }
-@@ -726,6 +740,9 @@
+@@ -726,6 +741,13 @@
        .on_mouse_up("left", (_e, cx) => this.up(cx))
        .on_size_change((size, cx) => {
          const width = unzoom(size.width);
 +        // This repository's patch: before the check below, so a first size
-+        // equal to the initial `this.width` is stored too.
-+        this.widthKick();
++        // equal to the initial `this.width` is stored too. The pane's first
++        // width at once (Enter may come right after it opens), later ones
++        // once settled.
++        if (this.sized) this.widthKick();
++        else storeWidth(this.tab(), width);
++        this.sized = true;
          if (width === this.width) return;
          this.width = width;
          if (Math.abs((shared("gitview.paneWidth") ?? 0) - width) > 20) setShared("gitview.paneWidth", Math.round(width));
