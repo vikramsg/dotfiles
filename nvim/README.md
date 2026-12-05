@@ -27,6 +27,7 @@ Start `nvim` for the first time, and `lazy` should automatically setup.
 ### Snacks Picker
 
 - `Space + Space`: Open search to find files. 
+- `Space + f`: Find files, dotfiles and git-ignored ones too, except the names in [`file-excludes`](file-excludes), such as `node_modules` and `.venv`. The Herdr app's Go to File reads the same file.
 - `Space + /`: Search for word in current buffer.
 - `Space + sg`: Grep for word in project.
 - `Space + sf`: Find files in project.

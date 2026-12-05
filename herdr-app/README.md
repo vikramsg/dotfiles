@@ -274,6 +274,9 @@ The editor's keys, under `mod:file-editor` in `keys.json`, apply only while the 
 
 [Go to File](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/go-to-file.md): `Cmd+O` lists the files of the focused pane's repository, or its folder outside one. Type parts of the name; Enter opens the file in File Editor. End with `:12` to go to a line.
 
+- It lists the files nvim's Find Files (`Space + f`) does: dotfiles and git-ignored files too, but not the names in [`nvim/file-excludes`](../nvim/file-excludes), such as `node_modules` and `.venv`. `just herdr-app` patches this in with [`patches/go-to-file.patch`](patches/go-to-file.patch); upstream leaves out everything git ignores.
+- It reads that file as `~/.config/nvim/file-excludes` on the project's machine. Where it is missing, only `.git` is left out.
+
 #### Project Search
 
 [Project Search](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/project-search.md): search and replace across the focused terminal's repository, in the panel beside Files and Changes.
