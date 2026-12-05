@@ -1,28 +1,29 @@
 diff --git a/herdr-app/mods/gitview/bases.js b/herdr-app/mods/gitview/bases.js
 new file mode 100644
-index 0000000..83a9dc8
+index 0000000..4241c5c
 --- /dev/null
 +++ b/herdr-app/mods/gitview/bases.js
-@@ -0,0 +1,130 @@
-+// The base-branch picker (`b`): the repo's local and remote branches (the
-+// engine's `branches`, read on the repo's machine), Automatic first, and
-+// only those whose name holds what was typed. Choosing one compares the
+@@ -0,0 +1,159 @@
++// The base-branch picker (`b`): the repo's local branches (the engine's
++// `branches`, read on the repo's machine), Automatic first, and only those
++// whose name holds what the search field says. Choosing one compares the
 +// branch with it from then on, for that worktree (shared.js "gitview.base";
 +// the list's chooseBase); nothing in the repo changes.
 +
 +import { div } from "gpui-kit";
-+import { h_flex } from "gpui-base";
++import { h_flex, Input, InputState } from "gpui-base";
 +import { gv, onArgs } from "./engine.js";
 +import { baseOf, notesKey } from "./shared.js";
 +
 +export class BasePicker {
 +  static ROW = 28;
 +
-+  // where: the worktree it chooses for, {root, on}.
-+  constructor(where) {
++  // where: the worktree it chooses for, {root, on}. query: the list's search
++  // field (baseQuery), which owns what was typed.
++  constructor(where, query) {
 +    this.where = where;
++    this.query = query;
 +    this.branches = []; // [{ref, label, kind}]
-+    this.filter = "";
 +    this.selected = 0;
 +    this.loading = true;
 +  }
@@ -37,9 +38,9 @@ index 0000000..83a9dc8
 +    return baseOf(this.key());
 +  }
 +
-+  // The rows the filter leaves: Automatic ({ref: null}), then the branches.
++  // The rows the search leaves: Automatic ({ref: null}), then the branches.
 +  rows() {
-+    const f = this.filter.toLowerCase();
++    const f = this.query.value().toLowerCase();
 +    return [{ ref: null, label: "Automatic", kind: "auto" }, ...this.branches].filter((r) => r.label.toLowerCase().includes(f));
 +  }
 +
@@ -47,10 +48,12 @@ index 0000000..83a9dc8
 +    return this.rows()[this.selected] ?? null;
 +  }
 +
++  // Remote-tracking branches are left out. A worktree that chose one before
++  // keeps comparing with it; the picker then starts on Automatic.
 +  async load() {
 +    try {
 +      const r = await gv(["branches", "--repo", this.where.root, "--root", ...onArgs(this.where.on)]);
-+      this.branches = r.branches ?? [];
++      this.branches = (r.branches ?? []).filter((b) => b.kind === "local");
 +      this.selected = Math.max(0, this.rows().findIndex((row) => row.ref === this.chosen()));
 +    } finally {
 +      this.loading = false;
@@ -61,20 +64,39 @@ index 0000000..83a9dc8
 +    const n = this.rows().length;
 +    if (n) this.selected = Math.min(n - 1, Math.max(0, this.selected + delta));
 +  }
-+
-+  // `text` null: the filter's last character goes.
-+  type(text) {
-+    this.filter = text === null ? this.filter.slice(0, -1) : this.filter + text;
-+    this.selected = 0;
-+  }
 +}
 +
 +// ---- what the list does in it (v: the list's view) ---------------------
 +
++// The list's search field, made once in its init (InputState needs the
++// host). Its focus and blur are the commit message's (the list's `typing`).
++export function baseQuery(v) {
++  const query = InputState.new({ placeholder: "Filter branches" });
++  query.on("change", (_e, cx) => {
++    if (v.mode !== "bases") return;
++    v.bases.selected = 0;
++    v.reveal(0, { margin: BasePicker.ROW });
++    cx.notify();
++  });
++  query.on("submit", (_e, cx) => {
++    if (v.mode === "bases") v.chooseBase(v.bases, v.bases.current(), cx);
++  });
++  query.on("focus", (_e, cx) => v.textFocused(cx));
++  query.on("blur", (_e, cx) => { v.typing = false; cx.notify(); });
++  return query;
++}
++
++// The field binds Up and Down (and Ctrl-P / Ctrl-N) itself and passes none
++// on, so they move the picker through keys bound under its context, which
++// arrive as `bases:<up|down>` (keys.js). Herdr drops a mod's bindings when
++// keys.json changes: they go in again on each open.
 +export function openBases(v, cx) {
 +  const where = v.work?.where;
 +  if (!where) return v.flash.set("no repository to pick a base for");
-+  v.setMode("bases", cx, { picker: new BasePicker({ root: where.root, on: where.on }) });
++  const keys = [["up", "up"], ["ctrl-p", "up"], ["down", "down"], ["ctrl-n", "down"]];
++  cx.bind_keys(keys.map(([keystroke, to]) => ({ keystroke, action: `gitview.bases:${to}`, context: "mod == gitview > GitviewBases > Input" })));
++  v.baseQuery.set_value("");
++  v.setMode("bases", cx, { picker: new BasePicker({ root: where.root, on: where.on }, v.baseQuery) });
 +}
 +
 +// A reply for a picker that is no longer shown fills only that picker; the
@@ -92,25 +114,32 @@ index 0000000..83a9dc8
 +  v.reveal(v.bases.selected, { margin: BasePicker.ROW });
 +}
 +
-+// A key the picker's table has no entry for: Ctrl-N and Ctrl-P move, a
-+// character a branch name can hold extends the filter. Anything else (a
-+// chord with Cmd or Alt, `?`) is left to the list's other keys and the app.
-+export function basesTyped(v, e, cx) {
-+  const m = e.modifiers ?? {};
-+  if (m.platform || m.alt) return false;
-+  if (m.control) {
-+    const delta = { n: 1, p: -1 }[e.key];
-+    if (!delta) return false;
-+    basesMove(v, delta);
-+    return true;
-+  }
-+  const ch = e.key_char ?? (e.key.length === 1 ? (m.shift ? e.key.toUpperCase() : e.key) : null);
-+  // What git refuses in a ref name (git check-ref-format).
-+  if (!ch || ch.length !== 1 || /[\s~^:?*[\\\x00-\x1f\x7f]/.test(ch)) return false;
-+  v.bases.type(ch);
-+  v.reveal(0, { margin: BasePicker.ROW });
-+  cx.notify();
-+  return true;
++// The search field under the picker's header; `typing`: it has the keys.
++export function baseSearch(t, query, typing) {
++  return h_flex()
++    .flex_none()
++    .px(10)
++    .py(8)
++    .border_b(1)
++    .border_color(t.border)
++    .child(
++      div()
++        .id("gitview-base-search")
++        .key_context("GitviewBases")
++        .flex_1()
++        .min_w(0)
++        .h(30)
++        .px(10)
++        .flex()
++        .items_center()
++        .rounded(8)
++        .border_1()
++        .border_color(typing ? t.accent : t.border)
++        .cursor_text()
++        // The list's own mouse-down would take the keys back to the rows.
++        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
++        .child(Input.new(query).w_full().text_size(12).text_color(t.foreground)),
++    );
 +}
 +
 +// ctx: {t, selected (index), chosen (ref or null), focused, onClick(i, cx)}
@@ -132,7 +161,7 @@ index 0000000..83a9dc8
 +    .on_click((_e, cx) => ctx.onClick(i, cx))
 +    .child(div().w(12).flex_none().text_color(t.accent).child(row.ref === ctx.chosen ? "✓" : ""))
 +    .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(row.label))
-+    .child(div().flex_none().text_size(11).text_color(t.dim).child(row.kind === "auto" ? "detected" : row.kind));
++    .children(row.kind === "auto" ? [div().flex_none().text_size(11).text_color(t.dim).child("detected")] : []);
 +}
 diff --git a/herdr-app/mods/gitview/chrome.js b/herdr-app/mods/gitview/chrome.js
 index e456643..f2adf21 100644
@@ -180,43 +209,47 @@ index 64b3bed..70a33a3 100644
          else this.filter = false;
        }
 diff --git a/herdr-app/mods/gitview/keys.js b/herdr-app/mods/gitview/keys.js
-index c5d9ed8..b966050 100644
+index c5d9ed8..0f4e2dc 100644
 --- a/herdr-app/mods/gitview/keys.js
 +++ b/herdr-app/mods/gitview/keys.js
-@@ -17,17 +17,27 @@ const EVERYWHERE = [
+@@ -1,11 +1,12 @@
+ // The list's keys and commands. A key press and `gitview.key:<key>` take the
+ // same path: the shown view's keys (modes.js), then the ones every view
+-// has. `gitview.file:`, `gitview.commit:`, the mouse for scripts, `focus`
++// has. `gitview.file:`, `gitview.commit:`, `gitview.bases:`, the mouse for scripts, `focus`
+ // (from the app) and the confirm dialog's reply (`discard:<token>`) are
+ // commands only. Commands reach every gitview list on screen.
  
- const tables = (view) => [MODES[view.mode].keys, EVERYWHERE];
+ import { keyEvent, keyName } from "./modkit.js";
+ import { MODES } from "./modes.js";
++import { basesMove } from "./bases.js";
+ import { actionFor, chipsOf, toggleKeys } from "./keymap.js";
  
--// Returns false for keys it leaves to the app.
-+// Returns false for keys it leaves to the app. A view with `typed` (the
-+// base picker's filter) gets the keys its own table has no entry for before
-+// the ones every view has.
- export function handleKey(view, e, cx) {
-   const k = keyName(e);
--  const act = k && actionFor(tables(view), k);
-+  const mode = MODES[view.mode];
-+  const own = k && actionFor([mode.keys], k);
-+  if (own) {
-+    own(view, cx);
-+    return true;
-+  }
-+  if (mode.typed?.(view, e, cx)) return true;
-+  const act = k && actionFor([EVERYWHERE], k);
-   if (!act) return false;
-   act(view, cx);
+ // The keys every view has.
+@@ -26,8 +27,9 @@ export function handleKey(view, e, cx) {
    return true;
  }
  
 -// The footer's keycaps for the shown view.
 -export const chipsFor = (view) => chipsOf(tables(view), view);
-+// The footer's keycaps for the shown view; a view that types takes the
-+// letters of the keys every view has, so it shows only its own.
-+export const chipsFor = (view) => chipsOf(MODES[view.mode].typed ? [MODES[view.mode].keys] : tables(view), view);
++// The footer's keycaps for the shown view; a view whose text box has the
++// keys (the base picker's search) shows only its own.
++export const chipsFor = (view) => chipsOf(MODES[view.mode].textBox ? [MODES[view.mode].keys] : tables(view), view);
  
  // Every key of the list, the shown view's first.
  export function showKeys(view) {
+@@ -53,6 +55,9 @@ export function runCommand(view, command, cx) {
+     if (view.cycle) view.focusList(cx);
+   } else if (what === "discard") view.discardConfirmed(command, cx);
+   else if (what === "key") view.key(keyEvent(arg), cx);
++  // Up or Down in the base picker's search (bases.js openBases): every copy
++  // gets it, only the one whose search has the keys moves.
++  else if (what === "bases" && view.mode === "bases" && view.typing) basesMove(view, arg === "up" ? -1 : 1);
+   else if (what === "file") view.selectPath(arg, cx);
+   else if (what === "commit") {
+     view.commitInput.set_value(arg);
 diff --git a/herdr-app/mods/gitview/main.js b/herdr-app/mods/gitview/main.js
-index 8d41c63..77f60ae 100644
+index 8d41c63..b004fe2 100644
 --- a/herdr-app/mods/gitview/main.js
 +++ b/herdr-app/mods/gitview/main.js
 @@ -7,7 +7,7 @@
@@ -237,7 +270,33 @@ index 8d41c63..77f60ae 100644
  import { diffPane, panelDiffPanes, panelState, herdrNvimPanes, takePlace } from "./layout.js";
  import { Flash, Loads, commandLoop, debounced, followStamp, stampMoved, takeKeyboard, watch } from "./modkit.js";
  import { listPlacement } from "./placement.js";
-@@ -67,6 +67,7 @@ export default class GitList extends View {
+@@ -32,6 +32,7 @@ import { unzoom } from "./zoom.js";
+ import { footer } from "./chrome.js";
+ import { chipsFor, handleKey, runCommand, showKeys } from "./keys.js";
+ import { MODES } from "./modes.js";
++import { baseQuery } from "./bases.js";
+ 
+ // exec gives up on a program after 30 s: a commit that took that long may
+ // still be running (a slow hook) or have finished.
+@@ -51,22 +52,16 @@ export default class GitList extends View {
+     this.commitInput.set_auto_grow(1, 8);
+     this.commitInput.on("change", (_e, cx) => cx.notify());
+     this.commitInput.on("submit", (_e, cx) => this.commit(cx));
+-    this.commitInput.on("focus", (_e, cx) => {
+-      this.typing = true;
+-      // `c`, or a click into it while the app's focus is on this pane: it
+-      // has both. Else (another pane has the app's focus) the app's focus
+-      // comes here too, then the message gets the keys again.
+-      if (this.place.hasAppFocus()) this.viaApp = true;
+-      else if (!this.viaApp) this.focusList(cx, { then: "input" });
+-      cx.notify();
+-    });
++    this.commitInput.on("focus", (_e, cx) => this.textFocused(cx));
+     this.commitInput.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
++    this.baseQuery = baseQuery(this); // the base picker's search (bases.js)
+     this.width = 0; // layout px
+     this.mode = "files";
+     this.scope = "worktree";
      this.work = null; // FileList: the changed files
      this.commitFiles = null; // FileList: a commit's files (history)
      this.history = new History(false);
@@ -245,7 +304,63 @@ index 8d41c63..77f60ae 100644
      this.noteSel = 0;
      this.seen = { asks: {} };
      this.roots = new Map(); // "<machine>:<folder>" → its repo's root
-@@ -167,10 +168,22 @@ export default class GitList extends View {
+@@ -117,6 +112,23 @@ export default class GitList extends View {
+     if (this.place.takesKeyboard) this.focusList(cx);
+   }
+ 
++  // The commit message or the base picker's search took the keys: `c`, or a
++  // click into it while the app's focus is on this pane: it has both. Else
++  // (another pane has the app's focus) the app's focus comes here too, then
++  // the text box gets the keys again.
++  textFocused(cx) {
++    this.typing = true;
++    if (this.place.hasAppFocus()) this.viaApp = true;
++    else if (!this.viaApp) this.focusList(cx, { then: "input" });
++    cx.notify();
++  }
++
++  // The text box that gets the list's keys: the shown mode's own (the base
++  // picker's search), else the commit message while the person writes it.
++  textBox() {
++    return MODES[this.mode].textBox?.(this) ?? (this.afterFocus === "input" || this.typing ? this.commitInput : null);
++  }
++
+   // The keyboard and the app's focus, together (placement.js focusSelf).
+   focusList(cx, { then = null } = {}) {
+     this.viaApp = false;
+@@ -125,22 +137,23 @@ export default class GitList extends View {
+   }
+ 
+   // The app's focus came here (placement.js focusSelf, keys.js "focus"):
+-  // the keys to the commit message when the person is writing it or
+-  // clicked into it, kept there (the app's focus may blur it a moment
+-  // later); else to the rows, until the message takes them. `pane`: the
+-  // pane the app's focus is on its way to (takeKeyboard).
++  // the keys to the text box (textBox), kept there (the app's focus may blur
++  // it a moment later); else to the rows, until a text box takes them.
++  // `pane`: the pane the app's focus is on its way to (takeKeyboard).
+   takeKeysBack(cx, pane = null) {
+     const typing = () => Boolean(this.typing);
+-    if (this.afterFocus === "input" || this.typing) {
++    const box = this.textBox();
++    if (box) {
+       this.afterFocus = null;
+-      takeKeyboard(this, cx, { pane, focus: () => this.commitInput.focus(), has: typing });
++      takeKeyboard(this, cx, { pane, focus: () => box.focus(), has: typing });
+     } else takeKeyboard(this, cx, { pane, stop: typing });
+   }
+ 
+   // The keys here: within the list when the app's focus is already on it
+-  // (the message box back to the rows), else through the app.
++  // (the message box back to the rows; the base picker keeps them in its
++  // search), else through the app.
+   focusHere(cx) {
+-    if (this.viaApp) this.handle.focus();
++    if (this.viaApp) (MODES[this.mode].textBox?.(this) ?? this.handle).focus();
+     else this.focusList(cx);
+   }
+ 
+@@ -167,10 +180,22 @@ export default class GitList extends View {
    // Keyed by the repo, not the folder: two terminals in one repo's
    // folders (or /tmp and /private/tmp) are the same list. A folder not seen
    // yet keys by itself until its status says which repo it's in.
@@ -269,7 +384,7 @@ index 8d41c63..77f60ae 100644
    }
  
    // Whether something notice() acts on changed (render and the timer ask;
-@@ -524,8 +537,11 @@ export default class GitList extends View {
+@@ -524,8 +549,11 @@ export default class GitList extends View {
        this.statusAt = started;
        const ctx = this.ctx;
        const old = this.work;
@@ -283,7 +398,7 @@ index 8d41c63..77f60ae 100644
        let status;
        try {
          // A repo whose plain status failed on a submodule (the engine said
-@@ -550,9 +566,15 @@ export default class GitList extends View {
+@@ -550,9 +578,15 @@ export default class GitList extends View {
        }
        if (!current() || ctx.key !== this.ctx.key) return;
        this.roots.set(`${ctx.on ?? ""}:${ctx.cwd}`, status.root);
@@ -301,7 +416,7 @@ index 8d41c63..77f60ae 100644
        const where = { root: status.root, on: ctx.on ?? null, base: status.base ?? null };
        const same = old && old.where.root === where.root && old.where.on === where.on && old.status.scope === status.scope;
        if (same) old.update(status, where);
-@@ -884,6 +906,19 @@ export default class GitList extends View {
+@@ -884,12 +918,26 @@ export default class GitList extends View {
      this.refresh(cx);
    }
  
@@ -321,11 +436,30 @@ index 8d41c63..77f60ae 100644
    // The one way the view changes: the mode's `enter` runs (modes.js) when
    // it changes, or when `how` says what to enter with.
    // Each view keeps its own scroll: back in one, it's where it was.
+   setMode(mode, cx, how = null) {
+     const changed = mode !== this.mode;
+     if (changed) {
++      MODES[this.mode].leave?.(this, cx);
+       this.tops[this.mode] = this.scroll.top;
+       this.scroll.top = this.tops[mode] ?? 0;
+     }
+@@ -1027,7 +1075,10 @@ export default class GitList extends View {
+         if (this.typing) {
+           if (e.key !== "escape") return;
+           this.arrival = null; // a focusInput still checking: done
+-          this.handle.focus(); // esc leaves the commit message
++          // Esc in the base picker's search is the picker's (cancel); it
++          // leaves the commit message.
++          if (MODES[this.mode].textBox) this.key(e, cx);
++          else this.handle.focus();
+         } else if (!this.key(e, cx)) return;
+         this.tr.line("input", { key: e.key, mode: this.mode, scope: this.scope, row: this.list()?.row()?.key ?? null });
+         this.flash.clear();
 diff --git a/herdr-app/mods/gitview/modes.js b/herdr-app/mods/gitview/modes.js
-index e2582e2..100a3b3 100644
+index e2582e2..7a9abd8 100644
 --- a/herdr-app/mods/gitview/modes.js
 +++ b/herdr-app/mods/gitview/modes.js
-@@ -5,7 +5,8 @@
+@@ -5,9 +5,11 @@
  // mode?" everywhere; only the list's setMode() changes the mode, and it
  // runs the entry's `enter(v, cx, how)`.
  //   files: the changed files · commit: one commit's files (from history)
@@ -334,16 +468,19 @@ index e2582e2..100a3b3 100644
 +//   picker
  
  import { div } from "gpui-kit";
++import { v_flex } from "gpui-base";
  import { commitBox, filesHeader, subHeader } from "./chrome.js";
-@@ -18,6 +19,7 @@ import { editorLabel } from "./nvim.js";
+ import { renderRow, rowSize } from "./listview.js";
+ import { COMMIT_ROW, commitRow, loadLog, logMove, openCommit, openLog, toggleLogFilter } from "./history.js";
+@@ -18,6 +20,7 @@ import { editorLabel } from "./nvim.js";
  // On the row handed to herdr-nvim it brings the diff back.
  const enterLabel = (v) => (v.handedOff(v.list()?.row()) ? "diff" : editorLabel(v.list()?.where.root, v.list()?.where.on));
  import { NOTE_ROW, deleteNote, jumpToNote, noteMove, noteRow } from "./notesview.js";
-+import { BasePicker, baseRow, basesMove, basesTyped, loadBases, openBases } from "./bases.js";
++import { BasePicker, baseRow, baseSearch, basesMove, loadBases, openBases } from "./bases.js";
  
  const down = (v, cx) => v.move(1, cx);
  const up = (v, cx) => v.move(-1, cx);
-@@ -64,6 +66,7 @@ export const MODES = {
+@@ -64,6 +67,7 @@ export const MODES = {
        onNotes: (cx) => { v.setMode("notes", cx); cx.notify(); },
        onTree: (cx) => v.toggleTree(cx),
        onLog: (cx) => { openLog(v, cx); cx.notify(); },
@@ -351,7 +488,7 @@ index e2582e2..100a3b3 100644
      }),
      body: (v, t, focused) => filesBody(v, t, focused, v.work),
      under: (v, t) => (v.scope === "worktree" && v.work
-@@ -80,6 +83,7 @@ export const MODES = {
+@@ -80,6 +84,7 @@ export const MODES = {
        { caps: ["t"], label: "tree", rank: 7, on: { t: (v, cx) => v.toggleTree(cx) } },
        { caps: ["n"], label: "notes", rank: 8, on: { n: back("notes") } },
        { caps: ["w"], label: "uncommitted / vs base", on: { w: (v, cx) => v.toggleScope(cx) } },
@@ -359,43 +496,50 @@ index e2582e2..100a3b3 100644
        { caps: ["h", "right"], label: "fold / unfold a folder", on: { h: (v, cx) => v.fold(true, cx), left: (v, cx) => v.fold(true, cx), right: (v, cx) => v.fold(false, cx) } },
        { caps: ["g", "G"], label: "first / last", on: { g: (v, cx) => v.edge(false, cx), G: (v, cx) => v.edge(true, cx) } },
      ],
-@@ -139,6 +143,41 @@ export const MODES = {
+@@ -139,6 +144,48 @@ export const MODES = {
        { caps: ["escape"], label: "back", rank: 3, on: { escape: back("files"), h: back("files"), left: back("files"), l: back("files") } },
      ],
    },
 +  bases: {
 +    title: "Base branch",
 +    list: () => null,
-+    // `picker`: a fresh one (`b`), its branches loaded on entering.
++    // `picker`: a fresh one (`b`), its branches loaded on entering; the
++    // search field takes the keys.
 +    enter: (v, cx, { picker } = {}) => {
 +      if (!picker) return;
 +      v.bases = picker;
 +      v.scroll.top = 0;
 +      loadBases(v, cx);
++      if (v.viaApp) v.takeKeysBack(cx);
++      else v.focusList(cx);
 +    },
-+    header: (v, t) => subHeader(t, {
-+      title: "Base branch",
-+      detail: v.bases.filter ? `“${v.bases.filter}”` : "type to filter",
-+      loading: v.loads.shown(),
-+      onBack: (cx) => { v.setMode("files", cx); cx.notify(); },
-+    }),
++    // The search field, which has the list's keys while the picker shows.
++    textBox: (v) => v.baseQuery,
++    // The rows get the keys back from the field, which is no longer drawn.
++    leave: (v) => { if (v.typing) v.handle.focus(); },
++    header: (v, t) => v_flex()
++      .flex_none()
++      .child(subHeader(t, {
++        title: "Base branch",
++        loading: v.loads.shown(),
++        onBack: (cx) => { v.setMode("files", cx); cx.notify(); },
++      }))
++      .child(baseSearch(t, v.baseQuery, v.typing)),
 +    body: (v, t, focused) => {
 +      const p = v.bases;
 +      const rows = p.rows();
 +      if (!rows.length) return empty(t, p.loading ? "" : "No branch matches");
 +      p.selected = Math.min(p.selected, rows.length - 1);
 +      v.scroll.measure(padded(rows.map(() => BasePicker.ROW)));
-+      const ctx = { t, selected: p.selected, chosen: p.chosen(), focused, onClick: (i, cx) => { v.focusHere(cx); v.chooseBase(p, rows[i], cx); cx.notify(); } };
++      const ctx = { t, selected: p.selected, chosen: p.chosen(), focused, onClick: (i, cx) => { v.chooseBase(p, rows[i], cx); cx.notify(); } };
 +      return v.scroll.view(t, (i) => (i === 0 || i > rows.length ? div().h(6) : baseRow(rows[i - 1], i - 1, ctx)));
 +    },
-+    // Letters type into the filter (typed), so moving is on the arrows and
-+    // Ctrl-N / Ctrl-P.
-+    typed: basesTyped,
++    // With the rows holding the keys (the field holds them while it is
++    // drawn; its own Up, Down and Enter: bases.js).
 +    keys: [
-+      { caps: ["up", "down"], label: "move (or ctrl-p / ctrl-n)", on: { down: (v) => basesMove(v, 1), up: (v) => basesMove(v, -1) } },
++      { caps: ["up", "down"], label: "move (or ctrl-p / ctrl-n while typing)", on: { down: (v) => basesMove(v, 1), up: (v) => basesMove(v, -1) } },
 +      { caps: ["enter"], label: "compare with it", rank: 1, on: { enter: (v, cx) => v.chooseBase(v.bases, v.bases.current(), cx) } },
 +      { caps: ["escape"], label: "cancel", rank: 2, on: { escape: back("files") } },
-+      { caps: ["backspace"], label: "erase a character", on: { backspace: (v) => v.bases.type(null) } },
 +    ],
 +  },
    notes: {
