@@ -11,6 +11,7 @@
 --   Shift+Cmd+Enter                    zoom or unzoom the pane
 --   Alt+Cmd+=                          balance splits
 --   Ctrl+Cmd+T                         new floating pane
+--   Shift+Cmd+F                        fork the displayed OpenCode session to the right
 --
 -- Tabs
 --   Cmd+T                              new tab
@@ -61,6 +62,45 @@ rex.bind("cmd+[", "pane.focus_previous")
 rex.bind("shift+cmd+enter", "pane.zoom")
 rex.bind("alt+cmd+=", "pane.balance")
 rex.bind("ctrl+cmd+t", "pane.new_floating")
+
+rex.action{
+  name = "opencode_fork",
+  title = "Fork OpenCode",
+  category = "Pane",
+  run = function(ctx)
+    local session, block = ctx.session_id, ctx.block_id
+    if not session or not block then
+      error("Focus a Rex pane showing OpenCode.")
+    end
+    -- Mac actions start locally even for remote panes. Re-enter on the owning
+    -- server, without forwarding that server context a second time.
+    if ctx.server then
+      local result, err = rex.call("client.action", {
+        action = "opencode_fork",
+        session_id = session,
+        block_id = block,
+      })
+      if err then error(err) end
+      return result.result
+    end
+    -- Keep the executing server's runtime (including profiles), not a client
+    -- shell's inherited home/server selection. Login startup supplies tool PATH.
+    local result, err = rex.exec({
+      "/bin/sh", "-c",
+      'unset REX_SERVER REX_HOME; exec "${SHELL:-/bin/sh}" -lc \'unset REX_SERVER REX_HOME; if [ "$3" = x ]; then export REX_RUNTIME_DIR="$4"; else unset REX_RUNTIME_DIR; fi; exec opencode-split --rex-block "$1" --rex-session "$2"\' opencode-fork "$1" "$2" "${REX_RUNTIME_DIR+x}" "${REX_RUNTIME_DIR-}"',
+      "opencode-fork", block, session,
+    }, {
+      env = { REX_SERVER = false, REX_HOME = false, REX_BLOCK = block },
+    })
+    if not result then error(err) end
+    if not result.ok then
+      -- stdout may already contain a fork ID if placement failed afterward.
+      error("Could not fork OpenCode:\n" .. result.stdout .. result.stderr)
+    end
+    return result.stdout
+  end,
+}
+rex.bind("shift+cmd+f", "opencode_fork")
 
 -- Tabs
 rex.bind("cmd+t", "client.tab.new")

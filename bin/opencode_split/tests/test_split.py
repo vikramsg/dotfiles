@@ -1,6 +1,8 @@
 import io
 import json
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -788,6 +790,564 @@ def test_in_herdr_the_fork_is_told_both_terminals_before_its_pane_is_shown():
     ]
     assert out.getvalue() == "Forked OpenCode session: ses_fork\n"
     assert str(placement) == "Placed t2 right of t1 in space / tab"
+
+
+# --- Rex key: native route identity and placement ----------------------------------------
+
+
+def rex_record(session="ses_shown", *, pid=69613, name="opencode.exe", **fields):
+    return {
+        "owner": {"pid": pid, "name": name},
+        "program": "opencode",
+        "command": ["opencode", "--session", session],
+        "reported_at": "2026-12-06T13:10:14Z",
+        "chosen": True,
+        "trusted": True,
+        **fields,
+    }
+
+
+def rex_key_shell(*, records=None, foreground=None, block=None, cli=31, revision=31):
+    endpoint = "unix:///Users/me/Profile%20Space/server.sock"
+    rex = ("rex", "--autostart=false", "-S", endpoint)
+    default_foreground = {
+        "pid": 69613,
+        "name": "opencode.exe",
+        "path": "/me/.local/lib/node_modules/@opencode/cli/bin/opencode.exe",
+        "invoked_path": "/me/.local/bin/opencode",
+        "argv0": "/me/.local/bin/opencode",
+    }
+    shell = FakeShell(
+        {
+            ("rex", "--autostart=false", "version", "--json"): [
+                json.dumps({"api_revision": cli})
+            ],
+            ("rex", "--autostart=false", "whoami", "--json"): [
+                json.dumps({"endpoint": endpoint, "api_revision": revision})
+            ],
+            (*rex, "block", "inspect", "block:anchor", "--json"): [
+                json.dumps(
+                    block
+                    or {
+                        "session_id": "session:captured",
+                        "block": {
+                            "block_id": "block:anchor",
+                            "creator_name": "com.superlogical.terminal",
+                            "placement": "placed",
+                            "window_id": "window:w2",
+                        },
+                    }
+                ),
+                json.dumps({"block": {"window_id": "window:w2"}}),
+            ],
+            (*rex, "block", "call", "-b", "block:anchor", "program_resume_records"): [
+                json.dumps({"records": [rex_record()] if records is None else records})
+            ],
+            (*rex, "block", "call", "-b", "block:anchor", "process"): [
+                json.dumps(
+                    {
+                        "foreground": default_foreground
+                        if foreground is None
+                        else foreground
+                    }
+                )
+            ],
+            (*rex, "session", "inspect", "block:anchor", "--json"): [
+                json.dumps(
+                    {
+                        "label": "profile",
+                        "windows": [{"window_id": "window:w2", "label": "Agents"}],
+                    }
+                )
+            ],
+        }
+    )
+    return shell, rex
+
+
+@pytest.mark.parametrize("server", [None, "http://host:1234/"])
+def test_rex_key_forks_the_full_reported_session_into_the_captured_profile_pane(server):
+    connection = ["--server", server] if server else []
+    shell, rex = rex_key_shell(
+        records=[
+            rex_record("ses_background", pid=70000),
+            # The foreground launched A, but its current route report is B.
+            rex_record(
+                "ses_shown",
+                chosen=False,
+                trusted=False,
+                command=["opencode", *connection, "--session", "ses_shown"],
+            ),
+        ]
+    )
+    opencode = "/me/bin/opencode"
+    fork = {"data": {"id": "ses_fork", "location": {"directory": "/work with spaces"}}}
+    wait = "You were forked from OpenCode session ses_shown in Rex block block:anchor. Stop and wait for instructions."
+    api = (opencode, *connection, "api", "post")
+    fork_call = (*api, "/api/session/ses_shown/fork", "--data", "{}")
+    wait_call = (
+        *api,
+        "/api/session/ses_fork/prompt",
+        "--data",
+        json.dumps({"text": wait, "resume": True}),
+    )
+    split_call = (
+        *rex,
+        "split",
+        "--json",
+        "-b",
+        "block:anchor",
+        "--split",
+        "right",
+        "--focus=false",
+        "--keep-open",
+        "--cwd",
+        "/work with spaces",
+        "--shell",
+        "none",
+        "--",
+        opencode,
+        *connection,
+        "--session",
+        "ses_fork",
+    )
+    block_call = (
+        *api,
+        "/api/session/ses_fork/prompt",
+        "--data",
+        json.dumps(
+            {
+                "text": "You run in Rex block block:new.",
+                "resume": False,
+            }
+        ),
+    )
+    shell.outputs.update(
+        {
+            fork_call: [json.dumps(fork)],
+            wait_call: ['{"data":{}}'],
+            split_call: ['{"block_ids":["block:new"]}'],
+            block_call: ['{"data":{}}'],
+        }
+    )
+    out = io.StringIO()
+    result = split.split_rex_block(
+        block_id="block:anchor",
+        session_id="session:captured",
+        shell=shell,
+        opencode=Path(opencode),
+        out=out,
+    )
+    assert result == split.Placement(
+        new="block:new", anchor="block:anchor", where="profile / Agents"
+    )
+    assert out.getvalue() == "Forked OpenCode session: ses_fork\n"
+    calls = [argv for argv, _ in shell.calls]
+    assert calls[4:6] == [
+        (*rex, "block", "call", "-b", "block:anchor", "process"),
+        fork_call,
+    ]
+    assert calls[calls.index(wait_call) : calls.index(block_call) + 1] == [
+        wait_call,
+        split_call,
+        block_call,
+    ]
+    assert all("history" not in argv and "hc" not in argv for argv in calls)
+
+
+@pytest.mark.parametrize(
+    "records,foreground,error",
+    [
+        ([], None, "has not reported a displayed session"),
+        ([rex_record(source="detected")], None, "has not reported"),
+        ([rex_record(source="future-source")], None, "has not reported"),
+        ([rex_record(pid=99)], None, "has not reported"),
+        ([rex_record(name="other-process")], None, "has not reported"),
+        ([rex_record(), rex_record()], None, "more than one foreground"),
+        (
+            [rex_record()],
+            {"pid": 900, "name": "zsh", "argv0": "-zsh"},
+            "not showing OpenCode",
+        ),
+        (
+            [rex_record()],
+            {"pid": 70000, "name": "nvim", "argv0": "nvim"},
+            "not showing OpenCode",
+        ),
+    ],
+)
+def test_rex_key_identity_failure_creates_neither_a_fork_nor_a_pane(
+    records, foreground, error
+):
+    shell, _ = rex_key_shell(records=records, foreground=foreground)
+    out = io.StringIO()
+    with pytest.raises(RuntimeError, match=error):
+        split.split_rex_block(
+            block_id="block:anchor",
+            session_id="session:captured",
+            shell=shell,
+            opencode=Path("/me/bin/opencode"),
+            out=out,
+        )
+    assert out.getvalue() == ""
+    assert all(argv[0] == "rex" and "split" not in argv for argv, _ in shell.calls)
+
+
+@pytest.mark.parametrize(
+    "command,session",
+    [
+        (["opencode", "--session", "ses_B"], "ses_B"),
+        (["/me/bin/opencode", "--session=ses_B"], "ses_B"),
+        (["opencode", "-s", "ses_B", "--auto"], "ses_B"),
+        (["opencode", "--no-auto", "--standalone=false", "-s", "ses_B"], "ses_B"),
+    ],
+)
+def test_rex_uses_the_raw_route_report_not_restart_policy(command, session):
+    shell, rex = rex_key_shell(
+        records=[rex_record("ses_rewritten", reported_command=command)]
+    )
+    current = split.open_rex_session(
+        shell,
+        rex=split.RexLocalServer(endpoint=rex[3], api_revision=31),
+        block_id="block:anchor",
+    )
+    assert current.session_id == session
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        [],
+        ["ssh", "-s", "ses_wrong"],
+        ["opencode"],
+        ["opencode", "-s"],
+        ["opencode", "--session", "--auto"],
+        ["opencode", "-s", "../ses_wrong"],
+        ["opencode", "-s", "ses_A", "--session", "ses_B"],
+        ["opencode", "-s", "ses_A", "--standalone"],
+        ["opencode", "-s", "ses_A", "--server"],
+        ["opencode", "-s", "ses_A", "--server", "http://one", "--server", "http://two"],
+        ["opencode", "-s", "ses_A", "--server", "file:///not-a-server"],
+        ["opencode", "-s", "ses_A", "--prompt", "a-secret-value"],
+    ],
+)
+def test_rex_malformed_or_unaddressable_report_fails_before_mutation(command):
+    shell, _ = rex_key_shell(records=[rex_record(reported_command=command)])
+    with pytest.raises(ValueError) as error:
+        split.split_rex_block(
+            block_id="block:anchor",
+            session_id="session:captured",
+            shell=shell,
+            opencode=Path("/me/bin/opencode"),
+            out=io.StringIO(),
+        )
+    assert "a-secret-value" not in str(error.value)
+    assert all(argv[0] == "rex" and "split" not in argv for argv, _ in shell.calls)
+
+
+@pytest.mark.parametrize(
+    "changes,error",
+    [
+        ({"session_id": "session:other"}, "does not own"),
+        (
+            {
+                "block": {
+                    "block_id": "block:other",
+                    "creator_name": "com.superlogical.terminal",
+                    "placement": "placed",
+                }
+            },
+            "does not own",
+        ),
+        (
+            {
+                "block": {
+                    "block_id": "block:anchor",
+                    "creator_name": "com.superlogical.fs",
+                    "placement": "placed",
+                }
+            },
+            "placed Rex terminal",
+        ),
+        (
+            {
+                "block": {
+                    "block_id": "block:anchor",
+                    "creator_name": "com.superlogical.terminal",
+                    "placement": "detached",
+                }
+            },
+            "placed Rex terminal",
+        ),
+    ],
+)
+def test_rex_key_validates_its_captured_anchor_before_reading_the_route(changes, error):
+    block = {
+        "session_id": "session:captured",
+        "block": {
+            "block_id": "block:anchor",
+            "creator_name": "com.superlogical.terminal",
+            "placement": "placed",
+        },
+        **changes,
+    }
+    shell, _ = rex_key_shell(block=block)
+    with pytest.raises(RuntimeError, match=error):
+        split.split_rex_block(
+            block_id="block:anchor",
+            session_id="session:captured",
+            shell=shell,
+            opencode=Path("/me/bin/opencode"),
+            out=io.StringIO(),
+        )
+    assert len(shell.calls) == 3
+
+
+@pytest.mark.parametrize("cli,revision,calls", [(11, 31, 1), (31, 11, 2)])
+def test_rex_key_requires_both_cli_and_server_capability(cli, revision, calls):
+    shell, _ = rex_key_shell(cli=cli, revision=revision)
+    with pytest.raises(ValueError, match="stable 1.0.1/API 31"):
+        split.split_rex_block(
+            block_id="block:anchor",
+            session_id="session:captured",
+            shell=shell,
+            opencode=Path("/me/bin/opencode"),
+            out=io.StringIO(),
+        )
+    assert len(shell.calls) == calls
+
+
+def test_rex_key_reports_the_existing_fork_if_placement_fails():
+    shell, _ = rex_key_shell()
+    opencode = "/me/bin/opencode"
+    wait = "You were forked from OpenCode session ses_shown in Rex block block:anchor. Stop and wait for instructions."
+    shell.outputs.update(
+        {
+            (opencode, "api", "post", "/api/session/ses_shown/fork", "--data", "{}"): [
+                '{"data":{"id":"ses_fork","location":{"directory":"/work"}}}'
+            ],
+            (
+                opencode,
+                "api",
+                "post",
+                "/api/session/ses_fork/prompt",
+                "--data",
+                json.dumps({"text": wait, "resume": True}),
+            ): [subprocess.CompletedProcess([], 1, stdout="", stderr="prompt refused")],
+        }
+    )
+    out = io.StringIO()
+    with pytest.raises(RuntimeError, match="prompt refused"):
+        split.split_rex_block(
+            block_id="block:anchor",
+            session_id="session:captured",
+            shell=shell,
+            opencode=Path(opencode),
+            out=out,
+        )
+    assert out.getvalue() == "Forked OpenCode session: ses_fork\n"
+    assert not any("split" in argv for argv, _ in shell.calls)
+
+
+def test_rex_report_keeps_an_explicit_opencode_server_for_api_and_launch():
+    current = split.DisplayedOpenCode.from_report(
+        ["opencode", "--server", "http://host:1234", "--session", "ses_remote"]
+    )
+    client = split.OpenCodeClient(program=Path("/bin/opencode"), server=current.server)
+    assert client.command(
+        "api", "post", "/api/session/ses_remote/fork", "--data", "{}"
+    ) == [
+        "/bin/opencode",
+        "--server",
+        "http://host:1234/",
+        "api",
+        "post",
+        "/api/session/ses_remote/fork",
+        "--data",
+        "{}",
+    ]
+    assert client.command("--session", "ses_fork") == [
+        "/bin/opencode",
+        "--server",
+        "http://host:1234/",
+        "--session",
+        "ses_fork",
+    ]
+
+
+def test_rex_action_offline():
+    interpreter = shutil.which("luajit") or shutil.which("lua")
+    if not interpreter:
+        pytest.skip("offline Rex action test needs LuaJIT or Lua")
+    here = Path(__file__).parent
+    result = subprocess.run(
+        [
+            interpreter,
+            str(here / "rex_action.lua"),
+            str(here.parents[2] / "rex/keys.lua"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("runtime", [None, "/a profile/runtime"])
+def test_rex_action_shell_preserves_profile_and_literal_targets(tmp_path, runtime):
+    interpreter = shutil.which("luajit") or shutil.which("lua")
+    if not interpreter:
+        pytest.skip("offline Rex action test needs LuaJIT or Lua")
+    here = Path(__file__).parent
+    block = "block:literal '$HOME' ; not-a-command"
+    captured = subprocess.run(
+        [
+            interpreter,
+            str(here / "rex_action.lua"),
+            str(here.parents[2] / "rex/keys.lua"),
+            "argv",
+            block,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    login = tmp_path / "login-shell"
+    login.write_text(
+        "#!/bin/sh\n"
+        "export REX_SERVER=wrong REX_HOME=wrong REX_RUNTIME_DIR=wrong\n"
+        'export PATH="$(dirname "$0"):/usr/bin:/bin"\n'
+        'exec /bin/sh -c "$2" "$3" "$4" "$5" "$6" "$7"\n'
+    )
+    helper = tmp_path / "opencode-split"
+    helper.write_text(
+        "#!/bin/sh\n"
+        'printf "%s\\n" "$@" "${REX_SERVER-unset}" "${REX_HOME-unset}" "${REX_RUNTIME_DIR-unset}" "$REX_BLOCK"\n'
+    )
+    for executable in (login, helper):
+        executable.chmod(0o700)
+    result = subprocess.run(
+        captured.stdout.splitlines(),
+        env={
+            "HOME": str(tmp_path),
+            "PATH": "/usr/bin:/bin",
+            "SHELL": str(login),
+            "REX_SERVER": "wrong",
+            "REX_HOME": "wrong",
+            **({"REX_RUNTIME_DIR": runtime} if runtime is not None else {}),
+            "REX_BLOCK": block,
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.splitlines() == [
+        "--rex-block",
+        block,
+        "--rex-session",
+        "session:captured",
+        "unset",
+        "unset",
+        runtime if runtime is not None else "unset",
+        block,
+    ]
+
+
+def test_rex_reads_a_fresh_route_report_after_an_in_pane_session_switch():
+    shell, command = rex_key_shell()
+    records = (
+        *command,
+        "block",
+        "call",
+        "-b",
+        "block:anchor",
+        "program_resume_records",
+    )
+    process = (*command, "block", "call", "-b", "block:anchor", "process")
+    shell.outputs[records] = [
+        json.dumps({"records": [rex_record("ses_A")]}),
+        json.dumps({"records": [rex_record("ses_B")]}),
+    ]
+    shell.outputs[process] *= 2
+    rex = split.RexLocalServer(endpoint=command[3], api_revision=31)
+    assert (
+        split.open_rex_session(shell, rex=rex, block_id="block:anchor").session_id
+        == "ses_A"
+    )
+    assert (
+        split.open_rex_session(shell, rex=rex, block_id="block:anchor").session_id
+        == "ses_B"
+    )
+    assert [argv for argv, _ in shell.calls] == [records, process, records, process]
+
+
+def test_an_opencode_script_under_an_interpreter_can_report_its_displayed_route():
+    shell, command = rex_key_shell(
+        foreground={
+            "pid": 69613,
+            "name": "bun",
+            "path": "/bin/bun",
+            "script": "/bin/opencode",
+        },
+        records=[rex_record(name="bun")],
+    )
+    rex = split.RexLocalServer(endpoint=command[3], api_revision=31)
+    assert (
+        split.open_rex_session(shell, rex=rex, block_id="block:anchor").session_id
+        == "ses_shown"
+    )
+
+
+def test_no_foreground_with_a_leftover_report_forks_nothing():
+    shell, command = rex_key_shell()
+    shell.outputs[(*command, "block", "call", "-b", "block:anchor", "process")] = [
+        '{"foreground":null}'
+    ]
+    with pytest.raises(RuntimeError, match="nothing runs"):
+        split.split_rex_block(
+            block_id="block:anchor",
+            session_id="session:captured",
+            shell=shell,
+            opencode=Path("/bin/opencode"),
+            out=io.StringIO(),
+        )
+    assert all(argv[0] == "rex" and "split" not in argv for argv, _ in shell.calls)
+
+
+def test_bad_native_record_validation_does_not_expose_its_command():
+    with pytest.raises(ValidationError) as error:
+        split.RexResumeRecords.model_validate(
+            {"records": [rex_record(command=[{"token": "never-log-this"}])]}
+        )
+    assert "never-log-this" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--rex-block", "block:anchor"],
+        ["--rex-session", "session:captured"],
+        ["--rex-block", "", "--rex-session", ""],
+        [
+            "--terminal",
+            "t1",
+            "--rex-block",
+            "block:anchor",
+            "--rex-session",
+            "session:captured",
+        ],
+    ],
+)
+def test_cli_rejects_incomplete_targets_instead_of_using_an_inherited_session(args):
+    result = subprocess.run(
+        [sys.executable, "-c", "from opencode_split.split import main; main()", *args],
+        env={"PATH": "", "OPENCODE_SESSION_ID": "ses_stale", "HC_TERMINAL_ID": "t1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert result.stdout == ""
 
 
 def test_history_stops_fetching_and_parsing_at_the_boundary():
