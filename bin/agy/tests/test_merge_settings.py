@@ -12,6 +12,13 @@ def statusline_script() -> Path:
     return Path(__file__).resolve().parents[3] / "agy" / "statusline.sh"
 
 
+def statusline_env(target: Path | None = None) -> dict[str, str]:
+    env = {key: value for key, value in os.environ.items() if key != "AGY_OSC7577_STATE"}
+    if target is not None:
+        env["AGY_OSC7577_STATE"] = str(target)
+    return env
+
+
 def write_json(path: Path, data: object) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -138,7 +145,7 @@ def test_statusline_renders_across_terminal_widths(width: int) -> None:
         }
     )
 
-    result = subprocess.run([str(script)], input=payload, text=True, capture_output=True, check=False)
+    result = subprocess.run([str(script)], input=payload, text=True, capture_output=True, check=False, env=statusline_env())
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() != ""
@@ -169,7 +176,7 @@ def test_statusline_selects_active_model_5h_quota_bucket(
         }
     )
 
-    result = subprocess.run([str(script)], input=payload, text=True, capture_output=True, check=False)
+    result = subprocess.run([str(script)], input=payload, text=True, capture_output=True, check=False, env=statusline_env())
 
     assert result.returncode == 0, result.stderr
     assert expected_pct in result.stdout
@@ -189,7 +196,7 @@ def test_statusline_handles_missing_quota_cleanly() -> None:
         }
     )
 
-    result = subprocess.run([str(script)], input=payload, text=True, capture_output=True, check=False)
+    result = subprocess.run([str(script)], input=payload, text=True, capture_output=True, check=False, env=statusline_env())
 
     assert result.returncode == 0, result.stderr
     assert "none" not in result.stdout
@@ -199,7 +206,62 @@ def test_statusline_handles_missing_quota_cleanly() -> None:
 def test_statusline_degrades_gracefully_on_invalid_json() -> None:
     script = statusline_script()
 
-    result = subprocess.run([str(script)], input="not-json", text=True, capture_output=True, check=False)
+    result = subprocess.run([str(script)], input="not-json", text=True, capture_output=True, check=False, env=statusline_env())
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() != ""
+
+
+def test_statusline_publishes_only_resume_fields_atomically_with_private_permissions(tmp_path: Path) -> None:
+    target = tmp_path / "state.json"
+    target.write_text("initial", encoding="utf-8")
+    previous_inode = target.stat().st_ino
+    env = statusline_env(target)
+    for conversation_id in ["first", "second", ""]:
+        payload = {"conversation_id": conversation_id, "cwd": "/work", "email": "private", "terminal_width": 100}
+        result = subprocess.run([str(statusline_script())], input=json.dumps(payload), text=True, capture_output=True, env=env)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip()
+        assert json.loads(target.read_text(encoding="utf-8")) == {"conversation_id": conversation_id, "cwd": "/work"}
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
+        assert target.stat().st_ino != previous_inode
+        previous_inode = target.stat().st_ino
+        assert list(tmp_path.iterdir()) == [target]
+
+
+def test_statusline_unset_state_path_skips_publication_processes(tmp_path: Path) -> None:
+    for command in ["mktemp", "mv", "rm", "cat"]:
+        sentinel = tmp_path / command
+        sentinel.write_text('#!/bin/sh\nprintf "%s\\n" "$0" >> "$OSC7577_PROCESS_LOG"\nexit 99\n', encoding="utf-8")
+        sentinel.chmod(0o755)
+    env = statusline_env()
+    env["PATH"] = str(tmp_path) + ":" + env["PATH"]
+    env["OSC7577_PROCESS_LOG"] = str(tmp_path / "called")
+    result = subprocess.run(
+        [str(statusline_script())], input='{"conversation_id":"c","cwd":"/work"}', text=True, capture_output=True, env=env
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip()
+    assert len(list(tmp_path.iterdir())) == 4
+
+
+@pytest.mark.parametrize("payload", ["not-json", "{}", '{"conversation_id":1,"cwd":"/work"}'])
+def test_statusline_bad_publication_payload_preserves_state_and_rendering(tmp_path: Path, payload: str) -> None:
+    target = tmp_path / "state.json"
+    target.write_text("previous", encoding="utf-8")
+    env = statusline_env(target)
+    result = subprocess.run([str(statusline_script())], input=payload, text=True, capture_output=True, env=env)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip()
+    assert target.read_text(encoding="utf-8") == "previous"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_statusline_publication_failure_does_not_break_rendering(tmp_path: Path) -> None:
+    env = statusline_env(tmp_path / "missing" / "state.json")
+    result = subprocess.run(
+        [str(statusline_script())], input='{"conversation_id":"c","cwd":"/work"}', text=True, capture_output=True, env=env
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip()
+    assert list(tmp_path.iterdir()) == []

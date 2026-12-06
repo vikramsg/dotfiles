@@ -1,0 +1,29 @@
+default:
+    @just --list
+
+# Install only the OpenCode wrapper/plugin and migrate managed legacy artifacts.
+install-opencode:
+    node "{{justfile_directory()}}/install.js" install-opencode
+
+# Install the Antigravity wrapper and migrate any managed legacy OpenCode installation.
+install-agy:
+    node "{{justfile_directory()}}/install.js" install-agy
+
+# Migrate legacy OpenCode links/login lines; retain its old command while saved records need it.
+migrate-cleanup:
+    node "{{justfile_directory()}}/install.js" migrate-cleanup
+
+# Check installed links, current PATH and login files; print live record verification commands.
+verify plugin="":
+    node "{{justfile_directory()}}/install.js" verify "{{plugin}}"
+
+# Print OpenCode-only removal guidance; changes nothing.
+retire-opencode:
+    node "{{justfile_directory()}}/install.js" retire-opencode
+
+# Print Antigravity-only removal guidance; changes nothing.
+retire-agy:
+    node "{{justfile_directory()}}/install.js" retire-agy
+
+test:
+    node --test "{{justfile_directory()}}/tests/"*.test.js

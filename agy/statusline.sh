@@ -4,6 +4,23 @@ set -euo pipefail
 # Based on Google's Antigravity CLI starter statusline.sh.
 # Dotfiles customizations: replace artifacts, tasks, and sandbox with a 5-hour quota bar.
 
+# Bash reads the entire payload without a cat process, including JSON without a final newline.
+PAYLOAD=""
+IFS= read -r -d '' PAYLOAD || :
+if [ -n "${AGY_OSC7577_STATE:-}" ]; then
+  (
+    umask 077
+    temporary=$(mktemp "${AGY_OSC7577_STATE}.XXXXXX") || exit 1
+    trap 'rm -f "$temporary"' EXIT
+    jq -ce '
+      select(type == "object")
+      | select((.conversation_id | type) == "string" and (.cwd | type) == "string")
+      | {conversation_id, cwd}
+    ' <<< "$PAYLOAD" > "$temporary" &&
+      mv -f "$temporary" "$AGY_OSC7577_STATE"
+  ) 2>/dev/null || :
+fi
+
 # ─── ANSI Helpers (Standard 16-color palette only) ───────────────────────────
 R="\033[0m"         # Reset
 B="\033[1m"         # Bold
@@ -95,7 +112,7 @@ render_bar() {
       (if $q5h != null then ($q5h.remaining_fraction * 100) else "none" end),
       (if $q5h != null and (($q5h.reset_in_seconds | type) == "number") then ($q5h.reset_in_seconds | floor) else 0 end),
       (.terminal_width // 80)
-  ' 2>/dev/null || printf "idle\n0\n\nfalse\n0\n\nnone\n0\n80\n"
+  ' <<< "$PAYLOAD" 2>/dev/null || printf "idle\n0\n\nfalse\n0\n\nnone\n0\n80\n"
 )"
 
 # ─── Computed Values ─────────────────────────────────────────────────────────
