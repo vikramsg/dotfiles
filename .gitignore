@@ -33,7 +33,7 @@ harlequin/config.toml
 # nvim lock
 lazy-lock.json
 
-# Generated Rex actions contain the machine's rexdiff binary path.
+# Rex actions that earlier rexdiff setups generated with the machine's rexdiff path.
 /rex/rexdiff_toggle.lua
 /rex/rexdiff_full_height_toggle.lua
 

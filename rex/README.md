@@ -8,11 +8,31 @@ Focus a reporting OpenCode TUI pane and press `Cmd+Shift+F`, or choose **Fork Op
 
 If the pane has no usable current-session report, the action explains why and creates neither a fork nor a pane. It requires stable Rex `1.0.1`/API 31 and a route-reporting client; Mini `v2.4.5` does not supply that report. See the [helper's requirements and failure behavior](../bin/opencode_split/README.md#rex).
 
-## Review agent changes
+## Right sidebar
 
-On macOS, `just rex` installs [rexdiff](https://github.com/rednafi/rexdiff) through mise and sets up its Rex action. Focus the agent pane and press `Cmd+R` to open a full-height review column on the right, keeping the tab's existing pane stack on the left. Press `Cmd+R` again to close rexdiff and restore that layout. Single-pane tabs use the same toggle. The command palette lists **Toggle rexdiff** and **Refresh Sessions**. `Cmd+R` replaces the default shortcut for **Refresh Sessions**.
+Each tab has one full-height column on the right, beside all of the tab's panes, which shows one app at a time:
 
-To upgrade, change the rexdiff version in [`mise/config.toml`](../mise/config.toml) and run `just rex` so Rex picks up the installed binary's path. Setup generates the full-height action from upstream's installed module; if the expected upstream edit sites change, setup fails and the [adaptation](../bin/rexdiff/README.md) needs review.
+| Key | Action | App |
+| --- | --- | --- |
+| `Cmd+E` | **Toggle Neovim** | Neovim, in the directory of the pane you pressed it in |
+| `Cmd+R` | **Toggle rexdiff** | [rexdiff](https://github.com/rednafi/rexdiff), reviewing the agent in the pane you pressed it in. `Cmd+R` replaces the default shortcut for **Refresh Sessions**. |
+
+- With no app showing, the key opens its app. The other app's key switches the column to that app at the same width. The showing app's key hides the column, and the panes on the left take its width back.
+- Switching and hiding leave the app running, with its unsaved buffers or draft comments. The key shows the same app again until you quit it.
+- From the sidebar, a key starts its app for the left pane you last pressed a sidebar key in. Right after a config reload that pane isn't known, so press the key in a left pane.
+- Each tab has its own Neovim and rexdiff; a key never shows another tab's.
+- rexdiff runs only in sessions on the Mac. mise installs it on macOS (see [`mise/config.toml`](../mise/config.toml)); to upgrade, change its version there.
+
+The apps and their commands are in [sidebar_apps.lua](sidebar_apps.lua); [sidebar.lua](sidebar.lua) places them. `just --justfile rex/justfile test` checks the actions against a fake Rex session.
+
+### Recovering an app from a closed tab
+
+Closing a tab closes the app showing in its column, like any pane. A hidden app is not in the tab, so it keeps running. To get it back:
+
+1. In any tab without that app, choose **Recover Sidebar App** in the command palette.
+2. Pick the app. Each entry shows its terminal title, directory and original tab ("closed tab" once the tab is gone).
+
+The app shows in the current tab's column and belongs to that tab from then on. To end a hidden app, recover it and quit it. An app recovered from another agent's tab is still bound to that agent.
 
 ## Profiles
 

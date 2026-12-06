@@ -1,4 +1,4 @@
-# Link the Rex config, set up rexdiff on macOS, and reload the local Rex server
+# Link the Rex config and reload the local Rex server
 link:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -14,12 +14,6 @@ link:
         ln -s "$SOURCE" "$TARGET"
     fi
     echo "Rex config symlinked at $TARGET -> $SOURCE"
-    if [ "$(uname)" = "Darwin" ]; then
-        # Point the installer at the managed config even when REX_CONFIG is set.
-        REX_CONFIG="$TARGET/init.lua" REX_AUTOSTART=false mise exec -- rexdiff install
-        just --justfile "$SOURCE/../bin/rexdiff/justfile" generate \
-            "$TARGET/rexdiff_toggle.lua" "$TARGET/rexdiff_full_height_toggle.lua"
-    fi
     just --justfile "{{justfile()}}" reload app-settings
 
 # Put the Mac app's tabs in a sidebar on the left, and turn off program activity sounds and
@@ -52,3 +46,7 @@ reload:
     else
         echo "No Rex server is running; it reads the config when it starts."
     fi
+
+# Check the right sidebar's actions against a fake Rex session, not a server
+test:
+    luajit "{{justfile_directory()}}/tests/sidebar.lua" "{{justfile_directory()}}"

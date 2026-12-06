@@ -13,6 +13,11 @@
 --   Ctrl+Cmd+T                         new floating pane
 --   Shift+Cmd+F                        fork the displayed OpenCode session to the right
 --
+-- Right sidebar (sidebar_apps.lua): one full-height column per tab, beside its panes
+--   Cmd+E                              show or hide Neovim
+--   Cmd+R                              show or hide rexdiff for the agent on the left
+--                                      (replaces Rex's default Cmd+R, Refresh Sessions)
+--
 -- Tabs
 --   Cmd+T                              new tab
 --   Cmd+1..9                           go to tab 1..9
@@ -101,6 +106,10 @@ rex.action{
   end,
 }
 rex.bind("shift+cmd+f", "opencode_fork")
+
+-- Right sidebar
+rex.bind("cmd+e", "nvim_toggle")
+rex.bind("cmd+r", "rexdiff_toggle")
 
 -- Tabs
 rex.bind("cmd+t", "client.tab.new")
