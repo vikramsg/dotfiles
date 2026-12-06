@@ -24,6 +24,7 @@
 --   Cmd+1..9                           go to tab 1..9
 --   Ctrl+Cmd+Shift+Up / Down           previous / next tab
 --   Alt+Tab                            last used tab in this session
+--   Alt+Cmd+P                          find a tab in this session
 --   Shift+Cmd+R                        rename the tab
 --   Cmd+B                              show or hide the tab sidebar
 --   Alt+Cmd+F                          type in the sidebar's tab filter (show the sidebar first)
@@ -185,6 +186,73 @@ rex.action{
   end,
 }
 rex.bind("alt+tab", "last_used_tab")
+rex.action{
+  name = "find_tab",
+  title = "Find Tab…",
+  category = "Tab",
+  run = function(ctx)
+    if not ctx.session_id or not ctx.block_id then return end
+    local view, err = rex.session.view{ session_id = ctx.session_id }
+    if err then error(err) end
+    local current
+    -- The invoking pane identifies the visible tab even when server focus differs.
+    for _, window in ipairs(view.windows or {}) do
+      for _, layer in ipairs(window.layers or {}) do
+        for _, block in ipairs(layer.blocks or {}) do
+          if block.block_id == ctx.block_id then current = window.window_id end
+        end
+      end
+    end
+    if not current then return end
+
+    local items = {}
+    for index, window in ipairs(view.windows) do
+      local title = (window.label or ""):match("^%s*(.-)%s*$")
+      -- Rex generates this label for an unnamed tab; the terminal title is separate.
+      if title == "" or title == "Window " .. window.window_id:sub(-8) then
+        title = ""
+        for _, layer in ipairs(window.layers or {}) do
+          for _, block in ipairs(layer.blocks or {}) do
+            if block.block_id == window.focused_block_id
+              and block.creator_name == "com.superlogical.terminal" then
+              local result = rex.block.call("com.superlogical.terminal", "title", {
+                session_id = ctx.session_id,
+                block_id = block.block_id,
+              })
+              title = (result and result.title or ""):match("^%s*(.-)%s*$")
+            end
+          end
+        end
+        if title == "" then title = "Tab " .. index end
+      end
+      items[#items + 1] = {
+        id = window.window_id,
+        title = title,
+        detail = "Tab " .. index .. (window.window_id == current and " · Current" or ""),
+      }
+    end
+    local chosen, why, detail = rex.ui.pick{
+      title = "Find Tab…",
+      placeholder = "Filter tabs",
+      items = items,
+    }
+    if not chosen then
+      if why == "cancelled" then return end
+      error(detail or ("Could not open Find Tab: " .. why))
+    end
+    -- Membership is checked by the server: a closed/moved ID must never fall back.
+    local _, err = rex.session.focus_window{
+      session_id = ctx.session_id,
+      window_id = chosen,
+    }
+    if err then error(err) end
+    rex.client.queue("session.select", {
+      session_id = ctx.session_id,
+      window_id = chosen,
+    })
+  end,
+}
+rex.bind("alt+cmd+p", "find_tab")
 rex.bind("shift+cmd+r", "client.tab.rename")
 rex.bind("cmd+b", "client.sidebar.toggle")
 rex.bind("alt+cmd+f", "client.sidebar.filter.focus")
