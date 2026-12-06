@@ -215,8 +215,8 @@ ghostty:
     ln -sfn {{justfile_directory()}}/ghostty/config ~/.config/ghostty/config
     @echo "Ghostty symlink created at ~/.config/ghostty/config -> {{justfile_directory()}}/ghostty/config"
 
-# Link the Rex config directory, then check and reload it on the local Rex server
-rex:
+# Link the Rex config, install rexdiff on macOS, and reload the local Rex server
+rex: mise
     just --justfile "{{justfile_directory()}}/rex/justfile" link
 
 # Set up lch config symlink and install tool

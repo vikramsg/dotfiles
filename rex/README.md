@@ -1,10 +1,16 @@
 # Rex
 
-`init.lua` and `keys.lua` are the Rex config, linked to `~/.config/rex` by `just rex`. The key bindings are listed at the top of [keys.lua](keys.lua).
+`just rex` links this directory to `~/.config/rex`. The main key bindings are listed at the top of [keys.lua](keys.lua).
+
+## Review agent changes
+
+On macOS, `just rex` installs [rexdiff](https://github.com/rednafi/rexdiff) through mise and sets up its Rex action. Focus the agent pane and press `Cmd+R` to toggle the review pane on the right. The command palette lists **Toggle rexdiff** and **Refresh Sessions**. `Cmd+R` replaces the default shortcut for **Refresh Sessions**.
+
+To upgrade, change the rexdiff version in [`mise/config.toml`](../mise/config.toml) and run `just rex` so Rex picks up the installed binary's path.
 
 ## Profiles
 
-A profile is a second Rex app window whose sessions are kept apart from the main window's. Each profile has a Rex server of its own, which reads the same config file (`init.lua`, `keys.lua`) as the main server.
+A profile is a second Rex app window whose sessions are kept apart from the main window's. Each profile has a Rex server of its own, which reads the same config as the main server.
 
 ```sh
 rex-profile setup work    # create the profile and start its server

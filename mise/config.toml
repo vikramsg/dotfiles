@@ -8,6 +8,7 @@ gh = { version = "latest", auto_update = true }
 "github:jordond/dfdu" = { version = "0.6.0", matching_regex = '^dfdu-(aarch64|x86_64)-' }
 "github:jesseduffield/lazygit" = "0.66.3"
 "github:persiyanov/herdr-reviewr" = "0.52.2"
+"github:rednafi/rexdiff" = { version = "0.5.3", os = ["macos"] }
 "github:simoarpe/ziggity" = "0.73.0"
 # Terminal document reader the Herdr app's Leaf tab (prefix+v) runs.
 "github:DeepanshuMishraa/leaf" = "0.20.2"
