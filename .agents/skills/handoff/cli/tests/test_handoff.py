@@ -1160,6 +1160,31 @@ def test_wait_agy_initial_turn_binds_conversation(world: World, backend: str) ->
 
 
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_wait_agy_initial_block_keeps_conversation_identity_across_cli_calls(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"payload": {"agent_state": "reviewing"}}]})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    sent = world.run_ok("send", "task", stdin="first brief", env=env)
+    assert "conversation_id" not in sent
+
+    blocked = world.run_ok("wait", "task", env=env)
+
+    assert blocked["kind"] == "blocked"
+    assert blocked["conversation_id"] == "conv-1"
+    binding_path = Path(sent["message_path"]).with_name(f"msg-1.{sent['handoff_message_id']}.binding.json")
+    assert json.loads(binding_path.read_text())["conversation_id"] == "conv-1"
+    world.update_agy(opened, {"conversation_id": "other", "agent_state": "idle"})
+    changed = world.run_ok("wait", "task", env=env)
+    assert changed["kind"] == "failed"
+    assert changed["error"] == "agy conversation changed since send"
+    stopped = world.run("stop", "task", env=env)
+    assert stopped.returncode == 1
+    assert "conversation changed since send" in stopped.stderr
+    assert not any(call[-1] == "ctrl+c" for call in world.calls())
+    assert Path(opened["worktree"]).is_dir()
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
 @pytest.mark.parametrize(
     ("update", "kind"),
     [

@@ -10,6 +10,7 @@ from uuid import UUID
 import pytest
 
 from models import (
+    AgyInitialReceipt,
     AgyLiveSnapshot,
     AgyMessage,
     AgyReceipt,
@@ -522,3 +523,70 @@ def test_queue_appearing_during_stop_does_not_resolve_pending_turn(tmp_path: Pat
     world.worker.stop(world.receipt)
     world.worker.send("second", world.receipt)
     assert len(world.app.sent) == 2
+
+
+def test_initial_conversation_binding_survives_blocked_wait_and_switch(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state(conversation_id="")
+    world.worker.send("first", world.receipt)
+    pointer = world.receipt.read_text()
+    world.state("reviewing")
+
+    blocked = world.worker.wait(world.receipt)
+    bound = world.worker.current_receipt(world.receipt)
+
+    assert isinstance(blocked, BlockedWait)
+    assert isinstance(bound, AgyReceipt)
+    assert bound.conversation_id == "conv-test"
+    assert world.receipt.read_text() == pointer
+    other_log = world.report(1, "Unrelated report").rename(tmp_path / "other.jsonl")
+    world.state("idle", conversation_id="other", transcript_path=str(other_log))
+    changed = world.worker.wait(world.receipt)
+    assert isinstance(changed, FailedWait)
+    assert changed.error == "agy conversation changed since send"
+    with pytest.raises(HandoffError, match="conversation changed since send"):
+        world.worker.stop(world.receipt)
+    assert world.worker.current_receipt(world.receipt) == bound
+    assert world.app.interrupts == 0
+
+    world.state()
+    world.report(1, "Original report")
+    completed = world.worker.wait(world.receipt)
+    assert isinstance(completed, CompletedWait)
+    assert completed.report == "Original report"
+
+
+def test_initial_binding_first_observation_wins(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state(conversation_id="")
+    world.worker.send("first", world.receipt)
+    initial = world.worker.current_receipt(world.receipt)
+    assert isinstance(initial, AgyInitialReceipt)
+    world.state("working")
+    first_snapshot = world.worker.snapshot()
+    assert isinstance(first_snapshot, AgyLiveSnapshot)
+    bound = world.worker.bind(initial, first_snapshot)
+    world.state("working", conversation_id="other")
+    later_snapshot = world.worker.snapshot()
+    assert isinstance(later_snapshot, AgyLiveSnapshot)
+
+    assert world.worker.bind(initial, later_snapshot) == bound
+    assert bound.message.binding_path.is_file()
+
+
+def test_stop_persists_initial_binding_before_interruption(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state(conversation_id="")
+    world.worker.send("first", world.receipt)
+    world.state("working")
+
+    def switch_conversation() -> None:
+        world.state("idle", conversation_id="other")
+
+    world.app.on_interrupt = switch_conversation
+    with pytest.raises(HandoffError, match="conversation changed since send"):
+        world.worker.stop(world.receipt)
+
+    bound = world.worker.current_receipt(world.receipt)
+    assert isinstance(bound, AgyReceipt)
+    assert bound.conversation_id == "conv-test"

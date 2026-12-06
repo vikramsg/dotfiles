@@ -387,6 +387,8 @@ class AgyWorker:
 
     def current_receipt(self, path: Path | None) -> AgyReceipt | AgyInitialReceipt | AgyResolvedReceipt | None:
         receipt = read_receipt(path) if path is not None else None
+        if isinstance(receipt, AgyInitialReceipt):
+            receipt = self.initial_binding(receipt) or receipt
         match receipt:
             case AgyReceipt() | AgyInitialReceipt():
                 return self.result_for(receipt) or receipt
@@ -394,6 +396,28 @@ class AgyWorker:
                 return receipt
             case _:
                 raise HandoffError("receipt does not match the agy worker")
+
+    def initial_binding(self, turn: AgyInitialReceipt) -> AgyReceipt | None:
+        binding = read_receipt(turn.message.binding_path)
+        if binding is None:
+            return None
+        if not isinstance(binding, AgyReceipt) or binding.message != turn.message:
+            raise HandoffError(f"conversation binding does not match the submitted message {turn.message.path}")
+        return binding
+
+    def bind(self, turn: AgyInitialReceipt, snapshot: AgyLiveSnapshot) -> AgyReceipt:
+        binding = self.initial_binding(turn)
+        if binding is not None:
+            return binding
+        binding = AgyReceipt(snapshot.conversation_id, -1, turn.message)
+        try:
+            write_receipt(turn.message.binding_path, binding, publication="create")
+        except FileExistsError:
+            existing = self.initial_binding(turn)
+            if existing is None:
+                raise HandoffError(f"conversation binding disappeared for {turn.message.path}") from None
+            return existing
+        return binding
 
     def result_for(self, turn: AgyReceipt | AgyInitialReceipt) -> AgyResolvedReceipt | None:
         result = read_receipt(turn.message.result_path)
@@ -425,6 +449,8 @@ class AgyWorker:
         state = self.snapshot()
         interrupted = []
         while isinstance(state, AgyStatusSnapshot):
+            if isinstance(turn, AgyInitialReceipt) and isinstance(state, AgyLiveSnapshot):
+                turn = self.bind(turn, state)
             if (
                 isinstance(turn, AgyReceipt)
                 and isinstance(state, AgyLiveSnapshot)
@@ -486,7 +512,7 @@ class AgyWorker:
                         return self.resolve(receipt, ExitedWait(self.ref, snapshot.to_json()))
                     case AgyLiveSnapshot():
                         if isinstance(receipt, AgyInitialReceipt):
-                            receipt = AgyReceipt(snapshot.conversation_id, -1, receipt.message)
+                            receipt = self.bind(receipt, snapshot)
                         evidence = {**snapshot.to_json(), **(receipt.message.to_json() if receipt else {})}
                         status = snapshot.status()
                         if receipt is not None and snapshot.conversation_id != receipt.conversation_id:

@@ -26,6 +26,8 @@ Read `tool_confirmation_pending`, `agent_state`, `subagents` and `screen` first.
 
 An idle snapshot may precede processing of a submitted prompt. An unresolved receipt blocks another send until `wait` records completion or `stop` confirms interruption. Results for submitted agy turns carry `handoff_message_id`; their recorded per-message result stays separate from a later send's receipt.
 
+An initially unbound input retains its first observed conversation after a blocked wait. If the pane switches conversations, wait reports the identity change and stop refuses; resume the original conversation before retrying.
+
 Agy runs in its pane, so a finished or missing process maps to `exited` even when the last mirrored status says working. Rex process evidence comes from `rex block call -b <block> process` without `--json`; `last_exit: null` means running. Herdr uses its terminal state.
 
 When the reported transcript path does not exist, diagnosis checks `~/.gemini/antigravity-cli/brain/<conversation_id>/.system_generated/logs/transcript.jsonl`. In agy 1.5.25, statusline can report the corresponding path under `antigravity/` instead. Read these logs without rewriting them.

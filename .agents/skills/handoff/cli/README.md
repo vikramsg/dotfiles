@@ -38,7 +38,7 @@ For agy coordinators, launch `wait <branch>` through a background-shell facility
 
 Results for submitted agy turns include `handoff_message_id`. A new send replaces the current receipt reference, while existing waits remain bound to their original message. Repeated waits return its recorded terminal result. Blocked observations, invalid-state reads and conversation changes leave the turn pending rather than admitting another send.
 
-An idle agy TUI can have no conversation ID before its first input. The first send stores an unbound receipt; `wait` binds it when the conversation appears. `initializing` and `authenticating` are boot states, not failures. A nonzero `pending_input_count` keeps wait running. Mid-turn agy delivery is refused so a preceding task cannot produce the new receipt's report.
+An idle agy TUI can have no conversation ID before its first input. The first send stores an unbound receipt; `wait` or `stop` records its first observed conversation in a per-message binding file. That binding survives blocked waits and is reused by subsequent waits/stops. Switching conversations leaves the original turn pending; resume its bound conversation before observing or stopping it. `initializing` and `authenticating` are boot states, not failures. A nonzero `pending_input_count` keeps wait running. Mid-turn agy delivery is refused so a preceding task cannot produce the new receipt's report.
 
 `wait` checks snapshots internally every second and has no ordinary-turn deadline. It does not use OpenCode's session wait endpoint alone, which can remain waiting while a permission request is pending. Agy completion requires idle state after observed activity or a final transcript row newer than the send watermark. Tool-call prose is not a final report; an interrupted turn can become idle without a new report.
 
@@ -59,6 +59,7 @@ All handoff files live under `<git common dir>/handoff/`, shared by repository c
 | `<branch>.agy-statusline.sh` | Executable POSIX mirror: captures stdin, atomically publishes state, then delegates to the user's enabled statusline |
 | `<branch>.agy-state.json` | Live statusline JSON including conversation ID, transcript path, agent state, confirmations and subagents |
 | `<branch>-messages/msg-<n>.md` | Exact markdown messages, without overwriting earlier messages |
+| `<branch>-messages/msg-<n>.<handoff_message_id>.binding.json` | First observed conversation for an initially unbound input; wait/stop publish it once, and `remove` deletes it |
 | `<branch>-messages/msg-<n>.<handoff_message_id>.result.json` | Agy terminal result for that input; atomic first-result publication prevents late wait/stop results replacing it, and `remove` deletes it |
 
 `remove` deletes agy handoff files but retains agy conversation archives. It never writes global settings. The statusline mirror runs with `/bin/sh`, not uv, on redraw. Worker preparation reads global settings only to select an enabled delegate; an omitted `enabled` means true, matching agy.

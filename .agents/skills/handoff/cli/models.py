@@ -556,6 +556,10 @@ class AgyMessage:
     id: UUID
 
     @property
+    def binding_path(self) -> Path:
+        return self.path.with_name(f"{self.path.stem}.{self.id}.binding.json")
+
+    @property
     def result_path(self) -> Path:
         return self.path.with_name(f"{self.path.stem}.{self.id}.result.json")
 
