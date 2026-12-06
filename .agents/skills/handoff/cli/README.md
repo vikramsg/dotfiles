@@ -24,7 +24,9 @@ An explicit OpenCode model uses `provider/model[#variant]`. An explicit agy mode
 
 ## Messages and results
 
-OpenCode `send` uses its steer-message API. Agy `send` saves stdin as markdown and submits one line, `Read and follow <path>`, through the pane runtime, only while idle with no queued input. The first send waits up to 15 seconds for idle boot state. Later sends refuse non-idle state without typing or replacing the prior receipt. Wait for completion or run `stop` before sending another brief. Failed boot or submission retains the message file; do not blindly repeat a submission whose Enter failed.
+OpenCode `send` uses its steer-message API. Agy `send` saves stdin as markdown and submits one line, `Read and follow <path>`, through the pane runtime, only while idle with no queued input. The first send waits up to 15 seconds for idle boot state. Later sends require a resolved previous receipt as well as idle state, so a delayed statusline redraw cannot admit overlapping inputs. Wait for completion or confirm interruption with `stop` before sending another brief.
+
+The turn is reserved before typing. Failed boot retains only the message file; an uncertain submission also retains its pending receipt. Inspect the pane before retrying an Enter failure rather than blindly submitting another message.
 
 For agy coordinators, launch `wait <branch>` through a background-shell facility after sending work. It exits with one JSON object when a turn finishes, a permission/question/review is pending, the worker fails or its process/session exits:
 
@@ -32,7 +34,9 @@ For agy coordinators, launch `wait <branch>` through a background-shell facility
 {"branch": "task", "kind": "completed", "worker": {"kind": "opencode", "session_id": "ses_..."}, "report": "..."}
 ```
 
-`kind` is `completed`, `blocked`, `failed` or `exited`; each result includes its applicable evidence. Worker failure/exit is a successful observation with exit code zero. CLI refusals or invalid inputs print `{"error": ...}` on stderr and exit one. A new send replaces the turn receipt; repeated waits without new work can return the same terminal result.
+`kind` is `completed`, `blocked`, `failed` or `exited`; each result includes its applicable evidence. Worker failure/exit is a successful observation with exit code zero. CLI refusals or invalid inputs print `{"error": ...}` on stderr and exit one.
+
+Results for submitted agy turns include `handoff_message_id`. A new send replaces the current receipt reference, while existing waits remain bound to their original message. Repeated waits return its recorded terminal result. Blocked observations, invalid-state reads and conversation changes leave the turn pending rather than admitting another send.
 
 An idle agy TUI can have no conversation ID before its first input. The first send stores an unbound receipt; `wait` binds it when the conversation appears. `initializing` and `authenticating` are boot states, not failures. A nonzero `pending_input_count` keeps wait running. Mid-turn agy delivery is refused so a preceding task cannot produce the new receipt's report.
 
@@ -40,7 +44,7 @@ An idle agy TUI can have no conversation ID before its first input. The first se
 
 `diagnose <branch>` reads state, subagents and the last 40 nonblank screen lines. `stop <branch>` interrupts work without closing resources. `remove <branch>` interrupts, checks commit safety, copies gitignored notes outside `.agents/skills/`, closes the pane and removes the worktree/branch/handle. It refuses other panes or lost commits; dirty work requires explicit `--force`.
 
-For agy, `stop`/`remove` refuse a nonzero `pending_input_count`, including a queue appearing while interruption settles. Clear queued inputs in the pane before retrying. No unverified queue-cancellation gesture is sent, and `--force` does not bypass this refusal. Commit-safety checks run only after interruption settles without a queue.
+For agy, `stop`/`remove` refuse a nonzero `pending_input_count`, including a queue appearing while interruption settles. Clear queued inputs in the pane before retrying. No unverified queue-cancellation gesture is sent, and `--force` does not bypass this refusal. A pending receipt with no completed report or observed active turn also refuses; idle alone does not establish quiescence. Confirmed interruption records a failed/interrupted result for outstanding waits. Commit-safety checks run only after quiescence is established.
 
 ## State files
 
@@ -50,13 +54,14 @@ All handoff files live under `<git common dir>/handoff/`, shared by repository c
 | --- | --- |
 | `<branch>.json` | Handle identifying the coordinator, worker, worktree and pane; existing OpenCode handles remain readable |
 | `<branch>.watch-status` | OpenCode watch deduplication state; removed by `unwatch`, `stop` or `remove` |
-| `<branch>.wait.json` | Last submitted turn's receipt for agy coordinators; removed by `remove` |
+| `<branch>.wait.json` | Current turn reference for agy coordinators; only send replaces it, and `remove` deletes it |
 | `<branch>.agy-settings.json` | Only `trustedWorkspaces: [<worktree>]` and `statusLine`; agy overlays global preferences |
 | `<branch>.agy-statusline.sh` | Executable POSIX mirror: captures stdin, atomically publishes state, then delegates to the user's enabled statusline |
 | `<branch>.agy-state.json` | Live statusline JSON including conversation ID, transcript path, agent state, confirmations and subagents |
 | `<branch>-messages/msg-<n>.md` | Exact markdown messages, without overwriting earlier messages |
+| `<branch>-messages/msg-<n>.<handoff_message_id>.result.json` | Agy terminal result for that input; atomic first-result publication prevents late wait/stop results replacing it, and `remove` deletes it |
 
-`remove` deletes agy handoff files but retains agy conversation archives. It never writes global settings. The statusline mirror runs with `/bin/sh`, not uv, on redraw. It reads global settings only to select an enabled delegate; an omitted `enabled` means true, matching agy.
+`remove` deletes agy handoff files but retains agy conversation archives. It never writes global settings. The statusline mirror runs with `/bin/sh`, not uv, on redraw. Worker preparation reads global settings only to select an enabled delegate; an omitted `enabled` means true, matching agy.
 
 Transcript lookup prefers the reported path. If missing, it uses `~/.gemini/antigravity-cli/brain/<conversation_id>/.system_generated/logs/transcript.jsonl`; agy 1.5.25 can report the corresponding `antigravity/` path instead.
 

@@ -5,15 +5,21 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 
 from models import (
     AgyLiveSnapshot,
+    AgyMessage,
     AgyReceipt,
+    AgyResolvedReceipt,
     AgyWorkerRef,
+    BlockedWait,
     CompletedWait,
     ExitedPane,
+    ExitedWait,
+    FailedWait,
     HandoffError,
     HerdrPlacement,
     LivePane,
@@ -47,9 +53,12 @@ class FakePane:
     sent: list[str] = field(default_factory=list)
     interrupts: int = 0
     on_interrupt: Callable[[], object] | None = None
+    on_send: Callable[[str], object] | None = None
 
     def send_line(self, text: str) -> None:
         self.sent.append(text)
+        if self.on_send is not None:
+            self.on_send(text)
 
     def interrupt_pane(self) -> None:
         self.interrupts += 1
@@ -149,11 +158,11 @@ def test_agy_first_send_binds_receipt_when_conversation_starts(tmp_path: Path) -
     result = world.worker.wait(world.receipt)
     assert isinstance(result, CompletedWait)
     assert result.report == "First report"
-    assert json.loads(world.receipt.read_text()) == {
-        "kind": "agy",
-        "conversation_id": "conv-test",
-        "step_index": -1,
-    }
+    resolved = world.worker.current_receipt(world.receipt)
+    assert isinstance(resolved, AgyResolvedReceipt)
+    assert isinstance(resolved.turn, AgyReceipt)
+    assert resolved.turn.conversation_id == "conv-test"
+    assert resolved.turn.step_index == -1
     assert world.clock.pauses == 4
 
 
@@ -199,7 +208,7 @@ def test_wait_agy_does_not_return_pre_send_idle(tmp_path: Path) -> None:
     world = WorkerWorld.create(tmp_path)
     world.state()
     world.report(1, "old")
-    write_receipt(world.receipt, AgyReceipt("conv-test", 1))
+    write_receipt(world.receipt, AgyReceipt("conv-test", 1, AgyMessage(tmp_path / "manual.md", UUID(int=1))))
     world.clock.events = [
         lambda: world.state("idle"),
         lambda: world.state("idle"),
@@ -217,7 +226,7 @@ def test_wait_agy_returns_when_activity_stops_without_final_report(tmp_path: Pat
     world = WorkerWorld.create(tmp_path)
     world.state("working")
     world.report(1, "old")
-    write_receipt(world.receipt, AgyReceipt("conv-test", 1))
+    write_receipt(world.receipt, AgyReceipt("conv-test", 1, AgyMessage(tmp_path / "manual.md", UUID(int=1))))
     world.clock.events = [lambda: world.state("idle")]
 
     result = world.worker.wait(world.receipt)
@@ -232,6 +241,7 @@ def test_agy_followup_uses_next_message_and_new_receipt(tmp_path: Path) -> None:
     world.state()
     world.worker.send("first", world.receipt)
     world.report(2, "first result")
+    world.worker.wait(world.receipt)
     world.worker.send("second", world.receipt)
     receipt = json.loads(world.receipt.read_text())
     assert receipt["step_index"] == 2
@@ -258,6 +268,8 @@ def test_agy_followup_requires_idle_without_queued_input(tmp_path: Path, fields:
     world = WorkerWorld.create(tmp_path)
     world.state()
     world.worker.send("first", world.receipt)
+    world.report(1, "first report")
+    world.worker.wait(world.receipt)
     receipt = world.receipt.read_text()
     world.state(**fields)
 
@@ -279,6 +291,7 @@ def test_agy_idle_followup_cannot_return_preceding_report_when_stopped(tmp_path:
         world.worker.send("too early", world.receipt)
     world.report(2, "Preceding report")
     world.state()
+    world.worker.wait(world.receipt)
     world.worker.send("idle follow-up", world.receipt)
     assert json.loads(world.receipt.read_text())["step_index"] == 2
     world.clock.events = [lambda: world.state("working"), lambda: world.state("idle")]
@@ -313,3 +326,199 @@ def test_wait_without_new_send_is_repeatable(tmp_path: Path) -> None:
 
     assert first == second
     assert world.clock.pauses == 0
+
+
+def test_agy_pending_receipt_blocks_followup_despite_stale_idle(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    reserved = []
+    world.app.on_send = lambda _: reserved.append(world.worker.current_receipt(world.receipt))
+    first = world.worker.send("first", world.receipt)
+
+    with pytest.raises(HandoffError, match="previous agy handoff turn is pending"):
+        world.worker.send("overlapping", world.receipt)
+
+    assert len(world.app.sent) == 1
+    assert isinstance(reserved[0], AgyReceipt)
+    assert reserved[0].message.path == Path(first["message_path"])
+    assert json.loads(world.receipt.read_text())["message_path"] == first["message_path"]
+
+
+def test_stale_idle_stop_does_not_release_pending_turn(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("first", world.receipt)
+
+    with pytest.raises(HandoffError, match="handoff turn is still pending"):
+        world.worker.stop(world.receipt)
+
+    assert world.app.interrupts == 0
+    assert isinstance(world.worker.current_receipt(world.receipt), AgyReceipt)
+
+
+def test_confirmed_stop_resolves_wait_without_sampled_activity(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("first", world.receipt)
+    world.state("working")
+    world.app.on_interrupt = lambda: world.state("idle")
+
+    assert world.worker.stop(world.receipt)["interrupted"] is True
+    result = world.worker.wait(world.receipt)
+
+    assert isinstance(result, FailedWait)
+    assert result.error == "agy turn interrupted by stop"
+    assert world.clock.pauses == 0
+
+
+def test_old_wait_is_pinned_after_stop_and_immediate_followup(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state(conversation_id="")
+    first = world.worker.send("first", world.receipt)
+    world.state("working")
+    world.app.on_interrupt = lambda: world.state("idle")
+    later = []
+
+    def stop_and_send() -> None:
+        world.worker.stop(world.receipt)
+        later.append(world.worker.send("second", world.receipt))
+
+    world.clock.events = [stop_and_send]
+    result = world.worker.wait(world.receipt)
+
+    assert isinstance(result, FailedWait)
+    assert result.error == "agy turn interrupted by stop"
+    assert json.loads(world.receipt.read_text())["message_path"] == later[0]["message_path"]
+    assert later[0]["message_path"] != first["message_path"]
+    assert len(world.app.sent) == 2
+
+
+def test_first_resolved_result_wins_and_repeated_wait_is_stable(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("first", world.receipt)
+    turn = world.worker.current_receipt(world.receipt)
+    assert isinstance(turn, AgyReceipt)
+    first = world.worker.resolve(turn, CompletedWait(world.worker.ref, "report", {"status": "idle"}))
+
+    late = world.worker.resolve(turn, FailedWait(world.worker.ref, "late interruption", {}))
+
+    assert late == first
+    assert world.worker.wait(world.receipt) == first
+    assert {path for path in world.worker.ref.messages_path.iterdir()} == {turn.message.path, turn.message.result_path}
+
+
+def test_wait_returns_exit_after_owned_message_files_are_removed(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("first", world.receipt)
+    world.state("working")
+
+    def remove_files() -> None:
+        world.app.close()
+        world.worker.cleanup()
+        world.receipt.unlink()
+
+    world.clock.events = [remove_files]
+    result = world.worker.wait(world.receipt)
+
+    assert isinstance(result, ExitedWait)
+    assert not world.worker.ref.messages_path.exists()
+
+
+def test_wait_before_first_input_returns_unbound_idle_snapshot(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state(conversation_id="")
+
+    result = world.worker.wait(world.receipt)
+
+    assert isinstance(result, CompletedWait)
+    assert result.report is None
+    assert world.clock.pauses == 0
+
+
+@pytest.mark.parametrize("conversation_id", ["", "conv-test"])
+def test_blocked_wait_leaves_receipt_pending_for_user_answer(tmp_path: Path, conversation_id: str) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state(conversation_id=conversation_id)
+    sent = world.worker.send("first", world.receipt)
+    world.state("reviewing", conversation_id=conversation_id)
+
+    result = world.worker.wait(world.receipt)
+
+    assert isinstance(result, BlockedWait)
+    assert result.evidence["handoff_message_id"] == sent["handoff_message_id"]
+    assert not isinstance(world.worker.current_receipt(world.receipt), AgyResolvedReceipt)
+    with pytest.raises(HandoffError, match="previous agy handoff turn is pending"):
+        world.worker.send("second", world.receipt)
+    world.state()
+    world.report(1, "Answered")
+    completed = world.worker.wait(world.receipt)
+    assert isinstance(completed, CompletedWait)
+    assert completed.report == "Answered"
+
+
+def test_uncertain_submission_keeps_reserved_turn_and_refuses_retry(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+
+    def failed_enter(_: str) -> None:
+        raise HandoffError("Enter failed")
+
+    world.app.on_send = failed_enter
+    with pytest.raises(HandoffError, match="Enter failed"):
+        world.worker.send("first", world.receipt)
+    turn = world.worker.current_receipt(world.receipt)
+    assert isinstance(turn, AgyReceipt)
+
+    with pytest.raises(HandoffError, match="previous agy handoff turn is pending"):
+        world.worker.send("retry", world.receipt)
+
+    assert world.worker.current_receipt(world.receipt) == turn
+    assert len(world.app.sent) == 1
+
+
+def test_stop_does_not_resolve_from_another_conversations_report(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("first", world.receipt)
+    report = world.report(1, "Unrelated report")
+    world.state(conversation_id="other", transcript_path=str(report))
+
+    with pytest.raises(HandoffError, match="conversation changed since send"):
+        world.worker.stop(world.receipt)
+
+    assert isinstance(world.worker.current_receipt(world.receipt), AgyReceipt)
+    assert world.app.interrupts == 0
+
+
+def test_another_conversations_failure_does_not_resolve_receipt(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    sent = world.worker.send("first", world.receipt)
+    world.state("error", conversation_id="other")
+
+    result = world.worker.wait(world.receipt)
+
+    assert isinstance(result, FailedWait)
+    assert result.error == "agy conversation changed since send"
+    assert result.evidence["handoff_message_id"] == sent["handoff_message_id"]
+    assert isinstance(world.worker.current_receipt(world.receipt), AgyReceipt)
+
+
+def test_queue_appearing_during_stop_does_not_resolve_pending_turn(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("first", world.receipt)
+    world.state("working")
+    world.app.on_interrupt = lambda: world.state("idle", pending_input_count=1)
+
+    with pytest.raises(HandoffError, match="clear them in its pane"):
+        world.worker.stop(world.receipt)
+
+    assert isinstance(world.worker.current_receipt(world.receipt), AgyReceipt)
+    world.state("working", pending_input_count=0)
+    world.app.on_interrupt = lambda: world.state("idle")
+    world.worker.stop(world.receipt)
+    world.worker.send("second", world.receipt)
+    assert len(world.app.sent) == 2

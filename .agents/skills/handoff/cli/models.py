@@ -7,6 +7,7 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, final, override
+from uuid import UUID
 
 type Backend = Literal["herdr", "rex"]
 type Outcome = Literal["succeeded", "failed", "interrupted"]
@@ -156,6 +157,17 @@ class AgyWorkerRef:
             path.with_name(f"{path.stem}-messages"),
         )
 
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> AgyWorkerRef:
+        if data["kind"] != "agy":
+            raise HandoffError("agy worker reference has a different worker kind")
+        return cls(
+            Path(data["settings_path"]),
+            Path(data["state_path"]),
+            Path(data["statusline_path"]),
+            Path(data["messages_path"]),
+        )
+
     def to_json(self) -> dict[str, Any]:
         return {
             "kind": self.kind,
@@ -225,12 +237,7 @@ class Handle:
                 case "opencode":
                     worker: WorkerRef = OpenCodeWorkerRef(ref["session_id"])
                 case "agy":
-                    worker = AgyWorkerRef(
-                        Path(ref["settings_path"]),
-                        Path(ref["state_path"]),
-                        Path(ref["statusline_path"]),
-                        Path(ref["messages_path"]),
-                    )
+                    worker = AgyWorkerRef.from_json(ref)
                 case _:
                     raise HandoffError(f"unknown worker kind {ref['kind']!r}")
             ownership = ExternalWorker(AgyCoordinator(placement.backend, coordinator["conversation_id"]), worker)
@@ -539,22 +546,58 @@ class OpenCodeReceipt:
     idle: int | float
     kind: Literal["opencode"] = dataclasses.field(default="opencode", init=False)
 
+    def to_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+
+@dataclasses.dataclass(frozen=True)
+class AgyMessage:
+    path: Path
+    id: UUID
+
+    @property
+    def result_path(self) -> Path:
+        return self.path.with_name(f"{self.path.stem}.{self.id}.result.json")
+
+    def to_json(self) -> dict[str, Any]:
+        return {"message_path": str(self.path), "handoff_message_id": str(self.id)}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> AgyMessage:
+        raw_id = data["handoff_message_id"]
+        if not isinstance(raw_id, str):
+            raise HandoffError("handoff message ID must be a UUID string")
+        return cls(Path(data["message_path"]), UUID(raw_id))
+
 
 @dataclasses.dataclass(frozen=True)
 class AgyReceipt:
     conversation_id: str
     step_index: int
+    message: AgyMessage
     kind: Literal["agy"] = dataclasses.field(default="agy", init=False)
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "conversation_id": self.conversation_id,
+            "step_index": self.step_index,
+            **self.message.to_json(),
+        }
 
 
 @dataclasses.dataclass(frozen=True)
 class AgyInitialReceipt:
     """The first submitted input starts the conversation; its identity is not known yet."""
 
+    message: AgyMessage
     kind: Literal["agy-initial"] = dataclasses.field(default="agy-initial", init=False)
 
+    def to_json(self) -> dict[str, Any]:
+        return {"kind": self.kind, **self.message.to_json()}
 
-type WaitReceipt = OpenCodeReceipt | AgyReceipt | AgyInitialReceipt
+
+type WaitReceipt = OpenCodeReceipt | AgyReceipt | AgyInitialReceipt | AgyResolvedReceipt
 
 
 @dataclasses.dataclass(frozen=True)
@@ -601,8 +644,8 @@ class AgyTranscript:
 
 
 @dataclasses.dataclass(frozen=True)
-class CompletedWait:
-    worker: WorkerRef
+class CompletedWait[R: WorkerRef]:
+    worker: R
     report: str | None
     evidence: dict[str, Any]
     kind: Literal["completed"] = dataclasses.field(default="completed", init=False)
@@ -612,8 +655,8 @@ class CompletedWait:
 
 
 @dataclasses.dataclass(frozen=True)
-class BlockedWait:
-    worker: WorkerRef
+class BlockedWait[R: WorkerRef]:
+    worker: R
     evidence: dict[str, Any]
     kind: Literal["blocked"] = dataclasses.field(default="blocked", init=False)
 
@@ -622,8 +665,8 @@ class BlockedWait:
 
 
 @dataclasses.dataclass(frozen=True)
-class FailedWait:
-    worker: WorkerRef
+class FailedWait[R: WorkerRef]:
+    worker: R
     error: str
     evidence: dict[str, Any]
     kind: Literal["failed"] = dataclasses.field(default="failed", init=False)
@@ -633,8 +676,8 @@ class FailedWait:
 
 
 @dataclasses.dataclass(frozen=True)
-class ExitedWait:
-    worker: WorkerRef
+class ExitedWait[R: WorkerRef]:
+    worker: R
     evidence: dict[str, Any]
     kind: Literal["exited"] = dataclasses.field(default="exited", init=False)
 
@@ -642,7 +685,44 @@ class ExitedWait:
         return {"kind": self.kind, "worker": self.worker.to_json(), **self.evidence}
 
 
-type WaitResult = CompletedWait | BlockedWait | FailedWait | ExitedWait
+type WaitResult[R: WorkerRef] = CompletedWait[R] | BlockedWait[R] | FailedWait[R] | ExitedWait[R]
+type AgyTerminalResult = CompletedWait[AgyWorkerRef] | FailedWait[AgyWorkerRef] | ExitedWait[AgyWorkerRef]
+
+
+@dataclasses.dataclass(frozen=True)
+class AgyResolvedReceipt:
+    turn: AgyReceipt | AgyInitialReceipt
+    result: AgyTerminalResult
+    kind: Literal["agy-resolved"] = dataclasses.field(default="agy-resolved", init=False)
+
+    def to_json(self) -> dict[str, Any]:
+        return {"kind": self.kind, "turn": self.turn.to_json(), "result": self.result.to_json()}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> AgyResolvedReceipt:
+        turn = data["turn"]
+        match turn["kind"]:
+            case "agy":
+                pending: AgyReceipt | AgyInitialReceipt = AgyReceipt(
+                    turn["conversation_id"], turn["step_index"], AgyMessage.from_json(turn)
+                )
+            case "agy-initial":
+                pending = AgyInitialReceipt(AgyMessage.from_json(turn))
+            case _:
+                raise HandoffError("resolved agy receipt has an invalid pending turn")
+        result = data["result"]
+        worker = AgyWorkerRef.from_json(result["worker"])
+        evidence = {key: value for key, value in result.items() if key not in ("kind", "worker", "report", "error")}
+        match result["kind"]:
+            case "completed":
+                terminal: AgyTerminalResult = CompletedWait(worker, result["report"], evidence)
+            case "failed":
+                terminal = FailedWait(worker, result["error"], evidence)
+            case "exited":
+                terminal = ExitedWait(worker, evidence)
+            case _:
+                raise HandoffError("an unresolved agy result cannot settle a receipt")
+        return cls(pending, terminal)
 
 
 @dataclasses.dataclass(frozen=True)

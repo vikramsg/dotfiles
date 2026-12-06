@@ -2,10 +2,13 @@
 
 import dataclasses
 import json
+import os
 import shlex
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Protocol
+from tempfile import NamedTemporaryFile
+from typing import Any, Literal, Protocol
+from uuid import uuid4
 
 from apps import AppRuntime
 from models import (
@@ -14,10 +17,13 @@ from models import (
     AgyExitedSnapshot,
     AgyInitialReceipt,
     AgyLiveSnapshot,
+    AgyMessage,
     AgyModel,
     AgyReceipt,
+    AgyResolvedReceipt,
     AgyStartupSnapshot,
     AgyStatusSnapshot,
+    AgyTerminalResult,
     AgyTranscript,
     AgyWorkerRef,
     BlockedWait,
@@ -64,9 +70,9 @@ class WorkerRuntime(Protocol):
     def send(self, text: str, receipt_path: Path | None) -> dict[str, Any]: ...
     def snapshot(self) -> WorkerSnapshot: ...
     def diagnose(self) -> dict[str, Any]: ...
-    def stop(self) -> dict[str, Any]: ...
-    def interrupt(self) -> list[str]: ...
-    def wait(self, receipt_path: Path) -> WaitResult: ...
+    def stop(self, receipt_path: Path | None = None) -> dict[str, Any]: ...
+    def interrupt(self, receipt_path: Path | None = None) -> list[str]: ...
+    def wait(self, receipt_path: Path) -> WaitResult[OpenCodeWorkerRef] | WaitResult[AgyWorkerRef]: ...
     def cleanup(self) -> dict[str, Any]: ...
 
 
@@ -186,15 +192,12 @@ class OpenCodeWorker:
                 continue
         return OpenCodeSnapshot(self.state(self.ref.session_id, active), subagents)
 
-    def report(self) -> tuple[str | None, str | None]:
+    def report(self) -> str | None:
         messages: list[dict[str, Any]] = self.commands.api(
             "get", f"/api/session/{self.ref.session_id}/message?type=assistant&order=desc&limit=1"
         )["data"]
         for message in messages:
             if message["time"].get("completed") is not None and message.get("finish") != "tool-calls":
-                message_id = message["id"]
-                if not isinstance(message_id, str):
-                    raise HandoffError("OpenCode assistant message has an invalid ID")
                 parts: list[str] = []
                 for part in message["content"]:
                     if part["type"] == "text":
@@ -202,8 +205,8 @@ class OpenCodeWorker:
                         if not isinstance(text, str):
                             raise HandoffError("OpenCode assistant text is not a string")
                         parts.append(text)
-                return message_id, "\n".join(parts)
-        return None, None
+                return "\n".join(parts)
+        return None
 
     def send(self, text: str, receipt_path: Path | None) -> dict[str, Any]:
         if receipt_path is None:
@@ -222,7 +225,7 @@ class OpenCodeWorker:
     def diagnose(self) -> dict[str, Any]:
         return self.snapshot().to_json()
 
-    def stop(self) -> dict[str, Any]:
+    def stop(self, receipt_path: Path | None = None) -> dict[str, Any]:
         interrupted = self.commands.api("post", f"/api/session/{self.ref.session_id}/interrupt")["interrupted"]
         self.commands.api(
             "post",
@@ -234,7 +237,7 @@ class OpenCodeWorker:
         )
         return {"interrupted": interrupted}
 
-    def interrupt(self) -> list[str]:
+    def interrupt(self, receipt_path: Path | None = None) -> list[str]:
         """Stop subagents before their cancellation reports can wake the stopped worker."""
         snapshot = self.snapshot()
         running = [subagent.session_id for subagent in snapshot.subagents if subagent.running]
@@ -245,7 +248,7 @@ class OpenCodeWorker:
             self.commands.api("post", f"/api/experimental/session/{session_id}/wait")
         return interrupted
 
-    def wait(self, receipt_path: Path) -> WaitResult:
+    def wait(self, receipt_path: Path) -> WaitResult[OpenCodeWorkerRef]:
         receipt = read_receipt(receipt_path)
         if receipt is not None and not isinstance(receipt, OpenCodeReceipt):
             raise HandoffError("wait receipt does not match the OpenCode worker")
@@ -260,7 +263,7 @@ class OpenCodeWorker:
                         snapshot.worker.completed_outcome_since(receipt.idle) if receipt else snapshot.worker.outcome
                     )
                     if receipt is None or outcome is not None:
-                        _, report = self.report()
+                        report = self.report()
                         if status in ("failed", "interrupted"):
                             return FailedWait(self.ref, f"OpenCode turn {status}", snapshot.to_json())
                         return CompletedWait(self.ref, report, snapshot.to_json())
@@ -340,7 +343,10 @@ class AgyWorker:
         with path.open("x") as message:
             message.write(text)
         try:
-            if not receipt_path.exists():
+            previous = self.current_receipt(receipt_path)
+            if previous is not None and not isinstance(previous, AgyResolvedReceipt):
+                raise HandoffError("previous agy handoff turn is pending; run wait or confirm interruption with stop")
+            if previous is None:
                 snapshot = self.ready()
             else:
                 state = self.snapshot()
@@ -354,15 +360,18 @@ class AgyWorker:
                 case AgyLiveSnapshot():
                     transcript = self.transcript(snapshot)
                     receipt: AgyReceipt | AgyInitialReceipt = AgyReceipt(
-                        snapshot.conversation_id, transcript.watermark if transcript else -1
+                        snapshot.conversation_id,
+                        transcript.watermark if transcript else -1,
+                        AgyMessage(path, uuid4()),
                     )
                 case AgyStartupSnapshot():
-                    receipt = AgyInitialReceipt()
-            self.app.send_line(f"Read and follow {path}")
+                    receipt = AgyInitialReceipt(AgyMessage(path, uuid4()))
+            # Reserve this turn before input: a failed send can have typed text or an unconfirmed Enter.
             write_receipt(receipt_path, receipt)
+            self.app.send_line(f"Read and follow {path}")
         except HandoffError as error:
             raise HandoffError(f"{error}; kept message {path}") from error
-        result = {"message_path": str(path)}
+        result = receipt.message.to_json()
         if isinstance(snapshot, AgyLiveSnapshot):
             result["conversation_id"] = snapshot.conversation_id
         return result
@@ -376,15 +385,71 @@ class AgyWorker:
             result["report"] = transcript.report_after(-1) if transcript else None
         return result
 
-    def interrupt(self) -> list[str]:
+    def current_receipt(self, path: Path | None) -> AgyReceipt | AgyInitialReceipt | AgyResolvedReceipt | None:
+        receipt = read_receipt(path) if path is not None else None
+        match receipt:
+            case AgyReceipt() | AgyInitialReceipt():
+                return self.result_for(receipt) or receipt
+            case AgyResolvedReceipt() | None:
+                return receipt
+            case _:
+                raise HandoffError("receipt does not match the agy worker")
+
+    def result_for(self, turn: AgyReceipt | AgyInitialReceipt) -> AgyResolvedReceipt | None:
+        result = read_receipt(turn.message.result_path)
+        if result is None:
+            return None
+        if not isinstance(result, AgyResolvedReceipt) or result.turn.message != turn.message:
+            raise HandoffError(f"result does not match the submitted message {turn.message.path}")
+        return result
+
+    def resolve(self, turn: AgyReceipt | AgyInitialReceipt | None, result: AgyTerminalResult) -> AgyTerminalResult:
+        if turn is not None:
+            result = dataclasses.replace(result, evidence={**result.evidence, **turn.message.to_json()})
+            try:
+                write_receipt(turn.message.result_path, AgyResolvedReceipt(turn, result), publication="create")
+            except FileExistsError:
+                existing = self.result_for(turn)
+                if existing is None:
+                    raise HandoffError(f"resolved result disappeared for {turn.message.path}") from None
+                return existing.result
+            except FileNotFoundError:
+                # remove can delete these owned files before an already-running wait observes process exit.
+                if turn.message.result_path.parent.exists():
+                    raise
+        return result
+
+    def interrupt(self, receipt_path: Path | None = None) -> list[str]:
+        receipt = self.current_receipt(receipt_path)
+        turn = receipt if isinstance(receipt, AgyReceipt | AgyInitialReceipt) else None
         state = self.snapshot()
         interrupted = []
         while isinstance(state, AgyStatusSnapshot):
+            if (
+                isinstance(turn, AgyReceipt)
+                and isinstance(state, AgyLiveSnapshot)
+                and turn.conversation_id != state.conversation_id
+            ):
+                raise HandoffError("agy conversation changed since send; inspect its pane before stop or remove")
             if state.pending_input_count:
                 raise HandoffError(
                     f"agy has {state.pending_input_count} queued input(s); clear them in its pane before stop or remove"
                 )
             if state.status() not in ("running", "blocked"):
+                if turn is not None:
+                    if state.status() == "idle" and interrupted:
+                        self.resolve(turn, FailedWait(self.ref, "agy turn interrupted by stop", state.to_json()))
+                    elif state.status() == "failed":
+                        self.resolve(turn, FailedWait(self.ref, "agy agent_state is error", state.to_json()))
+                    elif isinstance(state, AgyLiveSnapshot) and state.status() == "idle":
+                        transcript = self.transcript(state)
+                        watermark = turn.step_index if isinstance(turn, AgyReceipt) else -1
+                        report = transcript.report_after(watermark) if transcript else None
+                        if report is None:
+                            raise HandoffError("agy handoff turn is still pending; wait for its result or active state")
+                        self.resolve(turn, CompletedWait(self.ref, report, state.to_json()))
+                    else:
+                        raise HandoffError("agy handoff turn is still pending; wait for its result or active state")
                 break
             if not interrupted:
                 self.app.interrupt_pane()
@@ -394,34 +459,42 @@ class AgyWorker:
             else:
                 self.timing.pause(self.timing.interval)
             state = self.snapshot()
+        if not isinstance(state, AgyStatusSnapshot) and turn is not None:
+            if isinstance(state, AgyExitedSnapshot):
+                self.resolve(turn, ExitedWait(self.ref, state.to_json()))
+            else:
+                raise HandoffError("agy handoff turn is still pending; wait for its result or active state")
         return interrupted
 
-    def stop(self) -> dict[str, Any]:
-        return {"interrupted": bool(self.interrupt())}
+    def stop(self, receipt_path: Path | None = None) -> dict[str, Any]:
+        return {"interrupted": bool(self.interrupt(receipt_path))}
 
-    def wait(self, receipt_path: Path) -> WaitResult:
-        receipt = read_receipt(receipt_path)
-        if receipt is not None and not isinstance(receipt, AgyReceipt | AgyInitialReceipt):
-            raise HandoffError("wait receipt does not match the agy worker")
+    def wait(self, receipt_path: Path) -> WaitResult[AgyWorkerRef]:
+        receipt = self.current_receipt(receipt_path)
+        if isinstance(receipt, AgyResolvedReceipt):
+            return receipt.result
         phase = "pending"
         while True:
             try:
+                if receipt is not None:
+                    resolved = self.result_for(receipt)
+                    if resolved is not None:
+                        return resolved.result
                 snapshot = self.snapshot()
                 match snapshot:
                     case AgyExitedSnapshot():
-                        return ExitedWait(self.ref, snapshot.to_json())
+                        return self.resolve(receipt, ExitedWait(self.ref, snapshot.to_json()))
                     case AgyLiveSnapshot():
                         if isinstance(receipt, AgyInitialReceipt):
-                            receipt = AgyReceipt(snapshot.conversation_id, -1)
-                            write_receipt(receipt_path, receipt)
-                        evidence = snapshot.to_json()
+                            receipt = AgyReceipt(snapshot.conversation_id, -1, receipt.message)
+                        evidence = {**snapshot.to_json(), **(receipt.message.to_json() if receipt else {})}
                         status = snapshot.status()
+                        if receipt is not None and snapshot.conversation_id != receipt.conversation_id:
+                            return FailedWait(self.ref, "agy conversation changed since send", evidence)
                         if status == "blocked":
                             return BlockedWait(self.ref, evidence)
                         if status == "failed":
-                            return FailedWait(self.ref, "agy agent_state is error", evidence)
-                        if receipt is not None and snapshot.conversation_id != receipt.conversation_id:
-                            return FailedWait(self.ref, "agy conversation changed since send", evidence)
+                            return self.resolve(receipt, FailedWait(self.ref, "agy agent_state is error", evidence))
                         if snapshot.pending_input_count:
                             phase = "pending"
                             self.timing.pause(self.timing.interval)
@@ -435,16 +508,19 @@ class AgyWorker:
                             )
                             evidence["transcript_path"] = str(transcript.path) if transcript else None
                             if receipt is None or report is not None or phase == "active":
-                                return CompletedWait(self.ref, report, evidence)
+                                return self.resolve(receipt, CompletedWait(self.ref, report, evidence))
                     case AgyStartupSnapshot():
+                        evidence = {**snapshot.to_json(), **(receipt.message.to_json() if receipt else {})}
                         if snapshot.status() == "blocked":
-                            return BlockedWait(self.ref, snapshot.to_json())
+                            return BlockedWait(self.ref, evidence)
                         if snapshot.status() == "failed":
-                            return FailedWait(self.ref, "agy agent_state is error", snapshot.to_json())
+                            return self.resolve(receipt, FailedWait(self.ref, "agy agent_state is error", evidence))
+                        if snapshot.status() == "idle" and receipt is None:
+                            return CompletedWait(self.ref, None, snapshot.to_json())
                     case AgyBootingSnapshot():
                         pass
             except HandoffError as error:
-                return FailedWait(self.ref, str(error), {})
+                return FailedWait(self.ref, str(error), receipt.message.to_json() if receipt else {})
             self.timing.pause(self.timing.interval)
 
     def cleanup(self) -> dict[str, Any]:
@@ -469,8 +545,18 @@ def for_ref(ref: WorkerRef, commands: Commands, home: Path, app: AppRuntime, tim
             return AgyWorker(ref, home, app, timing)
 
 
-def write_receipt(path: Path, receipt: WaitReceipt) -> None:
-    path.write_text(json.dumps(dataclasses.asdict(receipt)) + "\n")
+def write_receipt(path: Path, receipt: WaitReceipt, *, publication: Literal["replace", "create"] = "replace") -> None:
+    with NamedTemporaryFile(mode="w", dir=path.parent, prefix=path.name + ".", delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(json.dumps(receipt.to_json()) + "\n")
+            stream.flush()
+            if publication == "create":
+                os.link(temporary, path)
+            else:
+                os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def read_receipt(path: Path) -> WaitReceipt | None:
@@ -482,9 +568,11 @@ def read_receipt(path: Path) -> WaitReceipt | None:
             case "opencode":
                 return OpenCodeReceipt(**data)
             case "agy":
-                return AgyReceipt(**data)
+                return AgyReceipt(data["conversation_id"], data["step_index"], AgyMessage.from_json(data))
             case "agy-initial":
-                return AgyInitialReceipt(**data)
+                return AgyInitialReceipt(AgyMessage.from_json(data))
+            case "agy-resolved":
+                return AgyResolvedReceipt.from_json(data)
             case kind:
                 raise HandoffError(f"unknown wait receipt kind {kind!r}")
     except (KeyError, TypeError, ValueError) as error:

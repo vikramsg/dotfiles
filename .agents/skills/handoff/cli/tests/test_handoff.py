@@ -1043,10 +1043,12 @@ def test_agy_statusline_records_without_enabled_delegate(world: World, settings:
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
 def test_agy_send_preserves_markdown_and_submits_one_line(world: World, backend: str) -> None:
     env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"records": [_planner(1, "First report")]}]})
     world.run_ok("open", "task", "--worker", "agy", env=env)
     text = "# Brief\n`code` $VAR\n\nRead the plan.\n"
 
     first = world.run_ok("send", "task", stdin=text, env=env)
+    world.run_ok("wait", "task", env=env)
     second = world.run_ok("send", "task", stdin="Follow up", env=env)
 
     assert Path(first["message_path"]).read_text() == text
@@ -1150,9 +1152,11 @@ def test_wait_agy_initial_turn_binds_conversation(world: World, backend: str) ->
     assert result["kind"] == "completed"
     assert result["report"] == "First report"
     assert result["conversation_id"] == "conv-1"
-    receipt = json.loads((world.common_dir / "handoff/task.wait.json").read_text())
-    assert receipt["kind"] == "agy"
-    assert receipt["conversation_id"] == "conv-1"
+    resolved = json.loads(
+        Path(sent["message_path"]).with_name(f"msg-1.{sent['handoff_message_id']}.result.json").read_text()
+    )
+    assert resolved["turn"]["kind"] == "agy"
+    assert resolved["turn"]["conversation_id"] == "conv-1"
 
 
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
@@ -1322,8 +1326,10 @@ def test_agy_busy_followup_keeps_message_and_receipt_without_typing(
     world: World, backend: str, fields: dict[str, Any]
 ) -> None:
     env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"records": [_planner(1, "First report")]}]})
     opened = world.run_ok("open", "task", "--worker", "agy", env=env)
     world.run_ok("send", "task", stdin="first brief", env=env)
+    world.run_ok("wait", "task", env=env)
     receipt_path = world.common_dir / "handoff/task.wait.json"
     receipt = receipt_path.read_text()
     world.update_agy(opened, fields)
@@ -1336,6 +1342,29 @@ def test_agy_busy_followup_keeps_message_and_receipt_without_typing(
     assert (world.common_dir / "handoff/task-messages/msg-2.md").read_text() == "follow-up"
     [worker] = world.state("agy")["workers"].values()
     assert len(worker["sent_lines"]) == 1
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("command", [["send"], ["stop"], ["remove"], ["remove", "--force"]])
+def test_agy_stale_idle_pending_turn_refuses_input_and_cleanup(world: World, backend: str, command: list[str]) -> None:
+    env = world.agy_env(backend)
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("send", "task", stdin="first", env=env)
+    receipt_path = world.common_dir / "handoff/task.wait.json"
+    receipt = receipt_path.read_text()
+
+    result = world.run(*command, "task", stdin="overlapping", env=env)
+
+    assert result.returncode == 1
+    assert "pending" in result.stderr
+    assert receipt_path.read_text() == receipt
+    [worker] = world.state("agy")["workers"].values()
+    assert len(worker["sent_lines"]) == 1
+    assert Path(opened["worktree"]).is_dir()
+    assert Path(opened["settings_path"]).is_file()
+    assert (world.common_dir / "handoff/task.json").is_file()
+    assert not any(call[-1] == "ctrl+c" for call in world.calls())
+    assert not any(call[:3] == ["gh", "pr", "list"] for call in world.calls())
 
 
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
@@ -1406,8 +1435,10 @@ def test_agy_queue_after_interrupt_refuses_before_git_checks(world: World, backe
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
 def test_agy_remove_preserves_git_safety_and_cleans_owned_files(world: World, backend: str) -> None:
     env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"records": [_planner(1, "First report")]}]})
     opened = world.run_ok("open", "task", "--worker", "agy", env=env)
     sent = world.run_ok("send", "task", stdin="brief", env=env)
+    world.run_ok("wait", "task", env=env)
     _write(Path(opened["worktree"]) / ".agents/implementation-notes/task.md", "notes")
     [worker] = world.state("agy")["workers"].values()
     transcript = Path(worker["payload"]["transcript_path"])

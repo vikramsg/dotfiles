@@ -205,7 +205,10 @@ def stop(env: Environment, commands: Commands, timing: WaitTiming, branch: str) 
     app = apps.for_placement(commands, handle.placement)
     worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
     deleted = unwatch(env, commands, branch)["deleted_watches"]
-    return {**worker.stop(), "deleted_watches": deleted}
+    receipt = (
+        env.handle_path(branch).with_suffix(".wait.json") if isinstance(handle.ownership, ExternalWorker) else None
+    )
+    return {**worker.stop(receipt), "deleted_watches": deleted}
 
 
 def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str, force: bool) -> dict[str, Any]:
@@ -216,7 +219,10 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
     if others:
         raise HandoffError(f"the worker's space or tab also shows {', '.join(others)}; close them first")
     deleted = unwatch(env, commands, branch)["deleted_watches"]
-    interrupted = worker.interrupt()
+    receipt = (
+        env.handle_path(branch).with_suffix(".wait.json") if isinstance(handle.ownership, ExternalWorker) else None
+    )
+    interrupted = worker.interrupt(receipt)
     on_origin = git_ops.check_nothing_lost(commands, env.checkout, branch)
     if not force:
         changes = commands.run(["git", "-C", str(handle.worktree), "status", "--porcelain"])

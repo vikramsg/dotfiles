@@ -3,16 +3,24 @@
 import json
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 
 from models import (
+    AgyInitialReceipt,
     AgyLiveSnapshot,
+    AgyMessage,
+    AgyReceipt,
+    AgyResolvedReceipt,
     AgyStartupSnapshot,
     AgyStatusSnapshot,
     AgyTranscript,
     AgyWorkerRef,
+    CompletedWait,
+    ExitedWait,
     ExternalWorker,
+    FailedWait,
     Handle,
     HandoffError,
     NativeWorker,
@@ -111,3 +119,23 @@ def test_agy_pre_conversation_startup_is_a_distinct_snapshot(state: str) -> None
 def test_transcript_rejects_malformed_domain_values(row: dict[str, Any]) -> None:
     with pytest.raises(HandoffError):
         AgyTranscript.from_text(Path("/log"), json.dumps(row) + "\n")
+
+
+@pytest.mark.parametrize("initial", [True, False])
+@pytest.mark.parametrize("kind", ["completed", "failed", "exited"])
+def test_resolved_receipt_round_trip_preserves_input_identity(initial: bool, kind: str) -> None:
+    worker = AgyWorkerRef.for_handle(Path("/handoff/task.json"))
+    message = AgyMessage(Path("/handoff/task-messages/msg-1.md"), UUID(int=1))
+    turn = AgyInitialReceipt(message) if initial else AgyReceipt("conv-test", 4, message)
+    evidence = {"status": "idle", **message.to_json()}
+    result = {
+        "completed": CompletedWait(worker, "Report", evidence),
+        "failed": FailedWait(worker, "Interrupted", evidence),
+        "exited": ExitedWait(worker, evidence),
+    }[kind]
+    receipt = AgyResolvedReceipt(turn, result)
+
+    parsed = AgyResolvedReceipt.from_json(json.loads(json.dumps(receipt.to_json())))
+
+    assert parsed == receipt
+    assert parsed.turn.message.result_path == message.result_path
