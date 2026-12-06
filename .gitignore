@@ -33,6 +33,9 @@ harlequin/config.toml
 # nvim lock
 lazy-lock.json
 
+# Written by rexdiff install with the machine's binary path.
+/rex/rexdiff_toggle.lua
+
 # Local Swift workflow utility build products.
 bin/macflow/.build
 
