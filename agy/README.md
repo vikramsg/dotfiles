@@ -10,7 +10,11 @@ That runs `just mise`, symlinks [statusline.sh](statusline.sh) to `~/.gemini/ant
 
 ## Terminal resume
 
-Start `agy` by name. The wrapper in `~/.local/share/osc7577/bin` reports the active conversation to supporting terminals as `agy ... --conversation <id>`, keeping persistent launch flags. Headless commands and subcommands execute the real tool without starting the Node wrapper.
+Start `agy` by name. The wrapper in `~/.local/share/osc7577/bin` reports the active conversation to supporting terminals as `agy --conversation <id> ...`, keeping persistent launch flags in canonical form, including explicit false booleans. Initial child arguments remain unchanged. Headless commands and subcommands execute the real tool without starting the Node wrapper.
+
+Rex requires the [Antigravity resume rule](../rex/README.md#terminal-resume) as well as a signed report; that section covers config checking, application and trust diagnostics.
+
+Interactive reporting requires Node 22.15+ with `process.execve`; see the [runtime and private handoff](../bin/osc7577/README.md#antigravity).
 
 `--settings` remains usable for the initial launch, but the temporary settings path is omitted from resume commands. Initial prompts, continue/resume selectors, and `--new-project` are also omitted. The selected, enabled statusline must be this managed script for conversation changes to be reported; temporary settings that replace or disable it cannot publish state.
 

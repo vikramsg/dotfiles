@@ -10,7 +10,7 @@ fi
 export PATH="$HOME/.local/bin:$PATH"
 # Mise shims make pinned tools available to SSH commands and non-interactive shells.
 export PATH="${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims:$PATH"
-# Program-resume wrappers precede real tools; .zshrc restores precedence after interactive setup.
+# Program-resume wrappers precede real tools; .zshrc restores precedence after mise's hooks.
 # Keep this shared entry while any bin/osc7577 plugin is installed.
 osc7577_bin="$HOME/.local/share/osc7577/bin"
 if [ -d "$osc7577_bin" ]; then

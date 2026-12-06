@@ -2,6 +2,26 @@
 
 `just rex` links this directory to `~/.config/rex`. The main key bindings are listed at the top of [keys.lua](keys.lua).
 
+## Terminal resume
+
+[init.lua](init.lua) trusts Antigravity reports matching `agy --conversation <uuid>`, alongside Rex's built-in resume rules. It keeps the canonical persistent launch flags emitted by the [OSC 7577 wrapper](../bin/osc7577/README.md#antigravity), including inline boolean false, and drops initial conversation selectors, prompts, temporary settings and new-project flags. The wrapper normalizes Go dash/alias forms in its reporting process while preserving exact initial child argv. Unlisted launch flags are refused. The rule does not detect programs that send no report.
+
+Check a checkout's config without applying it to a running server:
+
+```sh
+REX_CONFIG="$PWD/rex/init.lua" rex config check
+```
+
+Run this from the repository root. The report must include `agy --conversation <uuid>` without warnings. Config checking uses the installed Rex binary; a server running another version may interpret the file differently.
+
+After linking the config, `rex config reload` applies its rules to running terminals. Reload only when ready to change the live configuration. To check a reporting pane:
+
+```sh
+rex block call -b <existing-block-id> program_resume_records
+```
+
+A valid signature does not establish trust. An untrusted record has `untrusted_reason`; `no_rule` means no loaded rule matches its command, and `program_differs` means the reporting process does not match the program. Config checking alone does not verify live acceptance. The [disposable runtime tests](../bin/osc7577/README.md#tests) exercise actual wrapper trust and restoration without touching existing sessions or installs. See Rex's [resume rules and diagnostics](https://www.superlogical.com/rex/docs/customize/resume-rules).
+
 ## Tab navigation
 
 ### Tab picker

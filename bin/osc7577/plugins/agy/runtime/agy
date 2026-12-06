@@ -3,20 +3,36 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { ProgramResume } from "../../core/protocol.js";
-import { Reporter } from "../../core/tty.js";
-import { AgyLaunch, AgyState } from "./models.js";
+import { ProgramResume } from "../../../core/protocol.js";
+import { Reporter } from "../../../core/tty.js";
+import { AgyLaunch, AgyState } from "../models.js";
+
+/** Canonicalize OS-visible argv before acquiring resources; preserve exact child argv across exec. */
+export async function startAgy({ args, env, owner, cwd, execPath, entry, execve, ...workflow }) {
+  const real = env.AGY_OSC7577_REAL;
+  if (typeof real !== "string" || real.length === 0) throw new TypeError("AGY_OSC7577_REAL must name the real executable");
+  if (typeof execve !== "function") throw new TypeError("agy OSC 7577 requires Node 22.15+ with process.execve");
+  const launch = AgyLaunch.fromProcess(args, env.AGY_OSC7577_ORIGINAL_ARGV, owner.pid);
+  if (JSON.stringify(launch.argv) !== JSON.stringify(args)) {
+    execve(execPath, [execPath, entry, ...launch.argv], {
+      ...env, AGY_OSC7577_REAL: real, AGY_OSC7577_ORIGINAL_ARGV: launch.handoff(owner.pid),
+    });
+    throw new Error("agy canonical re-exec did not replace the process");
+  }
+  return runAgy({ real: path.resolve(cwd, real), launch, env, owner, cwd, ...workflow });
+}
 
 /**
  * Run real agy on inherited terminal descriptors; own its transient state file and reporter.
  * `openTTY` and the process owner are explicit so tests never report to the agent's terminal.
  */
-export async function runAgy({ real, args, cwd, env, owner, temporaryDirectory, openTTY, spawnChild = spawn }) {
+export async function runAgy({ real, launch, cwd, env, owner, temporaryDirectory, openTTY, spawnChild = spawn }) {
   const token = env.OSC7577_TOKEN;
   delete env.OSC7577_TOKEN;
   delete env.AGY_OSC7577_STATE;
+  delete env.AGY_OSC7577_REAL;
+  delete env.AGY_OSC7577_ORIGINAL_ARGV;
   const resume = new ProgramResume(token, owner.pid);
-  const launch = AgyLaunch.parse(args, cwd, env);
   let directory;
   let tty;
   let watcher;
@@ -45,7 +61,7 @@ export async function runAgy({ real, args, cwd, env, owner, temporaryDirectory, 
     watcher.on("error", () => {
       // Losing the watcher must not kill an interactive child; SIGCONT still rereads state.
     });
-    const child = spawnChild(real, args, {
+    const child = spawnChild(real, launch.originalArgs, {
       cwd,
       env: { ...env, AGY_OSC7577_STATE: stateFile },
       stdio: "inherit",
@@ -83,10 +99,10 @@ export async function runAgy({ real, args, cwd, env, owner, temporaryDirectory, 
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [real, ...args] = process.argv.slice(2);
   try {
-    const outcome = await runAgy({
-      real, args, cwd: process.cwd(), env: process.env, owner: process,
+    const outcome = await startAgy({
+      args: process.argv.slice(2), cwd: process.cwd(), env: process.env, owner: process,
+      execPath: process.execPath, entry: process.argv[1], execve: process.execve,
       temporaryDirectory: os.tmpdir(),
       openTTY: () => {
         const fd = fs.openSync("/dev/tty", "w");
