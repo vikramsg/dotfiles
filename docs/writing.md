@@ -56,6 +56,10 @@ Each anti-pattern below names the question to answer, not a fix, because the fix
 
 Each example answers its entries' questions. It is not a template for every case.
 
+### W-2: a rule repeated in context files
+
+An agent instruction, a handoff skill and a tool skill each repeat the same test-resource permission. Find and reconcile every place that carries the rule, then give each responsibility one home: worker permissions in the handoff skill, tool lifecycle and cleanup in the tool skill. The agent instruction tells its reader to load the tool skill; the brief conveys the operative worker permissions. Elsewhere, keep only the instruction that reader needs to act.
+
 ### W-1, W-2, W-3 and W-4: a mod's README entry
 
 From a mod's entry in a README:

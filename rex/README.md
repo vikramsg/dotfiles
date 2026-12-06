@@ -2,6 +2,24 @@
 
 `just rex` links this directory to `~/.config/rex`. The main key bindings are listed at the top of [keys.lua](keys.lua).
 
+## Tab navigation
+
+### Last used tab
+
+Press `Option+Tab`, or choose **Last Used Tab** in the command palette, to switch to the most recent different tab in Rex's live pane-focus history for the current session. Only open tabs with a live focused-pane history entry are selectable. Repeated presses switch between two eligible tabs, not backward through older tabs. Previous/next tab navigation remains on `Ctrl+Cmd+Shift+Up` / `Down`.
+
+| State | Option+Tab result |
+| --- | --- |
+| Visited A → C → B; C's tracked pane is still open | Switch B → C |
+| Immediately press again | Switch C → B; further presses alternate B and C |
+| Manually select A from B, by click or ordinary tab navigation | Switch A → B; opening a focused tab also makes the tab just left its predecessor |
+| Change panes inside the current tab | Switch to the same last used different tab; pane changes do not count as tab navigation |
+| The prior tab closed | Skip it and switch to the most recent eligible open tab |
+| The prior tab stays open, but its last tracked pane closes | Its latest visit may be lost: skip it for an older eligible tab, or leave focus unchanged if none remains |
+| No other tab with a live focused-pane history entry in this session | Leave focus unchanged; never switch sessions |
+
+History belongs to Rex's invoking principal, scoped to the current session, not a separate list in this config.
+
 ## Fork OpenCode
 
 Focus a reporting OpenCode TUI pane and press `Cmd+Shift+F`, or choose **Fork OpenCode** in the command palette. It forks the full session currently displayed, including after an in-pane session switch, and opens the fork immediately to the right on the pane's machine without moving focus.
