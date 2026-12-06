@@ -4,6 +4,14 @@
 
 ## Tab navigation
 
+### Tab picker
+
+Press `Option+Cmd+P`, or choose **Find Tab…** in the command palette (`Cmd+Shift+P`), to search the open tabs in the current session. Rows follow sidebar order, including never-visited tabs. Each row shows its tab number; the current tab is marked. Unnamed tabs use their focused terminal's title, or `Tab N` when no title is available.
+
+Type to filter, use the arrow keys to choose a row, and press Return to switch. Escape leaves navigation and focus history unchanged. Confirmation selects the tab by ID, so renaming or reordering it cannot select another tab. A tab closed or moved to another session while the picker is open produces a native error without selecting a replacement. `Option+Tab` returns to the tab just left; `Cmd+P` opens **Go to Anything…**.
+
+Rex's native prompts can appear on every compatible, nonbusy app connected to the action's server. The first answer wins; cancellation on one app cancels everywhere. Confirmation navigates the invoking app, not whichever app answered. See [native prompt scope](https://www.superlogical.com/rex/docs/customize/custom-ui.md#which-apps-are-asked).
+
 ### Last used tab
 
 Press `Option+Tab`, or choose **Last Used Tab** in the command palette, to switch to the most recent different tab in Rex's live pane-focus history for the current session. Only open tabs with a live focused-pane history entry are selectable. Repeated presses switch between two eligible tabs, not backward through older tabs. Previous/next tab navigation remains on `Ctrl+Cmd+Shift+Up` / `Down`.
