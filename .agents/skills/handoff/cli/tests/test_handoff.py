@@ -1110,6 +1110,54 @@ def test_agy_send_preserves_markdown_and_submits_one_line(world: World, backend:
         assert len([call for call in world.calls() if call[:2] == ["hc", "send"]]) == 2
 
 
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("mode", ["NORMAL", "INSERT", "VISUAL", "VISUAL LINE"])
+def test_agy_vim_send_refuses_before_receipt_or_terminal_input(world: World, backend: str, mode: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"launch_payload": {"vim": {"mode": mode}}})
+    world.run_ok("open", "task", "--worker", "agy", env=env)
+
+    result = world.run("send", "task", stdin="A", env=env)
+
+    assert result.returncode == 1
+    assert "Vim mode" in result.stderr
+    assert not world.task_files.receipt_path.exists()
+    assert (world.task_files.directory / "task-messages/msg-1.md").read_text() == "A"
+    assert not any(call[:2] in (["hc", "send"], ["rex", "send"]) for call in world.calls())
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_agy_vim_followup_keeps_previous_receipt_without_typing(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"records": [_planner(1, "A report")]}]})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("send", "task", stdin="A", env=env)
+    world.run_ok("wait", "task", env=env)
+    previous = world.task_files.receipt_path.read_text()
+    world.update_agy(opened, {"vim": {"mode": "NORMAL"}})
+
+    result = world.run("send", "task", stdin="B", env=env)
+
+    assert result.returncode == 1
+    assert "Vim mode" in result.stderr
+    assert world.task_files.receipt_path.read_text() == previous
+    [worker] = world.state("agy")["workers"].values()
+    assert len(worker["sent_lines"]) == 1
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_agy_vim_stop_refuses_unverified_editor_cancellation(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"launch_payload": {"agent_state": "working", "vim": {"mode": "NORMAL"}}})
+    world.run_ok("open", "task", "--worker", "agy", env=env)
+
+    result = world.run("stop", "task", env=env)
+
+    assert result.returncode == 1
+    assert "Vim mode prevents verified interruption" in result.stderr
+    assert not any(call[-1] == "ctrl+c" for call in world.calls())
+
+
 def test_agy_send_refuses_known_confirmation(world: World) -> None:
     world.write_state("agy", {"launch_payload": {"agent_state": "tool_use", "tool_confirmation_pending": True}})
     world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())

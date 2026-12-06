@@ -454,6 +454,10 @@ class AgyWorker:
                         "wait for its turn to end or stop it before sending"
                     )
                 snapshot = state
+            if snapshot.editor_mode != "default":
+                raise HandoffError(
+                    f"agy Vim mode is {snapshot.editor_mode}; use /settings to select the default editor before sending"
+                )
             match snapshot:
                 case AgyLiveSnapshot():
                     transcript = self.transcript(snapshot)
@@ -596,6 +600,10 @@ class AgyWorker:
                         raise HandoffError("agy handoff turn is still pending; wait for its result or active state")
                 break
             if not interrupted:
+                if state.editor_mode != "default":
+                    raise HandoffError(
+                        "agy Vim mode prevents verified interruption; select the default editor in /settings first"
+                    )
                 self.app.interrupt_pane()
                 interrupted.append(
                     state.conversation_id if isinstance(state, AgyLiveSnapshot) else str(self.ref.state_path)

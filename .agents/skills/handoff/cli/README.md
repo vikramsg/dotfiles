@@ -30,6 +30,8 @@ An agy-coordinated OpenCode worker also requires a resolved previous receipt bef
 
 The turn is reserved before typing. Failed boot retains only the message file; an uncertain submission also retains its pending receipt. Inspect the pane before retrying an Enter failure rather than blindly submitting another message.
 
+Agy delivery requires the default non-modal editor. A statusline `vim` field causes send to refuse before reservation or terminal input, retaining the markdown file and any previous receipt. Active stop/remove also refuse unverified Vim key handling. Select **Editor Mode → default** through `/settings` in the worker pane before retrying. Handoff does not change global editor preferences or add editor keys to the two-key overlay.
+
 For agy coordinators, launch `wait <branch>` through a background-shell facility after sending work. It exits with one JSON object when a turn finishes, a permission/question/review is pending, the worker fails or its process/session exits:
 
 ```json

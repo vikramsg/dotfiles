@@ -13,6 +13,7 @@ type Backend = Literal["herdr", "rex"]
 type Outcome = Literal["succeeded", "failed", "interrupted"]
 type WorkerStatus = Literal["idle", "running", "queued", "failed", "interrupted", "blocked", "booting", "exited"]
 type AgyState = Literal["idle", "working", "tool_use", "reviewing", "error", "initializing", "authenticating"]
+type AgyEditorMode = Literal["default", "NORMAL", "INSERT", "VISUAL", "VISUAL LINE"]
 
 
 class HandoffError(Exception):
@@ -460,6 +461,7 @@ class AgyStatusSnapshot:
     tool_confirmation_pending: bool
     pending_input_count: int
     task_count: int
+    editor_mode: AgyEditorMode
     subagents: list[AgySubagent]
 
     @classmethod
@@ -488,13 +490,22 @@ class AgyStatusSnapshot:
         task_count = data.get("task_count", 0)
         if not isinstance(task_count, int) or isinstance(task_count, bool) or task_count < 0:
             raise HandoffError("agy state task_count must be a nonnegative integer")
+        if "vim" not in data:
+            editor_mode: AgyEditorMode = "default"
+        else:
+            vim = data["vim"]
+            if not isinstance(vim, dict) or vim.get("mode") not in ("NORMAL", "INSERT", "VISUAL", "VISUAL LINE"):
+                raise HandoffError("agy state vim must contain a supported editor mode")
+            editor_mode = vim["mode"]
         subagents = data.get("subagents", [])
         if not isinstance(subagents, list) or not all(isinstance(child, dict) for child in subagents):
             raise HandoffError("agy state subagents must be an array of objects")
         children = [AgySubagent.from_json(child) for child in subagents]
         if conversation_id == "":
-            return AgyStartupSnapshot(state, pending, pending_input_count, task_count, children)
-        return AgyLiveSnapshot(state, pending, pending_input_count, task_count, children, conversation_id, path)
+            return AgyStartupSnapshot(state, pending, pending_input_count, task_count, editor_mode, children)
+        return AgyLiveSnapshot(
+            state, pending, pending_input_count, task_count, editor_mode, children, conversation_id, path
+        )
 
     def background_pending(self) -> bool:
         return self.task_count > 0 or any(child.lifecycle != "completed" for child in self.subagents)
@@ -525,6 +536,7 @@ class AgyStatusSnapshot:
             "tool_confirmation_pending": self.tool_confirmation_pending,
             "pending_input_count": self.pending_input_count,
             "task_count": self.task_count,
+            "editor_mode": self.editor_mode,
             "subagents": [child.data for child in self.subagents],
         }
 

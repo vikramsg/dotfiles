@@ -822,6 +822,35 @@ def test_agy_stop_refuses_unconfirmed_background_work(tmp_path: Path, background
     assert world.worker.stop(world.receipt)["interrupted"] is True
 
 
+@pytest.mark.parametrize("mode", ["NORMAL", "INSERT", "VISUAL", "VISUAL LINE"])
+def test_agy_vim_delivery_refuses_before_reservation_or_typing(tmp_path: Path, mode: str) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state(vim={"mode": mode})
+
+    with pytest.raises(HandoffError, match="agy Vim mode"):
+        world.worker.send("A", world.receipt)
+
+    assert world.app.sent == []
+    assert not world.receipt.exists()
+    assert (world.worker.ref.messages_path / "msg-1.md").read_text() == "A"
+    world.state()
+    world.worker.send("A again", world.receipt)
+    assert len(world.app.sent) == 1
+
+
+def test_agy_vim_interruption_refuses_without_sending_editor_keys(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("A", world.receipt)
+    world.state("working", vim={"mode": "NORMAL"})
+
+    with pytest.raises(HandoffError, match="Vim mode prevents verified interruption"):
+        world.worker.stop(world.receipt)
+
+    assert world.app.interrupts == 0
+    assert not isinstance(world.worker.current_receipt(world.receipt), AgyResolvedReceipt)
+
+
 def test_initial_activity_can_settle_as_conversation_identity_appears(tmp_path: Path) -> None:
     world = WorkerWorld.create(tmp_path)
     world.state(conversation_id="")

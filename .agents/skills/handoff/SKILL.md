@@ -109,6 +109,8 @@ OpenCode receives a steer message through its API. Agy receives one submitted li
 
 For agy coordinators using OpenCode workers, another send also requires the previous receipt to be resolved by `wait` or `stop`. Native OpenCode coordinators retain mid-turn steering and native background results.
 
+Automated agy input requires the default non-modal editor. When Vim mode is reported, send refuses before reserving a turn or typing; active interruption also refuses. Select the default editor through `/settings` in the worker pane before retrying.
+
 ## Observe the worker
 
 ### OpenCode coordinator

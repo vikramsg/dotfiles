@@ -175,3 +175,17 @@ def test_agy_background_tasks_prevent_idle() -> None:
         {"conversation_id": "conv-test", "agent_state": "idle", "task_count": 1}, Path("/home")
     )
     assert snapshot.status() == "running"
+
+
+@pytest.mark.parametrize("mode", ["NORMAL", "INSERT", "VISUAL", "VISUAL LINE"])
+def test_agy_parses_modal_editor_state(mode: str) -> None:
+    snapshot = AgyStatusSnapshot.from_json(
+        {"conversation_id": "conv-test", "agent_state": "idle", "vim": {"mode": mode}}, Path("/home")
+    )
+    assert snapshot.editor_mode == mode
+
+
+@pytest.mark.parametrize("vim", [None, "NORMAL", {}, {"mode": "invented"}])
+def test_agy_rejects_invalid_modal_editor_state(vim: object) -> None:
+    with pytest.raises(HandoffError, match="supported editor mode"):
+        AgyStatusSnapshot.from_json({"conversation_id": "conv-test", "agent_state": "idle", "vim": vim}, Path("/home"))
