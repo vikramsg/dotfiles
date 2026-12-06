@@ -2,10 +2,16 @@
 -- The real-server suite in last_used_tab.lua verifies those behaviors.
 local dir = assert(arg[1], "usage: luajit keys.lua REX_CONFIG_DIR")
 local actions, bindings, calls = {}, {}, {}
+local queued = {}
 local reply, failure, placement = { reversed = false }, nil, "window:current"
 rex = {
   action = function(action) actions[action.name] = action end,
   bind = function(key, name, args) bindings[key] = { name = name, args = args } end,
+  client = {
+    queue = function(action, args)
+      queued[#queued + 1] = { action = action, args = args }
+    end,
+  },
   session = {
     describe_block = function(args)
       assert(args.session_id == "session:invoking")
@@ -44,9 +50,16 @@ assert(#calls == 0, "missing invocation context must not query global focus")
 
 assert(action.run(ctx) == reply)
 assert(#calls == 2 and calls[1] == "describe" and calls[2] == "reverse")
-reply = { reversed = true, window_id = "window:previous", cursor = 17 }
+assert(#queued == 0, "no eligible previous tab must leave the app's selection alone")
+reply = { reversed = true, session_id = ctx.session_id, window_id = "window:previous", cursor = 17 }
 assert(action.run(ctx) == reply)
 assert(action.run(ctx) == reply, "returned cursor must not be reused")
+assert(#queued == 2)
+for _, selection in ipairs(queued) do
+  assert(selection.action == "session.select")
+  assert(selection.args.session_id == ctx.session_id)
+  assert(selection.args.window_id == "window:previous")
+end
 
 placement = nil
 local before = #calls
@@ -58,4 +71,4 @@ for _, method in ipairs({ "describe", "reverse" }) do
   local ok, err = pcall(action.run, ctx)
   assert(not ok and err:find(method .. " failed", 1, true), "API failure must surface")
 end
-print("keys: action scope, no cursor, missing context, detached pane and failures passed")
+print("keys: action scope, queued tab selection, no cursor, missing context, detached pane and failures passed")
