@@ -91,8 +91,9 @@ return function(apps)
       end
     end
 
+    -- After the user closes every left pane, the app is the whole tree.
     local split = tab.root.split
-    local right = split and split.direction == "horizontal" and split.after.block_id
+    local right = split and split.direction == "horizontal" and split.after.block_id or tab.root.block_id
     if right and tab.owned[right] then tab.occupant = right end
     return tab
   end

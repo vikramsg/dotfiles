@@ -419,6 +419,19 @@ do
   assert(s.tab.root.block_id == nvim)
 end
 
+-- With every left pane closed, switching still replaces the app.
+do
+  local s = new_session()
+  local nvim = ok_press(s, "nvim_toggle", s.opencode).block_id
+  local rexdiff = ok_press(s, "rexdiff_toggle", nvim).block_id
+  s.rex.call("block.close", { session_id = SESSION, block_id = s.shell })
+  s.rex.call("block.close", { session_id = SESSION, block_id = s.opencode })
+  ok_press(s, "nvim_toggle", rexdiff)
+  assert(s.tab.root.block_id == nvim and not s.blocks[rexdiff].window_id)
+  ok_press(s, "rexdiff_toggle", nvim)
+  assert(s.tab.root.block_id == rexdiff and not s.blocks[nvim].window_id)
+end
+
 -- A press while another sidebar change runs changes nothing.
 do
   local s = new_session()
