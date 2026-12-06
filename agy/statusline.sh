@@ -1,20 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 
+# Based on Google's Antigravity CLI starter statusline.sh.
+# Dotfiles customizations: replace artifacts, tasks, and sandbox with a 5-hour quota bar.
+
 # ─── ANSI Helpers (Standard 16-color palette only) ───────────────────────────
 R="\033[0m"         # Reset
 B="\033[1m"         # Bold
-D="\033[2m"         # Dim
 I="\033[3m"         # Italic
 
 # Foreground accents (Standard 16 colors)
-FG_BLACK="\033[30m"
-FG_RED="\033[31m"
-FG_GREEN="\033[32m"
-FG_YELLOW="\033[33m"
-FG_BLUE="\033[34m"
-FG_MAGENTA="\033[35m"
-FG_CYAN="\033[36m"
 FG_WHITE="\033[37m"
 
 FG_GRAY="\033[90m"
@@ -29,32 +24,78 @@ FG_BRIGHT_WHITE="\033[97m"
 # Number Highlight Color
 NUM_COLOR="${FG_BRIGHT_WHITE}${B}"
 
+# ─── Bar Renderer (15 segments, fine-grain Unicode) ──────────────────────────
+render_bar() {
+  local pct_int="$1"
+  local bar_len="$2"
+  local filled remainder bar i
+
+  if [ "$pct_int" -lt 0 ]; then
+    pct_int=0
+  elif [ "$pct_int" -gt 100 ]; then
+    pct_int=100
+  fi
+
+  filled=$((pct_int * bar_len / 100))
+  remainder=$(( (pct_int * bar_len) % 100 ))
+  bar=""
+  for ((i = 0; i < bar_len; i++)); do
+    if [ "$i" -lt "$filled" ]; then
+      bar="${bar}█"
+    elif [ "$i" -eq "$filled" ]; then
+      if [ "$remainder" -ge 75 ]; then
+        bar="${bar}▓"
+      elif [ "$remainder" -ge 50 ]; then
+        bar="${bar}▒"
+      elif [ "$remainder" -ge 25 ]; then
+        bar="${bar}░"
+      else
+        bar="${bar}·"
+      fi
+    else
+      bar="${bar}·"
+    fi
+  done
+  printf "%s" "$bar"
+}
+
 # ─── Parse JSON from stdin (Single jq pass for performance) ──────────────────
-# Extract all fields in one pass to prevent spawning jq 8 times.
+# Keep a non-empty value (COLS) on the last line so command substitution never
+# strips trailing newlines needed by read -r.
 {
   read -r STATE
   read -r USED_PCT
   read -r VCS_BRANCH
   read -r VCS_DIRTY
-  read -r SANDBOX
-  read -r ARTIFACTS
   read -r SUBAGENTS
-  read -r BG_TASKS
   read -r MODEL
+  read -r QUOTA_5H_PCT
+  read -r QUOTA_5H_RESET_SECS
   read -r COLS
 } <<< "$(
   jq -r '
-    (.agent_state // "idle"),
-    (.context_window.used_percentage // 0),
-    (.vcs.branch // ""),
-    (.vcs.dirty // false),
-    (.sandbox.enabled // false),
-    (.artifact_count // 0),
-    (if .subagents | type == "array" then (.subagents | length) else 0 end),
-    (.task_count // 0),
-    (.model.display_name // ""),
-    (.terminal_width // 80)
-  ' 2>/dev/null || printf "idle\n0\n\nfalse\nfalse\n0\n0\n0\n\n80\n"
+    def pick_5h_bucket:
+      (.quota // {}) as $q
+      | ((.model.display_name // .model.id // "") | ascii_downcase) as $m
+      | if ($m | test("claude|gpt")) and (($q["3p-5h"].remaining_fraction | type) == "number") then
+          $q["3p-5h"]
+        elif (($q["gemini-5h"].remaining_fraction | type) == "number") then
+          $q["gemini-5h"]
+        else
+          ($q | to_entries | map(select((.key | endswith("-5h")) and ((.value.remaining_fraction | type) == "number"))) | .[0].value // null)
+        end;
+
+    pick_5h_bucket as $q5h
+    | (.agent_state // "idle"),
+      (.context_window.used_percentage // 0),
+      (.vcs.branch // ""),
+      (.vcs.dirty // false),
+      (if .subagents | type == "array" then (.subagents | length) else 0 end),
+      (.model.display_name // ""),
+      (if $q5h != null then ($q5h.remaining_fraction * 100) else "none" end),
+      (if $q5h != null and (($q5h.reset_in_seconds | type) == "number") then ($q5h.reset_in_seconds | floor) else 0 end),
+      (.terminal_width // 80)
+  ' 2>/dev/null || printf "idle\n0\n\nfalse\n0\n\nnone\n0\n80\n"
 )"
 
 # ─── Computed Values ─────────────────────────────────────────────────────────
@@ -87,59 +128,61 @@ if [ -n "$MODEL" ]; then
   M="${FG_GRAY} ╱ ${FG_BRIGHT_MAGENTA}${I}${MODEL}${R}"
 fi
 
-# ─── Sandbox Badge ───────────────────────────────────────────────────────────
-if [ "$SANDBOX" = "true" ]; then
-  SB="${FG_GRAY}sandbox ${FG_BRIGHT_GREEN}${B}ON${R}"
-else
-  SB="${FG_GRAY}sandbox off${R}"
-fi
-
-# ─── Context Bar (15 segments, fine-grain Unicode) ────────────────────────────
+# ─── Context Bar ─────────────────────────────────────────────────────────────
 BAR_LEN=15
-FILLED=$((PCT_INT * BAR_LEN / 100))
-REMAINDER=$(( (PCT_INT * BAR_LEN) % 100 ))
-
-# Pick color based on percentage
 if [ "$PCT_INT" -ge 90 ]; then
-  BAR_COLOR="$FG_BRIGHT_RED"
+  CTX_BAR_COLOR="$FG_BRIGHT_RED"
 elif [ "$PCT_INT" -ge 60 ]; then
-  BAR_COLOR="$FG_BRIGHT_YELLOW"
+  CTX_BAR_COLOR="$FG_BRIGHT_YELLOW"
 else
-  BAR_COLOR="$FG_BRIGHT_WHITE"
+  CTX_BAR_COLOR="$FG_BRIGHT_WHITE"
+fi
+CTX_BAR=$(render_bar "$PCT_INT" "$BAR_LEN")
+CTX="${FG_GRAY}ctx ${CTX_BAR_COLOR}${CTX_BAR} ${NUM_COLOR}${PCT_FMT}%${R}"
+
+# ─── 5-Hour Quota Bar (remaining %) ──────────────────────────────────────────
+Q5H=""
+if [ "$QUOTA_5H_PCT" != "none" ]; then
+  Q5H_INT=$(LC_NUMERIC=C printf "%.0f" "$QUOTA_5H_PCT")
+  if [ "$Q5H_INT" -le 10 ]; then
+    Q5H_BAR_COLOR="$FG_BRIGHT_RED"
+  elif [ "$Q5H_INT" -le 40 ]; then
+    Q5H_BAR_COLOR="$FG_BRIGHT_YELLOW"
+  else
+    Q5H_BAR_COLOR="$FG_BRIGHT_WHITE"
+  fi
+  Q5H_BAR=$(render_bar "$Q5H_INT" "$BAR_LEN")
+
+  Q5H_RESET=""
+  if [ "$QUOTA_5H_RESET_SECS" -gt 0 ] && [ "$Q5H_INT" -lt 100 ]; then
+    Q5H_HRS=$((QUOTA_5H_RESET_SECS / 3600))
+    Q5H_MINS=$(( (QUOTA_5H_RESET_SECS % 3600) / 60 ))
+    if [ "$Q5H_HRS" -gt 0 ] && [ "$Q5H_MINS" -gt 0 ]; then
+      Q5H_RESET=" ${FG_GRAY}${Q5H_HRS}h${Q5H_MINS}m${R}"
+    elif [ "$Q5H_HRS" -gt 0 ]; then
+      Q5H_RESET=" ${FG_GRAY}${Q5H_HRS}h${R}"
+    elif [ "$Q5H_MINS" -gt 0 ]; then
+      Q5H_RESET=" ${FG_GRAY}${Q5H_MINS}m${R}"
+    else
+      Q5H_RESET=" ${FG_GRAY}<1m${R}"
+    fi
+  fi
+  Q5H="${FG_GRAY}5h ${Q5H_BAR_COLOR}${Q5H_BAR} ${NUM_COLOR}${Q5H_INT}%${R}${Q5H_RESET}"
 fi
 
-# Build bar with partial-fill last block
-BAR=""
-for ((i = 0; i < BAR_LEN; i++)); do
-  if [ "$i" -lt "$FILLED" ]; then
-    BAR="${BAR}█"
-  elif [ "$i" -eq "$FILLED" ]; then
-    if [ "$REMAINDER" -ge 75 ]; then
-      BAR="${BAR}▓"
-    elif [ "$REMAINDER" -ge 50 ]; then
-      BAR="${BAR}▒"
-    elif [ "$REMAINDER" -ge 25 ]; then
-      BAR="${BAR}░"
-    else
-      BAR="${BAR}·"
-    fi
-  else
-    BAR="${BAR}·"
-  fi
-done
-
-# ─── Stats ───────────────────────────────────────────────────────────────────
-CTX="${FG_GRAY}ctx ${BAR_COLOR}${BAR} ${NUM_COLOR}${PCT_FMT}%${R}"
-ART_FMT="${FG_GRAY}artifacts ${NUM_COLOR}${ARTIFACTS}${R}"
+# ─── Stats & Separators ──────────────────────────────────────────────────────
 SUB_FMT="${FG_GRAY}subagents ${NUM_COLOR}${SUBAGENTS}${R}"
-BG_FMT="${FG_GRAY}tasks ${NUM_COLOR}${BG_TASKS}${R}"
-
-# ─── Separators ──────────────────────────────────────────────────────────────
 DOT="${FG_GRAY} · ${R}"
 
 # ─── Output ──────────────────────────────────────────────────────────────────
 LINE1="${S}${M}${V}"
-LINE2=" ${CTX}${DOT}${ART_FMT}${DOT}${SUB_FMT}${DOT}${BG_FMT}${DOT}${SB}"
+if [ -n "$Q5H" ]; then
+  LINE2=" ${CTX}${DOT}${Q5H}${DOT}${SUB_FMT}"
+  NARROW_LINE2="${CTX}${DOT}${Q5H}"
+else
+  LINE2=" ${CTX}${DOT}${SUB_FMT}"
+  NARROW_LINE2="${CTX}"
+fi
 
 if [ "$COLS" -ge 120 ]; then
   # Wide: single line
@@ -151,5 +194,5 @@ elif [ "$COLS" -ge 80 ]; then
 else
   # Narrow: compact two-line, minimal chrome
   echo -e "${S}${M}"
-  echo -e "${CTX}${DOT}${BG_FMT}"
+  echo -e "${NARROW_LINE2}"
 fi
