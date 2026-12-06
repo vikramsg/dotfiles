@@ -141,6 +141,20 @@ class OpenCodeWorkerRef:
 
 
 @dataclasses.dataclass(frozen=True)
+class HandoffFiles:
+    handle_path: Path
+
+    @property
+    def directory(self) -> Path:
+        # Git refs cannot have a dot-prefixed component, so no branch handle can occupy this namespace.
+        return self.handle_path.parent / ".workers" / self.handle_path.stem
+
+    @property
+    def receipt_path(self) -> Path:
+        return self.directory / f"{self.handle_path.stem}.wait.json"
+
+
+@dataclasses.dataclass(frozen=True)
 class AgyWorkerRef:
     settings_path: Path
     state_path: Path
@@ -150,6 +164,7 @@ class AgyWorkerRef:
 
     @classmethod
     def for_handle(cls, path: Path) -> AgyWorkerRef:
+        path = HandoffFiles(path).directory / path.name
         return cls(
             path.with_suffix(".agy-settings.json"),
             path.with_suffix(".agy-state.json"),
@@ -566,6 +581,10 @@ class AgyMessage:
     id: UUID
 
     @property
+    def activity_path(self) -> Path:
+        return self.path.with_name(f"{self.path.stem}.{self.id}.active.json")
+
+    @property
     def binding_path(self) -> Path:
         return self.path.with_name(f"{self.path.stem}.{self.id}.binding.json")
 
@@ -611,7 +630,23 @@ class AgyInitialReceipt:
         return {"kind": self.kind, **self.message.to_json()}
 
 
-type WaitReceipt = OpenCodeReceipt | OpenCodeResolvedReceipt | AgyReceipt | AgyInitialReceipt | AgyResolvedReceipt
+@dataclasses.dataclass(frozen=True)
+class AgyActiveReceipt:
+    message: AgyMessage
+    evidence: dict[str, Any]
+    kind: Literal["agy-active"] = dataclasses.field(default="agy-active", init=False)
+
+    def to_json(self) -> dict[str, Any]:
+        return {"kind": self.kind, **self.message.to_json(), "evidence": self.evidence}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> AgyActiveReceipt:
+        return cls(AgyMessage.from_json(data), data["evidence"])
+
+
+type WaitReceipt = (
+    OpenCodeReceipt | OpenCodeResolvedReceipt | AgyReceipt | AgyInitialReceipt | AgyActiveReceipt | AgyResolvedReceipt
+)
 
 
 @dataclasses.dataclass(frozen=True)

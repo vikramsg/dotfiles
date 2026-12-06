@@ -16,6 +16,7 @@ from models import (
     ExternalWorker,
     Handle,
     HandoffError,
+    HandoffFiles,
     NativeWorker,
     OpenCodeCoordinator,
     OpenCodeSnapshot,
@@ -117,7 +118,7 @@ def send(env: Environment, commands: Commands, timing: WaitTiming, branch: str, 
     app = apps.for_placement(commands, handle.placement)
     worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
     receipt_path = (
-        env.handle_path(branch).with_suffix(".wait.json") if isinstance(handle.ownership, ExternalWorker) else None
+        HandoffFiles(env.handle_path(branch)).receipt_path if isinstance(handle.ownership, ExternalWorker) else None
     )
     return worker.send(text, receipt_path)
 
@@ -185,7 +186,7 @@ def wait(env: Environment, commands: Commands, timing: WaitTiming, branch: str) 
         raise HandoffError("OpenCode coordinators receive native background results; `wait` is for agy coordinators")
     app = apps.for_placement(commands, handle.placement)
     worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
-    return {"branch": branch, **worker.wait(env.handle_path(branch).with_suffix(".wait.json")).to_json()}
+    return {"branch": branch, **worker.wait(HandoffFiles(env.handle_path(branch)).receipt_path).to_json()}
 
 
 def diagnose(env: Environment, commands: Commands, timing: WaitTiming, branch: str) -> dict[str, Any]:
@@ -206,7 +207,7 @@ def stop(env: Environment, commands: Commands, timing: WaitTiming, branch: str) 
     worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
     deleted = unwatch(env, commands, branch)["deleted_watches"]
     receipt = (
-        env.handle_path(branch).with_suffix(".wait.json") if isinstance(handle.ownership, ExternalWorker) else None
+        HandoffFiles(env.handle_path(branch)).receipt_path if isinstance(handle.ownership, ExternalWorker) else None
     )
     return {**worker.stop(receipt), "deleted_watches": deleted}
 
@@ -220,7 +221,7 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
         raise HandoffError(f"the worker's space or tab also shows {', '.join(others)}; close them first")
     deleted = unwatch(env, commands, branch)["deleted_watches"]
     receipt = (
-        env.handle_path(branch).with_suffix(".wait.json") if isinstance(handle.ownership, ExternalWorker) else None
+        HandoffFiles(env.handle_path(branch)).receipt_path if isinstance(handle.ownership, ExternalWorker) else None
     )
     interrupted = worker.interrupt(receipt)
     on_origin = git_ops.check_nothing_lost(commands, env.checkout, branch)
@@ -247,8 +248,12 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
         commands.run(["git", "-C", str(env.checkout), "branch", "-dr", f"origin/{branch}"])
     path = env.handle_path(branch)
     path.unlink()
-    path.with_suffix(".wait.json").unlink(missing_ok=True)
+    if receipt is not None:
+        receipt.unlink(missing_ok=True)
     cleanup = worker.cleanup(receipt)
+    files = HandoffFiles(path)
+    if files.directory.is_dir():
+        files.directory.rmdir()
     return {
         "worktree": str(handle.worktree),
         "interrupted": interrupted,

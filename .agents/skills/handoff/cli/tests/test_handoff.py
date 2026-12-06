@@ -14,6 +14,8 @@ from typing import Any
 
 import pytest
 
+from models import HandoffFiles
+
 
 def test_check_refuses_when_both_backends_detected(world: World) -> None:
     result = world.run("check", env={"TERM_PROGRAM": "rex", "REX_BLOCK": "block:9"})
@@ -760,6 +762,10 @@ class World:
     def state(self, name: str) -> Any:
         return json.loads((self.state_dir / f"{name}.json").read_text())
 
+    @property
+    def task_files(self) -> HandoffFiles:
+        return HandoffFiles(self.common_dir / "handoff/task.json")
+
     def calls(self) -> list[list[str]]:
         """Read the fake executables' calls in order."""
         return [json.loads(line) for line in (self.state_dir / "calls.jsonl").read_text().splitlines()]
@@ -927,7 +933,7 @@ def test_agy_opencode_send_diagnose_stop_remove_use_api(world: World, backend: s
     world.update_session(opened["worker_session_id"], {"running": True})
     assert world.run_ok("stop", "task", env=env)["interrupted"] is True
     assert world.run_ok("remove", "task", env=env)["session_deleted"] == opened["worker_session_id"]
-    assert not (world.common_dir / "handoff/task.wait.results").exists()
+    assert not world.task_files.directory.exists()
     assert not any(call[0] == "agy" or call[1:2] in (["send"], ["send-key"], ["keys"]) for call in world.calls())
     assert not any("automation" in " ".join(call) for call in world.calls())
 
@@ -1010,7 +1016,7 @@ def test_invalid_agy_settings_refuse_before_creating_resources(world: World, bac
 
 @pytest.mark.parametrize("enabled", [True, None])
 def test_agy_statusline_mirrors_before_delegating(world: World, enabled: bool | None) -> None:
-    state_path = world.common_dir / "handoff/task.agy-state.json"
+    state_path = world.task_files.directory / "task.agy-state.json"
     script = world.root / "delegate with spaces.sh"
     _write(script, f"#!/bin/sh\ntest -s '{state_path}' || exit 8\ncat\n")
     statusline = {"command": f"/bin/sh '{script}'"}
@@ -1092,7 +1098,7 @@ def test_agy_send_refuses_known_confirmation(world: World) -> None:
     assert result.returncode == 1
     assert "blocked" in result.stderr
     assert "kept message" in result.stderr
-    assert (world.common_dir / "handoff/task-messages/msg-1.md").read_text() == "brief"
+    assert (world.task_files.directory / "task-messages/msg-1.md").read_text() == "brief"
     assert not any(call[:2] == ["hc", "send"] for call in world.calls())
 
 
@@ -1153,7 +1159,7 @@ def test_wait_agy_returns_short_turn_report(world: World, backend: str) -> None:
     assert result["kind"] == "completed"
     assert result["report"] == "Finished report"
     assert world.run_ok("wait", "task", env=env)["report"] == "Finished report"
-    receipt = json.loads((world.common_dir / "handoff/task.wait.json").read_text())
+    receipt = json.loads(world.task_files.receipt_path.read_text())
     assert receipt["step_index"] == 1
 
 
@@ -1200,6 +1206,56 @@ def test_wait_agy_initial_block_keeps_conversation_identity_across_cli_calls(wor
     assert "conversation changed since send" in stopped.stderr
     assert not any(call[-1] == "ctrl+c" for call in world.calls())
     assert Path(opened["worktree"]).is_dir()
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("settle", ["wait", "stop", "remove"])
+def test_cancelled_agy_confirmation_settles_across_cli_calls(world: World, backend: str, settle: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"payload": {"agent_state": "reviewing"}}]})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("send", "task", stdin="A", env=env)
+    assert world.run_ok("wait", "task", env=env)["kind"] == "blocked"
+    world.update_agy(opened, {"agent_state": "idle"})
+
+    result = world.run_ok(settle, "task", env=env)
+
+    if settle == "remove":
+        assert not Path(opened["worktree"]).exists()
+    else:
+        completed = result if settle == "wait" else world.run_ok("wait", "task", env=env)
+        assert completed["kind"] == "completed"
+        assert completed["report"] is None
+        world.run_ok("send", "task", stdin="B", env=env)
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize(
+    ("other", "worker"),
+    [
+        ("task.agy-settings", "agy"),
+        ("task.agy-state", "agy"),
+        ("task.wait", "agy"),
+        ("task.wait", "opencode"),
+        ("task.wait.results/other", "opencode"),
+    ],
+)
+def test_worker_auxiliary_files_cannot_overwrite_another_handle(
+    world: World, backend: str, other: str, worker: str
+) -> None:
+    env = world.agy_env(backend)
+    world.run_ok("open", other, env=env)
+    other_handle = world.common_dir / "handoff" / f"{other}.json"
+    original = other_handle.read_text()
+
+    world.run_ok("open", "task", "--worker", worker, env=env)
+    world.run_ok("send", "task", stdin="A", env=env)
+
+    assert other_handle.read_text() == original
+    world.run_ok("diagnose", other, env=env)
+    world.run_ok("remove", other, env=env)
+    assert not other_handle.exists()
+    assert (world.common_dir / "handoff/task.json").is_file()
 
 
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
@@ -1373,7 +1429,7 @@ def test_agy_busy_followup_keeps_message_and_receipt_without_typing(
     opened = world.run_ok("open", "task", "--worker", "agy", env=env)
     world.run_ok("send", "task", stdin="first brief", env=env)
     world.run_ok("wait", "task", env=env)
-    receipt_path = world.common_dir / "handoff/task.wait.json"
+    receipt_path = world.task_files.receipt_path
     receipt = receipt_path.read_text()
     world.update_agy(opened, fields)
 
@@ -1382,7 +1438,7 @@ def test_agy_busy_followup_keeps_message_and_receipt_without_typing(
     assert result.returncode == 1
     assert "delivery requires idle" in result.stderr
     assert receipt_path.read_text() == receipt
-    assert (world.common_dir / "handoff/task-messages/msg-2.md").read_text() == "follow-up"
+    assert (world.task_files.directory / "task-messages/msg-2.md").read_text() == "follow-up"
     [worker] = world.state("agy")["workers"].values()
     assert len(worker["sent_lines"]) == 1
 
@@ -1393,7 +1449,7 @@ def test_agy_stale_idle_pending_turn_refuses_input_and_cleanup(world: World, bac
     env = world.agy_env(backend)
     opened = world.run_ok("open", "task", "--worker", "agy", env=env)
     world.run_ok("send", "task", stdin="first", env=env)
-    receipt_path = world.common_dir / "handoff/task.wait.json"
+    receipt_path = world.task_files.receipt_path
     receipt = receipt_path.read_text()
 
     result = world.run(*command, "task", stdin="overlapping", env=env)
@@ -1492,7 +1548,7 @@ def test_agy_remove_preserves_git_safety_and_cleans_owned_files(world: World, ba
     assert (world.checkout / ".agents/implementation-notes/task.md").read_text() == "notes"
     for path in [opened["settings_path"], opened["statusline_path"], opened["state_path"], sent["message_path"]]:
         assert not Path(path).exists()
-    assert not (world.common_dir / "handoff/task.wait.json").exists()
+    assert not world.task_files.directory.exists()
     assert not Path(opened["worktree"]).exists()
     assert transcript.is_file()
     assert not any("automation" in " ".join(call) for call in world.calls())
@@ -1548,7 +1604,7 @@ def test_partial_rex_send_does_not_retry_enter(world: World) -> None:
 
     assert result.returncode == 1
     assert "text was typed" in result.stderr
-    assert (world.common_dir / "handoff/task-messages/msg-1.md").is_file()
+    assert (world.task_files.directory / "task-messages/msg-1.md").is_file()
     assert len([call for call in world.calls() if call[-1] == "enter"]) == 1
 
 

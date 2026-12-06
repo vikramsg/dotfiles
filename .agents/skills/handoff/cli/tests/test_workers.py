@@ -22,6 +22,7 @@ from models import (
     ExitedWait,
     FailedWait,
     HandoffError,
+    HandoffFiles,
     HerdrPlacement,
     LivePane,
     OpenCodeWorkerRef,
@@ -95,9 +96,10 @@ class WorkerWorld:
     @classmethod
     def create(cls, path: Path) -> WorkerWorld:
         ref = AgyWorkerRef.for_handle(path / "task.json")
+        ref.settings_path.parent.mkdir(parents=True, exist_ok=True)
         clock, app = Clock(), FakePane()
         worker = AgyWorker(ref, path, app, WaitTiming(clock.pause, clock.now))
-        return cls(worker, app, clock, path / "task.wait.json", path)
+        return cls(worker, app, clock, HandoffFiles(path / "task.json").receipt_path, path)
 
     def state(self, agent_state: str = "idle", **fields: object) -> None:
         self.worker.ref.state_path.write_text(
@@ -710,3 +712,38 @@ def test_external_opencode_stop_cancels_undelivered_input(tmp_path: Path) -> Non
 
     assert commands.state["inbox"] == []
     assert isinstance(worker.wait(receipt), FailedWait)
+
+
+@pytest.mark.parametrize("conversation_id", ["", "conv-test"])
+@pytest.mark.parametrize("settle", ["wait", "stop"])
+def test_agy_cancelled_block_settles_across_wait_processes(tmp_path: Path, conversation_id: str, settle: str) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state(conversation_id=conversation_id)
+    world.worker.send("A", world.receipt)
+    world.state("reviewing", conversation_id=conversation_id)
+    assert isinstance(world.worker.wait(world.receipt), BlockedWait)
+    world.state("idle", conversation_id=conversation_id)
+    if settle == "stop":
+        world.worker.stop(world.receipt)
+
+    result = world.worker.wait(world.receipt)
+
+    assert isinstance(result, CompletedWait)
+    assert result.report is None
+    assert world.clock.pauses == 0
+    world.worker.send("B", world.receipt)
+    assert len(world.app.sent) == 2
+
+
+def test_initial_activity_can_settle_as_conversation_identity_appears(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state(conversation_id="")
+    world.worker.send("A", world.receipt)
+    world.state("working", conversation_id="")
+    world.clock.events = [lambda: world.state("idle")]
+
+    result = world.worker.wait(world.receipt)
+
+    assert isinstance(result, CompletedWait)
+    assert result.report is None
+    assert world.clock.pauses == 1

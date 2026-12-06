@@ -50,24 +50,27 @@ An idle agy TUI can have no conversation ID before its first input. The first se
 
 For agy, `stop`/`remove` refuse a nonzero `pending_input_count`, including a queue appearing while interruption settles. Clear queued inputs in the pane before retrying. No unverified queue-cancellation gesture is sent, and `--force` does not bypass this refusal. A pending receipt with no completed report or observed active turn also refuses; idle alone does not establish quiescence. Confirmed interruption records a failed/interrupted result for outstanding waits. Commit-safety checks run only after quiescence is established.
 
+Agy activity is recorded per input, including a blocked confirmation. If that confirmation is cancelled in the pane and the worker becomes idle without a final report, a later wait or stop can settle the same input with `report: null`. An idle snapshot without recorded activity or a newer report remains pending.
+
 ## State files
 
-All handoff files live under `<git common dir>/handoff/`, shared by repository checkouts:
+All handoff files live under `<git common dir>/handoff/`, shared by repository checkouts. `<branch>.json` is the saved handle; native watch deduplication stays in `<branch>.watch-status`.
+
+Worker auxiliary files live in a private `.workers/<name>/` directory inside the handle's parent, where `<name>` is the handle filename without `.json`. For branch `feature/task`, this is `handoff/feature/.workers/task/`. Git branch components cannot start with `.`, so another branch's handle cannot occupy this namespace.
 
 | File | Lifetime and contents |
 | --- | --- |
-| `<branch>.json` | Handle identifying the coordinator, worker, worktree and pane; existing OpenCode handles remain readable |
-| `<branch>.watch-status` | OpenCode watch deduplication state; removed by `unwatch`, `stop` or `remove` |
-| `<branch>.wait.json` | Current turn reference for agy coordinators; only send replaces it, and `remove` deletes it |
-| `<branch>.wait.results/<id>.json` | Immutable OpenCode terminal results for agy coordinators; `remove` deletes the folder |
-| `<branch>.agy-settings.json` | Only `trustedWorkspaces: [<worktree>]` and `statusLine`; agy overlays global preferences |
-| `<branch>.agy-statusline.sh` | Executable POSIX mirror: captures stdin, atomically publishes state, then delegates to the user's enabled statusline |
-| `<branch>.agy-state.json` | Live statusline JSON including conversation ID, transcript path, agent state, confirmations and subagents |
-| `<branch>-messages/msg-<n>.md` | Exact markdown messages, without overwriting earlier messages |
-| `<branch>-messages/msg-<n>.<handoff_message_id>.binding.json` | First observed conversation for an initially unbound input; wait/stop publish it once, and `remove` deletes it |
-| `<branch>-messages/msg-<n>.<handoff_message_id>.result.json` | Agy terminal result for that input; atomic first-result publication prevents late wait/stop results replacing it, and `remove` deletes it |
+| `<name>.wait.json` | Current turn reference for agy coordinators; only send replaces it, and `remove` deletes it |
+| `<name>.wait.results/<id>.json` | Immutable OpenCode terminal results for agy coordinators; `remove` deletes the folder |
+| `<name>.agy-settings.json` | Only `trustedWorkspaces: [<worktree>]` and `statusLine`; agy overlays global preferences |
+| `<name>.agy-statusline.sh` | Executable POSIX mirror: captures stdin, atomically publishes state, then delegates to the user's enabled statusline |
+| `<name>.agy-state.json` | Live statusline JSON including conversation ID, transcript path, agent state, confirmations and subagents |
+| `<name>-messages/msg-<n>.md` | Exact markdown messages, without overwriting earlier messages |
+| `<name>-messages/msg-<n>.<handoff_message_id>.binding.json` | First observed conversation for an initially unbound input; wait/stop publish it once, and `remove` deletes it |
+| `<name>-messages/msg-<n>.<handoff_message_id>.active.json` | Recorded running/blocked activity, retained across wait invocations so cancelled confirmations can settle |
+| `<name>-messages/msg-<n>.<handoff_message_id>.result.json` | Agy terminal result for that input; atomic first-result publication prevents late wait/stop results replacing it, and `remove` deletes it |
 
-`remove` deletes agy handoff files but retains agy conversation archives. It never writes global settings. The statusline mirror runs with `/bin/sh`, not uv, on redraw. Agy preflight reads global settings only to select an enabled delegate; an omitted `enabled` means true, matching agy. Invalid JSON, a non-object settings file or a non-string enabled command refuses before branch/worktree creation.
+`remove` deletes the handle's private auxiliary directory but retains agy conversation archives. It never writes global settings. The statusline mirror runs with `/bin/sh`, not uv, on redraw. Agy preflight reads global settings only to select an enabled delegate; an omitted `enabled` means true, matching agy. Invalid JSON, a non-object settings file or a non-string enabled command refuses before branch/worktree creation.
 
 Transcript lookup prefers the reported path. If missing, it uses `~/.gemini/antigravity-cli/brain/<conversation_id>/.system_generated/logs/transcript.jsonl`; agy 1.5.25 can report the corresponding `antigravity/` path instead.
 
