@@ -438,10 +438,20 @@ class OpenCodeSnapshot:
 class AgySubagent:
     data: dict[str, Any]
     confirmation_pending: bool
+    lifecycle: Literal["running", "completed", "unknown"]
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> AgySubagent:
-        return cls(data, data.get("tool_confirmation_pending") is True or data.get("agent_state") == "reviewing")
+        status = data.get("status")
+        if status is None:
+            lifecycle: Literal["running", "completed", "unknown"] = "unknown"
+        elif status in ("running", "completed"):
+            lifecycle = status
+        else:
+            raise HandoffError(f"agy subagent has an unknown status {status!r}")
+        return cls(
+            data, data.get("tool_confirmation_pending") is True or data.get("agent_state") == "reviewing", lifecycle
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -449,6 +459,7 @@ class AgyStatusSnapshot:
     agent_state: AgyState
     tool_confirmation_pending: bool
     pending_input_count: int
+    task_count: int
     subagents: list[AgySubagent]
 
     @classmethod
@@ -474,13 +485,19 @@ class AgyStatusSnapshot:
         pending_input_count = data.get("pending_input_count", 0)
         if not isinstance(pending_input_count, int) or isinstance(pending_input_count, bool) or pending_input_count < 0:
             raise HandoffError("agy state pending_input_count must be a nonnegative integer")
+        task_count = data.get("task_count", 0)
+        if not isinstance(task_count, int) or isinstance(task_count, bool) or task_count < 0:
+            raise HandoffError("agy state task_count must be a nonnegative integer")
         subagents = data.get("subagents", [])
         if not isinstance(subagents, list) or not all(isinstance(child, dict) for child in subagents):
             raise HandoffError("agy state subagents must be an array of objects")
         children = [AgySubagent.from_json(child) for child in subagents]
         if conversation_id == "":
-            return AgyStartupSnapshot(state, pending, pending_input_count, children)
-        return AgyLiveSnapshot(state, pending, pending_input_count, children, conversation_id, path)
+            return AgyStartupSnapshot(state, pending, pending_input_count, task_count, children)
+        return AgyLiveSnapshot(state, pending, pending_input_count, task_count, children, conversation_id, path)
+
+    def background_pending(self) -> bool:
+        return self.task_count > 0 or any(child.lifecycle != "completed" for child in self.subagents)
 
     def status(self) -> WorkerStatus:
         if (
@@ -491,6 +508,8 @@ class AgyStatusSnapshot:
             return "blocked"
         match self.agent_state:
             case "idle":
+                if self.background_pending():
+                    return "running"
                 return "queued" if self.pending_input_count else "idle"
             case "initializing" | "authenticating":
                 return "booting"
@@ -505,6 +524,7 @@ class AgyStatusSnapshot:
             "agent_state": self.agent_state,
             "tool_confirmation_pending": self.tool_confirmation_pending,
             "pending_input_count": self.pending_input_count,
+            "task_count": self.task_count,
             "subagents": [child.data for child in self.subagents],
         }
 

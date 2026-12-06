@@ -50,6 +50,8 @@ An idle agy TUI can have no conversation ID before its first input. The first se
 
 For agy, `stop`/`remove` refuse a nonzero `pending_input_count`, including a queue appearing while interruption settles. Clear queued inputs in the pane before retrying. No unverified queue-cancellation gesture is sent, and `--force` does not bypass this refusal. A pending receipt with no completed report or observed active turn also refuses; idle alone does not establish quiescence. Confirmed interruption records a failed/interrupted result for outstanding waits. Commit-safety checks run only after quiescence is established.
 
+An idle agy parent can still have background work. Running subagents, subagents without a verified lifecycle status, and a nonzero `task_count` prevent idle completion and refuse stop/remove. Stop that work in the pane and retry once subagents report `completed` and `task_count` is zero. Parent Ctrl-C is not treated as proof that background work was cancelled.
+
 Agy activity is recorded per input, including a blocked confirmation, and survives queued-input observations. If that confirmation is cancelled in the pane and the worker becomes idle without a final report, a later wait or stop can settle the same input with `report: null`. An idle snapshot without recorded activity or a newer report remains pending.
 
 ## State files
@@ -71,6 +73,8 @@ Worker auxiliary files live in a private `.workers/<name>/` directory inside the
 | `<name>-messages/msg-<n>.<handoff_message_id>.result.json` | Agy terminal result for that input; atomic first-result publication prevents late wait/stop results replacing it, and `remove` deletes it |
 
 `remove` deletes the handle's private auxiliary directory but retains agy conversation archives. It never writes global settings. The statusline mirror runs with `/bin/sh`, not uv, on redraw. Agy preflight reads global settings only to select an enabled delegate; an omitted `enabled` means true, matching agy. Invalid JSON, a non-object settings file or a non-string enabled command refuses before branch/worktree creation.
+
+After successful state publication, a delegate's nonzero exit is ignored so rendering errors do not count as mirror failures. Publication errors still fail the command. Delegated rendering remains subject to agy's five-second command limit; the configured delegate must finish within that limit.
 
 Transcript lookup prefers the reported path. If missing, it uses `~/.gemini/antigravity-cli/brain/<conversation_id>/.system_generated/logs/transcript.jsonl`; agy 1.5.25 can report the corresponding `antigravity/` path instead.
 

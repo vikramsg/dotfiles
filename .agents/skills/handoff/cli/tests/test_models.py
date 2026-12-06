@@ -159,3 +159,19 @@ def test_opencode_resolved_receipt_round_trip_preserves_input_identity(kind: str
     parsed = OpenCodeResolvedReceipt.from_json(json.loads(json.dumps(receipt.to_json())))
 
     assert parsed == receipt
+
+
+@pytest.mark.parametrize("child", [{"status": "running"}, {}, {"status": "completed"}])
+def test_agy_idle_parent_is_not_idle_until_subagent_quiescence(child: dict[str, Any]) -> None:
+    snapshot = AgyStatusSnapshot.from_json(
+        {"conversation_id": "conv-test", "agent_state": "idle", "subagents": [child]}, Path("/home")
+    )
+
+    assert snapshot.status() == ("idle" if child.get("status") == "completed" else "running")
+
+
+def test_agy_background_tasks_prevent_idle() -> None:
+    snapshot = AgyStatusSnapshot.from_json(
+        {"conversation_id": "conv-test", "agent_state": "idle", "task_count": 1}, Path("/home")
+    )
+    assert snapshot.status() == "running"

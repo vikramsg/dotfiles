@@ -1044,6 +1044,27 @@ def test_agy_statusline_mirrors_before_delegating(world: World, enabled: bool | 
     assert not any(p.name.startswith(state_path.name + ".") for p in state_path.parent.iterdir())
 
 
+def test_failing_statusline_delegate_does_not_fail_state_publication(world: World) -> None:
+    _write(
+        world.root / ".gemini/antigravity-cli/settings.json",
+        json.dumps({"statusLine": {"command": "printf rendered; exit 1"}}),
+    )
+    opened = world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+    for state in ("working", "reviewing"):
+        payload = json.dumps({"conversation_id": "conv-test", "agent_state": state})
+        result = subprocess.run(
+            ["/bin/sh", opened["statusline_path"]],
+            input=payload,
+            env={"PATH": "/usr/bin:/bin"},
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode == 0
+        assert result.stdout == "rendered"
+        assert Path(opened["state_path"]).read_text() == payload
+
+
 @pytest.mark.parametrize(
     "settings",
     [{}, {"statusLine": {"enabled": False, "command": "exit 8"}}, {"statusLine": True}, {"statusLine": False}],
@@ -1212,13 +1233,16 @@ def test_wait_agy_initial_block_keeps_conversation_identity_across_cli_calls(
 
 
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
-def test_wait_agy_completes_after_observed_activity_and_queue_clear(world: World, backend: str) -> None:
+@pytest.mark.parametrize("initial_pending", [0, 1])
+def test_wait_agy_completes_after_observed_activity_and_queue_clear(
+    world: World, backend: str, initial_pending: int
+) -> None:
     env = world.agy_env(backend)
     world.write_state(
         "agy",
         {
             "after_send": [
-                {"payload": {"agent_state": "working"}},
+                {"payload": {"agent_state": "working", "pending_input_count": initial_pending}},
                 {"payload": {"agent_state": "idle", "pending_input_count": 1}},
                 {"payload": {"agent_state": "idle", "pending_input_count": 0}},
             ]
@@ -1464,6 +1488,77 @@ def test_agy_stop_interrupts_without_closing_or_resubmitting(world: World, backe
     assert Path(opened["worktree"]).exists()
     assert len([call for call in world.calls() if call[-1] == "ctrl+c"]) == 1
     assert not any(call[:2] in (["rex", "send"], ["hc", "send"]) for call in world.calls())
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("command", [["stop"], ["remove"], ["remove", "--force"]])
+@pytest.mark.parametrize(
+    "background",
+    [
+        {"subagents": [{"name": "reviewer", "status": "running"}]},
+        {"subagents": [{"name": "reviewer"}]},
+        {"task_count": 1},
+    ],
+)
+def test_agy_cleanup_refuses_idle_parent_with_background_work(
+    world: World, backend: str, command: list[str], background: dict[str, Any]
+) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"launch_payload": {"agent_state": "idle", **background}})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+
+    refused = world.run(*command, "task", env=env)
+
+    assert refused.returncode == 1
+    assert "subagents/background tasks" in refused.stderr
+    assert not any(call[-1] == "ctrl+c" for call in world.calls())
+    assert not any(call[:3] == ["gh", "pr", "list"] for call in world.calls())
+    assert Path(opened["worktree"]).is_dir()
+    world.update_agy(opened, {"subagents": [{"status": "completed"}], "task_count": 0})
+    world.run_ok("remove", "task", env=env)
+    assert not Path(opened["worktree"]).exists()
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("command", ["stop", "remove"])
+def test_agy_subagent_appearing_during_interruption_prevents_cleanup(world: World, backend: str, command: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state(
+        "agy",
+        {
+            "launch_payload": {"agent_state": "working"},
+            "after_interrupt": {"subagents": [{"status": "running"}]},
+        },
+    )
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+
+    result = world.run(command, "task", env=env)
+
+    assert result.returncode == 1
+    assert "subagents/background tasks" in result.stderr
+    assert not any(call[:3] == ["gh", "pr", "list"] for call in world.calls())
+    assert Path(opened["worktree"]).is_dir()
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_agy_wait_observes_background_subagents_until_completed(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state(
+        "agy",
+        {
+            "after_send": [
+                {"payload": {"agent_state": "idle", "subagents": [{"status": "running"}]}},
+                {"payload": {"agent_state": "idle", "subagents": [{"status": "completed"}]}},
+            ]
+        },
+    )
+    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("send", "task", stdin="A", env=env)
+
+    result = world.run_ok("wait", "task", env=env)
+
+    assert result["kind"] == "completed"
+    assert result["subagents"] == [{"status": "completed"}]
 
 
 @pytest.mark.parametrize("backend", ["herdr", "rex"])

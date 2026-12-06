@@ -780,11 +780,12 @@ def test_bound_conversation_cannot_reset_to_an_empty_identity(tmp_path: Path, in
     assert len(world.app.sent) == 1
 
 
-def test_existing_wait_reuses_activity_after_queued_input_is_cleared(tmp_path: Path) -> None:
+@pytest.mark.parametrize("initial_pending", [0, 1])
+def test_existing_wait_reuses_activity_after_queued_input_is_cleared(tmp_path: Path, initial_pending: int) -> None:
     world = WorkerWorld.create(tmp_path)
     world.state()
     world.worker.send("A", world.receipt)
-    world.state("working")
+    world.state("working", pending_input_count=initial_pending)
     world.clock.events = [
         lambda: world.state("idle", pending_input_count=1),
         lambda: world.state("idle", pending_input_count=0),
@@ -795,6 +796,30 @@ def test_existing_wait_reuses_activity_after_queued_input_is_cleared(tmp_path: P
     assert isinstance(result, CompletedWait)
     assert result.report is None
     assert world.clock.pauses == 2
+
+
+@pytest.mark.parametrize(
+    "background",
+    [
+        {"subagents": [{"name": "reviewer", "status": "running"}]},
+        {"subagents": [{"name": "reviewer"}]},
+        {"task_count": 1},
+    ],
+)
+def test_agy_stop_refuses_unconfirmed_background_work(tmp_path: Path, background: dict[str, Any]) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("A", world.receipt)
+    world.state("idle", **background)
+
+    with pytest.raises(HandoffError, match="subagents/background tasks"):
+        world.worker.stop(world.receipt)
+
+    assert world.app.interrupts == 0
+    assert not isinstance(world.worker.current_receipt(world.receipt), AgyResolvedReceipt)
+    world.state("working", subagents=[{"name": "reviewer", "status": "completed"}], task_count=0)
+    world.app.on_interrupt = lambda: world.state("idle", subagents=[{"status": "completed"}])
+    assert world.worker.stop(world.receipt)["interrupted"] is True
 
 
 def test_initial_activity_can_settle_as_conversation_identity_appears(tmp_path: Path) -> None:

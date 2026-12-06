@@ -157,7 +157,8 @@ class AgyLaunch:
             f'mv -f "$payload.publish" {state}\n'
         )
         if self.delegate is not None:
-            script += f'cat "$payload" | /bin/sh -c {shlex.quote(self.delegate)}\n'
+            # Rendering is optional; its nonzero exit must not disable successful state publication.
+            script += f'cat "$payload" | /bin/sh -c {shlex.quote(self.delegate)} || :\n'
         ref.statusline_path.write_text(script)
         ref.statusline_path.chmod(0o700)
         created.append(f"agy statusline {ref.statusline_path}")
@@ -567,6 +568,11 @@ class AgyWorker:
                 turn = self.bind(turn, state)
             if isinstance(turn, AgyReceipt) and not turn.matches_snapshot(state):
                 raise HandoffError("agy conversation changed since send; inspect its pane before stop or remove")
+            if state.background_pending():
+                raise HandoffError(
+                    "agy has running or unverified subagents/background tasks; "
+                    "stop them in its pane before stop or remove"
+                )
             if state.pending_input_count:
                 raise HandoffError(
                     f"agy has {state.pending_input_count} queued input(s); clear them in its pane before stop or remove"
@@ -637,11 +643,11 @@ class AgyWorker:
                             return BlockedWait(self.ref, evidence)
                         if status == "failed":
                             return self.resolve(receipt, FailedWait(self.ref, "agy agent_state is error", evidence))
+                        if status == "running":
+                            self.observe_activity(receipt, evidence)
                         if snapshot.pending_input_count:
                             self.timing.pause(self.timing.interval)
                             continue
-                        if status == "running":
-                            self.observe_activity(receipt, evidence)
                         if status == "idle":
                             transcript = self.transcript(snapshot)
                             report = (
