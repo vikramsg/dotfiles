@@ -23,4 +23,4 @@ Read the design file, not only the summary. Reply with what must change, or appr
 
 ## Review the diff
 
-Once the worker reports, review what changed since the handoff started: each item the brief listed is addressed and nothing else changed. Then confirm the checks passed on the PR's current head. The `from` that `open --pr` printed ends with the commit the PR's head was at when the worker started. After a rebase, compare the old and new revisions with `git range-diff` instead of a plain diff, and read each hunk where a conflict was resolved.
+Once the worker reports, review what changed since the handoff started: each item the brief listed is addressed and nothing else changed. Then confirm the checks passed on the PR's current head. The `from` that `open --pr` printed ends with the commit the PR's head was at when the worker started. After a rebase, compare the old and new revisions with `git range-diff` instead of a plain diff, read each hunk where a conflict was resolved, and read each commit the old head lacks with `git show`: `range-diff` lists it by title only.
