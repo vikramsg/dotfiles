@@ -7,7 +7,8 @@ fork where it came from and runs, in the order each app allows, and show it; spl
 runs those steps in order; split_terminal() forks all of the session a Herdr terminal
 shows, found from what OpenCode reported to herdr-core, for a key binding; main() alone
 reads the settings and PATH, and reads /split's command file from the settings or where
-OpenCode's config discovery finds it.
+OpenCode's config discovery finds it. split_rex_block() reads the displayed session from
+Rex's native Program Resume API, without using /split's history boundary.
 """
 
 import argparse
@@ -25,6 +26,8 @@ from typing import Annotated, Any, Literal, Protocol, TextIO
 
 from pydantic import (
     AliasPath,
+    AnyHttpUrl,
+    AnyUrl,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -306,6 +309,24 @@ def fork_boundary(messages: Iterable[Message], prompt: CommandPrompt) -> str:
 # --- OpenCode sessions ------------------------------------------------------------------
 
 
+class OpenCodeProgram(StrEnum):
+    COMMAND = "opencode"
+    EXECUTABLE = "opencode.exe"
+
+
+class OpenCodeClient(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    program: Path
+    server: AnyHttpUrl | None = None
+
+    def command(self, *args: str) -> list[str]:
+        argv = [str(self.program)]
+        if self.server is not None:
+            argv += ["--server", str(self.server)]
+        return [*argv, *args]
+
+
 class Fork(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -340,24 +361,45 @@ def history(
 
 
 def fork_session(
-    shell: ShellClient, *, opencode: Path, parent_id: str, before: str | None
+    shell: ShellClient,
+    *,
+    opencode: Path,
+    parent_id: str,
+    before: str | None,
+    server: AnyHttpUrl | None = None,
 ) -> Fork:
     """Forks the session before the message `before`, or all of it."""
     body = json.dumps({"before": before} if before else {})
     path = f"/api/session/{parent_id}/fork"
-    reply = run_json(shell, [str(opencode), "api", "post", path, "--data", body])
+    reply = run_json(
+        shell,
+        OpenCodeClient(program=opencode, server=server).command(
+            "api", "post", path, "--data", body
+        ),
+    )
     return Fork.model_validate(reply["data"])
 
 
 def admit_message(
-    shell: ShellClient, *, opencode: Path, fork: Fork, text: str, resume: bool
+    shell: ShellClient,
+    *,
+    opencode: Path,
+    fork: Fork,
+    text: str,
+    resume: bool,
+    server: AnyHttpUrl | None = None,
 ) -> None:
     """Adds a user message to the fork. OpenCode admits it and returns without waiting
     for a reply; with resume false it starts no turn, and the fork reads the message
     with the next one."""
     body = json.dumps({"text": text, "resume": resume})
     path = f"/api/session/{fork.id}/prompt"
-    run_json(shell, [str(opencode), "api", "post", path, "--data", body])
+    run_json(
+        shell,
+        OpenCodeClient(program=opencode, server=server).command(
+            "api", "post", path, "--data", body
+        ),
+    )
 
 
 # --- Panes ------------------------------------------------------------------------------
@@ -657,14 +699,61 @@ class RexSession(BaseModel):
         return " / ".join(filter(None, [self.label, tab])) or "an unlabelled tab"
 
 
+class RexAPISupport(BaseModel):
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+
+    api_revision: int
+
+    @model_validator(mode="after")
+    def supported(self) -> RexAPISupport:
+        if self.api_revision < 31:
+            raise ValueError(
+                "Fork OpenCode needs the pane's running Rex server and CLI at stable 1.0.1/API 31 or later"
+            )
+        return self
+
+
+class RexLocalServer(RexAPISupport):
+    """A discovered local server, pinned for every read and placement."""
+
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+
+    endpoint: AnyUrl
+
+    @model_validator(mode="after")
+    def local(self) -> RexLocalServer:
+        if (
+            self.endpoint.scheme != "unix"
+            or self.endpoint.host
+            or not self.endpoint.path
+            or not self.endpoint.path.startswith("/")
+        ):
+            raise ValueError(
+                "the Rex key helper must run on the pane's machine, against its local Unix socket"
+            )
+        return self
+
+    def command(self, *args: str) -> list[str]:
+        return ["rex", "--autostart=false", "-S", str(self.endpoint), *args]
+
+
 def place_in_rex(
-    shell: ShellClient, *, pane: RexPane, fork: Fork, parent_id: str, opencode: Path
+    shell: ShellClient,
+    *,
+    pane: RexPane,
+    fork: Fork,
+    parent_id: str,
+    opencode: Path,
+    rex: RexLocalServer | None = None,
+    server: AnyHttpUrl | None = None,
 ) -> Placement:
     """Rex creates and shows the new block in one step, and only then gives its ID. So the
     fork is told to wait before the block exists, and its block ID follows as a message
     that starts no turn; input the user sends in between can arrive before it. If that
     message or naming the block's tab fails, the block stays open and the error says
     why."""
+    rex_command = rex.command() if rex is not None else ["rex"]
+    client = OpenCodeClient(program=opencode, server=server)
     admit_message(
         shell,
         opencode=opencode,
@@ -672,13 +761,14 @@ def place_in_rex(
         text=f"You were forked from OpenCode session {parent_id} in Rex block "
         f"{pane.rex_block}. Stop and wait for instructions.",
         resume=True,
+        server=server,
     )
     split = run_json(
         shell,
-        ["rex", "split", "--json", "-b", pane.rex_block, "--split", "right"]
+        [*rex_command, "split", "--json", "-b", pane.rex_block, "--split", "right"]
         + ["--focus=false", "--keep-open", "--cwd", str(fork.directory)]
         # Start the command directly; its first word is already an absolute path.
-        + ["--shell", "none", "--", str(opencode), "--session", fork.id],
+        + ["--shell", "none", "--", *client.command("--session", fork.id)],
     )
     new = RexSplit.model_validate(split).new
     admit_message(
@@ -687,10 +777,15 @@ def place_in_rex(
         fork=fork,
         text=f"You run in Rex block {new}.",
         resume=False,
+        server=server,
     )
-    block = run_json(shell, ["rex", "block", "inspect", pane.rex_block, "--json"])
+    block = run_json(
+        shell, [*rex_command, "block", "inspect", pane.rex_block, "--json"]
+    )
     # A full block ID also names its session, so it can stand for the session.
-    session = run_json(shell, ["rex", "session", "inspect", pane.rex_block, "--json"])
+    session = run_json(
+        shell, [*rex_command, "session", "inspect", pane.rex_block, "--json"]
+    )
     where = RexSession.model_validate(session).where(
         RexBlock.model_validate(block).window_id
     )
@@ -813,6 +908,218 @@ def open_session(shell: ShellClient, *, terminal: str, terminals_file: Path) -> 
     return session
 
 
+# --- The session a Rex block shows -------------------------------------------------------
+
+
+class RexProcessIdentity(BaseModel):
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+
+    pid: int = Field(strict=True)
+    name: str = Field(strict=True)
+
+    def same_process(self, other: RexProcessIdentity) -> bool:
+        return self.pid == other.pid and self.name == other.name
+
+
+class RexForeground(RexProcessIdentity):
+    path: Path | None = None
+    invoked_path: Path | None = None
+    argv0: str | None = None
+    script: Path | None = None
+
+    def opencode(self) -> bool:
+        return any(
+            Path(word).name in OpenCodeProgram
+            for word in (
+                self.script,
+                self.invoked_path,
+                self.path,
+                self.argv0,
+                self.name,
+            )
+            if word
+        )
+
+
+class RexProcess(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    foreground: RexForeground | None = None
+
+
+class DisplayedOpenCode(BaseModel):
+    """The session and connection from a program's route report, never its launch argv."""
+
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+
+    session_id: str = Field(pattern=r"^ses_[A-Za-z0-9_-]+$")
+    server: AnyHttpUrl | None = None
+
+    @classmethod
+    def from_report(cls, command: list[str]) -> DisplayedOpenCode:
+        if not command or Path(command[0]).name not in OpenCodeProgram:
+            raise ValueError("the foreground report is not an OpenCode command")
+        session = None
+        server = None
+        words = iter(command[1:])
+        for word in words:
+            flag, equals, value = word.partition("=")
+            if flag in ("--session", "-s", "--server"):
+                argument = value if equals else next(words, "")
+                if not argument or argument.startswith("-"):
+                    raise ValueError(
+                        "the OpenCode route report has a missing session/server argument"
+                    )
+                if flag == "--server":
+                    if server is not None:
+                        raise ValueError(
+                            "the OpenCode route report has more than one server"
+                        )
+                    server = argument
+                else:
+                    if session is not None:
+                        raise ValueError(
+                            "the OpenCode route report has more than one session"
+                        )
+                    session = argument
+            elif flag == "--standalone" and (
+                not equals or value.lower() not in ("false", "0", "no", "off")
+            ):
+                raise ValueError(
+                    "the displayed OpenCode uses --standalone; its route report does not identify that private server"
+                )
+            elif flag not in ("--auto", "--no-auto", "--no-standalone", "--standalone"):
+                raise ValueError(
+                    "the OpenCode route report has an unsupported argument"
+                )
+        if session is None:
+            raise ValueError(
+                "OpenCode's foreground route report has no displayed session"
+            )
+        return cls(session_id=session, server=server)
+
+
+class RexResumeRecord(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    owner: RexProcessIdentity
+    program: str
+    source: str | None = None
+    command: list[str]
+    reported_command: list[str] | None = None
+
+    def displayed(self) -> DisplayedOpenCode:
+        command = (
+            self.reported_command if self.reported_command is not None else self.command
+        )
+        return DisplayedOpenCode.from_report(command)
+
+
+class RexResumeRecords(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    records: list[RexResumeRecord]
+
+    def shown_by(self, foreground: RexForeground, block_id: str) -> DisplayedOpenCode:
+        if not foreground.opencode():
+            raise RuntimeError(
+                f"Rex block {block_id} is not showing OpenCode (foreground: {foreground.name})"
+            )
+        owned = [
+            record for record in self.records if record.owner.same_process(foreground)
+        ]
+        reported = [
+            record
+            for record in owned
+            if record.source is None and record.program in OpenCodeProgram
+        ]
+        if not reported:
+            raise RuntimeError(
+                f"OpenCode in Rex block {block_id} has not reported a displayed session through Program Resume; "
+                "no fork was made. Use a reporting full TUI; Mini or Home may have no report."
+            )
+        if len(reported) != 1:
+            raise RuntimeError(
+                f"Rex block {block_id} has more than one foreground OpenCode route report"
+            )
+        return reported[0].displayed()
+
+
+class RexBlockDetails(BaseModel):
+    block_id: str
+    creator_name: str
+    placement: str
+
+
+class RexBlockInspection(BaseModel):
+    session_id: str
+    block: RexBlockDetails
+
+    def anchor(self, block_id: str, session_id: str) -> RexPane:
+        if self.session_id != session_id or self.block.block_id != block_id:
+            raise RuntimeError(
+                "the local Rex runtime does not own the captured session/block"
+            )
+        if (
+            self.block.creator_name != "com.superlogical.terminal"
+            or self.block.placement != "placed"
+        ):
+            raise RuntimeError("Focus a placed Rex terminal pane showing OpenCode")
+        return RexPane(rex_block=block_id)
+
+
+def open_rex_session(
+    shell: ShellClient, *, rex: RexLocalServer, block_id: str
+) -> DisplayedOpenCode:
+    """Read a route report followed by the live foreground, refusing stale/detected reports."""
+    records = RexResumeRecords.model_validate(
+        run_json(
+            shell,
+            rex.command("block", "call", "-b", block_id, "program_resume_records"),
+        )
+    )
+    process = RexProcess.model_validate(
+        run_json(shell, rex.command("block", "call", "-b", block_id, "process"))
+    )
+    if process.foreground is None:
+        raise RuntimeError(f"nothing runs in Rex block {block_id}")
+    return records.shown_by(process.foreground, block_id)
+
+
+def split_rex_block(
+    *, block_id: str, session_id: str, shell: ShellClient, opencode: Path, out: TextIO
+) -> Placement:
+    """Fork the full foreground-reported session, with no mutations on identity failure."""
+    RexAPISupport.model_validate(
+        run_json(shell, ["rex", "--autostart=false", "version", "--json"])
+    )
+    rex = RexLocalServer.model_validate(
+        run_json(shell, ["rex", "--autostart=false", "whoami", "--json"])
+    )
+    inspection = RexBlockInspection.model_validate(
+        run_json(shell, rex.command("block", "inspect", block_id, "--json"))
+    )
+    pane = inspection.anchor(block_id, session_id)
+    displayed = open_rex_session(shell, rex=rex, block_id=block_id)
+    fork = fork_session(
+        shell,
+        opencode=opencode,
+        parent_id=displayed.session_id,
+        before=None,
+        server=displayed.server,
+    )
+    print(f"Forked OpenCode session: {fork.id}", file=out, flush=True)
+    return place_in_rex(
+        shell,
+        pane=pane,
+        fork=fork,
+        parent_id=displayed.session_id,
+        opencode=opencode,
+        rex=rex,
+        server=displayed.server,
+    )
+
+
 # --- The run ----------------------------------------------------------------------------
 
 
@@ -886,17 +1193,50 @@ class Settings(BaseSettings):
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Fork an OpenCode session into a pane to the right, in Herdr or Rex: the calling "
-        "session, or with --terminal the one a Herdr terminal shows."
+        "session, or the session displayed in a Herdr terminal or Rex block."
     )
-    parser.add_argument(
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument(
         "--terminal",
         metavar="ID",
         help="fork the session OpenCode shows in this Herdr terminal on this machine, "
         "such as t3, instead of the calling session",
     )
-    terminal = parser.parse_args().terminal
-    settings = Settings()
+    target.add_argument(
+        "--rex-block",
+        metavar="ID",
+        help="fork the foreground-reported session in this Rex block",
+    )
+    parser.add_argument(
+        "--rex-session",
+        metavar="ID",
+        help="captured Rex session containing --rex-block",
+    )
+    args = parser.parse_args()
+    if (args.rex_block is not None or args.rex_session is not None) and (
+        not args.rex_block or not args.rex_session
+    ):
+        parser.error(
+            "--rex-block and --rex-session must be given together as non-empty IDs"
+        )
+    terminal = args.terminal
     opencode = shutil.which("opencode")
+    if args.rex_block:
+        if not opencode:
+            sys.exit("opencode-split: opencode is not on PATH")
+        try:
+            placement = split_rex_block(
+                block_id=args.rex_block,
+                session_id=args.rex_session,
+                shell=SubprocessShell(),
+                opencode=Path(opencode),
+                out=sys.stdout,
+            )
+        except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+            sys.exit(f"opencode-split: {error}")
+        print(placement)
+        return
+    settings = Settings()
     if terminal:
         if not opencode:
             sys.exit("opencode-split: opencode is not on PATH")

@@ -2,6 +2,12 @@
 
 `just rex` links this directory to `~/.config/rex`. The main key bindings are listed at the top of [keys.lua](keys.lua).
 
+## Fork OpenCode
+
+Focus a reporting OpenCode TUI pane and press `Cmd+Shift+F`, or choose **Fork OpenCode** in the command palette. It forks the full session currently displayed, including after an in-pane session switch, and opens the fork immediately to the right on the pane's machine without moving focus.
+
+If the pane has no usable current-session report, the action explains why and creates neither a fork nor a pane. It requires stable Rex `1.0.1`/API 31 and a route-reporting client; Mini `v2.4.5` does not supply that report. See the [helper's requirements and failure behavior](../bin/opencode_split/README.md#rex).
+
 ## Review agent changes
 
 On macOS, `just rex` installs [rexdiff](https://github.com/rednafi/rexdiff) through mise and sets up its Rex action. Focus the agent pane and press `Cmd+R` to toggle the review pane on the right. The command palette lists **Toggle rexdiff** and **Refresh Sessions**. `Cmd+R` replaces the default shortcut for **Refresh Sessions**.
