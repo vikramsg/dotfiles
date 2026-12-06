@@ -122,9 +122,7 @@ if [[ -f "$HOME/.zshrc.local" ]]; then
     source "$HOME/.zshrc.local"
 fi
 
-# The OSC 7577 wrapper's folder (see .zshenv) back in front of PATH, last: macOS's path_helper,
-# ~/.zprofile and the lines above put ~/.local/bin, which holds the real `opencode`, ahead of it.
-# TEMPORARY: remove with bin/opencode_osc7577 once OpenCode reports OSC 7577 itself.
-if [[ -d "$opencode_osc7577_bin" ]]; then
-    path=("$opencode_osc7577_bin" ${path:#$opencode_osc7577_bin})
+# Login files, mise and interactive setup can put real tools ahead of the resume wrappers.
+if [[ -d "$osc7577_bin" ]]; then
+    path=("$osc7577_bin" ${path:#$osc7577_bin})
 fi
