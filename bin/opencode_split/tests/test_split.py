@@ -911,23 +911,11 @@ def test_rex_key_forks_the_full_reported_session_into_the_captured_profile_pane(
         "--session",
         "ses_fork",
     )
-    block_call = (
-        *api,
-        "/api/session/ses_fork/prompt",
-        "--data",
-        json.dumps(
-            {
-                "text": "You run in Rex block block:new.",
-                "resume": False,
-            }
-        ),
-    )
     shell.outputs.update(
         {
             fork_call: [json.dumps(fork)],
             wait_call: ['{"data":{}}'],
             split_call: ['{"block_ids":["block:new"]}'],
-            block_call: ['{"data":{}}'],
         }
     )
     out = io.StringIO()
@@ -947,10 +935,12 @@ def test_rex_key_forks_the_full_reported_session_into_the_captured_profile_pane(
         (*rex, "block", "call", "-b", "block:anchor", "process"),
         fork_call,
     ]
-    assert calls[calls.index(wait_call) : calls.index(block_call) + 1] == [
+    assert calls[calls.index(wait_call) : calls.index(split_call) + 1] == [
         wait_call,
         split_call,
-        block_call,
+    ]
+    assert [argv for argv in calls if "/api/session/ses_fork/prompt" in argv] == [
+        wait_call
     ]
     assert all("history" not in argv and "hc" not in argv for argv in calls)
 
