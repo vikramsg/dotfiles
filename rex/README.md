@@ -4,9 +4,9 @@
 
 ## Review agent changes
 
-On macOS, `just rex` installs [rexdiff](https://github.com/rednafi/rexdiff) through mise and sets up its Rex action. Focus the agent pane and press `Cmd+R` to toggle the review pane on the right. The command palette lists **Toggle rexdiff** and **Refresh Sessions**. `Cmd+R` replaces the default shortcut for **Refresh Sessions**.
+On macOS, `just rex` installs [rexdiff](https://github.com/rednafi/rexdiff) through mise and sets up its Rex action. Focus the agent pane and press `Cmd+R` to open a full-height review column on the right, keeping the tab's existing pane stack on the left. Press `Cmd+R` again to close rexdiff and restore that layout. Single-pane tabs use the same toggle. The command palette lists **Toggle rexdiff** and **Refresh Sessions**. `Cmd+R` replaces the default shortcut for **Refresh Sessions**.
 
-To upgrade, change the rexdiff version in [`mise/config.toml`](../mise/config.toml) and run `just rex` so Rex picks up the installed binary's path.
+To upgrade, change the rexdiff version in [`mise/config.toml`](../mise/config.toml) and run `just rex` so Rex picks up the installed binary's path. Setup generates the full-height action from upstream's installed module; if the expected upstream edit sites change, setup fails and the [adaptation](../bin/rexdiff/README.md) needs review.
 
 ## Profiles
 
