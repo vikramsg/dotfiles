@@ -17,6 +17,8 @@ link:
     if [ "$(uname)" = "Darwin" ]; then
         # Point the installer at the managed config even when REX_CONFIG is set.
         REX_CONFIG="$TARGET/init.lua" REX_AUTOSTART=false mise exec -- rexdiff install
+        just --justfile "$SOURCE/../bin/rexdiff/justfile" generate \
+            "$TARGET/rexdiff_toggle.lua" "$TARGET/rexdiff_full_height_toggle.lua"
     fi
     just --justfile "{{justfile()}}" reload app-settings
 
