@@ -12,6 +12,7 @@
 --   Alt+Cmd+=                          balance splits
 --   Ctrl+Cmd+T                         new floating pane
 --   Shift+Cmd+F                        fork the displayed OpenCode session to the right
+--   Shift+Cmd+N                        open a new OpenCode session in a pane to the right
 --
 -- Right sidebar (sidebar_apps.lua): one full-height column per tab, beside its panes
 --   Cmd+E                              show or hide Neovim
@@ -106,6 +107,39 @@ rex.action{
   end,
 }
 rex.bind("shift+cmd+f", "opencode_fork")
+
+rex.action{
+  name = "opencode_new",
+  title = "New OpenCode Pane",
+  category = "Pane",
+  run = function(ctx)
+    local session, block = ctx.session_id, ctx.block_id
+    if not session or not block then
+      error("Focus a Rex pane.")
+    end
+    local process = rex.block.call("com.superlogical.terminal", "process", {
+      block_id = block,
+    }) or {}
+    local cwd = (process.foreground or {}).cwd or (process.child or {}).cwd
+    -- Session API calls go to the pane's owning server, including remote
+    -- profiles. Terminal commands use its login shell's tool PATH by default.
+    local _, err = rex.session.new_split{
+      session_id = session,
+      anchor_id = block,
+      direction = "horizontal",
+      side = "after",
+      focus = true,
+      layout = rex.layout.block{
+        flavor = "com.superlogical.terminal.shell",
+        options = { cwd = cwd, command = { "opencode" } },
+      },
+    }
+    if err then
+      error(err)
+    end
+  end,
+}
+rex.bind("shift+cmd+n", "opencode_new")
 
 -- Right sidebar
 rex.bind("cmd+e", "nvim_toggle")

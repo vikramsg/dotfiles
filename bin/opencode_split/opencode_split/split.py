@@ -746,12 +746,15 @@ def place_in_rex(
     opencode: Path,
     rex: RexLocalServer | None = None,
     server: AnyHttpUrl | None = None,
+    announce_block: bool = True,
 ) -> Placement:
-    """Rex creates and shows the new block in one step, and only then gives its ID. So the
-    fork is told to wait before the block exists, and its block ID follows as a message
-    that starts no turn; input the user sends in between can arrive before it. If that
-    message or naming the block's tab fails, the block stays open and the error says
-    why."""
+    """Tell the fork to wait and show it right of pane, preserving focus.
+
+    Rex gives the new block's ID only after showing it. With announce_block, that ID
+    follows as a prompt that doesn't wake an idle session, but a running turn can still
+    consume it. Rex's Fork OpenCode shortcut sends only the wait prompt. If announcing
+    the ID or reading the placement labels fails, the block stays open.
+    """
     rex_command = rex.command() if rex is not None else ["rex"]
     client = OpenCodeClient(program=opencode, server=server)
     admit_message(
@@ -771,14 +774,15 @@ def place_in_rex(
         + ["--shell", "none", "--", *client.command("--session", fork.id)],
     )
     new = RexSplit.model_validate(split).new
-    admit_message(
-        shell,
-        opencode=opencode,
-        fork=fork,
-        text=f"You run in Rex block {new}.",
-        resume=False,
-        server=server,
-    )
+    if announce_block:
+        admit_message(
+            shell,
+            opencode=opencode,
+            fork=fork,
+            text=f"You run in Rex block {new}.",
+            resume=False,
+            server=server,
+        )
     block = run_json(
         shell, [*rex_command, "block", "inspect", pane.rex_block, "--json"]
     )
@@ -1117,6 +1121,7 @@ def split_rex_block(
         opencode=opencode,
         rex=rex,
         server=displayed.server,
+        announce_block=False,
     )
 
 
