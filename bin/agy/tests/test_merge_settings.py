@@ -128,11 +128,12 @@ def test_statusline_renders_across_terminal_widths(width: int) -> None:
             "agent_state": "working",
             "context_window": {"used_percentage": 23.4},
             "vcs": {"branch": "feat/agy-config", "dirty": True},
-            "sandbox": {"enabled": True},
-            "artifact_count": 2,
             "subagents": [{"name": "a", "role": "r", "status": "running"}],
-            "task_count": 1,
             "model": {"display_name": "Gemini 4 Neon (High)"},
+            "quota": {
+                "gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260},
+                "gemini-weekly": {"remaining_fraction": 0.97, "reset_in_seconds": 560580},
+            },
             "terminal_width": width,
         }
     )
@@ -141,6 +142,58 @@ def test_statusline_renders_across_terminal_widths(width: int) -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() != ""
+
+
+@pytest.mark.parametrize(
+    ("model_name", "expected_pct", "expected_reset", "other_pct"),
+    [
+        ("Gemini 4 Neon (High)", "89%", "4h31m", "42%"),
+        ("Claude Sonnet 5.5", "42%", "1h30m", "89%"),
+    ],
+)
+def test_statusline_selects_active_model_5h_quota_bucket(
+    model_name: str, expected_pct: str, expected_reset: str, other_pct: str
+) -> None:
+    script = statusline_script()
+    payload = json.dumps(
+        {
+            "agent_state": "idle",
+            "context_window": {"used_percentage": 15.0},
+            "model": {"display_name": model_name},
+            "quota": {
+                "gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260},
+                "3p-5h": {"remaining_fraction": 0.42, "reset_in_seconds": 5400},
+                "gemini-weekly": {"remaining_fraction": 0.97, "reset_in_seconds": 560580},
+            },
+            "terminal_width": 100,
+        }
+    )
+
+    result = subprocess.run([str(script)], input=payload, text=True, capture_output=True, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert expected_pct in result.stdout
+    assert expected_reset in result.stdout
+    assert other_pct not in result.stdout
+    assert "97%" not in result.stdout
+
+
+def test_statusline_handles_missing_quota_cleanly() -> None:
+    script = statusline_script()
+    payload = json.dumps(
+        {
+            "agent_state": "idle",
+            "context_window": {"used_percentage": 10.0},
+            "model": {"display_name": "Gemini 4 Neon (High)"},
+            "terminal_width": 100,
+        }
+    )
+
+    result = subprocess.run([str(script)], input=payload, text=True, capture_output=True, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert "none" not in result.stdout
+    assert "10.0%" in result.stdout
 
 
 def test_statusline_degrades_gracefully_on_invalid_json() -> None:
