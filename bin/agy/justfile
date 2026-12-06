@@ -1,0 +1,13 @@
+# Antigravity CLI is installed by mise (mise/config.toml); these recipes merge its settings and run tests.
+
+default:
+    @just --list
+
+# Merge repo-managed settings into ~/.gemini/antigravity-cli/settings.json without touching host-local keys.
+configure:
+    uv run --no-project --script "{{justfile_directory()}}/merge_settings.py" \
+        --source "{{justfile_directory()}}/../../agy/settings.json" \
+        --target "$HOME/.gemini/antigravity-cli/settings.json"
+
+test:
+    uv run --group dev pytest "{{justfile_directory()}}/tests"

@@ -276,6 +276,22 @@ lazygit:
 pax: mise
     just --justfile "{{justfile_directory()}}/bin/pax/justfile" configure
 
+# Install Antigravity CLI with mise, link its statusline script, and merge settings
+agy: mise
+    @SOURCE="{{justfile_directory()}}/agy/statusline.sh"; \
+        TARGET="$HOME/.gemini/antigravity-cli/statusline.sh"; \
+        mkdir -p "$(dirname "$TARGET")"; \
+        if [ -L "$TARGET" ] && [ "$(readlink "$TARGET")" = "$SOURCE" ]; then \
+            :; \
+        elif [ -e "$TARGET" ] || [ -L "$TARGET" ]; then \
+            echo "ERROR: $TARGET exists and is not the managed symlink. Move or migrate it manually first."; \
+            exit 1; \
+        else \
+            ln -s "$SOURCE" "$TARGET"; \
+        fi; \
+        echo "agy statusline symlinked at $TARGET -> $SOURCE"
+    just --justfile "{{justfile_directory()}}/bin/agy/justfile" configure
+
 # Set up the Ziggity config symlink that ZIGGITY_CONFIG points at
 ziggity:
     mkdir -p ~/.config/ziggity
@@ -434,7 +450,7 @@ principles:
     echo "OpenCode principles skill symlinked at ~/.config/opencode/skills/principles -> {{justfile_directory()}}/skills/principles"
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax
+all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax agy
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests
