@@ -10,13 +10,11 @@ fi
 export PATH="$HOME/.local/bin:$PATH"
 # Mise shims make pinned tools available to SSH commands and non-interactive shells.
 export PATH="${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims:$PATH"
-# `opencode` through the OSC 7577 wrapper, so herdr-core can reopen its session after a restart.
-# First on PATH, so every launcher that starts OpenCode by name goes through it; .zshrc puts it
-# back in front for interactive shells.
-# TEMPORARY: remove with bin/opencode_osc7577 once OpenCode reports OSC 7577 itself.
-opencode_osc7577_bin="$HOME/.local/share/opencode-osc7577/bin"
-if [ -d "$opencode_osc7577_bin" ]; then
-    export PATH="$opencode_osc7577_bin:$PATH"
+# Program-resume wrappers precede real tools; .zshrc restores precedence after interactive setup.
+# Keep this shared entry while any bin/osc7577 plugin is installed.
+osc7577_bin="$HOME/.local/share/osc7577/bin"
+if [ -d "$osc7577_bin" ]; then
+    export PATH="$osc7577_bin:$PATH"
 fi
 
 # Ziggity has no global config path of its own; see ziggity/config.ini.

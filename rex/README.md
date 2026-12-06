@@ -2,6 +2,32 @@
 
 `just rex` links this directory to `~/.config/rex`. The main key bindings are listed at the top of [keys.lua](keys.lua).
 
+## Tab navigation
+
+### Tab picker
+
+Press `Option+Cmd+P`, or choose **Find Tab…** in the command palette (`Cmd+Shift+P`), to search the open tabs in the current session. Rows follow sidebar order, including never-visited tabs. Each row shows its tab number; the current tab is marked. Unnamed tabs use their focused terminal's title, or `Tab N` when no title is available.
+
+Type to filter, use the arrow keys to choose a row, and press Return to switch. Escape leaves navigation and focus history unchanged. Confirmation selects the tab by ID, so renaming or reordering it cannot select another tab. A tab closed or moved to another session while the picker is open produces a native error without selecting a replacement. `Option+Tab` returns to the tab just left; `Cmd+P` opens **Go to Anything…**.
+
+Rex's native prompts can appear on every compatible, nonbusy app connected to the action's server. The first answer wins; cancellation on one app cancels everywhere. Confirmation navigates the invoking app, not whichever app answered. See [native prompt scope](https://www.superlogical.com/rex/docs/customize/custom-ui.md#which-apps-are-asked).
+
+### Last used tab
+
+Press `Option+Tab`, or choose **Last Used Tab** in the command palette, to switch to the most recent different tab in Rex's live pane-focus history for the current session. Only open tabs with a live focused-pane history entry are selectable. Repeated presses switch between two eligible tabs, not backward through older tabs. Previous/next tab navigation remains on `Ctrl+Cmd+Shift+Up` / `Down`.
+
+| State | Option+Tab result |
+| --- | --- |
+| Visited A → C → B; C's tracked pane is still open | Switch B → C |
+| Immediately press again | Switch C → B; further presses alternate B and C |
+| Manually select A from B, by click or ordinary tab navigation | Switch A → B; opening a focused tab also makes the tab just left its predecessor |
+| Change panes inside the current tab | Switch to the same last used different tab; pane changes do not count as tab navigation |
+| The prior tab closed | Skip it and switch to the most recent eligible open tab |
+| The prior tab stays open, but its last tracked pane closes | Its latest visit may be lost: skip it for an older eligible tab, or leave focus unchanged if none remains |
+| No other tab with a live focused-pane history entry in this session | Leave focus unchanged; never switch sessions |
+
+History belongs to Rex's invoking principal, scoped to the current session, not a separate list in this config.
+
 ## Fork OpenCode
 
 Focus a reporting OpenCode TUI pane and press `Cmd+Shift+F`, or choose **Fork OpenCode** in the command palette. It forks the full session currently displayed, including after an in-pane session switch, and opens the fork immediately to the right on the pane's machine without moving focus.
@@ -21,10 +47,17 @@ Each tab has one full-height column on the right, beside all of the tab's panes,
 | `Cmd+E` | **Toggle Neovim** | Neovim, in the directory of the pane you pressed it in |
 | `Cmd+R` | **Toggle rexdiff** | [rexdiff](https://github.com/rednafi/rexdiff), reviewing the agent in the pane you pressed it in. `Cmd+R` replaces the default shortcut for **Refresh Sessions**. |
 
-- With no app showing, the key opens its app. The other app's key switches the column to that app at the same width. The showing app's key hides the column, and the panes on the left take its width back.
+| Current right column | `Cmd+R` — Toggle rexdiff | `Cmd+E` — Toggle Neovim |
+| --- | --- | --- |
+| Hidden | Show rexdiff | Show Neovim |
+| Showing rexdiff | Hide the column | Switch to Neovim |
+| Showing Neovim | Switch to rexdiff | Hide the column |
+
+- Switching keeps the column's width. Hiding restores the same left pane tree and gives it the column's width back.
 - Switching and hiding leave the app running, with its unsaved buffers or draft comments. The key shows the same app again until you quit it.
 - From the sidebar, a key starts its app for the left pane you last pressed a sidebar key in. Right after a config reload that pane isn't known, so press the key in a left pane.
 - Each tab has its own Neovim and rexdiff; a key never shows another tab's.
+- Showing rexdiff again keeps its original agent and working directory, even if the key is pressed in a different left pane.
 - rexdiff runs only in sessions on the Mac. mise installs it on macOS (see [`mise/config.toml`](../mise/config.toml)); to upgrade, change its version there.
 
 The apps and their commands are in [sidebar_apps.lua](sidebar_apps.lua); [sidebar.lua](sidebar.lua) places them. `just --justfile rex/justfile test` checks the actions against a fake Rex session.
@@ -37,6 +70,16 @@ Closing a tab closes the app showing in its column, like any pane. A hidden app 
 2. Pick the app. Each entry shows its terminal title, directory and original tab ("closed tab" once the tab is gone).
 
 The app shows in the current tab's column and belongs to that tab from then on. To end a hidden app, recover it and quit it. An app recovered from another agent's tab is still bound to that agent.
+
+Recovery of a newly launched rexdiff must wait until its startup rename finishes. If that rename fails, recovery can refuse the app rather than risk assigning it to the wrong tab.
+
+### Ownership and limits
+
+Exact sidebar labels keep existing Neovim panes reachable, including hidden panes after a config reload. Sidebar-launched rexdiff carries its original tab ID in its process argv0 when it renames its pane to `rexdiff`. An exact label assigned by recovery takes precedence over that original ID.
+
+Ordinary rexdiff panes and leaked duplicates with only the generic `rexdiff` label are not adopted, closed or detached. There is no safe automatic migration for those unmarked panes; manage them manually. A pane moved to another tab or outside its tab's full-height right slot stays user-controlled while placed there. A later manual detachment cannot be distinguished from sidebar hiding.
+
+rexdiff's in-app update can replace both ownership signals. Quit the updated pane, then press `Cmd+R` in a left pane to open a managed instance again.
 
 ## Profiles
 

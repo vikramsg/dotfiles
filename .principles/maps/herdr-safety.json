@@ -1,25 +1,27 @@
 {
-  "description": "Agents never stop, restart or create Herdr servers and sessions, or close terminals they did not start, without asking; a throwaway herdr-core session made for a test is the exception and is removed when done. The person's windows, panes and other agents' work run on the same servers.",
+  "description": "Herdr lifecycle and safe cleanup belong to the herdr skill. Repository context routes readers to that owner; handoff defines worker authorization and conveys it in the brief. Test resources are isolated and owned, and user resources stay protected.",
   "members": [
     {
       "path": ".agents/skills/handoff/SKILL.md",
-      "starting_at": "start, stop or restart",
-      "role": "forbids a handoff worker to start, stop or restart services, Herdr or Rex servers or sessions without the user's say-so",
-      "name": "handoff worker limits",
-      "reason": "Goes into every worker's brief, because a worker does not inherit the coordinator's conversation or what the user authorised in it; it is false if a worker restarts a server"
+      "section": "Worker permissions",
+      "role": "owns worker authorization for verification resources and protected operations, and names the herdr skill for tool-specific lifecycle safety",
+      "name": "handoff worker authorization",
+      "reason": "The coordinator reads these permissions when preparing the brief and states applicable rules explicitly; it is false if the worker receives only a link or treats test permission as authority over user resources",
+      "key": ".agents/skills/handoff/SKILL.md@start, stop or restart"
     },
     {
       "path": "AGENTS.md",
       "section": "Herdr",
-      "starting_at": "- Ask before stopping",
-      "role": "asks before stopping, restarting or creating Herdr servers and sessions, except a test session the agent removes",
-      "name": "AGENTS Herdr ask",
-      "reason": "AGENTS.md loads in every session here, and agents usually run inside Herdr; it is false if an agent restarts a Herdr server without asking"
+      "starting_at": "- For Herdr lifecycle",
+      "role": "routes agents to the herdr skill before lifecycle or cleanup instead of restating its policy",
+      "name": "AGENTS Herdr reader",
+      "reason": "AGENTS.md loads in every session here; the instruction is false if an agent performs Herdr lifecycle or cleanup without loading the owning skill",
+      "key": "AGENTS.md#Herdr@- Ask before stopping"
     },
     {
       "path": "skills/herdr/SKILL.md",
       "section": "Safety",
-      "role": "limits an agent to terminals and sessions it started and asks before creating or restarting servers",
+      "role": "owns Herdr address selection, isolated test resource lifecycle and cleanup, and protection of pre-existing or user resources across repositories",
       "name": "herdr skill safety",
       "reason": "Loads with the herdr skill, when an agent is about to drive terminals; it is false if an agent closes a pane it did not start"
     }

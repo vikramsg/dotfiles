@@ -42,7 +42,7 @@
       ]
     },
     "docs/agent-notes.md": {
-      "sha256": "89388cc276771cefc771c8079baf9553b1d92aa7eae02cf36c1489fea7664412",
+      "sha256": "5bf2c4538eb8854d7804f61f52ff2cbcd9417da2ac30485bc469b00f9b0edd68",
       "assessment": {
         "assessed_at": "2026-12-05T14:07:48Z",
         "observed_at": "2026-12-05T14:07:48Z",
@@ -68,6 +68,17 @@
           "commit": "0876de9b0a8cf2051687889997bbd84d2a016d04",
           "reason": "Since the last audit the log gained PR 532's correction row and then moved to docs/agents/ unchanged; the row is a log entry, and its scope, columns and appendix rule are unchanged.",
           "acknowledged_at": "2026-12-05T23:27:50Z",
+          "deferred_findings": [],
+          "accepted_findings": [
+            "F1"
+          ]
+        },
+        {
+          "from_sha256": "89388cc276771cefc771c8079baf9553b1d92aa7eae02cf36c1489fea7664412",
+          "to_sha256": "5bf2c4538eb8854d7804f61f52ff2cbcd9417da2ac30485bc469b00f9b0edd68",
+          "commit": "f659d7381ac13da9bd81659c1eb06bf3440cf0fc",
+          "reason": "Only dated correction entries and their PR links were added; the log's instruction scope, columns and requirement to record a correction in the same PR are unchanged.",
+          "acknowledged_at": "2026-12-06T18:07:58Z",
           "deferred_findings": [],
           "accepted_findings": [
             "F1"
