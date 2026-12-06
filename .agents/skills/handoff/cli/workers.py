@@ -24,6 +24,7 @@ from models import (
     AgyResolvedReceipt,
     AgyStartupSnapshot,
     AgyStatusSnapshot,
+    AgyStoppingReceipt,
     AgyTerminalResult,
     AgyTranscript,
     AgyWorkerRef,
@@ -292,7 +293,7 @@ class OpenCodeWorker:
         self, snapshot: OpenCodeSnapshot, turn: OpenCodeReceipt | None
     ) -> OpenCodeTerminalResult | None:
         status = snapshot.status()
-        if status in ("running", "queued", "blocked"):
+        if not snapshot.quiescent():
             return None
         outcome = snapshot.worker.completed_outcome_since(turn.idle) if turn else snapshot.worker.outcome
         if turn is not None and outcome is None:
@@ -538,6 +539,25 @@ class AgyWorker:
             except FileExistsError:
                 self.activity_for(turn)
 
+    def stopping_for(self, turn: AgyReceipt | AgyInitialReceipt) -> AgyStoppingReceipt | None:
+        stopping = read_receipt(turn.message.stopping_path)
+        if stopping is None:
+            return None
+        if not isinstance(stopping, AgyStoppingReceipt) or stopping.message != turn.message:
+            raise HandoffError(f"stop request does not match the submitted message {turn.message.path}")
+        return stopping
+
+    def begin_stop(self, turn: AgyReceipt | AgyInitialReceipt | None, evidence: dict[str, Any]) -> Path | None:
+        if turn is not None:
+            try:
+                write_receipt(
+                    turn.message.stopping_path, AgyStoppingReceipt(turn.message, evidence), publication="create"
+                )
+                return turn.message.stopping_path
+            except FileExistsError:
+                self.stopping_for(turn)
+        return None
+
     def result_for(self, turn: AgyReceipt | AgyInitialReceipt) -> AgyResolvedReceipt | None:
         result = read_receipt(turn.message.result_path)
         if result is None:
@@ -562,6 +582,15 @@ class AgyWorker:
                     raise
         return result
 
+    def complete(
+        self, turn: AgyReceipt | AgyInitialReceipt | None, report: str | None, evidence: dict[str, Any]
+    ) -> AgyTerminalResult | None:
+        """Return None while stop owns completion, leaving block/exit observation to the outer wait."""
+        if turn is not None and self.stopping_for(turn) is not None:
+            existing = self.result_for(turn)
+            return existing.result if existing is not None else None
+        return self.resolve(turn, CompletedWait(self.ref, report, evidence))
+
     def interrupt(self, receipt_path: Path | None = None) -> list[str]:
         receipt = self.current_receipt(receipt_path)
         turn = receipt if isinstance(receipt, AgyReceipt | AgyInitialReceipt) else None
@@ -583,7 +612,7 @@ class AgyWorker:
                 )
             if state.status() not in ("running", "blocked"):
                 if turn is not None:
-                    if state.status() == "idle" and interrupted:
+                    if state.status() == "idle" and (interrupted or self.stopping_for(turn) is not None):
                         self.resolve(turn, FailedWait(self.ref, "agy turn interrupted by stop", state.to_json()))
                     elif state.status() == "failed":
                         self.resolve(turn, FailedWait(self.ref, "agy agent_state is error", state.to_json()))
@@ -604,7 +633,13 @@ class AgyWorker:
                     raise HandoffError(
                         "agy Vim mode prevents verified interruption; select the default editor in /settings first"
                     )
-                self.app.interrupt_pane()
+                created_stop = self.begin_stop(turn, state.to_json())
+                try:
+                    self.app.interrupt_pane()
+                except HandoffError:
+                    if created_stop is not None:
+                        created_stop.unlink(missing_ok=True)
+                    raise
                 interrupted.append(
                     state.conversation_id if isinstance(state, AgyLiveSnapshot) else str(self.ref.state_path)
                 )
@@ -663,7 +698,9 @@ class AgyWorker:
                             )
                             evidence["transcript_path"] = str(transcript.path) if transcript else None
                             if receipt is None or report is not None or self.activity_for(receipt) is not None:
-                                return self.resolve(receipt, CompletedWait(self.ref, report, evidence))
+                                completed = self.complete(receipt, report, evidence)
+                                if completed is not None:
+                                    return completed
                     case AgyStartupSnapshot():
                         evidence = {**snapshot.to_json(), **(receipt.message.to_json() if receipt else {})}
                         if isinstance(receipt, AgyReceipt) and not receipt.matches_snapshot(snapshot):
@@ -676,7 +713,9 @@ class AgyWorker:
                         if snapshot.status() == "failed":
                             return self.resolve(receipt, FailedWait(self.ref, "agy agent_state is error", evidence))
                         if snapshot.status() == "idle" and (receipt is None or self.activity_for(receipt) is not None):
-                            return self.resolve(receipt, CompletedWait(self.ref, None, snapshot.to_json()))
+                            completed = self.complete(receipt, None, snapshot.to_json())
+                            if completed is not None:
+                                return completed
                     case AgyBootingSnapshot():
                         pass
             except HandoffError as error:
@@ -733,6 +772,8 @@ def read_receipt(path: Path) -> WaitReceipt | None:
                 return AgyInitialReceipt(AgyMessage.from_json(data))
             case "agy-active":
                 return AgyActiveReceipt.from_json(data)
+            case "agy-stopping":
+                return AgyStoppingReceipt.from_json(data)
             case "agy-resolved":
                 return AgyResolvedReceipt.from_json(data)
             case kind:

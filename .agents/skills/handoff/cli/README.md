@@ -44,6 +44,8 @@ Results for submitted agy turns include `handoff_message_id`. A new send replace
 
 OpenCode results for agy coordinators carry the submitted `message_id` and retain the same per-input lifetime across stop/follow-up. The native coordinator path uses no receipt or result files.
 
+OpenCode completion remains pending while subagents run or queue work, and until the parent's completed run is at least as recent as its subagents' completed runs. An intermediate reply before a background review cannot become the cached final report.
+
 An idle agy TUI can have no conversation ID before its first input. The first send stores an unbound receipt; `wait` or `stop` records its first observed conversation in a per-message binding file. That binding survives blocked waits and is reused by subsequent waits/stops. Switching conversations, including resetting to an empty ID, leaves the original turn pending; resume its bound conversation before observing or stopping it. `initializing` and `authenticating` are boot states, not failures. A nonzero `pending_input_count` keeps wait running. Mid-turn agy delivery is refused so a preceding task cannot produce the new receipt's report.
 
 `wait` checks snapshots internally every second and has no ordinary-turn deadline. It does not use OpenCode's session wait endpoint alone, which can remain waiting while a permission request is pending. Agy completion requires idle state after observed activity or a final transcript row newer than the send watermark. Tool-call prose is not a final report; an interrupted turn can become idle without a new report.
@@ -55,6 +57,8 @@ For agy, `stop`/`remove` refuse a nonzero `pending_input_count`, including a que
 An idle agy parent can still have background work. Running subagents, subagents without a verified lifecycle status, and a nonzero `task_count` prevent idle completion and refuse stop/remove. Stop that work in the pane and retry once subagents report `completed` and `task_count` is zero. Parent Ctrl-C is not treated as proof that background work was cancelled.
 
 Agy activity is recorded per input, including a blocked confirmation, and survives queued-input observations. If that confirmation is cancelled in the pane and the worker becomes idle without a final report, a later wait or stop can settle the same input with `report: null`. An idle snapshot without recorded activity or a newer report remains pending.
+
+Agy records a stopping transition before Ctrl-C. An outstanding wait defers successful completion while stop owns that transition, continuing to observe blocks/errors until stop records its result. Failed key dispatch removes its newly created request; later stop attempts can settle an earlier request once the worker is quiescent.
 
 ## State files
 
@@ -72,6 +76,7 @@ Worker auxiliary files live in a private `.workers/<name>/` directory inside the
 | `<name>-messages/msg-<n>.md` | Exact markdown messages, without overwriting earlier messages |
 | `<name>-messages/msg-<n>.<handoff_message_id>.binding.json` | First observed conversation for an initially unbound input; wait/stop publish it once, and `remove` deletes it |
 | `<name>-messages/msg-<n>.<handoff_message_id>.active.json` | Recorded running/blocked activity, retained across wait invocations so cancelled confirmations can settle |
+| `<name>-messages/msg-<n>.<handoff_message_id>.stopping.json` | Stop's transition recorded before key dispatch; completion waits for its result |
 | `<name>-messages/msg-<n>.<handoff_message_id>.result.json` | Agy terminal result for that input; atomic first-result publication prevents late wait/stop results replacing it, and `remove` deletes it |
 
 `remove` deletes the handle's private auxiliary directory but retains agy conversation archives. It never writes global settings. The statusline mirror runs with `/bin/sh`, not uv, on redraw. Agy preflight reads global settings only to select an enabled delegate; an omitted `enabled` means true, matching agy. Invalid JSON, a non-object settings file or a non-string enabled command refuses before branch/worktree creation.

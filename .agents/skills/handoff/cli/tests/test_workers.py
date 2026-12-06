@@ -606,6 +606,7 @@ class FakeOpenCodeCommands(Commands):
             "inbox": [],
             "messages": [],
             "sent": [],
+            "children": [],
         }
     )
 
@@ -614,9 +615,17 @@ class FakeOpenCodeCommands(Commands):
         root = "/api/session/ses-test"
         if method == "get":
             if path == "/api/session/active":
-                return {"data": {"ses-test": {}} if self.state["running"] else {}}
+                active = {"ses-test": {}} if self.state["running"] else {}
+                active.update({child["id"]: {} for child in self.state["children"] if child.get("running")})
+                return {"data": active}
             if path.startswith("/api/session?parentID="):
-                return {"data": []}
+                return {"data": self.state["children"]}
+            for child in self.state["children"]:
+                child_root = f"/api/session/{child['id']}"
+                if path == child_root:
+                    return {"data": child}
+                if path in (child_root + "/permission", child_root + "/form", child_root + "/inbox"):
+                    return {"data": child.get(path.rsplit("/", 1)[1], [])}
             if path == root:
                 return {"data": self.state}
             if path in (root + "/permission", root + "/form"):
@@ -734,6 +743,102 @@ def test_opencode_stop_preserves_success_completed_before_interruption(tmp_path:
 
     assert isinstance(result, CompletedWait)
     assert result.report == "A report"
+
+
+def test_opencode_wait_keeps_intermediate_reply_pending_through_subagent_continuation(tmp_path: Path) -> None:
+    commands, clock = FakeOpenCodeCommands({}), Clock()
+    worker = OpenCodeWorker(commands, OpenCodeWorkerRef("ses-test"), WaitTiming(clock.pause, clock.now))
+    receipt = tmp_path / "task.wait.json"
+    worker.send("A", receipt)
+    commands.complete("Intermediate reply")
+    child = {"id": "ses-child", "time": {"idle": 0}, "running": True, "inbox": []}
+    commands.state["children"] = [child]
+
+    def queue_parent_continuation() -> None:
+        commands.state["inbox"] = [{"id": "child-report"}]
+
+    def resume_parent() -> None:
+        commands.state.update(running=True, inbox=[], time={"busy": 10, "idle": 2})
+
+    clock.events = [
+        lambda: child.update(running=False, inbox=[{"id": "queued-child-work"}]),
+        lambda: child.update(running=False, inbox=[], time={"idle": 5}),
+        queue_parent_continuation,
+        resume_parent,
+        lambda: commands.complete("Final reply after review"),
+    ]
+
+    result = worker.wait(receipt)
+
+    assert isinstance(result, CompletedWait)
+    assert result.report == "Final reply after review"
+    assert clock.pauses == 5
+
+
+def test_agy_stop_transition_precedes_keys_and_prevents_concurrent_completion(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("A", world.receipt)
+    turn = world.worker.current_receipt(world.receipt)
+    assert isinstance(turn, AgyReceipt)
+    world.state("working")
+    world.worker.observe_activity(turn, {"status": "running"})
+    observed = []
+    world.clock.events = [
+        lambda: world.worker.resolve(turn, FailedWait(world.worker.ref, "agy turn interrupted by stop", {}))
+    ]
+
+    def wait_between_key_and_stop_result() -> None:
+        assert world.worker.stopping_for(turn) is not None
+        world.state("idle")
+        observed.append(world.worker.wait(world.receipt))
+
+    world.app.on_interrupt = wait_between_key_and_stop_result
+
+    assert world.worker.stop(world.receipt)["interrupted"] is True
+    assert isinstance(observed[0], FailedWait)
+    assert observed[0].error == "agy turn interrupted by stop"
+    assert world.worker.wait(world.receipt) == observed[0]
+
+
+def test_agy_pending_stop_keeps_blocked_observation_reactive(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("A", world.receipt)
+    turn = world.worker.current_receipt(world.receipt)
+    assert isinstance(turn, AgyReceipt)
+    world.worker.observe_activity(turn, {"status": "running"})
+    world.worker.begin_stop(turn, {"status": "running"})
+    world.clock.events = [lambda: world.state("reviewing")]
+
+    result = world.worker.wait(world.receipt)
+
+    assert isinstance(result, BlockedWait)
+    assert not isinstance(world.worker.current_receipt(world.receipt), AgyResolvedReceipt)
+
+
+@pytest.mark.parametrize("existing_request", [False, True])
+def test_failed_agy_interrupt_cleans_only_its_newly_owned_request(tmp_path: Path, existing_request: bool) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("A", world.receipt)
+    turn = world.worker.current_receipt(world.receipt)
+    assert isinstance(turn, AgyReceipt)
+    world.state("working")
+    if existing_request:
+        world.worker.begin_stop(turn, {"status": "running"})
+
+    def failed_key() -> None:
+        assert world.worker.stopping_for(turn) is not None
+        raise HandoffError("key dispatch failed")
+
+    world.app.on_interrupt = failed_key
+
+    with pytest.raises(HandoffError, match="key dispatch failed"):
+        world.worker.stop(world.receipt)
+
+    assert (world.worker.stopping_for(turn) is not None) == existing_request
+    assert not isinstance(world.worker.current_receipt(world.receipt), AgyResolvedReceipt)
 
 
 @pytest.mark.parametrize("conversation_id", ["", "conv-test"])

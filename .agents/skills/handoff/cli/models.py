@@ -399,6 +399,18 @@ class OpenCodeSnapshot:
             return "blocked"
         return self.worker.status()
 
+    def quiescent(self) -> bool:
+        if self.status() in ("running", "queued", "blocked"):
+            return False
+        idle = self.worker.time.get("idle", 0)
+        return all(
+            not child.running
+            and not child.inbox
+            and child.time.get("idle", 0) >= child.time.get("busy", 0)
+            and idle >= child.time.get("idle", 0)
+            for child in self.subagents
+        )
+
     def watch_step(self, branch: str, previous: str | None) -> WatchStep:
         waiting = [session for session in (self.worker, *self.subagents) if session.request_ids()]
         if waiting:
@@ -613,6 +625,10 @@ class AgyMessage:
     id: UUID
 
     @property
+    def stopping_path(self) -> Path:
+        return self.path.with_name(f"{self.path.stem}.{self.id}.stopping.json")
+
+    @property
     def activity_path(self) -> Path:
         return self.path.with_name(f"{self.path.stem}.{self.id}.active.json")
 
@@ -679,8 +695,28 @@ class AgyActiveReceipt:
         return cls(AgyMessage.from_json(data), data["evidence"])
 
 
+@dataclasses.dataclass(frozen=True)
+class AgyStoppingReceipt:
+    message: AgyMessage
+    evidence: dict[str, Any]
+    kind: Literal["agy-stopping"] = dataclasses.field(default="agy-stopping", init=False)
+
+    def to_json(self) -> dict[str, Any]:
+        return {"kind": self.kind, **self.message.to_json(), "evidence": self.evidence}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> AgyStoppingReceipt:
+        return cls(AgyMessage.from_json(data), data["evidence"])
+
+
 type WaitReceipt = (
-    OpenCodeReceipt | OpenCodeResolvedReceipt | AgyReceipt | AgyInitialReceipt | AgyActiveReceipt | AgyResolvedReceipt
+    OpenCodeReceipt
+    | OpenCodeResolvedReceipt
+    | AgyReceipt
+    | AgyInitialReceipt
+    | AgyActiveReceipt
+    | AgyStoppingReceipt
+    | AgyResolvedReceipt
 )
 
 

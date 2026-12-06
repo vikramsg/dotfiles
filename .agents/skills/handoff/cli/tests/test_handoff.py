@@ -1436,6 +1436,55 @@ def test_external_opencode_stop_preserves_unobserved_completed_report(world: Wor
     assert result["report"] == "A report"
 
 
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_opencode_wait_waits_for_background_review_and_parent_continuation(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    opened = world.run_ok("open", "task", env=env)
+    worker = opened["worker_session_id"]
+    world.run_ok("send", "task", stdin="A", env=env)
+    intermediate = {
+        "id": "intermediate",
+        "time": {"completed": 10},
+        "content": [{"type": "text", "text": "Intermediate"}],
+    }
+    final = {"id": "final", "time": {"completed": 20}, "content": [{"type": "text", "text": "Final after review"}]}
+    world.update_session(
+        worker,
+        {
+            "running": False,
+            "outcome": "succeeded",
+            "time": {"idle": 10},
+            "messages": [intermediate],
+            "observations": [
+                {"running": False},
+                {"running": False},
+                {"running": False},
+                {"running": False, "inbox": [{"id": "review-result"}]},
+                {"running": True, "inbox": [], "time": {"busy": 16, "idle": 10}},
+                {"running": False, "time": {"busy": 16, "idle": 20}, "messages": [final]},
+            ],
+        },
+    )
+    world.add_subagent(
+        worker,
+        "ses-reviewer",
+        {
+            "running": True,
+            "inbox": [],
+            "observations": [
+                {"running": True},
+                {"running": False, "inbox": [{"id": "queued-review"}]},
+                {"running": False, "inbox": [], "time": {"idle": 15}},
+            ],
+        },
+    )
+
+    result = world.run_ok("wait", "task", env=env)
+
+    assert result["kind"] == "completed"
+    assert result["report"] == "Final after review"
+
+
 def test_wait_opencode_does_not_complete_from_a_tool_step_after_stale_active_read(world: World) -> None:
     opened = world.run_ok("open", "task", env=world.agy_env())
     worker = opened["worker_session_id"]
