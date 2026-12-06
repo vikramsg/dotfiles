@@ -439,6 +439,20 @@ do
   assert(s.launches.rexdiff == 2)
 end
 
+-- A floating-only tab has no right slot and cannot break actions in other tabs.
+do
+  local s = new_session()
+  local other = s.add_tab("floating only")
+  local floating = s.add_block("shell", other.window_id)
+  s.blocks[floating].floating = true
+  local rexdiff = ok_press(s, "rexdiff_toggle", s.opencode).block_id
+  ok_press(s, "rexdiff_toggle", rexdiff)
+  s.load()
+  assert(ok_press(s, "rexdiff_toggle", s.shell).block_id == rexdiff)
+  failed_press(s, "nvim_toggle", floating, "This tab has no tiled panes")
+  assert(other.root == nil and s.blocks[floating].window_id == other.window_id)
+end
+
 -- Native moves leave the moved pane user-controlled, even as another tab's only pane.
 for _, name in ipairs({ "nvim_toggle", "rexdiff_toggle" }) do
   local s = new_session()
@@ -645,6 +659,42 @@ for _, exec_completed in ipairs({ false, true }) do
   assert(ok_press(s, "rexdiff_toggle", rexdiff).hidden == rexdiff)
   assert(ok_press(s, "rexdiff_toggle", pane).block_id == rexdiff)
   assert(s.launches.rexdiff == 1)
+end
+
+-- Recovery back to the launch tab must not recreate an ambiguous startup label.
+do
+  local s = new_session()
+  local rexdiff = ok_press(s, "rexdiff_toggle", s.opencode).block_id
+  local original_window = s.tab.window_id
+  local second = s.add_tab("second")
+  local second_pane = s.add_block("shell", second.window_id)
+  second.root = { block_id = second_pane }
+  assert(s.rex.session.move_block{
+    block_id = rexdiff, anchor_block_id = second_pane, direction = "horizontal", side = "after",
+  })
+  local replacement = ok_press(s, "rexdiff_toggle", s.opencode).block_id
+  assert(replacement ~= rexdiff)
+  s.rex.session.detach_block{ block_id = rexdiff }
+  s.pick = function(items) return items[1].id end
+  assert(ok_press(s, "sidebar_recover", second_pane).block_id == rexdiff)
+  assert(s.blocks[rexdiff].label == "sidebar:rexdiff:" .. second.window_id)
+  ok_press(s, "rexdiff_toggle", rexdiff)
+  s.rex.call("block.close", { session_id = SESSION, block_id = second_pane })
+  s.rex.call("block.close", { session_id = SESSION, block_id = replacement })
+  assert(ok_press(s, "sidebar_recover", s.opencode).block_id == rexdiff)
+  assert(s.blocks[rexdiff].label == "rexdiff")
+  assert(s.blocks[rexdiff].argv0 == "sidebar:rexdiff:" .. original_window)
+  s.load()
+  ok_press(s, "rexdiff_toggle", rexdiff)
+  s.rex.call("block.close", { session_id = SESSION, block_id = s.opencode })
+  s.rex.call("block.close", { session_id = SESSION, block_id = s.shell })
+  local third = s.add_tab("third")
+  local pane = s.add_block("shell", third.window_id)
+  third.root = { block_id = pane }
+  s.load()
+  assert(ok_press(s, "sidebar_recover", pane).block_id == rexdiff)
+  assert(s.blocks[rexdiff].label == "sidebar:rexdiff:" .. third.window_id)
+  assert(s.launches.rexdiff == 2)
 end
 
 -- A closed tab's hidden app stays alive; only the recover action shows it.

@@ -56,6 +56,7 @@ return function(apps)
   end
 
   local function right_slot(root)
+    if not root then return nil end
     local split = root.split
     return split and split.direction == "horizontal" and split.after.block_id or root.block_id
   end
@@ -250,15 +251,20 @@ return function(apps)
             end
             -- An original launch label can still be overwritten by startup.
             -- A different exact label is a completed recovery and wins over argv0.
-            if stray.app == "rexdiff" and stray.label ~= "rexdiff" then
+            local recovery_label = label_for(stray.app, tab.window_id)
+            if stray.app == "rexdiff" then
               local process = must(rex.block.call(TERM, "process", { block_id = stray.block_id }))
               local launch_owner = rexdiff_owner_of(process)
-              if not launch_owner or launch_owner.window_id == stray.window_id then
+              if stray.label ~= "rexdiff"
+                and (not launch_owner or launch_owner.window_id == stray.window_id) then
                 error("Wait for rexdiff's startup rename before recovering it.", 0)
               end
+              -- Returning to the launch tab uses argv0; its exact label would
+              -- be indistinguishable from an unfinished startup on a later recovery.
+              if launch_owner and launch_owner.window_id == tab.window_id then recovery_label = "rexdiff" end
             end
             must(rex.session.set_block_label{
-              block_id = stray.block_id, label = label_for(stray.app, tab.window_id),
+              block_id = stray.block_id, label = recovery_label,
             })
             return show(ctx, tab, stray.block_id)
           end
