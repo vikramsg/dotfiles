@@ -38,7 +38,17 @@ Per-plugin installation also migrates a managed `opencode-osc7577` installation.
 just osc7577-migrate-cleanup
 ```
 
-The installer preflights saved herdr-core state, managed links, directory contents, and login-file edits before mutation. It establishes new OpenCode links, removes `~/.local/share/opencode-osc7577` and the old config plugin link, and replaces only the exact managed login lines. Unmanaged artifacts or unreadable/malformed terminal state stop cleanup; unrelated login lines remain untouched.
+The installer preflights saved herdr-core state, managed links, directory contents, and login-file edits before mutation. It establishes new OpenCode links, removes the old config plugin link, and replaces only the exact managed login lines. Unmanaged artifacts or unreadable/malformed terminal state stop cleanup; unrelated login lines remain untouched.
+
+An existing `~/.local/share/opencode-osc7577/bin` becomes a compatibility bridge to the shared wrapper directory. Running terminal servers retain their captured PATH; this bridge keeps subsequent `opencode` and `agy` launches wrapped even before those environments are refreshed. The installer does not query or refresh server environments.
+
+After all running launcher environments, including terminal servers and shells, have been refreshed through authorized operations, remove the bridge with:
+
+```sh
+just osc7577-cleanup-old-path
+```
+
+This explicit cleanup confirms that no launcher still depends on the old PATH. It also requires the invoking shell to resolve installed wrappers through the new PATH before removing the bridge. It cannot verify other processes' environments. A managed bridge passes installation verification with a pending-cleanup notice; it is not an unmanaged leftover.
 
 `~/.local/bin/opencode-osc7577` remains a working compatibility alias while any saved herdr-core resume record names that command. The recipe lists those terminals without opening them or rewriting their state. After they naturally reopen and report `opencode`, rerun cleanup to remove the alias. Config and state roots honor `XDG_CONFIG_HOME` and `XDG_STATE_HOME`; the shared wrapper PATH uses `~/.local/share/osc7577/bin`.
 
@@ -76,7 +86,7 @@ just osc7577-retire opencode
 just osc7577-retire agy
 ```
 
-These commands print plugin-specific repository and host cleanup guidance without modifying anything. Keep the shared core, PATH directory, and login/shell setup while the other plugin remains. Remove shared setup only after the last plugin retires. Modern resume commands name the real tools, so they remain usable without wrappers.
+These commands print plugin-specific repository and host cleanup guidance without modifying anything. Keep the shared core, PATH directory, and login/shell setup while the other plugin remains. A legacy PATH bridge does not reinstall a retired plugin; keep it until server environments are refreshed. Remove shared setup only after the last plugin retires. Modern resume commands name the real tools, so they remain usable without wrappers.
 
 ## Tests
 

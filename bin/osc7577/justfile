@@ -13,6 +13,10 @@ install-agy:
 migrate-cleanup:
     node "{{justfile_directory()}}/install.js" migrate-cleanup
 
+# Remove the legacy PATH bridge only after all running launcher environments are refreshed.
+cleanup-old-path:
+    node "{{justfile_directory()}}/install.js" cleanup-old-path
+
 # Check installed links, current PATH and login files; print live record verification commands.
 verify plugin="":
     node "{{justfile_directory()}}/install.js" verify "{{plugin}}"

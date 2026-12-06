@@ -55,7 +55,7 @@ test("managed migration replaces old links and puts one shared block last in log
   const context = fixture(t);
   oldInstall(context);
   context.installation.install(null, context.log);
-  assert.equal(fs.existsSync(context.installation.oldShare), false);
+  assert.equal(fs.readlinkSync(path.join(context.installation.oldShare, "bin")), context.installation.bin);
   assert.equal(fs.existsSync(context.installation.oldPlugin), false);
   assert.equal(fs.existsSync(context.installation.legacy), false);
   assert.equal(fs.realpathSync(path.join(context.installation.bin, "opencode")), context.installation.wrapper("opencode"));
@@ -63,6 +63,66 @@ test("managed migration replaces old links and puts one shared block last in log
   context.installation.install(null, context.log);
   assert.equal(fs.readFileSync(path.join(context.home, ".profile"), "utf8"), first);
   assert.equal(context.installation.verify("opencode", context.log), true);
+});
+
+test("captured old server PATH still launches the wrapper with token isolation after migration", (t) => {
+  const context = fixture(t);
+  oldInstall(context);
+  const real = path.join(context.home, "real");
+  fs.mkdirSync(real);
+  fs.writeFileSync(path.join(real, "opencode"), `#!/bin/sh
+printf '%s\\n' "\${OSC7577_TOKEN-unset}" "\${OPENCODE_OSC7577_FD-unset}"
+`, { mode: 0o755 });
+  const capturedPath = `${context.installation.oldShare}/bin:${real}:/usr/bin:/bin`;
+  context.installation.install("agy", context.log);
+  const launched = spawnSync("opencode", [], {
+    env: { PATH: capturedPath, OSC7577_TOKEN: "k".repeat(32) }, encoding: "utf8",
+  });
+  assert.equal(launched.status, 0, launched.stderr);
+  assert.match(launched.stdout, /^unset\n3:\d+\n$/);
+  assert.equal(fs.realpathSync(path.join(context.installation.oldShare, "bin/agy")), context.installation.wrapper("agy"));
+});
+
+test("old PATH cleanup requires staged migration and a refreshed caller, then removes only the bridge", (t) => {
+  const context = fixture(t);
+  oldInstall(context);
+  assert.throws(() => context.installation.install(null, context.log, true), /Run migrate-cleanup/);
+  context.installation.install(null, context.log);
+  const refreshed = context.installation.path;
+  context.installation.path = `${context.installation.oldShare}/bin:/usr/bin:/bin`;
+  assert.throws(() => context.installation.install(null, context.log, true), /Current PATH is not refreshed/);
+  assert.equal(fs.readlinkSync(path.join(context.installation.oldShare, "bin")), context.installation.bin);
+  context.installation.path = refreshed;
+  context.installation.install(null, context.log, true);
+  assert.equal(fs.existsSync(context.installation.oldShare), false);
+  assert.equal(context.installation.verify("opencode", context.log), true);
+  context.installation.install(null, context.log, true);
+});
+
+test("a shared old PATH bridge does not reinstall an independently retired OpenCode plugin", (t) => {
+  const context = fixture(t);
+  oldInstall(context);
+  context.installation.install("agy", context.log);
+  fs.unlinkSync(path.join(context.installation.bin, "opencode"));
+  fs.unlinkSync(context.installation.pluginLink());
+  context.installation.install("agy", context.log);
+  assert.deepEqual(fs.readdirSync(context.installation.bin), ["agy"]);
+  assert.equal(context.installation.verify("agy", context.log), true);
+});
+
+test("legacy record inspection protects both the alias and the PATH bridge during final cleanup", (t) => {
+  const context = fixture(t);
+  oldInstall(context);
+  const file = savedState(context, JSON.stringify([{ address: "term:a", resume: { argv: ["opencode-osc7577"] } }]));
+  context.installation.install(null, context.log);
+  fs.writeFileSync(file, "bad json");
+  assert.throws(() => context.installation.install(null, context.log, true), /Cannot inspect/);
+  assert.equal(fs.readlinkSync(path.join(context.installation.oldShare, "bin")), context.installation.bin);
+  assert.equal(fs.realpathSync(context.installation.legacy), context.installation.wrapper("opencode"));
+  fs.writeFileSync(file, JSON.stringify([{ address: "term:a", resume: { argv: ["opencode-osc7577"] } }]));
+  context.installation.install(null, context.log, true);
+  assert.equal(fs.existsSync(context.installation.oldShare), false);
+  assert.equal(fs.realpathSync(context.installation.legacy), context.installation.wrapper("opencode"));
 });
 
 test("legacy records in array/object containers retain a working alias without rewriting state", (t) => {
@@ -175,6 +235,7 @@ test("XDG and ZDOTDIR host paths are honored", (t) => {
 
 test("package install/verification recipes work in a disposable home", (t) => {
   const context = fixture(t);
+  oldInstall(context);
   const nodeDirectory = path.dirname(process.execPath);
   const env = { ...process.env, ...context.env, XDG_CONFIG_HOME: `${context.home}/.config`, XDG_STATE_HOME: `${context.home}/.local/state`,
     ZDOTDIR: context.home, PATH: `${context.env.PATH}:${nodeDirectory}:${process.env.PATH}` };
@@ -182,6 +243,9 @@ test("package install/verification recipes work in a disposable home", (t) => {
   assert.equal(installed.status, 0, installed.stderr);
   const checked = spawnSync("just", ["--justfile", path.join(context.root, "justfile"), "verify", "agy"], { env, encoding: "utf8" });
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const cleaned = spawnSync("just", ["--justfile", path.join(context.root, "justfile"), "cleanup-old-path"], { env, encoding: "utf8" });
+  assert.equal(cleaned.status, 0, cleaned.stdout + cleaned.stderr);
+  assert.equal(fs.existsSync(context.installation.oldShare), false);
 });
 
 test("managed shell setup restores both wrappers ahead of real tools", (t) => {

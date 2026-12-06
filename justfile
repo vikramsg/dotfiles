@@ -191,6 +191,10 @@ gh-stats:
 osc7577-migrate-cleanup:
     just --justfile "{{justfile_directory()}}/bin/osc7577/justfile" migrate-cleanup
 
+# Remove the legacy PATH bridge only after all running launcher environments are refreshed.
+osc7577-cleanup-old-path:
+    just --justfile "{{justfile_directory()}}/bin/osc7577/justfile" cleanup-old-path
+
 # Verify shared wrapper installation and print live record checks.
 osc7577-verify plugin="":
     just --justfile "{{justfile_directory()}}/bin/osc7577/justfile" verify "{{plugin}}"

@@ -31,6 +31,12 @@ export class Installation {
     return path.join(this.config, "osc7577-opencode");
   }
 
+  resolve(program) {
+    return this.path.split(":").map((dir) => path.resolve(dir || ".", program)).find((file) => {
+      try { fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile(); } catch { return false; }
+    });
+  }
+
   /** Inspect every saved state file before deciding that the legacy executable is disposable. */
   legacyRecords() {
     const records = [];
@@ -74,10 +80,13 @@ export class Installation {
     managedLink(this.oldPlugin, ["/bin/opencode_osc7577/plugin"]);
     managedLink(this.legacy, ["/bin/opencode_osc7577/bin/opencode", "/bin/osc7577/plugins/opencode/bin/opencode"]);
     const old = entry(this.oldShare);
+    let oldPath = null;
     if (old) {
       if (!old.isDirectory() || old.isSymbolicLink()) throw new Error(`Unmanaged directory: ${this.oldShare}`);
       if (fs.readdirSync(this.oldShare).some((name) => name !== "bin")) throw new Error(`Unexpected contents: ${this.oldShare}`);
-      managedLink(path.join(this.oldShare, "bin"), ["/bin/opencode_osc7577/bin"]);
+      const oldBin = path.join(this.oldShare, "bin");
+      managedLink(oldBin, ["/bin/opencode_osc7577/bin"], [this.bin]);
+      oldPath = entry(oldBin) && fs.readlinkSync(oldBin) === this.bin ? "bridge" : "original";
     }
     const loginEdits = this.loginFiles.flatMap((file) => {
       if (!entry(file)) return [];
@@ -90,11 +99,24 @@ export class Installation {
       if (content !== updated) fs.accessSync(file, fs.constants.W_OK);
       return [{ file, content, updated }];
     });
-    return { records, loginEdits, oldOpenCode: Boolean(old || entry(this.oldPlugin) || entry(this.legacy) || records.length) };
+    return { records, loginEdits, oldPath,
+      oldOpenCode: Boolean(oldPath === "original" || entry(this.oldPlugin) || entry(this.legacy) || records.length) };
   }
 
-  install(plugin, log) {
+  install(plugin, log, removeOldPath = false) {
     const prepared = this.preflight();
+    if (removeOldPath) {
+      if (!prepared.oldPath) {
+        log("No legacy PATH bridge remains.");
+        return;
+      }
+      if (prepared.oldPath !== "bridge") throw new Error("Run migrate-cleanup before refreshing launcher environments and cleaning the old PATH.");
+      const freshPath = this.path.split(":").some((dir) => path.resolve(dir || ".") === this.bin);
+      const installed = ["opencode", "agy"].filter((name) => entry(path.join(this.bin, name)));
+      if (!freshPath || installed.some((name) => this.resolve(name) !== path.join(this.bin, name))) {
+        throw new Error("Current PATH is not refreshed. Refresh all launcher environments, including terminal servers and shells, before cleaning the old PATH.");
+      }
+    }
     const plugins = new Set(plugin ? [plugin] : []);
     if (prepared.oldOpenCode) plugins.add("opencode");
     for (const name of plugins) {
@@ -108,10 +130,16 @@ export class Installation {
       for (const record of prepared.records) log(`  ${record}`);
     } else if (entry(this.legacy)) fs.unlinkSync(this.legacy);
     if (entry(this.oldPlugin)) fs.unlinkSync(this.oldPlugin);
-    if (entry(this.oldShare)) {
+    if (prepared.oldPath && removeOldPath) {
       const oldBin = path.join(this.oldShare, "bin");
-      if (entry(oldBin)) fs.unlinkSync(oldBin);
+      fs.unlinkSync(oldBin);
       fs.rmdirSync(this.oldShare);
+      log(`Removed legacy PATH bridge: ${this.oldShare}`);
+    } else if (prepared.oldPath) {
+      // Running terminal servers keep their captured PATH; do not bypass token isolation there.
+      link(this.bin, path.join(this.oldShare, "bin"));
+      log(`Retained PATH bridge: ${this.oldShare}/bin -> ${this.bin}`);
+      log("After all launcher environments, including terminal servers and shells, are refreshed, run just osc7577-cleanup-old-path.");
     }
     // Writing through a login symlink preserves both its identity and the target's permissions.
     for (const { file, content, updated } of prepared.loginEdits) {
@@ -129,14 +157,19 @@ export class Installation {
     for (const name of selected) {
       const executable = path.join(this.bin, name);
       check(isLinkTo(executable, this.wrapper(name)), `Wrong or broken wrapper link: ${executable}`);
-      const resolved = this.path.split(":").map((dir) => path.resolve(dir || ".", name)).find((file) => {
-        try { fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile(); } catch { return false; }
-      });
+      const resolved = this.resolve(name);
       check(resolved === executable, `${name} does not resolve through ${this.bin} first on PATH`);
       if (name === "opencode") check(isLinkTo(this.pluginLink(), path.join(this.root, "plugins/opencode")), `Wrong or broken plugin link: ${this.pluginLink()}`);
     }
     const records = this.legacyRecords();
-    check(!entry(this.oldShare), `Old share remains: ${this.oldShare}`);
+    const old = entry(this.oldShare);
+    if (old) {
+      const bridged = old.isDirectory() && !old.isSymbolicLink() &&
+        fs.readdirSync(this.oldShare).every((name) => name === "bin") &&
+        isLinkTo(path.join(this.oldShare, "bin"), this.bin);
+      check(bridged, `Unmigrated or unmanaged legacy PATH: ${this.oldShare}`);
+      if (bridged) log("Legacy PATH bridge retained until all launcher environments are refreshed; then run just osc7577-cleanup-old-path.");
+    }
     check(!entry(this.oldPlugin), `Old plugin remains: ${this.oldPlugin}`);
     if (records.length) check(isLinkTo(this.legacy, this.wrapper("opencode")), "Legacy resume records need the compatibility alias");
     else check(!entry(this.legacy), `Unneeded legacy alias remains: ${this.legacy}`);
@@ -178,6 +211,7 @@ export class Installation {
     }
     log(`Remove plugins/${plugin}/, its plugin-specific tests, root just ${plugin}'s install-${plugin} delegation, and ${path.join(this.bin, plugin)}.`);
     log("Keep core/, shared PATH/login blocks and the other plugin. Remove shared setup only after the last plugin retires.");
+    log("Keep any legacy PATH bridge until all launcher environments are refreshed; then run just osc7577-cleanup-old-path.");
     log("Modern records name opencode or agy and continue to work without the wrappers. This command changes nothing.");
   }
 }
@@ -189,21 +223,27 @@ function entry(file) {
   }
 }
 
-function managedLink(file, suffixes) {
+function managedLink(file, suffixes, exactTargets = []) {
   const stat = entry(file);
   if (!stat) return;
-  if (!stat.isSymbolicLink() || !suffixes.some((suffix) => fs.readlinkSync(file).endsWith(suffix))) {
+  const target = stat.isSymbolicLink() ? fs.readlinkSync(file) : null;
+  if (target === null || !(exactTargets.includes(target) || suffixes.some((suffix) => target.endsWith(suffix)))) {
     throw new Error(`Unmanaged artifact: ${file}`);
   }
 }
 
 function link(source, target) {
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  if (entry(target)) {
-    if (fs.readlinkSync(target) === source) return;
-    fs.unlinkSync(target);
+  if (entry(target) && fs.readlinkSync(target) === source) return;
+  const directory = fs.mkdtempSync(path.join(path.dirname(target), `.${path.basename(target)}-link-`));
+  try {
+    const staged = path.join(directory, "link");
+    fs.symlinkSync(source, staged);
+    // Keep the old executable lookup usable until the replacement is ready.
+    fs.renameSync(staged, target);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
   }
-  fs.symlinkSync(source, target);
 }
 
 function isLinkTo(file, expected) {
@@ -220,10 +260,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const log = (text) => console.log(text);
     if (action === "install-opencode" || action === "install-agy") installation.install(action.slice("install-".length), log);
     else if (action === "migrate-cleanup") installation.install(null, log);
+    else if (action === "cleanup-old-path") installation.install(null, log, true);
     else if (action === "verify" && (!plugin || ["opencode", "agy"].includes(plugin))) {
       if (!installation.verify(plugin, log)) process.exitCode = 1;
     } else if (action === "retire-opencode" || action === "retire-agy") installation.retire(action.slice("retire-".length), log);
-    else throw new Error("Usage: node install.js install-opencode|install-agy|migrate-cleanup|verify [opencode|agy]|retire-opencode|retire-agy");
+    else throw new Error("Usage: node install.js install-opencode|install-agy|migrate-cleanup|cleanup-old-path|verify [opencode|agy]|retire-opencode|retire-agy");
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
