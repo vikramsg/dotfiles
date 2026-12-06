@@ -16,3 +16,5 @@ gh = { version = "latest", auto_update = true }
 # fails for uv (it calls `uv __tool-update`), so `mise up uv` moves it to a newer release.
 uv = "latest"
 "pypi:pydantic-ai-pax" = { version = "latest", auto_update = true }
+# Google Antigravity CLI and TUI. mise installs it once; agy then updates itself in the background.
+agy = "latest"
