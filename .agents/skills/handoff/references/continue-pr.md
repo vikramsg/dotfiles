@@ -14,8 +14,7 @@ The brief adds:
 - the design checkpoint, unless the work is trivial or mechanical: before editing, write to `.agents/plans/<b>.md` what it will change for each item, the files and the tests, send a summary with the path, and wait for the reply
 - for a conflict or a rebase: rebase onto `origin/<base>`, where `<base>` is `gh pr view <n> --json baseRefName --jq .baseRefName`, after fetching it. Each conflict is resolved so that both sides' changes still hold, and the checks run again afterwards. When the PR is stacked on another PR, ask the user how to rebase before starting.
 - the commit message
-- to commit, run the project's checks and any the user named for the task, run independent review and handle its findings, then `git push`, or `git push --force-with-lease` after a rebase
-- to report the new commits, the PR's head commit, the commit the checks ran on and what passed, failed or could not be verified, and what it did with each review finding, once `gh pr checks <n>` passes on that head or a check fails
+- to run the project's checks, any the user named, and independent review, then update the existing PR, and report the PR, the check results and anything it could not verify
 - not to reply to or resolve review comments on GitHub unless the user asked
 
 ## Review the design
@@ -24,16 +23,4 @@ Read the design file, not only the summary. Reply with what must change, or appr
 
 ## Review the diff
 
-Once the worker reports, read only the new work. `<old>` is the PR's head when the worker started: the commit after `origin/<b>` in the `from` that `open --pr` printed. `<head>` is the PR's head as published, `gh pr view <n> --json headRefOid --jq .headRefOid`:
-
-```sh
-git -C <worktree> fetch origin <b> <base>
-git -C <worktree> diff <old>..<head>                       # without a rebase
-git -C <worktree> range-diff origin/<base> <old> <head>    # after a rebase
-```
-
-- Each item the brief listed is addressed, and nothing else changed.
-- After a rebase, read every hunk where a conflict was resolved. `range-diff` shows a commit the old head does not have only by its title, not its patch: read each such added commit with `git -C <worktree> show <commit>`.
-- The commit the checks ran on is `<head>` and `git -C <worktree> rev-parse HEAD`, and `git -C <worktree> status` shows no edits outside it. Otherwise have the worker push and run the checks again.
-
-Confirm `gh pr checks <n>` passes on `<head>` before reporting the work to the user as done.
+Once the worker reports, review what changed since the handoff started: each item the brief listed is addressed and nothing else changed. Then confirm the checks passed on the PR's current head. The `from` that `open --pr` printed ends with the commit the PR's head was at when the worker started. After a rebase, compare the old and new revisions with `git range-diff` instead of a plain diff, and read each hunk where a conflict was resolved.
