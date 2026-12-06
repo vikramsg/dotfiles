@@ -27,7 +27,22 @@ Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it fr
 | `stop <b>` | Stops the watch, interrupts the worker and tells it to stay idle; closes nothing |
 | `remove <b> [--force]` | Interrupts the worker, copies its notes, closes its pane, deletes its worktree, branch and session |
 
-You are the only coordinator and the task gets one worker. Ask the user before starting another worker, agent, space, tab, terminal session or server.
+You are the only coordinator and the task gets one worker.
+
+## Worker permissions
+
+Workers may create and remove their own disposable test servers and test sessions, including their test tabs and panes, needed to verify the task without asking.
+
+For Herdr lifecycle and safe test cleanup, load the `herdr` skill.
+
+Ask before starting additional workers or agents; the required reviewer is allowed. Task-specific user authorization is required to:
+
+- Change pre-existing or user-owned resources, including their lifecycle.
+- Create other spaces, tabs, terminal sessions or servers.
+- Change the live install: run install or link recipes, edit installed config, or start, stop or restart live services.
+- Edit, commit in or check out branches in another checkout or on another machine.
+
+Never commit or push to `main`.
 
 ## Workflow
 
@@ -85,12 +100,7 @@ The worker does not inherit your conversation, so besides what the recipe adds, 
 - for implementation, to read [the handoff note tables](references/implementation-notes.md) and keep notes at `.agents/implementation-notes/<b>.md`
 - for implementation, that it is a trusted agent: once its design is approved or skipped, it runs the project's checks, any the user named and independent review, publishes as the recipe says, and reports the PR, the check results and what it could not verify, without asking again. It stops only for a material change to scope or design, or a blocker.
 - to reply in a few lines and end its turn only with its design, when blocked and when done, since OpenCode delivers that reply to you; other messages from you it acts on and carries on
-- what it must not do unless the user authorised that specific step for this task:
-    - change the live install: run the root `justfile`'s install and link recipes or `just install` in `skills/`, or edit the installed config they link to, such as files under `~/.config`
-    - start, stop or restart `lch` services, Herdr or Rex servers or sessions, or the OpenCode service
-    - edit, commit in or check out branches in another checkout: the main checkout, another worktree, or the repository on the other machine
-    - commit or push to `main`
-    - start other agents, spaces, tabs or terminal sessions; the `reviewer` subagent that `.opencode/rules.md` asks for is allowed
+- the applicable [worker permissions](#worker-permissions) and task-specific boundaries, stated explicitly rather than sent as a link
 
 Once the brief is sent, run `watch <b>`.
 

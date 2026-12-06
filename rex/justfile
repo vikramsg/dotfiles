@@ -47,6 +47,11 @@ reload:
         echo "No Rex server is running; it reads the config when it starts."
     fi
 
-# Check the right sidebar's actions against a fake Rex session, not a server
+# Check configuration decisions without a Rex server
 test:
     luajit "{{justfile_directory()}}/tests/sidebar.lua" "{{justfile_directory()}}"
+    luajit "{{justfile_directory()}}/tests/keys.lua" "{{justfile_directory()}}"
+
+# Verify Last Used Tab on an explicitly selected disposable server; creates and removes test sessions
+test-native endpoint:
+    rex --autostart=false -S "{{endpoint}}" do "{{justfile_directory()}}/tests/last_used_tab.lua" cwd="{{justfile_directory()}}"

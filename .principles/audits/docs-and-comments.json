@@ -4,8 +4,8 @@
   "principle_id": "docs-and-comments",
   "status": "completed",
   "map_version": "42ce25e49a9452790630992c0707d30722e0b810639ebc6c7843aafe2db7fa2f",
-  "base_commit": "d3a3dc77a0e7819ac87f493bd257198cb52a64f6",
-  "audited_at": "2026-12-05T13:25:30Z",
+  "base_commit": "f659d7381ac13da9bd81659c1eb06bf3440cf0fc",
+  "audited_at": "2026-12-06T18:07:58Z",
   "members": {
     ".agents/skills/writing/SKILL.md$.description": {
       "sha256": "6b98b2aca7b57121f72ba3043d34cc8c8e707450e5f8fa18a13b0d4aeab7be27",
@@ -109,21 +109,29 @@
       }
     },
     "docs/writing.md": {
-      "sha256": "ffa83bbb6b29d4540c0008c3cf1ff3d7a4f1db491a9a7a143849f0239513d636",
+      "sha256": "6fbd53bf094e7f9f2ffd2ebe2dc8fefd2dd8fa47a0722227a3d9c44585eaee5f",
       "assessment": {
-        "assessed_at": "2026-12-05T13:25:30Z",
-        "observed_at": "2026-12-05T13:25:30Z",
-        "assessment": "Holds the principles, the content-homes table, the anti-patterns and examples. Opened on demand through the skill, AGENTS.md and REVIEW.md, so it costs nothing until writing is in hand. Agrees with the macflow rules and next.md after PR 519's fix.",
-        "delivery": "observed",
-        "observation": "The PR 519 reviewer checked text against it and raised findings citing its entries. Not seen: a review citing W-8 or W-9.",
+        "assessed_at": "2026-12-06T18:07:58Z",
+        "assessment": "The writing reference remains the on-demand owner of shared principles, content homes, anti-patterns and examples. The W-2 context-file example explains finding every carrier, separating authorization from tool procedures, and retaining the reader's operative instruction without a new rule ID. Since the prior audit it also gained W-10 and corrected content-home links, so a wording-only acknowledgement would be inaccurate. Those rules and the correction log/PR content-home passages agree with their other mapped roles. This follow-up did not independently exercise a new writing enforcement mechanism.",
+        "delivery": "not_observed",
         "evidence": [
           {
             "path": "docs/writing.md",
+            "heading": "W-2: a rule repeated in context files"
+          },
+          {
+            "path": "docs/writing.md",
             "heading": "Where content goes"
+          },
+          {
+            "path": "docs/writing.md",
+            "starting_at": "| W-10 |"
           }
         ],
         "evidence_sha256": [
-          "55af1f37ba1734ba95f279c3b110f705c0b4818ca4a6dcb20c7a6a9e7ce2f22a"
+          "4189b5930d4ddbc9ead1e99c375ce90ba6a2d19b039c05b6e5a4f0caf58f454f",
+          "56a1111d425cc3755d989322bd3cd231499880e93b1beab9005e7e0e47e32c73",
+          "d2977a60315db21bede5173243c1d3d16aa4a98e5249154f78e2c92c9c393229"
         ],
         "entry_sha256": "d5f8097eb70cca79ee818d659c36dccb455b83cf554381c88a15d45b36054631",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"

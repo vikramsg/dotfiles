@@ -23,6 +23,7 @@
 --   Cmd+T                              new tab
 --   Cmd+1..9                           go to tab 1..9
 --   Ctrl+Cmd+Shift+Up / Down           previous / next tab
+--   Alt+Tab                            last used tab in this session
 --   Shift+Cmd+R                        rename the tab
 --   Cmd+B                              show or hide the tab sidebar
 --   Alt+Cmd+F                          type in the sidebar's tab filter (show the sidebar first)
@@ -153,6 +154,30 @@ for index = 1, 9 do
 end
 rex.bind("ctrl+cmd+shift+up", "client.tab.previous")
 rex.bind("ctrl+cmd+shift+down", "client.tab.next")
+rex.action{
+  name = "last_used_tab",
+  title = "Last Used Tab",
+  category = "Tab",
+  run = function(ctx)
+    if not ctx.session_id or not ctx.block_id then return end
+    local current, err = rex.session.describe_block{
+      session_id = ctx.session_id,
+      block_id = ctx.block_id,
+    }
+    if err then error(err) end
+    local window = current.block.window_id
+    if not window then return end
+    -- A fresh reverse call records focus on Rex 1.0.1/API 31. Keeping its cursor
+    -- would walk older history instead of switching between the last two tabs.
+    local result, err = rex.call("focus_history.reverse", {
+      session_id = ctx.session_id,
+      not_window_id = window,
+    })
+    if err then error(err) end
+    return result
+  end,
+}
+rex.bind("alt+tab", "last_used_tab")
 rex.bind("shift+cmd+r", "client.tab.rename")
 rex.bind("cmd+b", "client.sidebar.toggle")
 rex.bind("alt+cmd+f", "client.sidebar.filter.focus")
