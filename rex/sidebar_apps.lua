@@ -1,5 +1,5 @@
 -- The apps the right sidebar (sidebar.lua) shows, one toggle action each; keys.lua binds them.
--- `command(origin)` gets the left block the app starts from; the app starts in
+-- `command(origin, owner_label)` gets the left block and its sidebar owner; the app starts in
 -- that block's directory, on its machine. `check(ctx, cwd)` runs before
 -- anything in the tab changes and raises to refuse the start.
 require("sidebar")({
@@ -16,14 +16,19 @@ require("sidebar")({
     title = "Toggle rexdiff",
     description = "Review the left agent's changes in the right sidebar and send comments back",
     app = "rexdiff",
-    -- rexdiff reviews and comments on the agent in the block it is given.
-    command = function(origin)
-      return { "/bin/zsh", "-lc", 'exec rexdiff --agent "$1"', "zsh", origin }
+    -- Override argv0 on the real binary, not the mise shim which dispatches by argv0.
+    command = function(origin, owner_label)
+      return {
+        "/bin/zsh", "-lc", 'bin=$(mise which rexdiff) && exec -a "$1" "$bin" --agent "$2"',
+        "zsh", owner_label, origin,
+      }
     end,
     -- A rexdiff that fails at once closes its pane before its error shows.
     check = function(ctx, cwd)
       if ctx.server then error("rexdiff is installed on the Mac only.", 0) end
-      local result, err = rex.exec({ "/bin/zsh", "-lc", "exec rexdiff -check" }, { cwd = cwd })
+      local result, err = rex.exec({
+        "/bin/zsh", "-lc", 'bin=$(mise which rexdiff) && exec "$bin" -check',
+      }, { cwd = cwd })
       if not result then error(err, 0) end
       if not result.ok then
         error("rexdiff can't start: " .. (result.stderr:gsub("%s+$", "")), 0)
