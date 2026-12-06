@@ -74,7 +74,7 @@ In addition we also have custom binaries managed through this repo for managing 
 - Agents usually run inside Herdr. 
 - Reproduce first: when a TUI, popup, shortcut or terminal command misbehaves, drive it in a sibling tab with the `herdr` skill and read the screen before asking the user anything a pane can show.
 - Investigating and reproducing (reading code, running read-only commands, driving a test pane) is part of that discussion, not implementation.
-- Ask before stopping, restarting or creating Herdr servers and sessions, except worker-owned disposable test servers and test sessions, including their test tabs and panes, needed to verify the task: create them under unused names and remove them when done. Existing or user resources stay ask-first.
+- For Herdr lifecycle and cleanup, load the `herdr` skill.
 
 ## Hygiene
 
