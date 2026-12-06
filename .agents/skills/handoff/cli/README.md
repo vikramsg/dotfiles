@@ -42,7 +42,7 @@ Results for submitted agy turns include `handoff_message_id`. A new send replace
 
 OpenCode results for agy coordinators carry the submitted `message_id` and retain the same per-input lifetime across stop/follow-up. The native coordinator path uses no receipt or result files.
 
-An idle agy TUI can have no conversation ID before its first input. The first send stores an unbound receipt; `wait` or `stop` records its first observed conversation in a per-message binding file. That binding survives blocked waits and is reused by subsequent waits/stops. Switching conversations leaves the original turn pending; resume its bound conversation before observing or stopping it. `initializing` and `authenticating` are boot states, not failures. A nonzero `pending_input_count` keeps wait running. Mid-turn agy delivery is refused so a preceding task cannot produce the new receipt's report.
+An idle agy TUI can have no conversation ID before its first input. The first send stores an unbound receipt; `wait` or `stop` records its first observed conversation in a per-message binding file. That binding survives blocked waits and is reused by subsequent waits/stops. Switching conversations, including resetting to an empty ID, leaves the original turn pending; resume its bound conversation before observing or stopping it. `initializing` and `authenticating` are boot states, not failures. A nonzero `pending_input_count` keeps wait running. Mid-turn agy delivery is refused so a preceding task cannot produce the new receipt's report.
 
 `wait` checks snapshots internally every second and has no ordinary-turn deadline. It does not use OpenCode's session wait endpoint alone, which can remain waiting while a permission request is pending. Agy completion requires idle state after observed activity or a final transcript row newer than the send watermark. Tool-call prose is not a final report; an interrupted turn can become idle without a new report.
 
@@ -50,7 +50,7 @@ An idle agy TUI can have no conversation ID before its first input. The first se
 
 For agy, `stop`/`remove` refuse a nonzero `pending_input_count`, including a queue appearing while interruption settles. Clear queued inputs in the pane before retrying. No unverified queue-cancellation gesture is sent, and `--force` does not bypass this refusal. A pending receipt with no completed report or observed active turn also refuses; idle alone does not establish quiescence. Confirmed interruption records a failed/interrupted result for outstanding waits. Commit-safety checks run only after quiescence is established.
 
-Agy activity is recorded per input, including a blocked confirmation. If that confirmation is cancelled in the pane and the worker becomes idle without a final report, a later wait or stop can settle the same input with `report: null`. An idle snapshot without recorded activity or a newer report remains pending.
+Agy activity is recorded per input, including a blocked confirmation, and survives queued-input observations. If that confirmation is cancelled in the pane and the worker becomes idle without a final report, a later wait or stop can settle the same input with `report: null`. An idle snapshot without recorded activity or a newer report remains pending.
 
 ## State files
 

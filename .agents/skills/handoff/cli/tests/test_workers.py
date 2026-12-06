@@ -735,6 +735,46 @@ def test_agy_cancelled_block_settles_across_wait_processes(tmp_path: Path, conve
     assert len(world.app.sent) == 2
 
 
+@pytest.mark.parametrize("initial", [True, False])
+@pytest.mark.parametrize("state", ["idle", "working", "reviewing", "error", "initializing"])
+def test_bound_conversation_cannot_reset_to_an_empty_identity(tmp_path: Path, initial: bool, state: str) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state(conversation_id="" if initial else "conv-test")
+    world.worker.send("A", world.receipt)
+    world.state("reviewing")
+    assert isinstance(world.worker.wait(world.receipt), BlockedWait)
+    bound = world.worker.current_receipt(world.receipt)
+    world.state(state, conversation_id="")
+
+    result = world.worker.wait(world.receipt)
+
+    assert isinstance(result, FailedWait)
+    assert result.error == "agy conversation changed since send"
+    with pytest.raises(HandoffError, match="conversation changed since send"):
+        world.worker.stop(world.receipt)
+    assert world.worker.current_receipt(world.receipt) == bound
+    with pytest.raises(HandoffError, match="handoff turn is pending"):
+        world.worker.send("B", world.receipt)
+    assert len(world.app.sent) == 1
+
+
+def test_existing_wait_reuses_activity_after_queued_input_is_cleared(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("A", world.receipt)
+    world.state("working")
+    world.clock.events = [
+        lambda: world.state("idle", pending_input_count=1),
+        lambda: world.state("idle", pending_input_count=0),
+    ]
+
+    result = world.worker.wait(world.receipt)
+
+    assert isinstance(result, CompletedWait)
+    assert result.report is None
+    assert world.clock.pauses == 2
+
+
 def test_initial_activity_can_settle_as_conversation_identity_appears(tmp_path: Path) -> None:
     world = WorkerWorld.create(tmp_path)
     world.state(conversation_id="")

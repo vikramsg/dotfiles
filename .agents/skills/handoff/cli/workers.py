@@ -544,11 +544,7 @@ class AgyWorker:
         while isinstance(state, AgyStatusSnapshot):
             if isinstance(turn, AgyInitialReceipt) and isinstance(state, AgyLiveSnapshot):
                 turn = self.bind(turn, state)
-            if (
-                isinstance(turn, AgyReceipt)
-                and isinstance(state, AgyLiveSnapshot)
-                and turn.conversation_id != state.conversation_id
-            ):
+            if isinstance(turn, AgyReceipt) and not turn.matches_snapshot(state):
                 raise HandoffError("agy conversation changed since send; inspect its pane before stop or remove")
             if state.pending_input_count:
                 raise HandoffError(
@@ -594,7 +590,6 @@ class AgyWorker:
         receipt = self.current_receipt(receipt_path)
         if isinstance(receipt, AgyResolvedReceipt):
             return receipt.result
-        phase = "active" if receipt is not None and self.activity_for(receipt) is not None else "pending"
         while True:
             try:
                 if receipt is not None:
@@ -610,7 +605,7 @@ class AgyWorker:
                             receipt = self.bind(receipt, snapshot)
                         evidence = {**snapshot.to_json(), **(receipt.message.to_json() if receipt else {})}
                         status = snapshot.status()
-                        if receipt is not None and snapshot.conversation_id != receipt.conversation_id:
+                        if receipt is not None and not receipt.matches_snapshot(snapshot):
                             return FailedWait(self.ref, "agy conversation changed since send", evidence)
                         if status == "blocked":
                             self.observe_activity(receipt, evidence)
@@ -622,25 +617,24 @@ class AgyWorker:
                         if status == "failed":
                             return self.resolve(receipt, FailedWait(self.ref, "agy agent_state is error", evidence))
                         if snapshot.pending_input_count:
-                            phase = "pending"
                             self.timing.pause(self.timing.interval)
                             continue
                         if status == "running":
                             self.observe_activity(receipt, evidence)
-                            phase = "active"
                         if status == "idle":
                             transcript = self.transcript(snapshot)
                             report = (
                                 transcript.report_after(receipt.step_index if receipt else -1) if transcript else None
                             )
                             evidence["transcript_path"] = str(transcript.path) if transcript else None
-                            if receipt is None or report is not None or phase == "active":
+                            if receipt is None or report is not None or self.activity_for(receipt) is not None:
                                 return self.resolve(receipt, CompletedWait(self.ref, report, evidence))
                     case AgyStartupSnapshot():
                         evidence = {**snapshot.to_json(), **(receipt.message.to_json() if receipt else {})}
+                        if isinstance(receipt, AgyReceipt) and not receipt.matches_snapshot(snapshot):
+                            return FailedWait(self.ref, "agy conversation changed since send", evidence)
                         if snapshot.status() == "running":
                             self.observe_activity(receipt, evidence)
-                            phase = "active"
                         if snapshot.status() == "blocked":
                             self.observe_activity(receipt, evidence)
                             return BlockedWait(self.ref, evidence)

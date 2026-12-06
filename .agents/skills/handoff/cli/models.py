@@ -610,6 +610,9 @@ class AgyReceipt:
     message: AgyMessage
     kind: Literal["agy"] = dataclasses.field(default="agy", init=False)
 
+    def matches_snapshot(self, snapshot: AgyStatusSnapshot) -> bool:
+        return isinstance(snapshot, AgyLiveSnapshot) and self.conversation_id == snapshot.conversation_id
+
     def to_json(self) -> dict[str, Any]:
         return {
             "kind": self.kind,
