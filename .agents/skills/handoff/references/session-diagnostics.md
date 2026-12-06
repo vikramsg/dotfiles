@@ -1,10 +1,10 @@
 # Diagnose a worker session
 
-These checks find out why a worker stopped replying, shows an error, or is blocked, failed or interrupted. They cover diagnosis only: instructions to the worker always go through the CLI's `send`. Ask the user before restarting the OpenCode service or killing the worker's terminal: the service also runs the user's other sessions.
+These checks find out why an OpenCode or agy worker stopped replying, shows an error or waits for an answer. Instructions always go through the CLI's `send`. Ask the user before restarting a service or killing a terminal: other sessions share them.
 
 ## Read the snapshot
 
-`.agents/skills/handoff/cli/handoff.py diagnose <b>` prints one read-only snapshot. Read its fields in this order:
+`.agents/skills/handoff/cli/handoff.py diagnose <b>` prints one read-only snapshot. For OpenCode workers, read its fields in this order:
 
 | Field | What it tells you |
 | --- | --- |
@@ -17,6 +17,16 @@ These checks find out why a worker stopped replying, shows an error, or is block
 | `terminal_live` | Herdr only. `false` means the pane is gone; the session can still run in the OpenCode service. |
 
 Mini reports no Herdr turn status, so `hc wait` and `hc send --wait` say nothing about the worker's turn. Use native results, the watch and this snapshot instead.
+
+### Agy workers
+
+Read `tool_confirmation_pending`, `agent_state`, `subagents` and `screen` first. A pending confirmation or `reviewing` state maps to `blocked`; `working` and `tool_use` map to `running`; `error` maps to `failed`. An omitted confirmation flag means false. `initializing` and `authenticating` map to `booting`; the first input can start the conversation after the TUI becomes idle. The user answers permission/question/review prompts in the pane, not through a message that might select a menu item.
+
+`conversation_id` and `transcript_path` identify the worker's log once a conversation starts. `pending_input_count` is zero when omitted; a nonzero count means input is queued even when a prior task's report is visible. Handoff sends to agy only while idle; it refuses `stop`/`remove` until queued inputs are cleared in the pane. `report` is the latest final planner response, not tool-call prose. It may belong to an earlier turn: background `wait` uses the last idle send's receipt.
+
+Agy runs in its pane, so a finished or missing process maps to `exited` even when the last mirrored status says working. Rex process evidence comes from `rex block call -b <block> process` without `--json`; `last_exit: null` means running. Herdr uses its terminal state.
+
+When the reported transcript path does not exist, diagnosis checks `~/.gemini/antigravity-cli/brain/<conversation_id>/.system_generated/logs/transcript.jsonl`. In agy 1.5.25, statusline can report the corresponding path under `antigravity/` instead. Read these logs without rewriting them.
 
 ## Inspect the OpenCode session
 

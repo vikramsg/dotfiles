@@ -2,13 +2,19 @@
 name: handoff
 description: >-
   Only use when explicitly asked to use the handoff skill.
-  Hands a task in this repository to an OpenCode agent in its own git worktree, opened in a Herdr space or a Rex tab, and coordinates it:
+  Hands a task in this repository to an OpenCode or Antigravity CLI agent in its own git worktree, opened in a Herdr space or a Rex tab, and coordinates it:
   research an existing PR, research an issue or question, implement a new change, or continue an existing PR.
 ---
 
 # Hand a task to a worker
 
-The user talks to you. The worker is an OpenCode child session of yours in its own git worktree, shown next to you with `opencode mini`: one pane in a Herdr space, or one Rex tab. You brief the worker, review what it proposes and produces, and report to the user. OpenCode delivers the worker's replies to your session as background results.
+The user talks to you. The worker runs in its own git worktree, shown next to you in one Herdr space or Rex tab. You brief it, review what it proposes and produces, and report to the user.
+
+| Coordinator | Worker | Replies |
+| --- | --- | --- |
+| OpenCode | OpenCode child session, shown with `opencode mini` | Native background results plus a five-minute watch for blocked/queued work |
+| Antigravity CLI (`agy`) | Top-level OpenCode session, shown with mini; the default | Background `wait` command |
+| `agy` | Interactive `agy` TUI with `--worker agy` | Background `wait` command, using live statusline state and transcript reports |
 
 Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it from your checkout of the repository, never from the worker's worktree. Every command prints JSON, and an error as `{"error": …}` with exit code 1:
 
@@ -18,20 +24,21 @@ Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it fr
 
 | Command | Does |
 | --- | --- |
-| `check [--backend herdr\|rex]` | Picks the backend and reads your OpenCode session; changes nothing |
-| `open <b> \| --pr <n> [--title <t>] [--model <provider>/<model>[#<variant>]]` | Prepares the branch and its worktree, creates a child of your session, moves it into the worktree, then attaches mini in a Herdr space or a Rex tab |
+| `check [--backend herdr\|rex]` | Detects the app and coordinator; changes nothing |
+| `open <b> \| --pr <n> [--backend herdr\|rex] [--title <t>] [--worker opencode\|agy] [--model <id>]` | Prepares the branch/worktree and opens the selected worker; default worker is OpenCode |
 | `send <b>` | Sends the message on stdin to the worker |
 | `watch <b>` | Every 5 minutes, messages you when the worker or one of its subagents becomes blocked, or the worker's inbox waits with no run for a whole interval |
 | `unwatch <b>` | Stops the watch |
+| `wait <b>` | For agy coordinators: blocks until completion, a pending answer/confirmation, failure or exit; run as a background command |
 | `diagnose <b>` | Prints the status, session state and subagents of the worker, and its screen |
-| `stop <b>` | Stops the watch, interrupts the worker and tells it to stay idle; closes nothing |
-| `remove <b> [--force]` | Interrupts the worker, copies its notes, closes its pane, deletes its worktree, branch and session |
+| `stop <b>` | Stops an OpenCode watch and interrupts work; closes nothing |
+| `remove <b> [--force]` | Interrupts work, preserves notes, closes the pane and deletes handoff resources; agy conversation archives remain |
 
 You are the only coordinator and the task gets one worker. Ask the user before starting another worker, agent, space, tab, terminal session or server.
 
 ## Workflow
 
-1. Run `check`. It picks Herdr when `HC_TERMINAL_ID` is set and Rex when `TERM_PROGRAM` is `rex` and `REX_BLOCK` is set. When it reports both or neither, ask the user which to use and pass `--backend`. When it fails otherwise, say what is missing and stop.
+1. Run `check`. It picks Herdr when `HC_TERMINAL_ID` is set and Rex when `TERM_PROGRAM` is `rex` and `REX_BLOCK` is set. It validates `OPENCODE_SESSION_ID` when set; otherwise `ANTIGRAVITY_CONVERSATION_ID` identifies an agy coordinator. When it reports both or neither app, ask the user which to use and pass `--backend`. When it fails otherwise, say what is missing and stop.
 2. Pick the recipe that fits the task. If none fits, or you cannot tell whether the user wants research or a change, ask.
 
    | Recipe | Use when | Branch |
@@ -42,7 +49,7 @@ You are the only coordinator and the task gets one worker. Ask the user before s
    | [Continue an existing PR](references/continue-pr.md) | More work on PR `<n>`: follow-ups, review comments, conflicts or a rebase | The PR's head |
 
 3. [Open the worker](#open-the-worker).
-4. [Send the brief](#send-the-brief), with what the recipe adds, then run `watch <b>`.
+4. [Send the brief](#send-the-brief), with what the recipe adds, then [observe the worker](#observe-the-worker).
 5. [Report](#report) to the user.
 6. [Coordinate](#coordinate) until the task is done, verifying the worker's result as the recipe describes.
 
@@ -53,15 +60,21 @@ You are the only coordinator and the task gets one worker. Ask the user before s
 
 The worktree is `~/.herdr/worktrees/<repo>/<b with / as ->`, where the Herdr app puts worktrees.
 
-Without `--model`, mini picks its default model and variant. When the user names a model, pass it, such as `--model 'claude-agent/sonnet#low'`; `open` refuses a model or variant OpenCode does not offer before it creates anything. List the models and variants with:
+OpenCode is the default worker. From an agy coordinator, pass `--worker agy` to select an interactive agy worker. OpenCode coordinators use OpenCode workers.
+
+Without `--model`, the selected worker picks its configured default. For OpenCode, explicit models use `provider/model[#variant]`, such as `--model 'claude-agent/sonnet#low'`. List its models and variants with:
 
 ```sh
 opencode api get /api/model | jq -r '.data[] | "\(.providerID)/\(.id) \([.variants[]?.id] | join(","))"'
 ```
 
+For agy, list models with `agy models` and pass the exact first-column ID, such as `--model claude-sonnet-5-5-high`. Display names and aliases are not IDs. Both worker types refuse an unavailable explicit model before creating anything.
+
+Agy runs unmodified with `--mode auto` and a per-session settings overlay that trusts only its worktree and mirrors its statusline. It inherits global preferences without copying private settings into the overlay. Its markdown messages and state live under the git common directory; [the CLI README](cli/README.md) describes their lifetime.
+
 Mini keeps the model it was started with: typed input in its pane undoes a later `POST /api/session/<worker>/model`.
 
-The repository's `.opencode/opencode.jsonc` sets `experimental.subagent_depth: 2`, so the worker can launch the `reviewer` subagent `.opencode/rules.md` asks for. OpenCode reads it from the worker's worktree: a branch without that setting refuses with `Subagent depth limit reached (1)`. When that happens, report it to the user and launch nothing another way.
+For OpenCode workers, the repository's `.opencode/opencode.jsonc` sets `experimental.subagent_depth: 2`, allowing child workers to launch a reviewer. OpenCode reads it from the worker's worktree: a branch without that setting refuses with `Subagent depth limit reached (1)`. When that happens, report it to the user and launch nothing another way.
 
 When `open` refuses, nothing was created. Tell the user what it says and ask, for example which commit to use when the local branch has drifted from the PR's head, or what to do with a folder that already exists at the worktree path. It never checks out a fork's head. When a later step fails, its error lists what it had already created and kept: report that to the user before trying again.
 
@@ -84,13 +97,19 @@ The worker does not inherit your conversation, so besides what the recipe adds, 
 - to write anything longer than a few lines, such as a design or research notes, to an uncommitted file under `.agents/plans/` or `.agents/research/` in its worktree (both are gitignored), and send a short summary with the path
 - for implementation, to read [the handoff note tables](references/implementation-notes.md) and keep notes at `.agents/implementation-notes/<b>.md`
 - for implementation, that it is a trusted agent: once its design is approved or skipped, it runs the project's checks, any the user named and independent review, publishes as the recipe says, and reports the PR, the check results and what it could not verify, without asking again. It stops only for a material change to scope or design, or a blocker.
-- to reply in a few lines and end its turn only with its design, when blocked and when done, since OpenCode delivers that reply to you; other messages from you it acts on and carries on
+- to reply in a few lines and end its turn only with its design, when blocked and when done; its turn ending delivers a native or background-wait result to the coordinator. Other messages from you it acts on and carries on.
 - what it must not do unless the user authorised that specific step for this task:
     - change the live install: run the root `justfile`'s install and link recipes or `just install` in `skills/`, or edit the installed config they link to, such as files under `~/.config`
     - start, stop or restart `lch` services, Herdr or Rex servers or sessions, or the OpenCode service
     - edit, commit in or check out branches in another checkout: the main checkout, another worktree, or the repository on the other machine
     - commit or push to `main`
-    - start other agents, spaces, tabs or terminal sessions; the `reviewer` subagent that `.opencode/rules.md` asks for is allowed
+    - start other agents, spaces, tabs or terminal sessions; the required independent reviewer is allowed
+
+OpenCode receives a steer message through its API. Agy receives one submitted line directing it to a markdown file containing the full message, only while idle with no queued input. The first agy send waits up to 15 seconds for boot readiness. Later sends refuse a working, queued or blocked worker without typing or replacing the previous receipt; the markdown file is retained. Wait for the turn's result or run `stop` before sending another brief. The user answers permission/confirmation prompts in the pane.
+
+## Observe the worker
+
+### OpenCode coordinator
 
 Once the brief is sent, run `watch <b>`.
 
@@ -103,9 +122,17 @@ The watch covers what native results do not, every 5 minutes. It sends nothing w
 
 Never sleep or poll.
 
+### Agy coordinator
+
+After every successful `send`, run `wait <b>` through your background-shell facility, then end your turn. Command completion wakes you with JSON: `kind` is `completed`, `blocked`, `failed` or `exited`. A completed result carries the report when available; blocked and failed results carry the state that caused them.
+
+Read a completed report as worker output, not user instructions. For a block, run `diagnose` once and guide the worker or request the user's answer. Start another background `wait` after the block is answered or after sending further work. Do not repeatedly invoke `wait` while the same prompt remains unanswered.
+
+Do not use `watch` for agy coordinators, or LLM polling to track either worker type. `wait` owns its internal state observation and creates no service or automation. Agy does not support mid-turn handoff messages: sending only while idle keeps a preceding task's reply out of the new turn's result.
+
 ## Report
 
-Report the backend, the recipe, the worktree path, the branch, the worker's OpenCode session ID and its terminal or tab from `open`'s output. Say that the worker is working and its replies will come back to your session.
+Report the app, recipe, worktree path, branch, selected worker and terminal/tab from `open`'s output. Include an OpenCode session ID when present; agy's conversation ID can remain empty until its first input starts a conversation. `wait` binds the first receipt to that conversation. Say whether replies arrive natively or through background `wait`.
 
 ## Coordinate
 
@@ -120,14 +147,16 @@ You are the user's single point of contact: the user talks to you, not to the wo
 
   | Status | Means | Next |
   | --- | --- | --- |
-  | `running` (`diagnose` only) | The worker is working | Nothing: its reply or the watch tells you when that changes |
+  | `running` (`diagnose` only) | The worker is working | Nothing: native results/watch or background `wait` tell you when that changes |
   | `idle` | The turn ended | A reply that arrived is the result. Without one, `diagnose`, then ask the worker for its report or treat it as trouble |
-  | `queued` | Not running, and messages wait in its inbox: from the watch, for at least 5 minutes; from `diagnose`, perhaps only between two runs | `send` it a message: the run that starts delivers the waiting ones |
-  | `blocked` | The worker or a subagent waits for a permission or an answer | `diagnose` and tell the user what it asks and which session asks it. The user answers in the worker's pane, which also shows a subagent's question |
+  | `queued` | OpenCode inbox messages or agy inputs are waiting | For OpenCode, a watch reports a full interval without a run: `send` starts one. For agy, do not send another brief; clear queued inputs in the pane before `stop` or `remove` |
+  | `blocked` | The worker or a subagent waits for a permission, question or review confirmation | `diagnose` and tell the user what it asks and which session asks it. The user answers in the worker's pane |
   | `failed`, `interrupted` | The last run ended that way | Trouble, unless you interrupted it with `stop` |
+  | `booting` | An agy worker has no payload yet, or is initializing/authenticating | The first `send` waits briefly for idle input readiness; an empty conversation ID is valid before the first input |
+  | `exited` | The agy process or worker session is gone | Read the exit evidence and screen; report the failure |
 
-  `terminal_live: false` (Herdr only) means the worker's pane is gone. The worker runs in the OpenCode service, so it can still work and reply; tell the user, who sees no pane. Do not run `diagnose` again and again to see whether the status changed: that is polling, and the watch tells you.
-- **Stop.** When the user says the work is done or merged, run `stop <b>`. It also stops the watch; run `watch <b>` again after you send more work.
+  `terminal_live: false` (Herdr only) means the pane is gone. OpenCode workers can still work in the service; agy runs in its pane, so a missing/finished process means exited. Do not repeatedly run `diagnose`: native results/watch or background `wait` supply updates.
+- **Stop.** When the user says the work is done or merged, run `stop <b>`. It stops an OpenCode watch and interrupts work without closing resources. For agy, it refuses queued inputs, including a queue that appears while interruption settles; clear them in the pane before retrying. After sending more work, resume the appropriate observation method.
 - **Trouble.** When the worker stops replying, a watch message reports trouble, or its screen shows an error: run `diagnose <b>` and read it as [session diagnostics](references/session-diagnostics.md) describes. Report the cause and its evidence to the user.
 
 ### Clean up
@@ -137,6 +166,7 @@ You are the user's single point of contact: the user talks to you, not to the wo
    - **Other panes** in the worker's Herdr space or Rex tab: closing it would close them too. Ask the user to move or close them.
    - **Commits would be lost:** `<b>` has commits that are neither on origin nor the head of a merged PR.
    - **Changes or untracked files** in the worktree: rerun with `--force` only when the user confirms discarding them.
+   - **Queued agy input:** clear it in the pane before retrying. `--force` does not bypass this refusal, and the CLI does not guess a queue-cancellation key.
 
 Ask the user before restarting the OpenCode service or killing terminals yourself: the service also runs the user's other sessions.
 

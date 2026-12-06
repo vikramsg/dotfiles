@@ -1,6 +1,64 @@
 # Handoff CLI
 
-`handoff.py` runs every mechanical step of the [handoff skill](../SKILL.md); the skill says when to run each command. It is a uv script with no dependencies: run it directly, or with `uv run --no-project --script handoff.py`.
+`handoff.py` delegates work from OpenCode or Antigravity CLI (`agy`) into a separate git worktree shown in Herdr or Rex. Run it from the coordinator's checkout, directly or with `uv run --no-project --script handoff.py`. It has no runtime Python dependencies and changes no installed configuration.
+
+## Select a worker
+
+```sh
+./handoff.py check
+./handoff.py open task
+./handoff.py open task --worker agy --model claude-sonnet-5-5-high
+./handoff.py send task < brief.md
+```
+
+`check` prefers `OPENCODE_SESSION_ID`; when unset, `ANTIGRAVITY_CONVERSATION_ID` identifies an agy coordinator. App detection uses `HC_TERMINAL_ID` for Herdr or `TERM_PROGRAM=rex` and `REX_BLOCK` for Rex. Pass `--backend herdr|rex` to `check`/`open` when detection is ambiguous.
+
+| Coordinator | Default worker | Other worker | Observation |
+| --- | --- | --- | --- |
+| OpenCode | OpenCode child session with mini | None | Native background results and `watch task` every five minutes |
+| `agy` | Top-level OpenCode session with mini, without `parentID` | `--worker agy`: interactive `agy --mode auto --settings <overlay>` | Run `wait task` as a background command |
+
+An explicit OpenCode model uses `provider/model[#variant]`. An explicit agy model must match an exact first-column ID from `agy models`. Omit `--model` to use the selected CLI's default. Model validation runs before resource creation.
+
+`open --pr <n>` uses the PR's head branch on origin. Fork heads and a local branch that differs from the PR head are refused. New branches start from origin's fetched default branch with no upstream.
+
+## Messages and results
+
+OpenCode `send` uses its steer-message API. Agy `send` saves stdin as markdown and submits one line, `Read and follow <path>`, through the pane runtime, only while idle with no queued input. The first send waits up to 15 seconds for idle boot state. Later sends refuse non-idle state without typing or replacing the prior receipt. Wait for completion or run `stop` before sending another brief. Failed boot or submission retains the message file; do not blindly repeat a submission whose Enter failed.
+
+For agy coordinators, launch `wait <branch>` through a background-shell facility after sending work. It exits with one JSON object when a turn finishes, a permission/question/review is pending, the worker fails or its process/session exits:
+
+```json
+{"branch": "task", "kind": "completed", "worker": {"kind": "opencode", "session_id": "ses_..."}, "report": "..."}
+```
+
+`kind` is `completed`, `blocked`, `failed` or `exited`; each result includes its applicable evidence. Worker failure/exit is a successful observation with exit code zero. CLI refusals or invalid inputs print `{"error": ...}` on stderr and exit one. A new send replaces the turn receipt; repeated waits without new work can return the same terminal result.
+
+An idle agy TUI can have no conversation ID before its first input. The first send stores an unbound receipt; `wait` binds it when the conversation appears. `initializing` and `authenticating` are boot states, not failures. A nonzero `pending_input_count` keeps wait running. Mid-turn agy delivery is refused so a preceding task cannot produce the new receipt's report.
+
+`wait` checks snapshots internally every second and has no ordinary-turn deadline. It does not use OpenCode's session wait endpoint alone, which can remain waiting while a permission request is pending. Agy completion requires idle state after observed activity or a final transcript row newer than the send watermark. Tool-call prose is not a final report; an interrupted turn can become idle without a new report.
+
+`diagnose <branch>` reads state, subagents and the last 40 nonblank screen lines. `stop <branch>` interrupts work without closing resources. `remove <branch>` interrupts, checks commit safety, copies gitignored notes outside `.agents/skills/`, closes the pane and removes the worktree/branch/handle. It refuses other panes or lost commits; dirty work requires explicit `--force`.
+
+For agy, `stop`/`remove` refuse a nonzero `pending_input_count`, including a queue appearing while interruption settles. Clear queued inputs in the pane before retrying. No unverified queue-cancellation gesture is sent, and `--force` does not bypass this refusal. Commit-safety checks run only after interruption settles without a queue.
+
+## State files
+
+All handoff files live under `<git common dir>/handoff/`, shared by repository checkouts:
+
+| File | Lifetime and contents |
+| --- | --- |
+| `<branch>.json` | Handle identifying the coordinator, worker, worktree and pane; existing OpenCode handles remain readable |
+| `<branch>.watch-status` | OpenCode watch deduplication state; removed by `unwatch`, `stop` or `remove` |
+| `<branch>.wait.json` | Last submitted turn's receipt for agy coordinators; removed by `remove` |
+| `<branch>.agy-settings.json` | Only `trustedWorkspaces: [<worktree>]` and `statusLine`; agy overlays global preferences |
+| `<branch>.agy-statusline.sh` | Executable POSIX mirror: captures stdin, atomically publishes state, then delegates to the user's enabled statusline |
+| `<branch>.agy-state.json` | Live statusline JSON including conversation ID, transcript path, agent state, confirmations and subagents |
+| `<branch>-messages/msg-<n>.md` | Exact markdown messages, without overwriting earlier messages |
+
+`remove` deletes agy handoff files but retains agy conversation archives. It never writes global settings. The statusline mirror runs with `/bin/sh`, not uv, on redraw. It reads global settings only to select an enabled delegate; an omitted `enabled` means true, matching agy.
+
+Transcript lookup prefers the reported path. If missing, it uses `~/.gemini/antigravity-cli/brain/<conversation_id>/.system_generated/logs/transcript.jsonl`; agy 1.5.25 can report the corresponding `antigravity/` path instead.
 
 ## Checks
 
@@ -10,10 +68,14 @@ From this folder:
 just check
 ```
 
-It runs `ruff format --check`, `ruff check`, `ty check` and `pytest` with the development tools in `pyproject.toml` and `uv.lock`. That project is not a member of the repository's uv workspace, and nothing in CI runs it.
+It runs `ruff format --check`, `ruff check`, `ty check` and `pytest` across the CLI modules and tests, including extensionless fake executables, with the development tools in `pyproject.toml` and `uv.lock`. That project is not a member of the repository's uv workspace, and nothing in CI runs it.
 
 ## Tests
 
-`tests/test_handoff.py` runs `handoff.py` as a subprocess in a real git repository with a bare `origin`, with `HOME` in pytest's temporary folder. The fakes in `tests/fakes/` (`hc`, `opencode`, `gh`, `rex`) come first on `PATH`. Each keeps its state as JSON in `$FAKE_STATE` and appends every call it receives to `calls.jsonl` there, so a test sets up a scenario by writing JSON and checks the effects by reading it back.
+`tests/test_handoff.py` runs `handoff.py` as a subprocess in a real git repository with a bare `origin`, with `HOME` in pytest's temporary folder. The fakes in `tests/fakes/` (`hc`, `opencode`, `gh`, `rex`, `agy`) come first on `PATH`. Each keeps its state as JSON in `$FAKE_STATE` and appends every call it receives to `calls.jsonl` there. Tests set scenarios by writing JSON and verify effects by reading it back. Agy launches invoke only the fake and generated POSIX mirror, never a live TUI or app pane.
+
+`tests/test_models.py` checks handle compatibility and transcript watermarks. `tests/test_workers.py` passes a fake app and clock explicitly to check boot deadlines, completion correlation and transcript fallback without real sleeps or monkeypatching.
+
+The implementation separates pure types (`models.py`), git operations (`git_ops.py`), app runtimes (`apps.py`), worker runtimes (`workers.py`) and effect ordering (`actions.py`). `processes.py` owns subprocess execution with the entrypoint-supplied environment; `handoff.py` owns argparse and dependency construction.
 
 When the CLI calls a new endpoint or subcommand, add it to the matching fake; a fake fails on anything it does not know.

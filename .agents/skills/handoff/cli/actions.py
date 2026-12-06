@@ -1,0 +1,270 @@
+"""Order handoff effects and preserve resources when a later step fails."""
+
+import dataclasses
+import shlex
+from pathlib import Path
+from typing import Any, Literal
+
+import apps
+import git_ops
+import workers
+from models import (
+    AgyCoordinator,
+    Backend,
+    Coordinator,
+    Environment,
+    ExternalWorker,
+    Handle,
+    HandoffError,
+    NativeWorker,
+    OpenCodeCoordinator,
+    OpenCodeSnapshot,
+    OpenCodeWorkerRef,
+    SessionNotFoundError,
+)
+from processes import Commands
+from workers import WaitTiming
+
+
+def check(env: Environment, commands: Commands, backend_flag: Backend | None) -> Coordinator:
+    backend = env.backend(backend_flag)
+    if env.opencode_session_id is not None:
+        try:
+            commands.api("get", f"/api/session/{env.opencode_session_id}")
+        except SessionNotFoundError as error:
+            raise HandoffError(
+                f"OPENCODE_SESSION_ID {env.opencode_session_id} is not a session of this service"
+            ) from error
+        return OpenCodeCoordinator(backend, env.opencode_session_id)
+    if env.agy_conversation_id is not None:
+        return AgyCoordinator(backend, env.agy_conversation_id)
+    raise HandoffError("OPENCODE_SESSION_ID and ANTIGRAVITY_CONVERSATION_ID are unset: no coordinator to report to")
+
+
+def open_worker(
+    env: Environment,
+    commands: Commands,
+    backend_flag: Backend | None,
+    target: str | int,
+    title: str,
+    worker_kind: Literal["opencode", "agy"],
+    raw_model: str | None,
+) -> dict[str, Any]:
+    coordinator = check(env, commands, backend_flag)
+    match worker_kind:
+        case "opencode":
+            launch: workers.WorkerLaunch = workers.OpenCodeLaunch.validated(commands, coordinator, raw_model)
+        case "agy":
+            if not isinstance(coordinator, AgyCoordinator):
+                raise HandoffError(
+                    "agy workers require an agy coordinator; OpenCode coordinators use --worker opencode"
+                )
+            launch = workers.AgyLaunch.validated(commands, env.home, raw_model)
+    head = git_ops.pr_head(commands, env.checkout, target) if isinstance(target, int) else None
+    branch = head.branch if head else str(target)
+    path = env.handle_path(branch)
+    if path.exists():
+        raise HandoffError(f"a handoff for {branch} already exists: {path}")
+    worktree = env.worktree_for(branch)
+    if worktree.exists():
+        raise HandoffError(f"{worktree} already exists")
+    branch_existed = git_ops.ref_exists(commands, env.checkout, f"refs/heads/{branch}")
+    start = (
+        git_ops.prepare_pr_branch(commands, env.checkout, head)
+        if head
+        else git_ops.prepare_new_branch(commands, env.checkout, branch)
+    )
+    created = [] if branch_existed else [f"branch {branch}"]
+    try:
+        worktree.parent.mkdir(parents=True, exist_ok=True)
+        commands.run(["git", "-C", str(env.checkout), "worktree", "add", "--quiet", str(worktree), branch])
+        created.append(f"worktree {worktree}")
+        prepared = launch.prepare(worktree, title or branch, path, created)
+        app = apps.open_pane(commands, env, coordinator.backend, worktree, branch, prepared.argv)
+        created.append(f"pane {app.placement}")
+        match coordinator:
+            case OpenCodeCoordinator():
+                if not isinstance(prepared.ref, OpenCodeWorkerRef):
+                    raise HandoffError("native handoff requires an OpenCode worker")
+                ownership: NativeWorker | ExternalWorker = NativeWorker(coordinator, prepared.ref)
+            case AgyCoordinator():
+                ownership = ExternalWorker(coordinator, prepared.ref)
+        handle = Handle(branch, worktree, ownership, app.placement)
+        git_ops.save_handle(env, handle)
+    except (HandoffError, OSError) as error:
+        raise HandoffError(f"{error}. Already created and kept: {'; '.join(created) or 'nothing'}") from error
+    result: dict[str, Any] = {
+        "backend": coordinator.backend,
+        "branch": branch,
+        "from": start,
+        "worktree": str(worktree),
+        **dataclasses.asdict(app.placement),
+    }
+    match ownership:
+        case NativeWorker(coordinator=parent, worker=ref):
+            result.update(worker_session_id=ref.session_id, coordinator_session_id=parent.session_id)
+        case ExternalWorker(coordinator=parent, worker=ref):
+            result.update(coordinator="agy", coordinator_conversation_id=parent.conversation_id, worker=ref.kind)
+            result.update(ref.to_json())
+            result.pop("kind")
+            if isinstance(ref, OpenCodeWorkerRef):
+                result["worker_session_id"] = result.pop("session_id")
+    return result
+
+
+def send(env: Environment, commands: Commands, timing: WaitTiming, branch: str, text: str) -> dict[str, Any]:
+    handle = git_ops.load_handle(env, branch)
+    app = apps.for_placement(commands, handle.placement)
+    worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
+    receipt_path = (
+        env.handle_path(branch).with_suffix(".wait.json") if isinstance(handle.ownership, ExternalWorker) else None
+    )
+    return worker.send(text, receipt_path)
+
+
+def watch(env: Environment, commands: Commands, branch: str) -> dict[str, Any]:
+    handle = git_ops.load_handle(env, branch)
+    match handle.ownership:
+        case ExternalWorker():
+            raise HandoffError("agy coordinators use `wait <branch>` as a background command, not `watch`")
+        case NativeWorker(coordinator=coordinator):
+            session_id = coordinator.session_id
+    name = f"handoff watch {env.handle_path(branch)}"
+    existing = watches(commands, name)
+    if existing:
+        return {"automation_id": existing[0]}
+    command = (
+        f"cd {shlex.quote(str(env.checkout))} && uv run --no-project --script "
+        f"{shlex.quote(str(env.cli_path))} notify {shlex.quote(branch)}"
+    )
+    automation = commands.api(
+        "post",
+        "/api/experimental/automation",
+        {
+            "sessionID": session_id,
+            "name": name,
+            "trigger": {"type": "every", "every": "5 minutes"},
+            "action": {"type": "shell", "command": command},
+        },
+    )
+    return {"automation_id": automation["data"]["id"]}
+
+
+def unwatch(env: Environment, commands: Commands, branch: str) -> dict[str, Any]:
+    path = env.handle_path(branch)
+    if path.exists() and isinstance(git_ops.load_handle(env, branch).ownership, ExternalWorker):
+        return {"deleted_watches": []}
+    return {"deleted_watches": delete_watches(commands, path)}
+
+
+def notify(env: Environment, commands: Commands, timing: WaitTiming, branch: str) -> dict[str, Any]:
+    path = env.handle_path(branch)
+    if not path.exists():
+        return {"deleted_watches": delete_watches(commands, path)}
+    handle = git_ops.load_handle(env, branch)
+    match handle.ownership:
+        case ExternalWorker():
+            raise HandoffError("agy coordinators use background `wait`, not OpenCode watch notifications")
+        case NativeWorker(coordinator=coordinator, worker=ref):
+            snapshot: OpenCodeSnapshot = workers.OpenCodeWorker(commands, ref, timing).snapshot()
+    status_path = path.with_suffix(".watch-status")
+    previous = status_path.read_text() if status_path.exists() else None
+    step = snapshot.watch_step(branch, previous)
+    if step.message is not None:
+        commands.api(
+            "post", f"/api/session/{coordinator.session_id}/prompt", {"text": step.message, "delivery": "steer"}
+        )
+    if step.keep != previous:
+        status_path.write_text(step.keep)
+    return {"status": snapshot.status(), "reported": step.message is not None}
+
+
+def wait(env: Environment, commands: Commands, timing: WaitTiming, branch: str) -> dict[str, Any]:
+    handle = git_ops.load_handle(env, branch)
+    if not isinstance(handle.ownership, ExternalWorker):
+        raise HandoffError("OpenCode coordinators receive native background results; `wait` is for agy coordinators")
+    app = apps.for_placement(commands, handle.placement)
+    worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
+    return {"branch": branch, **worker.wait(env.handle_path(branch).with_suffix(".wait.json")).to_json()}
+
+
+def diagnose(env: Environment, commands: Commands, timing: WaitTiming, branch: str) -> dict[str, Any]:
+    handle = git_ops.load_handle(env, branch)
+    app = apps.for_placement(commands, handle.placement)
+    worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
+    result = worker.diagnose()
+    return {
+        **result,
+        **app.diagnostic_fields(),
+        "screen": [line for line in app.capture().splitlines() if line.strip()][-40:],
+    }
+
+
+def stop(env: Environment, commands: Commands, timing: WaitTiming, branch: str) -> dict[str, Any]:
+    handle = git_ops.load_handle(env, branch)
+    app = apps.for_placement(commands, handle.placement)
+    worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
+    deleted = unwatch(env, commands, branch)["deleted_watches"]
+    return {**worker.stop(), "deleted_watches": deleted}
+
+
+def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str, force: bool) -> dict[str, Any]:
+    handle = git_ops.load_handle(env, branch)
+    app = apps.for_placement(commands, handle.placement)
+    worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
+    others = app.other_panes()
+    if others:
+        raise HandoffError(f"the worker's space or tab also shows {', '.join(others)}; close them first")
+    deleted = unwatch(env, commands, branch)["deleted_watches"]
+    interrupted = worker.interrupt()
+    on_origin = git_ops.check_nothing_lost(commands, env.checkout, branch)
+    if not force:
+        changes = commands.run(["git", "-C", str(handle.worktree), "status", "--porcelain"])
+        if changes:
+            raise HandoffError(f"{handle.worktree} has changes or untracked files:\n{changes}")
+    notes = git_ops.copy_notes(commands, handle.worktree, env.checkout, branch)
+    app.close()
+    commands.run(
+        [
+            "git",
+            "-C",
+            str(env.checkout),
+            "worktree",
+            "remove",
+            *(["--force"] if force else []),
+            str(handle.worktree),
+        ]
+    )
+    commands.run(["git", "-C", str(env.checkout), "branch", "-D", branch])
+    drop_remote = not on_origin and git_ops.ref_exists(commands, env.checkout, f"refs/remotes/origin/{branch}")
+    if drop_remote:
+        commands.run(["git", "-C", str(env.checkout), "branch", "-dr", f"origin/{branch}"])
+    path = env.handle_path(branch)
+    path.unlink()
+    path.with_suffix(".wait.json").unlink(missing_ok=True)
+    cleanup = worker.cleanup()
+    return {
+        "worktree": str(handle.worktree),
+        "interrupted": interrupted,
+        "copied_notes": [str(note) for note in notes.copied],
+        "identical_notes": [str(note) for note in notes.identical],
+        "renamed_notes": {str(source): str(target) for source, target in notes.renamed.items()},
+        "branch_deleted": branch,
+        "remote_ref_dropped": drop_remote,
+        "deleted_watches": deleted,
+        **cleanup,
+    }
+
+
+def watches(commands: Commands, name: str) -> list[str]:
+    # An automation can belong to a different project; the shared handle path identifies this repository's watch.
+    automations = commands.api("get", "/api/experimental/automation")["data"]
+    return [automation["id"] for automation in automations if automation["name"] == name]
+
+
+def delete_watches(commands: Commands, path: Path) -> list[str]:
+    deleted = watches(commands, f"handoff watch {path}")
+    for automation_id in deleted:
+        commands.api("delete", f"/api/experimental/automation/{automation_id}")
+    path.with_suffix(".watch-status").unlink(missing_ok=True)
+    return deleted
