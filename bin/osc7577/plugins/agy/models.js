@@ -2,25 +2,21 @@ import path from "node:path";
 import { ResumeCommand } from "../../core/protocol.js";
 
 export class AgyLaunch {
-  constructor(flags, cwd) {
+  constructor(flags) {
     this.flags = Object.freeze(flags);
-    this.cwd = cwd;
   }
 
   static parse(args, cwd, env) {
     const flags = [];
     const persistentValues = ["model", "effort", "mode", "agent", "add-dir", "project"];
     const persistentBooleans = ["sandbox", "dangerously-skip-permissions", "remote-agent", "remote-control"];
-    const oneShotValues = ["resume", "conversation", "prompt-interactive", "settings", "log-file",
+    const oneShotValues = ["r", "i", "p", "resume", "conversation", "prompt-interactive", "settings", "log-file",
       "output-format", "input-format", "json-schema", "print-timeout", "print", "prompt"];
     for (let i = 0; i < args.length; i++) {
       const arg = args[i];
       if (arg === "--") break;
-      if (["-r", "-i", "-p"].includes(arg)) {
-        i++;
-        continue;
-      }
-      const match = /^--([a-z-]+)(?:=(.*))?$/s.exec(arg);
+      // agy uses Go flag spellings: one or two dashes, with a separate or equals value.
+      const match = /^--?([a-z-]+)(?:=(.*))?$/s.exec(arg);
       if (!match) continue;
       const [, name, value] = match;
       if (persistentValues.includes(name)) {
@@ -30,7 +26,7 @@ export class AgyLaunch {
       else if (oneShotValues.includes(name) && value === undefined) i++;
     }
     // Environment values are intentionally not serialized: OSC 7577 carries argv/cwd only.
-    return new AgyLaunch(flags, cwd);
+    return new AgyLaunch(flags);
   }
 
   resume(state) {

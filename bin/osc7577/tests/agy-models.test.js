@@ -15,6 +15,14 @@ test("all persistent flags and repeated/equals values stay in launch order", () 
   assert.equal(launch.resume(state()).cwd, "/w");
 });
 
+test("single-dash long flags preserve permissions, project and launch values", () => {
+  const flags = ["-model=example", "-effort", "max", "-mode=plan", "-agent=a", "-add-dir", "/a",
+    "-sandbox", "-dangerously-skip-permissions=false", "-project=example", "-remote-agent", "-remote-control"];
+  const args = [...flags, "-settings={}", "-prompt-interactive=initial", "-conversation=old"];
+  assert.deepEqual(AgyLaunch.parse(args, "/home", {}).resume(state()).argv,
+    ["agy", ...flags, "--conversation", "current"]);
+});
+
 test("one-shot selectors, prompts and settings never survive resume", () => {
   for (const args of [
     ["-c"], ["--continue"], ["--continue=true"], ["-r", "old"], ["--resume", "old"],

@@ -43,6 +43,18 @@ test("deferred frame writes only the newest command, including superseded detach
   assert.equal(reports[0].argv.at(-1), "c");
 });
 
+test("a command or clear queued while a successful flush settles is drained", async () => {
+  for (const next of [new ResumeCommand(["opencode", "--session", "b"], "/w"), null]) {
+    const { reporter, reports } = fixture(() => Promise.resolve());
+    const pending = reporter.show(new ResumeCommand(["opencode", "--session", "a"], "/w"));
+    queueMicrotask(() => reporter.show(next));
+    await pending;
+    if (next) assert.equal(reports.at(-1).argv.at(-1), "b");
+    else assert.equal(reports.at(-1).clear, "1");
+    assert.equal(reporter.pending, null);
+  }
+});
+
 test("SIGCONT refreshes command or clear with a fresh timestamp", async () => {
   const { reporter, reports } = fixture();
   const owner = new TestProcess();

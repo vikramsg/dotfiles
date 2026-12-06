@@ -27,12 +27,20 @@ for arg in "$@"; do
   if [ -n "$skip" ]; then skip=; continue; fi
   case "$arg" in
     --) break ;;
-    -p|-p?*|--print|--print=*|--prompt|--prompt=*|-h|--help|--help=*|-v|--version|--version=*)
-      unset OSC7577_TOKEN
-      exec "$real" "$@"
-      ;;
-    --model|--effort|--mode|--agent|--add-dir|--project|--conversation|--resume|-r|--prompt-interactive|-i|--settings|--log-file|--output-format|--input-format|--json-schema|--print-timeout)
-      skip=1
+    -?*)
+      # Go flags accept a single dash for long names; -project is not an attached -p prompt.
+      flag=${arg#-}
+      flag=${flag#-}
+      flag=${flag%%=*}
+      case "$flag" in
+        p|print|prompt|h|help|v|version)
+          unset OSC7577_TOKEN
+          exec "$real" "$@"
+          ;;
+        model|effort|mode|agent|add-dir|project|conversation|resume|r|prompt-interactive|i|settings|log-file|output-format|input-format|json-schema|print-timeout)
+          case "$arg" in *=*) ;; *) skip=1 ;; esac
+          ;;
+      esac
       ;;
     models|usage|acp|mcp|plugin|plugins|conversations|update|help|agents|agent|changelog|install|mic-serve|remote-control)
       unset OSC7577_TOKEN

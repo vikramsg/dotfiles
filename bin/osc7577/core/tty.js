@@ -22,7 +22,15 @@ export class Reporter {
       }
       return Promise.resolve();
     }
-    if (!this.pending) this.pending = this.flush().finally(() => { this.pending = null; });
+    if (!this.pending) {
+      this.pending = this.flush().then((completed) => {
+        this.pending = null;
+        // A show() microtask may run after flush finishes but before this settlement callback.
+        if (completed && this.lifecycle === "running" && (this.wanted?.key() ?? null) !== this.sent) {
+          return this.show(this.wanted);
+        }
+      });
+    }
     return this.pending;
   }
 
@@ -39,8 +47,10 @@ export class Reporter {
         // Read after idle: a route change or plugin reload can supersede the queued command.
         if ((this.wanted?.key() ?? null) !== this.sent) this.write(this.wanted);
       }
+      return true;
     } catch {
       // The terminal or renderer is gone. A later refresh may try again.
+      return false;
     }
   }
 

@@ -26,7 +26,7 @@ The [shell executable](plugins/agy/bin/agy) finds real `agy` on PATH, skipping w
 
 For interactive invocations, the [Node wrapper](plugins/agy/wrapper.js) removes the token before starting real `agy` with inherited terminal descriptors. There is no PTY proxy or output parser. A private per-process state file is passed as `AGY_OSC7577_STATE`; the [statusline script](../../agy/statusline.sh) atomically publishes only `conversation_id` and `cwd`. The wrapper watches the directory so file replacement remains observable.
 
-Reports name `agy ... --conversation <id>`. Persistent launch flags survive; temporary `--settings`, initial prompts, continue/resume selectors, and `--new-project` do not. `--settings` does not disable reporting. The managed statusline must remain selected and enabled, including in temporary settings, for conversation changes to be reported.
+Reports name `agy ... --conversation <id>`. Persistent launch flags survive in their single- or double-dash spellings; temporary `--settings`, initial prompts, continue/resume selectors, and `--new-project` do not. `--settings` does not disable reporting. The managed statusline must remain selected and enabled, including in temporary settings, for conversation changes to be reported.
 
 Empty conversation ID clears the record. Clean exit clears; SIGHUP, SIGTERM, and non-zero exit preserve. SIGCONT rereads state and refreshes the report. The wrapper owns the record and removes its transient state directory on completion; SIGKILL cannot run cleanup. State files contain no token and are not referenced by resume commands.
 

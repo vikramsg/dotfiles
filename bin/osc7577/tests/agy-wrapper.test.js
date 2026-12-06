@@ -31,7 +31,8 @@ test("no-token, headless, help/version and standalone launches exec without Node
   assert.equal(without.status, 0);
   assert.equal(without.stdout, "unset\nunset\n--settings\ntemporary\n");
   for (const args of [
-    ["-p", "text"], ["-ptext"], ["-p=text"], ["--print", "text"], ["--print=text"], ["--prompt", "text"], ["--prompt=text"],
+    ["-p", "text"], ["--p", "text"], ["-p=text"], ["--print", "text"], ["--print=text"], ["--prompt", "text"], ["--prompt=text"],
+    ["-print", "text"], ["-print=text"], ["-prompt", "text"], ["-prompt=text"],
     ["--help"], ["-h"], ["--version"], ["-v"],
     ...["models", "usage", "acp", "mcp", "plugin", "plugins", "conversations", "update", "help",
       "agents", "agent", "changelog", "install", "mic-serve", "remote-control"].map((name) => [name]),
@@ -46,6 +47,8 @@ test("settings and option values that look like headless commands still enter No
   for (const args of [
     ["--settings", "temporary"], ["--settings", "models"], ["--settings", "--print"],
     ["--model", "models"], ["-i", "--prompt"], ["--", "models"], ["--settings=temporary", "--sandbox"],
+    ["-settings", "models"], ["-model", "--print"], ["-prompt-interactive", "models"],
+    ["-project=example"], ["-sandbox"], ["-ptext"],
   ]) {
     const result = shellRun(t, args, { OSC7577_TOKEN: "k".repeat(32) });
     assert.equal(result.status, 73, args.join(" "));
