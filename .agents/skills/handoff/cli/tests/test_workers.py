@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 from uuid import UUID
 
 import pytest
@@ -24,9 +24,11 @@ from models import (
     HandoffError,
     HerdrPlacement,
     LivePane,
+    OpenCodeWorkerRef,
     PaneState,
 )
-from workers import AgyWorker, WaitTiming, write_receipt
+from processes import Commands
+from workers import AgyWorker, OpenCodeWorker, WaitTiming, write_receipt
 
 
 @dataclass
@@ -590,3 +592,121 @@ def test_stop_persists_initial_binding_before_interruption(tmp_path: Path) -> No
     bound = world.worker.current_receipt(world.receipt)
     assert isinstance(bound, AgyReceipt)
     assert bound.conversation_id == "conv-test"
+
+
+@dataclass(frozen=True)
+class FakeOpenCodeCommands(Commands):
+    state: dict[str, Any] = field(
+        default_factory=lambda: {
+            "id": "ses-test",
+            "time": {"idle": 0},
+            "running": False,
+            "inbox": [],
+            "messages": [],
+            "sent": [],
+        }
+    )
+
+    @override
+    def api(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        root = "/api/session/ses-test"
+        if method == "get":
+            if path == "/api/session/active":
+                return {"data": {"ses-test": {}} if self.state["running"] else {}}
+            if path.startswith("/api/session?parentID="):
+                return {"data": []}
+            if path == root:
+                return {"data": self.state}
+            if path in (root + "/permission", root + "/form"):
+                return {"data": []}
+            if path == root + "/inbox":
+                return {"data": self.state["inbox"]}
+            if path.startswith(root + "/message?"):
+                return {"data": self.state["messages"]}
+        elif method == "delete" and path.startswith(root + "/inbox/"):
+            message_id = path.rsplit("/", 1)[1]
+            self.state["inbox"] = [item for item in self.state["inbox"] if item["id"] != message_id]
+            return None
+        elif method == "post":
+            if path == root + "/prompt":
+                self.state["sent"].append(body)
+                message_id = f"msg-{len(self.state['sent'])}"
+                self.state["running"] = True
+                self.state["time"] = {"busy": self.state["time"].get("idle", 0) + 1}
+                self.state["inbox"] = [{"id": message_id}]
+                return {"data": {"id": message_id}}
+            if path == root + "/interrupt":
+                interrupted = self.state["running"]
+                self.state["running"] = False
+                self.state["outcome"] = "interrupted"
+                self.state["time"] = {"idle": self.state["time"].get("busy", 0) + 1}
+                return {"interrupted": interrupted}
+            if path == "/api/experimental/session/ses-test/wait":
+                return None
+        raise AssertionError(f"unexpected {method} {path}")
+
+    def complete(self, text: str) -> None:
+        self.state["running"] = False
+        self.state["inbox"] = []
+        self.state["outcome"] = "succeeded"
+        self.state["time"] = {"idle": self.state["time"].get("busy", 0) + 1}
+        self.state["messages"] = [
+            {
+                "time": {"completed": 1},
+                "finish": "stop",
+                "content": [{"type": "text", "text": text}],
+            }
+        ]
+
+
+def test_opencode_old_wait_is_pinned_through_stop_and_immediate_followup(tmp_path: Path) -> None:
+    commands, clock = FakeOpenCodeCommands({}), Clock()
+    worker = OpenCodeWorker(commands, OpenCodeWorkerRef("ses-test"), WaitTiming(clock.pause, clock.now))
+    receipt = tmp_path / "task.wait.json"
+    first = worker.send("A", receipt)
+    later = []
+
+    def stop_and_complete_followup() -> None:
+        worker.stop(receipt)
+        later.append(worker.send("B", receipt))
+        commands.complete("B report")
+
+    clock.events = [stop_and_complete_followup]
+    old = worker.wait(receipt)
+    new = worker.wait(receipt)
+
+    assert isinstance(old, FailedWait)
+    assert old.evidence["message_id"] == first["message_id"]
+    assert isinstance(new, CompletedWait)
+    assert new.report == "B report"
+    assert new.evidence["message_id"] == later[0]["message_id"]
+    assert len(commands.state["sent"]) == 2
+
+
+def test_external_opencode_refuses_overlap_and_repeats_its_completed_result(tmp_path: Path) -> None:
+    commands, clock = FakeOpenCodeCommands({}), Clock()
+    worker = OpenCodeWorker(commands, OpenCodeWorkerRef("ses-test"), WaitTiming(clock.pause, clock.now))
+    receipt = tmp_path / "task.wait.json"
+    worker.send("A", receipt)
+    pointer = receipt.read_text()
+    with pytest.raises(HandoffError, match="previous OpenCode handoff turn is pending"):
+        worker.send("B", receipt)
+    assert receipt.read_text() == pointer
+    assert len(commands.state["sent"]) == 1
+    commands.complete("A report")
+    first = worker.wait(receipt)
+    commands.complete("Unrelated later report")
+    assert worker.wait(receipt) == first
+
+
+def test_external_opencode_stop_cancels_undelivered_input(tmp_path: Path) -> None:
+    commands, clock = FakeOpenCodeCommands({}), Clock()
+    worker = OpenCodeWorker(commands, OpenCodeWorkerRef("ses-test"), WaitTiming(clock.pause, clock.now))
+    receipt = tmp_path / "task.wait.json"
+    worker.send("A", receipt)
+    commands.state["running"] = False
+
+    worker.stop(receipt)
+
+    assert commands.state["inbox"] == []
+    assert isinstance(worker.wait(receipt), FailedWait)

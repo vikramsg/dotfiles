@@ -36,7 +36,9 @@ from models import (
     OpenCodeCoordinator,
     OpenCodeModel,
     OpenCodeReceipt,
+    OpenCodeResolvedReceipt,
     OpenCodeSnapshot,
+    OpenCodeTerminalResult,
     OpenCodeWorkerRef,
     SessionNotFoundError,
     SessionState,
@@ -73,7 +75,7 @@ class WorkerRuntime(Protocol):
     def stop(self, receipt_path: Path | None = None) -> dict[str, Any]: ...
     def interrupt(self, receipt_path: Path | None = None) -> list[str]: ...
     def wait(self, receipt_path: Path) -> WaitResult[OpenCodeWorkerRef] | WaitResult[AgyWorkerRef]: ...
-    def cleanup(self) -> dict[str, Any]: ...
+    def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]: ...
 
 
 @dataclasses.dataclass(frozen=True)
@@ -115,23 +117,31 @@ class OpenCodeLaunch:
 
 @dataclasses.dataclass(frozen=True)
 class AgyLaunch:
-    home: Path
     model: AgyModel | None
+    delegate: str | None
 
     @classmethod
     def validated(cls, commands: Commands, home: Path, raw_model: str | None) -> AgyLaunch:
         commands.executable("agy")
         model = AgyModel.from_inventory(raw_model, commands.run(["agy", "models"])) if raw_model is not None else None
-        return cls(home, model)
+        global_path = home / ".gemini" / "antigravity-cli" / "settings.json"
+        delegate = None
+        if global_path.exists():
+            try:
+                settings = json.loads(global_path.read_text())
+            except (OSError, ValueError) as error:
+                raise HandoffError(f"cannot read agy settings {global_path}: {error}") from error
+            if not isinstance(settings, dict):
+                raise HandoffError(f"agy settings {global_path} must be an object")
+            statusline = settings.get("statusLine") or {}
+            if isinstance(statusline, dict) and statusline.get("enabled", True) is True and statusline.get("command"):
+                delegate = statusline["command"]
+                if not isinstance(delegate, str):
+                    raise HandoffError(f"agy statusline command in {global_path} must be a string")
+        return cls(model, delegate)
 
     def prepare(self, worktree: Path, title: str, handle_path: Path, created: list[str]) -> PreparedWorker:
         ref = AgyWorkerRef.for_handle(handle_path)
-        global_path = self.home / ".gemini" / "antigravity-cli" / "settings.json"
-        delegate = None
-        if global_path.exists():
-            statusline = json.loads(global_path.read_text()).get("statusLine") or {}
-            if isinstance(statusline, dict) and statusline.get("enabled", True) is True and statusline.get("command"):
-                delegate = statusline["command"]
         ref.settings_path.parent.mkdir(parents=True, exist_ok=True)
         state = shlex.quote(str(ref.state_path))
         # Same-directory rename gives readers a complete payload. A separate copy survives overlapping redraws.
@@ -145,8 +155,8 @@ class AgyLaunch:
             'cp "$payload" "$payload.publish"\n'
             f'mv -f "$payload.publish" {state}\n'
         )
-        if delegate is not None:
-            script += f'cat "$payload" | /bin/sh -c {shlex.quote(delegate)}\n'
+        if self.delegate is not None:
+            script += f'cat "$payload" | /bin/sh -c {shlex.quote(self.delegate)}\n'
         ref.statusline_path.write_text(script)
         ref.statusline_path.chmod(0o700)
         created.append(f"agy statusline {ref.statusline_path}")
@@ -214,18 +224,27 @@ class OpenCodeWorker:
                 "post", f"/api/session/{self.ref.session_id}/prompt", {"text": text, "delivery": "steer"}
             )
             return {"message_id": message["data"]["id"]}
+        previous = self.current_receipt(receipt_path)
+        if isinstance(previous, OpenCodeReceipt):
+            raise HandoffError("previous OpenCode handoff turn is pending; run wait or stop before sending")
         before = self.snapshot().worker
+        results = receipt_path.with_suffix(".results")
+        results.mkdir(parents=True, exist_ok=True)
         message = self.commands.api(
             "post", f"/api/session/{self.ref.session_id}/prompt", {"text": text, "delivery": "steer"}
         )
         message_id = message["data"]["id"]
-        write_receipt(receipt_path, OpenCodeReceipt(message_id, before.time.get("idle", 0)))
+        write_receipt(
+            receipt_path, OpenCodeReceipt(message_id, before.time.get("idle", 0), results / f"{uuid4()}.json")
+        )
         return {"message_id": message_id}
 
     def diagnose(self) -> dict[str, Any]:
         return self.snapshot().to_json()
 
     def stop(self, receipt_path: Path | None = None) -> dict[str, Any]:
+        if receipt_path is not None:
+            return {"interrupted": bool(self.interrupt(receipt_path))}
         interrupted = self.commands.api("post", f"/api/session/{self.ref.session_id}/interrupt")["interrupted"]
         self.commands.api(
             "post",
@@ -239,6 +258,10 @@ class OpenCodeWorker:
 
     def interrupt(self, receipt_path: Path | None = None) -> list[str]:
         """Stop subagents before their cancellation reports can wake the stopped worker."""
+        receipt = self.current_receipt(receipt_path)
+        turn = receipt if isinstance(receipt, OpenCodeReceipt) else None
+        if turn is not None:
+            self.commands.api("delete", f"/api/session/{self.ref.session_id}/inbox/{turn.message_id}")
         snapshot = self.snapshot()
         running = [subagent.session_id for subagent in snapshot.subagents if subagent.running]
         interrupted = []
@@ -246,18 +269,62 @@ class OpenCodeWorker:
             if self.commands.api("post", f"/api/session/{session_id}/interrupt")["interrupted"]:
                 interrupted.append(session_id)
             self.commands.api("post", f"/api/experimental/session/{session_id}/wait")
+        if turn is not None:
+            self.resolve(turn, FailedWait(self.ref, "OpenCode turn interrupted by stop", {"status": "interrupted"}))
         return interrupted
 
+    def current_receipt(self, path: Path | None) -> OpenCodeReceipt | OpenCodeResolvedReceipt | None:
+        receipt = read_receipt(path) if path is not None else None
+        match receipt:
+            case OpenCodeReceipt():
+                return self.result_for(receipt) or receipt
+            case OpenCodeResolvedReceipt() | None:
+                return receipt
+            case _:
+                raise HandoffError("receipt does not match the OpenCode worker")
+
+    def result_for(self, turn: OpenCodeReceipt) -> OpenCodeResolvedReceipt | None:
+        result = read_receipt(turn.result_path)
+        if result is None:
+            return None
+        if not isinstance(result, OpenCodeResolvedReceipt) or result.turn != turn:
+            raise HandoffError(f"result does not match the submitted OpenCode input {turn.message_id}")
+        return result
+
+    def resolve(self, turn: OpenCodeReceipt | None, result: OpenCodeTerminalResult) -> OpenCodeTerminalResult:
+        if turn is not None:
+            result = dataclasses.replace(result, evidence={**result.evidence, "message_id": turn.message_id})
+            try:
+                write_receipt(turn.result_path, OpenCodeResolvedReceipt(turn, result), publication="create")
+            except FileExistsError:
+                existing = self.result_for(turn)
+                if existing is None:
+                    raise HandoffError(f"resolved result disappeared for {turn.message_id}") from None
+                return existing.result
+            except FileNotFoundError:
+                if turn.result_path.parent.exists():
+                    raise
+        return result
+
     def wait(self, receipt_path: Path) -> WaitResult[OpenCodeWorkerRef]:
-        receipt = read_receipt(receipt_path)
-        if receipt is not None and not isinstance(receipt, OpenCodeReceipt):
-            raise HandoffError("wait receipt does not match the OpenCode worker")
+        receipt = self.current_receipt(receipt_path)
+        if isinstance(receipt, OpenCodeResolvedReceipt):
+            return receipt.result
         while True:
             try:
+                if receipt is not None:
+                    resolved = self.result_for(receipt)
+                    if resolved is not None:
+                        return resolved.result
                 snapshot = self.snapshot()
                 status = snapshot.status()
+                evidence = {**snapshot.to_json(), **({"message_id": receipt.message_id} if receipt else {})}
                 if status == "blocked":
-                    return BlockedWait(self.ref, snapshot.to_json())
+                    if receipt is not None:
+                        resolved = self.result_for(receipt)
+                        if resolved is not None:
+                            return resolved.result
+                    return BlockedWait(self.ref, evidence)
                 if status not in ("running", "queued"):
                     outcome = (
                         snapshot.worker.completed_outcome_since(receipt.idle) if receipt else snapshot.worker.outcome
@@ -265,16 +332,22 @@ class OpenCodeWorker:
                     if receipt is None or outcome is not None:
                         report = self.report()
                         if status in ("failed", "interrupted"):
-                            return FailedWait(self.ref, f"OpenCode turn {status}", snapshot.to_json())
-                        return CompletedWait(self.ref, report, snapshot.to_json())
+                            return self.resolve(receipt, FailedWait(self.ref, f"OpenCode turn {status}", evidence))
+                        return self.resolve(receipt, CompletedWait(self.ref, report, evidence))
             except SessionNotFoundError as error:
-                return ExitedWait(self.ref, {"error": str(error)})
+                return self.resolve(receipt, ExitedWait(self.ref, {"error": str(error)}))
             except HandoffError as error:
-                return FailedWait(self.ref, str(error), {})
+                return FailedWait(self.ref, str(error), {"message_id": receipt.message_id} if receipt else {})
             self.timing.pause(self.timing.interval)
 
-    def cleanup(self) -> dict[str, Any]:
+    def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]:
         self.commands.api("delete", f"/api/session/{self.ref.session_id}")
+        if receipt_path is not None:
+            results = receipt_path.with_suffix(".results")
+            if results.exists():
+                for path in results.iterdir():
+                    path.unlink()
+                results.rmdir()
         return {"session_deleted": self.ref.session_id}
 
 
@@ -518,6 +591,10 @@ class AgyWorker:
                         if receipt is not None and snapshot.conversation_id != receipt.conversation_id:
                             return FailedWait(self.ref, "agy conversation changed since send", evidence)
                         if status == "blocked":
+                            if receipt is not None:
+                                resolved = self.result_for(receipt)
+                                if resolved is not None:
+                                    return resolved.result
                             return BlockedWait(self.ref, evidence)
                         if status == "failed":
                             return self.resolve(receipt, FailedWait(self.ref, "agy agent_state is error", evidence))
@@ -549,7 +626,7 @@ class AgyWorker:
                 return FailedWait(self.ref, str(error), receipt.message.to_json() if receipt else {})
             self.timing.pause(self.timing.interval)
 
-    def cleanup(self) -> dict[str, Any]:
+    def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]:
         deleted = []
         for path in (self.ref.settings_path, self.ref.state_path, self.ref.statusline_path):
             if path.exists():
@@ -592,7 +669,9 @@ def read_receipt(path: Path) -> WaitReceipt | None:
         data = json.loads(path.read_text())
         match data.pop("kind"):
             case "opencode":
-                return OpenCodeReceipt(**data)
+                return OpenCodeReceipt.from_json(data)
+            case "opencode-resolved":
+                return OpenCodeResolvedReceipt.from_json(data)
             case "agy":
                 return AgyReceipt(data["conversation_id"], data["step_index"], AgyMessage.from_json(data))
             case "agy-initial":

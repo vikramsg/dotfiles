@@ -107,6 +107,8 @@ The worker does not inherit your conversation, so besides what the recipe adds, 
 
 OpenCode receives a steer message through its API. Agy receives one submitted line directing it to a markdown file containing the full message, only while idle with no queued input. The first agy send waits up to 15 seconds for boot readiness. Later sends also require the previous receipt to be resolved by `wait` or confirmed interruption through `stop`; an idle snapshot alone is not completion proof. A refusal retains the markdown file and previous receipt without typing. The user answers permission/confirmation prompts in the pane.
 
+For agy coordinators using OpenCode workers, another send also requires the previous receipt to be resolved by `wait` or `stop`. Native OpenCode coordinators retain mid-turn steering and native background results.
+
 ## Observe the worker
 
 ### OpenCode coordinator

@@ -927,6 +927,7 @@ def test_agy_opencode_send_diagnose_stop_remove_use_api(world: World, backend: s
     world.update_session(opened["worker_session_id"], {"running": True})
     assert world.run_ok("stop", "task", env=env)["interrupted"] is True
     assert world.run_ok("remove", "task", env=env)["session_deleted"] == opened["worker_session_id"]
+    assert not (world.common_dir / "handoff/task.wait.results").exists()
     assert not any(call[0] == "agy" or call[1:2] in (["send"], ["send-key"], ["keys"]) for call in world.calls())
     assert not any("automation" in " ".join(call) for call in world.calls())
 
@@ -988,6 +989,23 @@ def test_agy_settings_overlay_without_copying_user_settings(world: World) -> Non
     assert set(overlay) == {"trustedWorkspaces", "statusLine"}
     assert overlay["trustedWorkspaces"] == [opened["worktree"]]
     assert path.read_text() == original
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("settings", ["{", "[]", '{"statusLine":{"command":["sh"]}}'])
+def test_invalid_agy_settings_refuse_before_creating_resources(world: World, backend: str, settings: str) -> None:
+    path = world.root / ".gemini/antigravity-cli/settings.json"
+    _write(path, settings)
+
+    result = world.run("open", "task", "--worker", "agy", env=world.agy_env(backend))
+
+    assert result.returncode == 1
+    assert str(path) in json.loads(result.stderr)["error"]
+    assert result.stdout == ""
+    assert not world.worktree_parent.exists()
+    assert not (world.common_dir / "handoff").exists()
+    assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") != 0
+    assert path.read_text() == settings
 
 
 @pytest.mark.parametrize("enabled", [True, None])

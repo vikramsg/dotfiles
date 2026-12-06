@@ -26,6 +26,8 @@ An explicit OpenCode model uses `provider/model[#variant]`. An explicit agy mode
 
 OpenCode `send` uses its steer-message API. Agy `send` saves stdin as markdown and submits one line, `Read and follow <path>`, through the pane runtime, only while idle with no queued input. The first send waits up to 15 seconds for idle boot state. Later sends require a resolved previous receipt as well as idle state, so a delayed statusline redraw cannot admit overlapping inputs. Wait for completion or confirm interruption with `stop` before sending another brief.
 
+An agy-coordinated OpenCode worker also requires a resolved previous receipt before another send. Its terminal result is stored per submitted input, and stop cancels that input if it is still in the inbox before interrupting. Native OpenCode coordinators retain unrestricted steer delivery and native results.
+
 The turn is reserved before typing. Failed boot retains only the message file; an uncertain submission also retains its pending receipt. Inspect the pane before retrying an Enter failure rather than blindly submitting another message.
 
 For agy coordinators, launch `wait <branch>` through a background-shell facility after sending work. It exits with one JSON object when a turn finishes, a permission/question/review is pending, the worker fails or its process/session exits:
@@ -37,6 +39,8 @@ For agy coordinators, launch `wait <branch>` through a background-shell facility
 `kind` is `completed`, `blocked`, `failed` or `exited`; each result includes its applicable evidence. Worker failure/exit is a successful observation with exit code zero. CLI refusals or invalid inputs print `{"error": ...}` on stderr and exit one.
 
 Results for submitted agy turns include `handoff_message_id`. A new send replaces the current receipt reference, while existing waits remain bound to their original message. Repeated waits return its recorded terminal result. Blocked observations, invalid-state reads and conversation changes leave the turn pending rather than admitting another send.
+
+OpenCode results for agy coordinators carry the submitted `message_id` and retain the same per-input lifetime across stop/follow-up. The native coordinator path uses no receipt or result files.
 
 An idle agy TUI can have no conversation ID before its first input. The first send stores an unbound receipt; `wait` or `stop` records its first observed conversation in a per-message binding file. That binding survives blocked waits and is reused by subsequent waits/stops. Switching conversations leaves the original turn pending; resume its bound conversation before observing or stopping it. `initializing` and `authenticating` are boot states, not failures. A nonzero `pending_input_count` keeps wait running. Mid-turn agy delivery is refused so a preceding task cannot produce the new receipt's report.
 
@@ -55,6 +59,7 @@ All handoff files live under `<git common dir>/handoff/`, shared by repository c
 | `<branch>.json` | Handle identifying the coordinator, worker, worktree and pane; existing OpenCode handles remain readable |
 | `<branch>.watch-status` | OpenCode watch deduplication state; removed by `unwatch`, `stop` or `remove` |
 | `<branch>.wait.json` | Current turn reference for agy coordinators; only send replaces it, and `remove` deletes it |
+| `<branch>.wait.results/<id>.json` | Immutable OpenCode terminal results for agy coordinators; `remove` deletes the folder |
 | `<branch>.agy-settings.json` | Only `trustedWorkspaces: [<worktree>]` and `statusLine`; agy overlays global preferences |
 | `<branch>.agy-statusline.sh` | Executable POSIX mirror: captures stdin, atomically publishes state, then delegates to the user's enabled statusline |
 | `<branch>.agy-state.json` | Live statusline JSON including conversation ID, transcript path, agent state, confirmations and subagents |
@@ -62,7 +67,7 @@ All handoff files live under `<git common dir>/handoff/`, shared by repository c
 | `<branch>-messages/msg-<n>.<handoff_message_id>.binding.json` | First observed conversation for an initially unbound input; wait/stop publish it once, and `remove` deletes it |
 | `<branch>-messages/msg-<n>.<handoff_message_id>.result.json` | Agy terminal result for that input; atomic first-result publication prevents late wait/stop results replacing it, and `remove` deletes it |
 
-`remove` deletes agy handoff files but retains agy conversation archives. It never writes global settings. The statusline mirror runs with `/bin/sh`, not uv, on redraw. Worker preparation reads global settings only to select an enabled delegate; an omitted `enabled` means true, matching agy.
+`remove` deletes agy handoff files but retains agy conversation archives. It never writes global settings. The statusline mirror runs with `/bin/sh`, not uv, on redraw. Agy preflight reads global settings only to select an enabled delegate; an omitted `enabled` means true, matching agy. Invalid JSON, a non-object settings file or a non-string enabled command refuses before branch/worktree creation.
 
 Transcript lookup prefers the reported path. If missing, it uses `~/.gemini/antigravity-cli/brain/<conversation_id>/.system_generated/logs/transcript.jsonl`; agy 1.5.25 can report the corresponding `antigravity/` path instead.
 

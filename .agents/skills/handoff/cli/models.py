@@ -544,10 +544,20 @@ type WorkerSnapshot = OpenCodeSnapshot | AgyLiveSnapshot | AgyStartupSnapshot | 
 class OpenCodeReceipt:
     message_id: str
     idle: int | float
+    result_path: Path
     kind: Literal["opencode"] = dataclasses.field(default="opencode", init=False)
 
     def to_json(self) -> dict[str, Any]:
-        return dataclasses.asdict(self)
+        return {
+            "kind": self.kind,
+            "message_id": self.message_id,
+            "idle": self.idle,
+            "result_path": str(self.result_path),
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> OpenCodeReceipt:
+        return cls(data["message_id"], data["idle"], Path(data["result_path"]))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -601,7 +611,7 @@ class AgyInitialReceipt:
         return {"kind": self.kind, **self.message.to_json()}
 
 
-type WaitReceipt = OpenCodeReceipt | AgyReceipt | AgyInitialReceipt | AgyResolvedReceipt
+type WaitReceipt = OpenCodeReceipt | OpenCodeResolvedReceipt | AgyReceipt | AgyInitialReceipt | AgyResolvedReceipt
 
 
 @dataclasses.dataclass(frozen=True)
@@ -690,7 +700,39 @@ class ExitedWait[R: WorkerRef]:
 
 
 type WaitResult[R: WorkerRef] = CompletedWait[R] | BlockedWait[R] | FailedWait[R] | ExitedWait[R]
+type OpenCodeTerminalResult = (
+    CompletedWait[OpenCodeWorkerRef] | FailedWait[OpenCodeWorkerRef] | ExitedWait[OpenCodeWorkerRef]
+)
 type AgyTerminalResult = CompletedWait[AgyWorkerRef] | FailedWait[AgyWorkerRef] | ExitedWait[AgyWorkerRef]
+
+
+@dataclasses.dataclass(frozen=True)
+class OpenCodeResolvedReceipt:
+    turn: OpenCodeReceipt
+    result: OpenCodeTerminalResult
+    kind: Literal["opencode-resolved"] = dataclasses.field(default="opencode-resolved", init=False)
+
+    def to_json(self) -> dict[str, Any]:
+        return {"kind": self.kind, "turn": self.turn.to_json(), "result": self.result.to_json()}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> OpenCodeResolvedReceipt:
+        turn = OpenCodeReceipt.from_json(data["turn"])
+        result = data["result"]
+        if result["worker"]["kind"] != "opencode":
+            raise HandoffError("resolved OpenCode receipt has a different worker kind")
+        worker = OpenCodeWorkerRef(result["worker"]["session_id"])
+        evidence = {key: value for key, value in result.items() if key not in ("kind", "worker", "report", "error")}
+        match result["kind"]:
+            case "completed":
+                terminal: OpenCodeTerminalResult = CompletedWait(worker, result["report"], evidence)
+            case "failed":
+                terminal = FailedWait(worker, result["error"], evidence)
+            case "exited":
+                terminal = ExitedWait(worker, evidence)
+            case _:
+                raise HandoffError("an unresolved OpenCode result cannot settle a receipt")
+        return cls(turn, terminal)
 
 
 @dataclasses.dataclass(frozen=True)

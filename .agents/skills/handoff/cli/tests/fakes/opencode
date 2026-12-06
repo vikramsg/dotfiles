@@ -73,6 +73,13 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
             _not_found("AutomationNotFoundError")
         return None
     # An interrupt in this fake stops the run at once, so there is never anything to wait for.
+    cancel = re.fullmatch(r"/api/session/([^/]+)/inbox/([^/]+)", route)
+    if method == "delete" and cancel is not None:
+        if cancel.group(1) not in sessions:
+            _not_found("SessionNotFoundError")
+        session = sessions[cancel.group(1)]
+        session["inbox"] = [item for item in session.get("inbox", []) if item["id"] != cancel.group(2)]
+        return None
     wait = re.fullmatch(r"/api/experimental/session/([^/]+)/wait", route)
     if method == "post" and wait is not None:
         if wait.group(1) not in sessions:

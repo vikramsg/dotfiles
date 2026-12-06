@@ -248,7 +248,7 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
     path = env.handle_path(branch)
     path.unlink()
     path.with_suffix(".wait.json").unlink(missing_ok=True)
-    cleanup = worker.cleanup()
+    cleanup = worker.cleanup(receipt)
     return {
         "worktree": str(handle.worktree),
         "interrupted": interrupted,

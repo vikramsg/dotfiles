@@ -24,6 +24,9 @@ from models import (
     Handle,
     HandoffError,
     NativeWorker,
+    OpenCodeReceipt,
+    OpenCodeResolvedReceipt,
+    OpenCodeWorkerRef,
 )
 
 
@@ -139,3 +142,20 @@ def test_resolved_receipt_round_trip_preserves_input_identity(initial: bool, kin
 
     assert parsed == receipt
     assert parsed.turn.message.result_path == message.result_path
+
+
+@pytest.mark.parametrize("kind", ["completed", "failed", "exited"])
+def test_opencode_resolved_receipt_round_trip_preserves_input_identity(kind: str) -> None:
+    worker = OpenCodeWorkerRef("ses-test")
+    turn = OpenCodeReceipt("msg-test", 4, Path("/handoff/task.wait.results/result.json"))
+    evidence = {"message_id": turn.message_id}
+    result = {
+        "completed": CompletedWait(worker, "Report", evidence),
+        "failed": FailedWait(worker, "Interrupted", evidence),
+        "exited": ExitedWait(worker, evidence),
+    }[kind]
+    receipt = OpenCodeResolvedReceipt(turn, result)
+
+    parsed = OpenCodeResolvedReceipt.from_json(json.loads(json.dumps(receipt.to_json())))
+
+    assert parsed == receipt
