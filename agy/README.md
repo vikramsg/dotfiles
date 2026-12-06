@@ -6,7 +6,17 @@
 just agy
 ```
 
-That runs `just mise`, symlinks [statusline.sh](statusline.sh) to `~/.gemini/antigravity-cli/statusline.sh`, and merges [settings.json](settings.json) into `~/.gemini/antigravity-cli/settings.json`.
+That runs `just mise`, symlinks [statusline.sh](statusline.sh) to `~/.gemini/antigravity-cli/statusline.sh`, merges [settings.json](settings.json) into `~/.gemini/antigravity-cli/settings.json`, and installs the [OSC 7577 Antigravity wrapper](../bin/osc7577/README.md#antigravity).
+
+## Terminal resume
+
+Start `agy` by name. The wrapper in `~/.local/share/osc7577/bin` reports the active conversation to supporting terminals as `agy ... --conversation <id>`, keeping persistent launch flags. Headless commands and subcommands execute the real tool without starting the Node wrapper.
+
+`--settings` remains usable for the initial launch, but the temporary settings path is omitted from resume commands. Initial prompts, continue/resume selectors, and `--new-project` are also omitted. The selected, enabled statusline must be this managed script for conversation changes to be reported; temporary settings that replace or disable it cannot publish state.
+
+The token stays in the wrapper, outside the real tool's environment. Empty conversation ID and clean quit clear the record; terminal-loss signals and non-zero exit preserve it. See [verification](../bin/osc7577/README.md#verification) for live record checks and `just osc7577-verify agy` for read-only installation checks.
+
+When the installed Antigravity CLI reports OSC 7577 natively, `just osc7577-retire agy` prints Antigravity-only removal guidance. Keep OpenCode's plugin and shared PATH setup if they are still needed.
 
 ## Settings merge
 
@@ -20,7 +30,7 @@ That runs `just mise`, symlinks [statusline.sh](statusline.sh) to `~/.gemini/ant
 
 ## Tests
 
-Run the merge script tests with:
+Run settings-merge and statusline tests with:
 
 ```sh
 just --justfile bin/agy/justfile test

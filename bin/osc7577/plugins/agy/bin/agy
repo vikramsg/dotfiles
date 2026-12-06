@@ -1,0 +1,61 @@
+#!/bin/sh
+# Resolve real agy and bypass Node for non-interactive commands; arguments stay unchanged.
+real=
+old_ifs=$IFS
+IFS=:
+set -f
+for dir in $PATH; do
+  if [ -n "$dir" ] && [ -f "$dir/agy" ] && [ -x "$dir/agy" ] && ! [ "$dir/agy" -ef "$0" ]; then
+    real="$dir/agy"
+    break
+  fi
+done
+set +f
+IFS=$old_ifs
+if [ -z "$real" ]; then
+  echo "agy: no Antigravity CLI on PATH besides the OSC 7577 wrapper $0" >&2
+  exit 127
+fi
+
+unset AGY_OSC7577_STATE
+if [ -z "${OSC7577_TOKEN:-}" ]; then
+  exec "$real" "$@"
+fi
+
+skip=
+for arg in "$@"; do
+  if [ -n "$skip" ]; then skip=; continue; fi
+  case "$arg" in
+    --) break ;;
+    -?*)
+      # Go flags accept a single dash for long names; -project is not an attached -p prompt.
+      flag=${arg#-}
+      flag=${flag#-}
+      flag=${flag%%=*}
+      case "$flag" in
+        p|print|prompt|h|help|v|version)
+          unset OSC7577_TOKEN
+          exec "$real" "$@"
+          ;;
+        model|effort|mode|agent|add-dir|project|conversation|resume|r|prompt-interactive|i|settings|log-file|output-format|input-format|json-schema|print-timeout)
+          case "$arg" in *=*) ;; *) skip=1 ;; esac
+          ;;
+      esac
+      ;;
+    models|usage|acp|mcp|plugin|plugins|conversations|update|help|agents|agent|changelog|install|mic-serve|remote-control)
+      unset OSC7577_TOKEN
+      exec "$real" "$@"
+      ;;
+  esac
+done
+
+# Resolve the installed symlink without starting Node on the fast paths above.
+source=$0
+while [ -L "$source" ]; do
+  target=$(readlink "$source") || exit 1
+  case "$target" in
+    /*) source=$target ;;
+    *) source=$(dirname "$source")/$target ;;
+  esac
+done
+exec node "$(dirname "$source")/../wrapper.js" "$real" "$@"

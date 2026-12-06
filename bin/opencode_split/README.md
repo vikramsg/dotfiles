@@ -22,7 +22,7 @@ The CLI and running pane-owning Rex server need stable `1.0.1`/API revision 31 o
 - Empty, stale, malformed or unsupported reports produce an error and create neither a fork nor a pane. Empty records do not prove that OpenCode is absent.
 - A failure after the fork reports its ID. A failure after placement leaves the new pane open; the helper does not retry or delete the fork automatically.
 
-The full TUI needs an OSC 7577 route reporter, such as the existing [opencode-osc7577 package](../opencode_osc7577/README.md). OpenCode Mini `v2.4.5` has a separate frontend and does not load that full-TUI plugin/router, so it publishes no usable route through this reporter. The shortcut refuses Mini's missing report rather than using its launch session.
+The full TUI needs an OSC 7577 route reporter, such as the [osc7577 OpenCode plugin](../osc7577/README.md#opencode). OpenCode Mini `v2.4.5` has a separate frontend and does not load that full-TUI plugin/router, so it publishes no usable route through this reporter. The shortcut refuses Mini's missing report rather than using its launch session.
 
 The tests run against fake commands and a standalone Lua/LuaJIT action fixture, including an isolated shell for argument and profile-environment behavior. The Lua checks are skipped when neither interpreter is installed. They create no live Rex panes or OpenCode sessions.
 

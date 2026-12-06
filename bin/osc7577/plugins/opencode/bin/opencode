@@ -1,6 +1,5 @@
 #!/bin/sh
-# TEMPORARY: deprecated as soon as the installed OpenCode reports OSC 7577 itself
-# (anomalyco/opencode#66586). Then delete bin/opencode_osc7577; see its README.
+# Retire this plugin when OpenCode reports OSC 7577 itself; see bin/osc7577/README.md.
 #
 # `opencode`, first on PATH, ahead of the real one: every launcher that starts OpenCode by name
 # comes through here. It starts the real OpenCode without OSC7577_TOKEN in its environment.
