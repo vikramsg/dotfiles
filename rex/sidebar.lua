@@ -3,10 +3,11 @@
 -- hidden app's block is detached, so its program keeps running, and showing
 -- the app again puts the same block back.
 --
--- A block belongs to a tab's sidebar by its label, sidebar:<app>:<window_id>.
--- The label is the only record kept between runs, so a config reload loses no
--- app. Placed blocks moved to another tab are left user-controlled. Each run
--- reads the session afresh.
+-- Exact sidebar:<app>:<window_id> labels name an owner. After rexdiff renames
+-- its block to "rexdiff", its launch argv0 carries the original owner instead.
+-- A recovery label overrides that argv0. Each run reads Rex afresh, including
+-- detached processes, so ownership survives config reloads. Placed blocks
+-- outside their owner's right slot are left user-controlled.
 --
 -- Returns a function that defines a toggle action for each app it is given,
 -- and the "sidebar_recover" action.
@@ -35,6 +36,31 @@ return function(apps)
     if app then return { app = app, window_id = window_id } end
   end
 
+  local function rexdiff_owner_of(process)
+    local candidates = { process.foreground or {}, process.child or {} }
+    for _, ancestor in ipairs(process.ancestors or {}) do candidates[#candidates + 1] = ancestor end
+    for _, candidate in ipairs(candidates) do
+      local owner = owner_of(candidate.argv0)
+      if owner and owner.app == "rexdiff" then return owner end
+    end
+  end
+
+  local function block_owner(block)
+    local owner = owner_of(block.label)
+    if owner then return owner end
+    -- The generic label only narrows the lookup; it never proves ownership.
+    if block.label == "rexdiff" and block.creator_name == TERM then
+      local process = must(rex.block.call(TERM, "process", { block_id = block.block_id }))
+      return rexdiff_owner_of(process)
+    end
+  end
+
+  local function right_slot(root)
+    if not root then return nil end
+    local split = root.split
+    return split and split.direction == "horizontal" and split.after.block_id or root.block_id
+  end
+
   local function close(session_id, block_id)
     must(rex.call("block.close", { session_id = session_id, block_id = block_id }))
   end
@@ -47,10 +73,11 @@ return function(apps)
   local function read(ctx)
     local view = must(rex.session.view{})
     local window
-    local tab_labels = {}
+    local tab_labels, slots = {}, {}
     for _, w in ipairs(view.windows or {}) do
       tab_labels[w.window_id] = w.label or ""
       for _, layer in ipairs(w.layers or {}) do
+        if layer.kind == "tiled" then slots[w.window_id] = right_slot(layer.layout) end
         for _, block in ipairs(layer.blocks or {}) do
           if block.block_id == ctx.block_id then window = w end
         end
@@ -65,13 +92,14 @@ return function(apps)
     if not tab.root then error("This tab has no tiled panes.", 0) end
     tab.root_id = tab.root.split and tab.root.split.split_id or tab.root.block_id
 
-    -- Per tab and app, a block placed in its labelled tab wins, else the lowest
+    -- Per tab and app, a block placed in its owner's right slot wins, else the lowest
     -- detached ID: list_blocks sorts by ID. Other detached sidebar blocks are
-    -- strays; panes moved to a different tab are left alone.
+    -- strays; panes moved outside their owner's right slot are left alone.
     local picked, owned = {}, {}
     for _, block in ipairs(must(rex.session.list_blocks{}).blocks or {}) do
-      local owner = owner_of(block.label)
-      if owner and (block.placement ~= "placed" or block.window_id == owner.window_id) then
+      local owner = block_owner(block)
+      if owner and (block.placement ~= "placed"
+        or (block.window_id == owner.window_id and slots[owner.window_id] == block.block_id)) then
         owned[#owned + 1] = { block = block, owner = owner }
         picked[owner.window_id] = picked[owner.window_id] or {}
         local current = picked[owner.window_id][owner.app]
@@ -89,13 +117,13 @@ return function(apps)
       if not reachable and block.placement ~= "placed" then
         tab.strays[#tab.strays + 1] = {
           block_id = block.block_id, app = owner.app, tab_label = tab_labels[owner.window_id],
+          window_id = owner.window_id, label = block.label,
         }
       end
     end
 
     -- After the user closes every left pane, the app is the whole tree.
-    local split = tab.root.split
-    local right = split and split.direction == "horizontal" and split.after.block_id or tab.root.block_id
+    local right = slots[tab.window_id]
     if right and tab.owned[right] then tab.occupant = right end
     return tab
   end
@@ -152,10 +180,11 @@ return function(apps)
     local process = must(rex.block.call(TERM, "process", { block_id = origin }))
     local cwd = (process.foreground or {}).cwd or (process.child or {}).cwd
     if app.check then app.check(ctx, cwd) end
+    local owner_label = label_for(app.app, tab.window_id)
     local layout = rex.layout.block{
       flavor = TERM .. ".shell",
-      label = label_for(app.app, tab.window_id),
-      options = { command = app.command(origin), cwd = cwd },
+      label = owner_label,
+      options = { command = app.command(origin, owner_label), cwd = cwd },
     }
     local created = must(rex.session.new_split{
       anchor_id = tab.occupant or tab.root_id, direction = "horizontal", side = "after",
@@ -220,8 +249,22 @@ return function(apps)
             if tab.instances[stray.app] then
               error("This tab already has " .. stray.app .. "; quit it first, then recover.", 0)
             end
+            -- An original launch label can still be overwritten by startup.
+            -- A different exact label is a completed recovery and wins over argv0.
+            local recovery_label = label_for(stray.app, tab.window_id)
+            if stray.app == "rexdiff" then
+              local process = must(rex.block.call(TERM, "process", { block_id = stray.block_id }))
+              local launch_owner = rexdiff_owner_of(process)
+              if stray.label ~= "rexdiff"
+                and (not launch_owner or launch_owner.window_id == stray.window_id) then
+                error("Wait for rexdiff's startup rename before recovering it.", 0)
+              end
+              -- Returning to the launch tab uses argv0; its exact label would
+              -- be indistinguishable from an unfinished startup on a later recovery.
+              if launch_owner and launch_owner.window_id == tab.window_id then recovery_label = "rexdiff" end
+            end
             must(rex.session.set_block_label{
-              block_id = stray.block_id, label = label_for(stray.app, tab.window_id),
+              block_id = stray.block_id, label = recovery_label,
             })
             return show(ctx, tab, stray.block_id)
           end
