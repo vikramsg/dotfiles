@@ -174,6 +174,13 @@ rex.action{
       not_window_id = window,
     })
     if err then error(err) end
+    if result.reversed then
+      -- Rex.app keeps its visible tab selection separate from server focus.
+      rex.client.queue("session.select", {
+        session_id = result.session_id,
+        window_id = result.window_id,
+      })
+    end
     return result
   end,
 }
