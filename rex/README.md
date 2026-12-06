@@ -8,6 +8,10 @@ Focus a reporting OpenCode TUI pane and press `Cmd+Shift+F`, or choose **Fork Op
 
 If the pane has no usable current-session report, the action explains why and creates neither a fork nor a pane. It requires stable Rex `1.0.1`/API 31 and a route-reporting client; Mini `v2.4.5` does not supply that report. See the [helper's requirements and failure behavior](../bin/opencode_split/README.md#rex).
 
+## New OpenCode pane
+
+Press `Cmd+Shift+N`, or choose **New OpenCode Pane** in the command palette, to open a new OpenCode session in a focused pane to the right of the current one. It starts on the pane's machine, in the directory of the pane's foreground program, or of its shell when that can't be read, and in the home directory when neither can.
+
 ## Right sidebar
 
 Each tab has one full-height column on the right, beside all of the tab's panes, which shows one app at a time:
