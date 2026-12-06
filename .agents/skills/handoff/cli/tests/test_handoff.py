@@ -1334,6 +1334,36 @@ def test_wait_opencode_returns_completed_report(world: World) -> None:
     assert result["worker"]["session_id"] == opened["worker_session_id"]
 
 
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_external_opencode_stop_preserves_unobserved_completed_report(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    opened = world.run_ok("open", "task", env=env)
+    world.run_ok("send", "task", stdin="A", env=env)
+    world.update_session(
+        opened["worker_session_id"],
+        {
+            "running": False,
+            "outcome": "succeeded",
+            "inbox": [],
+            "time": {"idle": 10},
+            "messages": [
+                {
+                    "id": "assistant-new",
+                    "time": {"completed": 10},
+                    "finish": "stop",
+                    "content": [{"type": "text", "text": "A report"}],
+                }
+            ],
+        },
+    )
+
+    assert world.run_ok("stop", "task", env=env)["interrupted"] is False
+    result = world.run_ok("wait", "task", env=env)
+
+    assert result["kind"] == "completed"
+    assert result["report"] == "A report"
+
+
 def test_wait_opencode_does_not_complete_from_a_tool_step_after_stale_active_read(world: World) -> None:
     opened = world.run_ok("open", "task", env=world.agy_env())
     worker = opened["worker_session_id"]

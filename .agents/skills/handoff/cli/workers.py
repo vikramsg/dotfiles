@@ -261,9 +261,16 @@ class OpenCodeWorker:
         """Stop subagents before their cancellation reports can wake the stopped worker."""
         receipt = self.current_receipt(receipt_path)
         turn = receipt if isinstance(receipt, OpenCodeReceipt) else None
-        if turn is not None:
-            self.commands.api("delete", f"/api/session/{self.ref.session_id}/inbox/{turn.message_id}")
         snapshot = self.snapshot()
+        cancelled = False
+        if turn is not None:
+            completed = self.completed_result(snapshot, turn)
+            if completed is not None:
+                self.resolve(turn, completed)
+                turn = None
+            else:
+                cancelled = turn.message_id in snapshot.worker.inbox
+                self.commands.api("delete", f"/api/session/{self.ref.session_id}/inbox/{turn.message_id}")
         running = [subagent.session_id for subagent in snapshot.subagents if subagent.running]
         interrupted = []
         for session_id in [*running, self.ref.session_id]:
@@ -271,8 +278,28 @@ class OpenCodeWorker:
                 interrupted.append(session_id)
             self.commands.api("post", f"/api/experimental/session/{session_id}/wait")
         if turn is not None:
-            self.resolve(turn, FailedWait(self.ref, "OpenCode turn interrupted by stop", {"status": "interrupted"}))
+            completed = self.completed_result(self.snapshot(), turn) if self.ref.session_id not in interrupted else None
+            if completed is not None:
+                self.resolve(turn, completed)
+            elif self.ref.session_id in interrupted or cancelled:
+                self.resolve(turn, FailedWait(self.ref, "OpenCode turn interrupted by stop", {"status": "interrupted"}))
+            else:
+                raise HandoffError("OpenCode handoff turn is still pending; wait for its result or active state")
         return interrupted
+
+    def completed_result(
+        self, snapshot: OpenCodeSnapshot, turn: OpenCodeReceipt | None
+    ) -> OpenCodeTerminalResult | None:
+        status = snapshot.status()
+        if status in ("running", "queued", "blocked"):
+            return None
+        outcome = snapshot.worker.completed_outcome_since(turn.idle) if turn else snapshot.worker.outcome
+        if turn is not None and outcome is None:
+            return None
+        evidence = snapshot.to_json()
+        if status in ("failed", "interrupted"):
+            return FailedWait(self.ref, f"OpenCode turn {status}", evidence)
+        return CompletedWait(self.ref, self.report(), evidence)
 
     def current_receipt(self, path: Path | None) -> OpenCodeReceipt | OpenCodeResolvedReceipt | None:
         receipt = read_receipt(path) if path is not None else None
@@ -326,15 +353,9 @@ class OpenCodeWorker:
                         if resolved is not None:
                             return resolved.result
                     return BlockedWait(self.ref, evidence)
-                if status not in ("running", "queued"):
-                    outcome = (
-                        snapshot.worker.completed_outcome_since(receipt.idle) if receipt else snapshot.worker.outcome
-                    )
-                    if receipt is None or outcome is not None:
-                        report = self.report()
-                        if status in ("failed", "interrupted"):
-                            return self.resolve(receipt, FailedWait(self.ref, f"OpenCode turn {status}", evidence))
-                        return self.resolve(receipt, CompletedWait(self.ref, report, evidence))
+                completed = self.completed_result(snapshot, receipt)
+                if completed is not None:
+                    return self.resolve(receipt, completed)
             except SessionNotFoundError as error:
                 return self.resolve(receipt, ExitedWait(self.ref, {"error": str(error)}))
             except HandoffError as error:

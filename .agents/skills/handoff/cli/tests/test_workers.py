@@ -639,9 +639,13 @@ class FakeOpenCodeCommands(Commands):
                 return {"data": {"id": message_id}}
             if path == root + "/interrupt":
                 interrupted = self.state["running"]
-                self.state["running"] = False
-                self.state["outcome"] = "interrupted"
-                self.state["time"] = {"idle": self.state["time"].get("busy", 0) + 1}
+                if "finish_on_interrupt" in self.state:
+                    self.complete(self.state.pop("finish_on_interrupt"))
+                    interrupted = False
+                elif interrupted:
+                    self.state["running"] = False
+                    self.state["outcome"] = "interrupted"
+                    self.state["time"] = {"idle": self.state["time"].get("busy", 0) + 1}
                 return {"interrupted": interrupted}
             if path == "/api/experimental/session/ses-test/wait":
                 return None
@@ -712,6 +716,24 @@ def test_external_opencode_stop_cancels_undelivered_input(tmp_path: Path) -> Non
 
     assert commands.state["inbox"] == []
     assert isinstance(worker.wait(receipt), FailedWait)
+
+
+@pytest.mark.parametrize("completion", ["before_stop", "during_interrupt"])
+def test_opencode_stop_preserves_success_completed_before_interruption(tmp_path: Path, completion: str) -> None:
+    commands, clock = FakeOpenCodeCommands({}), Clock()
+    worker = OpenCodeWorker(commands, OpenCodeWorkerRef("ses-test"), WaitTiming(clock.pause, clock.now))
+    receipt = tmp_path / "task.wait.json"
+    worker.send("A", receipt)
+    if completion == "before_stop":
+        commands.complete("A report")
+    else:
+        commands.state["finish_on_interrupt"] = "A report"
+
+    assert worker.stop(receipt)["interrupted"] is False
+    result = worker.wait(receipt)
+
+    assert isinstance(result, CompletedWait)
+    assert result.report == "A report"
 
 
 @pytest.mark.parametrize("conversation_id", ["", "conv-test"])
