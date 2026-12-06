@@ -1,90 +1,78 @@
--- Keyboard shortcuts, behind a tmux-style Ctrl+Space prefix.
--- Press the prefix, release it, then press the key. Escape cancels the prefix.
+-- Keyboard shortcuts. Every shortcut is a single chord; there is no prefix key.
+-- Most are Rex's own defaults, bound here so they stay if those defaults change.
+-- Rex's other defaults, such as Cmd+W to close and Cmd+D to split right, also work.
 --
 -- Panes
---   prefix "          split below
---   prefix '          split above
---   prefix %          split right
---   prefix h/j/k/l    resize left / down / up / right
---   prefix H/J/K/L    move the pane left / down / up / right
---   prefix ;          focus the previous pane
---   prefix z          zoom or unzoom the pane
---   prefix x          close the pane
---   prefix =          balance splits
---   prefix T          new floating pane
+--   Shift+Cmd+Left/Down/Up/Right       split in that direction
+--   Alt+Cmd+Left/Down/Up/Right         focus the pane in that direction
+--   Alt+Shift+Cmd+Left/Down/Up/Right   move the pane in that direction
+--   Alt+Cmd+H/J/K/L                    resize left / down / up / right
+--   Cmd+[                              focus the previous pane
+--   Shift+Cmd+Enter                    zoom or unzoom the pane
+--   Alt+Cmd+=                          balance splits
+--   Ctrl+Cmd+T                         new floating pane
 --
 -- Tabs
---   prefix c          new tab
---   prefix 1..9       go to tab 1..9
---   prefix ,          rename the tab
+--   Cmd+T                              new tab
+--   Cmd+1..9                           go to tab 1..9
+--   Ctrl+Cmd+Shift+Up / Down           previous / next tab
+--   Shift+Cmd+R                        rename the tab
+--   Cmd+B                              show or hide the tab sidebar
+--   Alt+Cmd+F                          type in the sidebar's tab filter (show the sidebar first)
+--   Cmd+G                              open Ziggity in a new tab, in the pane's directory
 --
 -- Sessions
---   prefix s          switch session
---   prefix C          new session
---   prefix $          rename the session
+--   Cmd+K                              switch session
+--   Cmd+N                              new session
+--   Alt+Cmd+R                          rename the session
 --
--- Copy and paste
---   prefix [          enter copy mode
---   prefix P          paste into the pane
+-- Go to anything
+--   Cmd+P                              open Go to Anything…
+--   Ctrl+Cmd+P                         turn the experimental New Quick Switcher on or off; while
+--                                      it's on, Go to Anything lists every session, pane and process
 --
 -- Other
---   prefix q          reload this config
---   prefix ?          command palette
---   prefix Ctrl+Space send Ctrl+Space to the terminal
---
--- Without the prefix
---   Cmd+B                        show or hide the tab sidebar
---   Cmd+G                        open Ziggity in a new tab, in the pane's directory
---   Alt+Cmd+Left/Down/Up/Right   focus the pane in that direction
---   Alt+Cmd+H/J/K/L              resize left / down / up / right
---   Ctrl+Cmd+Shift+Up / Down     previous / next tab
-
-local prefix = "ctrl+space"
-
-local function bind(key, action, args)
-  rex.bind(prefix .. ">" .. key, action, args)
-end
+--   Shift+Cmd+C                        enter copy mode
+--   Shift+Cmd+P                        command palette
+--   Ctrl+Cmd+R                         reload this config
 
 -- Panes
-bind("shift+'", "pane.split", { direction = "down" })
-bind("'", "pane.split", { direction = "up" })
-bind("shift+5", "pane.split", { direction = "right" })
-
-local directions = { h = "left", j = "down", k = "up", l = "right" }
-for key, direction in pairs(directions) do
-  bind(key, "pane.resize", { direction = direction })
-  bind("shift+" .. key, "pane.move", { direction = direction })
+for _, direction in ipairs({ "left", "down", "up", "right" }) do
+  rex.bind("shift+cmd+" .. direction, "pane.split." .. direction)
+  rex.bind("alt+cmd+" .. direction, "pane.focus." .. direction)
+  rex.bind("alt+shift+cmd+" .. direction, "pane.move." .. direction)
 end
-
-bind(";", "pane.focus_previous")
-bind("z", "pane.zoom")
-bind("x", "pane.close")
-bind("=", "pane.balance")
-bind("shift+t", "pane.new_floating")
+-- Rex has no per-direction resize actions, so define them to list these keys
+-- in the command palette. Holding the key keeps resizing.
+for key, direction in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
+  local name = "pane_resize_" .. direction
+  rex.action{
+    name = name,
+    title = "Resize Pane " .. direction:sub(1, 1):upper() .. direction:sub(2),
+    category = "Pane",
+    repeats = true,
+    run = function()
+      rex.client.queue("pane.resize", { direction = direction })
+    end,
+  }
+  rex.bind("alt+cmd+" .. key, name)
+end
+rex.bind("cmd+[", "pane.focus_previous")
+rex.bind("shift+cmd+enter", "pane.zoom")
+rex.bind("alt+cmd+=", "pane.balance")
+rex.bind("ctrl+cmd+t", "pane.new_floating")
 
 -- Tabs
-bind("c", "client.tab.new")
+rex.bind("cmd+t", "client.tab.new")
 for index = 1, 9 do
-  bind(tostring(index), "client.tab.goto", { index = index })
+  -- The bracketed physical key keeps Cmd+1..9 on the number row in any keyboard layout.
+  rex.bind("cmd+[Digit" .. index .. "]", "client.tab.goto", { index = index })
 end
-bind(",", "client.tab.rename")
-
--- Sessions
-bind("s", "session.switch")
-bind("shift+c", "session.new")
-bind("shift+4", "session.rename")
-
--- Copy and paste
-bind("[", "pane.copy_mode.enter")
-bind("shift+p", "pane.paste")
-
--- Other
-bind("q", "client.config.reload")
-bind("shift+/", "client.palette.toggle")
-bind("ctrl+space", "pane.send_key", { key = "ctrl+space" })
-
--- Without the prefix
+rex.bind("ctrl+cmd+shift+up", "client.tab.previous")
+rex.bind("ctrl+cmd+shift+down", "client.tab.next")
+rex.bind("shift+cmd+r", "client.tab.rename")
 rex.bind("cmd+b", "client.sidebar.toggle")
+rex.bind("alt+cmd+f", "client.sidebar.filter.focus")
 -- Rex has no action that runs a command in a new tab, so open a window whose
 -- only terminal runs Ziggity. The terminal closes when Ziggity exits, and the
 -- window with it. It starts in the directory of the focused pane's foreground
@@ -115,26 +103,16 @@ rex.action{
 }
 rex.bind("cmd+g", "ziggity")
 
--- The Herdr app's pane focus keys. They are Rex's defaults too; binding them
--- here keeps them if those defaults change.
-for _, direction in ipairs({ "left", "down", "up", "right" }) do
-  rex.bind("alt+cmd+" .. direction, "pane.focus." .. direction)
-end
--- Rex has no per-direction resize actions, so define them to list these keys
--- in the command palette. Holding the key keeps resizing.
-for key, direction in pairs(directions) do
-  local name = "pane_resize_" .. direction
-  rex.action{
-    name = name,
-    title = "Resize Pane " .. direction:sub(1, 1):upper() .. direction:sub(2),
-    category = "Pane",
-    repeats = true,
-    run = function()
-      rex.client.queue("pane.resize", { direction = direction })
-    end,
-  }
-  rex.bind("alt+cmd+" .. key, name)
-end
+-- Sessions
+rex.bind("cmd+k", "session.switch")
+rex.bind("cmd+n", "session.new")
+rex.bind("alt+cmd+r", "session.rename")
 
-rex.bind("ctrl+cmd+shift+up", "client.tab.previous")
-rex.bind("ctrl+cmd+shift+down", "client.tab.next")
+-- Go to anything
+rex.bind("cmd+p", "pane.go_to")
+rex.bind("ctrl+cmd+p", "client.setting.developer.experimental.new_quick_switcher")
+
+-- Other
+rex.bind("shift+cmd+c", "pane.copy_mode.enter")
+rex.bind("shift+cmd+p", "client.palette.toggle")
+rex.bind("ctrl+cmd+r", "client.config.reload")
