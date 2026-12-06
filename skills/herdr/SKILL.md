@@ -130,4 +130,4 @@ the format: compare `doc.get herdr-app` with the script before changing it.
   focused pane that may be the person's.
 - Don't kill, close or stop terminals, spaces, windows or sessions you didn't
   start. Never stop the person's herdr-core or quit their app.
-- Ask before creating or restarting Herdr servers and sessions.
+- Ask before creating or restarting Herdr servers and sessions, except worker-owned disposable test servers and test sessions, including their test tabs and panes, needed to verify the task. Create those under unused names and remove them when done; existing or user resources stay ask-first.

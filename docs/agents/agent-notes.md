@@ -4,6 +4,7 @@ Changes to agent instructions made because the user corrected an agent, one row 
 
 | Date | Pushback | Context files changed | Change | PR |
 | --- | --- | --- | --- | --- |
+| 2026-12-06 | Handoff workers asked before creating isolated test servers and sessions needed to verify an approved task | `.agents/skills/handoff/SKILL.md`, `AGENTS.md`, `skills/herdr/SKILL.md` | Allow workers to create and remove their own disposable test servers, sessions, tabs and panes without asking; preserve ask-first rules for extra workers, existing or user resources, and live installs and lifecycle | Pending publication |
 | 2026-12-06 | The coordinator reported why the handoff had stopped and left the user to ask for it to continue | `.agents/skills/handoff/SKILL.md` | Make the coordinator own verification and delivery and take the next authorized action before reporting back | [#542](https://github.com/vikramsg/dotfiles/pull/542) |
 | 2026-12-06 | `/reflect` should name what drove a decision, concisely | `opencode/commands/reflect.md` | Rewrite the command to lead with the cause, name the guidance relied on, and separate required from inferred | [#538](https://github.com/vikramsg/dotfiles/pull/538) |
 | 2026-12-06 | The merged handoff steps carried over old prose and repeated each instruction | `.agents/skills/handoff/SKILL.md`, `.agents/skills/handoff/references/new-change.md`, `.agents/skills/handoff/references/continue-pr.md` | One compact pass: each instruction stated once | [#538](https://github.com/vikramsg/dotfiles/pull/538) |

@@ -27,7 +27,7 @@ Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it fr
 | `stop <b>` | Stops the watch, interrupts the worker and tells it to stay idle; closes nothing |
 | `remove <b> [--force]` | Interrupts the worker, copies its notes, closes its pane, deletes its worktree, branch and session |
 
-You are the only coordinator and the task gets one worker. Ask the user before starting another worker, agent, space, tab, terminal session or server.
+You are the only coordinator and the task gets one worker. Ask the user before starting another worker, agent, space, tab, terminal session or server, except worker-owned disposable test servers and test sessions, including their test tabs and panes, needed to verify the task. Workers may create and remove those test resources without asking; existing or user resources stay ask-first.
 
 ## Workflow
 
@@ -87,10 +87,10 @@ The worker does not inherit your conversation, so besides what the recipe adds, 
 - to reply in a few lines and end its turn only with its design, when blocked and when done, since OpenCode delivers that reply to you; other messages from you it acts on and carries on
 - what it must not do unless the user authorised that specific step for this task:
     - change the live install: run the root `justfile`'s install and link recipes or `just install` in `skills/`, or edit the installed config they link to, such as files under `~/.config`
-    - start, stop or restart `lch` services, Herdr or Rex servers or sessions, or the OpenCode service
+    - start, stop or restart `lch` services, Herdr or Rex servers or sessions, or the OpenCode service, except creating and removing worker-owned disposable test servers and test sessions needed to verify the task
     - edit, commit in or check out branches in another checkout: the main checkout, another worktree, or the repository on the other machine
     - commit or push to `main`
-    - start other agents, spaces, tabs or terminal sessions; the `reviewer` subagent that `.opencode/rules.md` asks for is allowed
+    - start other agents, spaces, tabs or terminal sessions; the required `reviewer` subagent and the disposable sessions' test tabs and panes are allowed
 
 Once the brief is sent, run `watch <b>`.
 
