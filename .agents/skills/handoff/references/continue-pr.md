@@ -13,10 +13,9 @@ The brief adds:
 - an earlier commit to follow as a pattern, if there is one
 - the design checkpoint, unless the work is trivial or mechanical: before editing, write to `.agents/plans/<b>.md` what it will change for each item, the files and the tests, send a summary with the path, and wait for the reply
 - for a conflict or a rebase: rebase onto `origin/<base>`, where `<base>` is `gh pr view <n> --json baseRefName --jq .baseRefName`, after fetching it. Each conflict is resolved so that both sides' changes still hold, and the checks run again afterwards. When the PR is stacked on another PR, ask the user how to rebase before starting.
-- which checks to run: those the instructions of the repository and of each package the work touches name, such as `AGENTS.md` and a `bin/<tool>/justfile`, and to say what it could not verify
 - the commit message
-- to commit, run independent review and handle its findings, then `git push`, or `git push --force-with-lease` after a rebase
-- to report the new commits, the PR's head commit, the results of the checks and the commit they ran on, and what it did with each review finding, once `gh pr checks <n>` passes on that head or a check fails
+- to commit, run the project's checks and any the user named for the task, run independent review and handle its findings, then `git push`, or `git push --force-with-lease` after a rebase
+- to report the new commits, the PR's head commit, the commit the checks ran on and what passed, failed or could not be verified, and what it did with each review finding, once `gh pr checks <n>` passes on that head or a check fails
 - not to reply to or resolve review comments on GitHub unless the user asked
 
 ## Review the design

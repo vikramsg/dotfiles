@@ -4,7 +4,7 @@
     {
       "path": ".agents/skills/handoff/SKILL.md",
       "starting_at": "- **Verify before reporting done.**",
-      "role": "requires the coordinator to review a worker's published diff against REVIEW.md, its Measures and the checks on the PR's final head before reporting it done",
+      "role": "requires the coordinator to compare a worker's published diff with the approved design or brief, check its Measures and confirm the checks on the PR's final head before reporting it done",
       "name": "handoff verify before reporting done",
       "reason": "Loads when an agent coordinates a handoff worker, the moment the worker reports its PR; it is false if a coordinator reports a worker's PR done without reading its published diff",
       "key": ".agents/skills/handoff/SKILL.md@- **Review before push.**"
