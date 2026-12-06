@@ -318,6 +318,34 @@ do
   assert(shape(s.tab.root) == first and select(2, column(other)) == nvim2)
 end
 
+-- Native moves leave the moved pane user-controlled, even as another tab's only pane.
+for _, name in ipairs({ "nvim_toggle", "rexdiff_toggle" }) do
+  local s = new_session()
+  local left = shape(s.tab.root)
+  local moved = ok_press(s, name, s.opencode).block_id
+  local label = s.blocks[moved].label
+  local other = s.add_tab("moved app")
+  local pane = s.add_block("shell", other.window_id, "/other")
+  other.root = { block_id = pane }
+  assert(s.rex.session.move_block{
+    block_id = moved, anchor_block_id = pane, direction = "horizontal", side = "after",
+  })
+  s.rex.call("block.close", { session_id = SESSION, block_id = pane })
+  assert(other.root.block_id == moved and shape(s.tab.root) == left)
+
+  local own = ok_press(s, name, s.opencode).block_id
+  assert(own ~= moved and select(2, column(s.tab)) == own)
+  assert(s.blocks[moved].window_id == other.window_id and s.blocks[moved].label == label)
+  assert(other.root.block_id == moved and s.window_of(moved) == other and #s.windows == 2)
+
+  ok_press(s, name, own)
+  assert(shape(s.tab.root) == left and not s.blocks[own].window_id)
+  assert(ok_press(s, name, s.opencode).block_id == own)
+  assert(select(2, column(s.tab)) == own)
+  assert(s.blocks[moved].window_id == other.window_id and s.blocks[moved].label == label)
+  assert(other.root.block_id == moved and s.window_of(moved) == other and #s.windows == 2)
+end
+
 -- After a reload, hidden apps are found by label; a start needs a left origin.
 do
   local s = new_session()

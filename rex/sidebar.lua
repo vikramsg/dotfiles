@@ -5,7 +5,8 @@
 --
 -- A block belongs to a tab's sidebar by its label, sidebar:<app>:<window_id>.
 -- The label is the only record kept between runs, so a config reload loses no
--- app. Each run reads the session afresh.
+-- app. Placed blocks moved to another tab are left user-controlled. Each run
+-- reads the session afresh.
 --
 -- Returns a function that defines a toggle action for each app it is given,
 -- and the "sidebar_recover" action.
@@ -64,12 +65,13 @@ return function(apps)
     if not tab.root then error("This tab has no tiled panes.", 0) end
     tab.root_id = tab.root.split and tab.root.split.split_id or tab.root.block_id
 
-    -- Per tab and app, a placed block wins, else the lowest ID: list_blocks
-    -- sorts by ID. Every other sidebar block is a stray.
+    -- Per tab and app, a block placed in its labelled tab wins, else the lowest
+    -- detached ID: list_blocks sorts by ID. Other detached sidebar blocks are
+    -- strays; panes moved to a different tab are left alone.
     local picked, owned = {}, {}
     for _, block in ipairs(must(rex.session.list_blocks{}).blocks or {}) do
       local owner = owner_of(block.label)
-      if owner then
+      if owner and (block.placement ~= "placed" or block.window_id == owner.window_id) then
         owned[#owned + 1] = { block = block, owner = owner }
         picked[owner.window_id] = picked[owner.window_id] or {}
         local current = picked[owner.window_id][owner.app]
