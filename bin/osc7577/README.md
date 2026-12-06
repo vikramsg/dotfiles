@@ -16,7 +16,7 @@ The [shell wrapper](plugins/opencode/bin/opencode) removes `OSC7577_TOKEN` from 
 
 The plugin follows the displayed session, including idle switches, and reports `opencode --session <id>` in that session's directory. It retains approval and connection flags. An explicit `--server` uses the launch directory, since the session directory may be on another machine; a server password supplied through the environment disables reporting because the resume command cannot carry it.
 
-Reports wait for OpenTUI's current frame to finish. Home, an unknown session directory, plugin disable, and clean exit clear the record. SIGHUP, SIGTERM, and non-zero exit preserve it.
+Reports wait for OpenTUI's current frame to finish. Plugin reloads, including migration from the OpenCode-only package, reuse the process-owned reporter and its consumed token. Home, an unknown session directory, plugin disable, and clean exit clear the record. SIGHUP, SIGTERM, and non-zero exit preserve it.
 
 [`opencode/cli.json`](../../opencode/cli.json) loads `./osc7577-opencode`, linked to `plugins/opencode/` in the OpenCode config directory. It is outside `plugins/`, which OpenCode's server also scans. The plugin needs the host OpenCode runtime's `solid-js`; no dependency is installed by this package. OpenCode Mini does not load this full-TUI plugin.
 

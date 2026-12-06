@@ -6,9 +6,9 @@ import { ProgramResume, takeHandedToken } from "../../core/protocol.js";
 import { Reporter } from "../../core/tty.js";
 import { OpenCodeLaunch } from "./models.js";
 
-// A plugin reload cannot consume FD 3 again; the reporter belongs to the process.
+// Stable across package renames: a running plugin has already consumed FD 3.
 function processState() {
-  return (globalThis[Symbol.for("dotfiles.osc7577.opencode")] ??= { reporter: undefined, reminding: false });
+  return (globalThis[Symbol.for("dotfiles.opencode-osc7577")] ??= { reporter: undefined, reminding: false });
 }
 
 function remindOnExit() {
