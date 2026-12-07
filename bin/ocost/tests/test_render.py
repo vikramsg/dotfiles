@@ -107,8 +107,8 @@ def test_compact_report_prioritizes_project_and_model_costs(report):
     assert len(text.splitlines()) <= 30
 
 
-@pytest.mark.parametrize("verbose", [False, True])
-def test_model_tables_show_exact_token_totals_in_cost_order(report, verbose):
+@pytest.fixture
+def report_with_six_model_variants(report):
     models = [
         ModelUsage(
             model=ModelRef(providerID="provider", id="same-model", variant=f"variant-{cost}"),
@@ -119,27 +119,61 @@ def test_model_tables_show_exact_token_totals_in_cost_order(report, verbose):
         for cost in range(1, 7)
     ]
     report.overall.data.models = models
-    report.projects[0].usage.data.models = models
+    report.projects[0].usage.data.models = [
+        ModelUsage(
+            model=model.model,
+            cost=model.cost / 2,
+            steps=model.steps - 20,
+            tokens=Tokens(input=model.tokens.input // 2, output=1, reasoning=1, cache=Cache(read=2, write=2)),
+        )
+        for model in models
+    ]
+    return report
+
+
+def test_compact_model_table_shows_five_highest_cost_variants_with_tokens(report_with_six_model_variants):
     output = StringIO()
     Console(file=output, width=80, no_color=True).print(
-        render_report(report, Window(0, 1000, "All time"), width=80, verbose=verbose)
+        render_report(report_with_six_model_variants, Window(0, 1000, "All time"), width=80)
     )
 
     text = output.getvalue()
     rows = [line.split()[-4:] for line in text.splitlines() if "provider / same-model" in line and "$" in line]
-    expected = [
+    assert rows == [
         ["(variant-6)", "$6.000000", "26", "15"],
         ["(variant-5)", "$5.000000", "25", "1,015"],
         ["(variant-4)", "$4.000000", "24", "2,015"],
         ["(variant-3)", "$3.000000", "23", "3,015"],
         ["(variant-2)", "$2.000000", "22", "4,015"],
     ]
-    if verbose:
-        expected.append(["(variant-1)", "$1.000000", "21", "5,015"])
-        assert rows == expected + expected
-    else:
-        assert rows == expected
-        assert "… 1 more — use --verbose" in text
+    assert "… 1 more — use --verbose" in text
+
+
+def test_verbose_model_tables_show_all_variants_with_tokens_in_cost_order(report_with_six_model_variants):
+    output = StringIO()
+    Console(file=output, width=80, no_color=True).print(
+        render_report(report_with_six_model_variants, Window(0, 1000, "All time"), width=80, verbose=True)
+    )
+
+    text = output.getvalue()
+    rows = [line.split()[-4:] for line in text.splitlines() if "provider / same-model" in line and "$" in line]
+    overall_rows = [
+        ["(variant-6)", "$6.000000", "26", "15"],
+        ["(variant-5)", "$5.000000", "25", "1,015"],
+        ["(variant-4)", "$4.000000", "24", "2,015"],
+        ["(variant-3)", "$3.000000", "23", "3,015"],
+        ["(variant-2)", "$2.000000", "22", "4,015"],
+        ["(variant-1)", "$1.000000", "21", "5,015"],
+    ]
+    project_rows = [
+        ["(variant-6)", "$3.000000", "6", "6"],
+        ["(variant-5)", "$2.500000", "5", "506"],
+        ["(variant-4)", "$2.000000", "4", "1,006"],
+        ["(variant-3)", "$1.500000", "3", "1,506"],
+        ["(variant-2)", "$1.000000", "2", "2,006"],
+        ["(variant-1)", "$0.500000", "1", "2,506"],
+    ]
+    assert rows == overall_rows + project_rows
 
 
 def test_json_keeps_optional_absence_and_unknown_fields(report, stats_payload):
