@@ -4,7 +4,7 @@ from io import StringIO
 import pytest
 from rich.console import Console
 
-from ocost.models import Project, ProjectUsage, Report, StatsResponse
+from ocost.models import Cache, ModelRef, ModelUsage, Project, ProjectUsage, Report, StatsResponse, Tokens
 from ocost.render import render_report
 from ocost.window import Window
 
@@ -105,6 +105,41 @@ def test_compact_report_prioritizes_project_and_model_costs(report):
     assert "Total tokens" not in text
     assert "M = million tokens (rounded to 2 decimals)" not in text
     assert len(text.splitlines()) <= 30
+
+
+@pytest.mark.parametrize("verbose", [False, True])
+def test_model_tables_show_exact_token_totals_in_cost_order(report, verbose):
+    models = [
+        ModelUsage(
+            model=ModelRef(providerID="provider", id="same-model", variant=f"variant-{cost}"),
+            cost=cost,
+            steps=20 + cost,
+            tokens=Tokens(input=(6 - cost) * 1000 + 1, output=2, reasoning=3, cache=Cache(read=4, write=5)),
+        )
+        for cost in range(1, 7)
+    ]
+    report.overall.data.models = models
+    report.projects[0].usage.data.models = models
+    output = StringIO()
+    Console(file=output, width=80, no_color=True).print(
+        render_report(report, Window(0, 1000, "All time"), width=80, verbose=verbose)
+    )
+
+    text = output.getvalue()
+    rows = [line.split()[-4:] for line in text.splitlines() if "provider / same-model" in line and "$" in line]
+    expected = [
+        ["(variant-6)", "$6.000000", "26", "15"],
+        ["(variant-5)", "$5.000000", "25", "1,015"],
+        ["(variant-4)", "$4.000000", "24", "2,015"],
+        ["(variant-3)", "$3.000000", "23", "3,015"],
+        ["(variant-2)", "$2.000000", "22", "4,015"],
+    ]
+    if verbose:
+        expected.append(["(variant-1)", "$1.000000", "21", "5,015"])
+        assert rows == expected + expected
+    else:
+        assert rows == expected
+        assert "… 1 more — use --verbose" in text
 
 
 def test_json_keeps_optional_absence_and_unknown_fields(report, stats_payload):
