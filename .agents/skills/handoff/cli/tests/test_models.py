@@ -1,6 +1,7 @@
 """Domain parsing and turn watermarks, independent of app processes."""
 
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -21,6 +22,7 @@ from models import (
     AgyWorkerRef,
     ChildSession,
     CompletedWait,
+    Environment,
     ExitedWait,
     ExternalWorker,
     FailedWait,
@@ -34,6 +36,11 @@ from models import (
     OpenCodeResolvedReceipt,
     OpenCodeSessionTarget,
     OpenCodeWorkerRef,
+    TrackerBoard,
+    TrackerEntry,
+    TrackerInvalid,
+    TrackerIssue,
+    TrackerUnset,
     WorkerRef,
 )
 
@@ -280,3 +287,228 @@ def test_tagged_worker_validation_rejects_invalid_kind_and_native_ownership() ->
         )
     with pytest.raises(ValidationError):
         OpenCodeWorkerRef.model_validate({"kind": "agy", "session_id": "ses-worker"})
+
+
+@pytest.mark.parametrize(
+    ("branch", "recipe", "pr", "issue", "problem"),
+    [
+        ("task", "continue-pr", None, None, "continue-pr needs a PR"),
+        ("task", "research-pr", None, None, "research-pr needs a PR"),
+        ("task", "research-issue", 4, None, "research-issue has no PR"),
+        ("task", "new-change", 0, None, "pr"),
+        ("task", "new-change", None, -2, "issue"),
+        ("a|b", "new-change", None, None, "branch"),
+        ("a`b", "new-change", None, None, "branch"),
+        ("a b", "new-change", None, None, "branch"),
+        ("a\nb", "new-change", None, None, "branch"),
+        ("<b>", "new-change", None, None, "branch"),
+        ("", "new-change", None, None, "branch"),
+    ],
+)
+def test_tracker_entry_refuses_states_that_cannot_occur_or_cannot_render(
+    branch: str, recipe: Any, pr: int | None, issue: int | None, problem: str
+) -> None:
+    with pytest.raises(HandoffError, match=problem):
+        TrackerEntry.started(branch, recipe, pr, issue, None, date(2026, 12, 7))
+
+
+def test_tracker_entry_has_no_field_for_machine_details() -> None:
+    row = {"branch": "task", "recipe": "new-change", "pr": None, "issue": None, "stage": "design"}
+
+    with pytest.raises(ValidationError, match="worktree"):
+        TrackerEntry.model_validate({**row, "updated": date(2026, 12, 7), "worktree": "/home/me/task"})
+
+
+@pytest.mark.parametrize("branch", ["feature/task", "fix-#12", "user.name+x", "ümlaut"])
+def test_tracker_entry_accepts_git_branch_names_that_render_safely(branch: str) -> None:
+    assert TrackerEntry.started(branch, "new-change", None, None, None, date(2026, 12, 7)).branch == branch
+
+
+@pytest.mark.parametrize(
+    ("branch", "recipe", "pr", "issue", "stage"),
+    [
+        ("task", "new-change", None, None, None),
+        ("feature/task", "continue-pr", 7, 3, "in-review"),
+        ("research-x", "research-issue", None, 12, None),
+    ],
+)
+def test_tracker_row_round_trip(branch: str, recipe: Any, pr: int | None, issue: int | None, stage: Any) -> None:
+    entry = TrackerEntry.started(branch, recipe, pr, issue, stage, date(2026, 12, 7))
+
+    assert TrackerEntry.from_row(entry.to_row()) == entry
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "| `task` | new-change |  | design | 2026-12-07 |",
+        "| task | new-change |  |  | design | 2026-12-07 |",
+        "| `task` | new-change | 7 |  | design | 2026-12-07 |",
+        "| `task` | new-change |  |  | shipping | 2026-12-07 |",
+        "| `task` | new-change |  |  | design | yesterday |",
+    ],
+)
+def test_tracker_row_refuses_rows_it_did_not_write(line: str) -> None:
+    with pytest.raises(HandoffError):
+        TrackerEntry.from_row(line)
+
+
+@pytest.mark.parametrize(
+    ("recipe", "pr", "stage"),
+    [
+        ("new-change", None, "design"),
+        ("continue-pr", 7, "design"),
+        ("research-issue", None, "research"),
+        ("research-pr", 7, "research"),
+    ],
+)
+def test_started_entry_begins_in_the_recipes_stage(recipe: Any, pr: int | None, stage: str) -> None:
+    assert TrackerEntry.started("task", recipe, pr, None, None, date(2026, 12, 7)).stage == stage
+
+
+def test_started_entry_takes_an_explicit_stage_and_a_pr_for_a_new_change() -> None:
+    entry = TrackerEntry.started("task", "new-change", 42, None, "in-review", date(2026, 12, 7))
+
+    assert (entry.pr, entry.stage) == (42, "in-review")
+
+
+def test_updated_entry_keeps_unset_fields_and_revalidates() -> None:
+    entry = TrackerEntry.started("task", "new-change", None, 3, None, date(2026, 12, 7))
+
+    updated = entry.updated_with(None, 42, None, "in-review", date(2026, 12, 9))
+
+    assert updated == TrackerEntry.started("task", "new-change", 42, 3, "in-review", date(2026, 12, 9))
+    with pytest.raises(HandoffError, match="research-issue has no PR"):
+        updated.updated_with("research-issue", None, None, None, date(2026, 12, 9))
+
+
+@pytest.mark.parametrize(("pr", "issue"), [(0, None), (None, 0)])
+def test_updated_entry_refuses_a_zero_reference(pr: int | None, issue: int | None) -> None:
+    entry = TrackerEntry.started("task", "new-change", 4, 3, None, date(2026, 12, 7))
+
+    with pytest.raises(HandoffError, match="greater than 0"):
+        entry.updated_with(None, pr, issue, None, date(2026, 12, 9))
+
+
+def test_board_without_markers_appends_the_table_after_the_issue_text() -> None:
+    entry = TrackerEntry.started("task", "new-change", None, None, None, date(2026, 12, 7))
+
+    body = TrackerBoard.from_issue_body("Active handoffs.\n\n").upsert(entry).render()
+
+    assert body.startswith(f"Active handoffs.\n\n{TrackerBoard.START}\n")
+    assert TrackerBoard.from_issue_body(body).entries == (entry,)
+
+
+def test_board_keeps_text_around_the_markers_byte_for_byte() -> None:
+    old = TrackerEntry.started("old", "new-change", None, None, None, date(2026, 12, 7))
+    new = TrackerEntry.started("new", "new-change", None, None, None, date(2026, 12, 7))
+    before = "Intro\r\nwith CRLF\r\n\r\n"
+    after = "\r\n\r\n## Notes\r\n- keep me\r\n"
+    body = before + TrackerBoard(before="", entries=(old,), after="").render() + after
+
+    rendered = TrackerBoard.from_issue_body(body).upsert(new).render()
+
+    assert rendered.startswith(before + TrackerBoard.START)
+    assert rendered.endswith(TrackerBoard.END + after)
+    assert TrackerBoard.from_issue_body(rendered).entries == (old, new)
+
+
+def test_board_without_entries_round_trips() -> None:
+    entry = TrackerEntry.started("task", "new-change", None, None, None, date(2026, 12, 7))
+
+    board = TrackerBoard.from_issue_body("Intro").upsert(entry).remove("task")
+
+    assert board.entries == ()
+    assert TrackerBoard.from_issue_body(board.render()) == board
+
+
+def test_board_upsert_replaces_in_place_and_remove_drops_only_that_branch() -> None:
+    a, b, c, d = (TrackerEntry.started(branch, "new-change", None, None, None, date(2026, 12, 7)) for branch in "abcd")
+    blocked = TrackerEntry.started("b", "new-change", None, None, "blocked", date(2026, 12, 8))
+    board = TrackerBoard(before="", entries=(a, b, c), after="")
+
+    replaced = board.upsert(blocked)
+
+    assert replaced.entries == (a, blocked, c)
+    assert replaced.upsert(d).entries == (a, blocked, c, d)
+    assert replaced.remove("b").entries == (a, c)
+    assert replaced.entry_for("b") == blocked
+    assert replaced.entry_for("z") is None
+
+
+@pytest.mark.parametrize(
+    "inner",
+    [
+        "{start}\n{header}\n{separator}",
+        "{header}\n{separator}\n{end}",
+        "{end}\n{header}\n{separator}\n{start}",
+        "{start}\n{start}\n{header}\n{separator}\n{end}",
+        "{start}\n| Branch | PR |\n{end}",
+        "{start}\n{header}\n{separator}\n| oops |\n{end}",
+        "{start}\n{header}\n{separator}\n{row}\n{row}\n{end}",
+    ],
+)
+def test_board_refuses_a_body_it_would_overwrite_wrongly(inner: str) -> None:
+    row = TrackerEntry.started("task", "new-change", None, None, None, date(2026, 12, 7)).to_row()
+    body = inner.format(
+        start=TrackerBoard.START,
+        end=TrackerBoard.END,
+        header=TrackerBoard.HEADER,
+        separator=TrackerBoard.SEPARATOR,
+        row=row,
+    )
+
+    with pytest.raises(HandoffError):
+        TrackerBoard.from_issue_body(body)
+
+
+@pytest.mark.parametrize(
+    ("variables", "content", "tracker"),
+    [
+        ({}, None, TrackerUnset()),
+        ({}, b'{"issue": 5}', TrackerIssue(issue=5)),
+        ({"HANDOFF_TRACKER_ISSUE": "9"}, b'{"issue": 5}', TrackerIssue(issue=9)),
+        ({"HANDOFF_TRACKER_ISSUE": "9"}, b"\xff\xfe", TrackerIssue(issue=9)),
+        ({"HANDOFF_TRACKER_ISSUE": "9"}, "directory", TrackerIssue(issue=9)),
+        ({"HANDOFF_TRACKER_ISSUE": ""}, b'{"issue": 5}', TrackerIssue(issue=5)),
+    ],
+)
+def test_environment_reads_the_tracking_issue(
+    tmp_path: Path, variables: dict[str, str], content: bytes | str | None, tracker: Any
+) -> None:
+    tracker_file = tmp_path / "tracker.json"
+    if content == "directory":
+        tracker_file.mkdir()
+    elif isinstance(content, bytes):
+        tracker_file.write_bytes(content)
+
+    env = Environment.from_values(Path("/c"), Path("/c/.git"), Path("/h"), Path("/cli"), variables, tracker_file)
+
+    assert env.tracker == tracker
+
+
+@pytest.mark.parametrize(
+    ("variables", "content", "error"),
+    [
+        ({"HANDOFF_TRACKER_ISSUE": "abc"}, None, "invalid HANDOFF_TRACKER_ISSUE: "),
+        ({"HANDOFF_TRACKER_ISSUE": "0"}, None, "invalid HANDOFF_TRACKER_ISSUE: "),
+        ({}, b"{not json", "invalid {file}: "),
+        ({}, b"\xff\xfe", "invalid {file}: "),
+        ({}, b'{"issue": 5, "repo": "x"}', "invalid {file}: "),
+        ({}, b"{}", "invalid {file}: "),
+        ({}, "directory", "cannot read {file}: "),
+    ],
+)
+def test_environment_keeps_an_unusable_tracking_setting_without_raising(
+    tmp_path: Path, variables: dict[str, str], content: bytes | str | None, error: str
+) -> None:
+    tracker_file = tmp_path / "tracker.json"
+    if content == "directory":
+        tracker_file.mkdir()
+    elif isinstance(content, bytes):
+        tracker_file.write_bytes(content)
+
+    env = Environment.from_values(Path("/c"), Path("/c/.git"), Path("/h"), Path("/cli"), variables, tracker_file)
+
+    assert isinstance(env.tracker, TrackerInvalid)
+    assert env.tracker.error.startswith(error.format(file=tracker_file))

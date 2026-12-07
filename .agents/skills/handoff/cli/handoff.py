@@ -10,7 +10,9 @@ it, preserves notes and refuses loss of commits/dirty files unless authorized. H
 OpenCode coordinators use child sessions, native replies and a five-minute watch. Agy coordinators use top-level
 OpenCode or interactive agy workers and run wait as a background command.
 
-Usage: uv run --no-project --script handoff.py open task [--worker opencode|agy] [--model <id>]
+Open, track and remove keep one row per handoff in the tracking issue, when one is configured.
+
+Usage: uv run --no-project --script handoff.py open task --recipe new-change [--worker opencode|agy] [--model <id>]
 
 Every command prints JSON. Refusals and command failures print {"error": ...} on stderr and exit 1.
 Requires git, gh, the selected worker CLI and hc or rex; starts no servers and changes no installed configuration.
@@ -21,11 +23,12 @@ import json
 import os
 import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import actions
-from models import Environment, HandoffError
+from models import Environment, HandoffError, HandoffRecipe, HandoffStage
 from processes import Commands
 from workers import WaitTiming
 
@@ -43,6 +46,15 @@ def main() -> None:
     open_parser.add_argument("--title", default="", help="worker session title (default: branch)")
     open_parser.add_argument("--worker", choices=["opencode", "agy"], default="opencode", help="worker CLI")
     open_parser.add_argument("--model", help="OpenCode: provider/model[#variant]; agy: exact ID from agy models")
+    recipes = get_args(HandoffRecipe.__value__)
+    open_parser.add_argument("--recipe", required=True, choices=recipes, help="the skill's recipe for this task")
+    open_parser.add_argument("--issue", type=int, help="the GitHub issue the task works on")
+    track_parser = commands_parser.add_parser("track", help="update the handoff's row in the tracking issue")
+    track_parser.add_argument("branch")
+    track_parser.add_argument("--recipe", choices=recipes, help="required when the issue has no row for the branch")
+    track_parser.add_argument("--pr", type=int)
+    track_parser.add_argument("--issue", type=int)
+    track_parser.add_argument("--stage", choices=get_args(HandoffStage.__value__))
     for name, help_text in (
         ("send", "send the markdown message on stdin"),
         ("watch", "OpenCode: watch blocked or persistently queued workers every five minutes"),
@@ -65,7 +77,9 @@ def main() -> None:
         common = Path(
             commands.run(["git", "-C", str(checkout), "rev-parse", "--path-format=absolute", "--git-common-dir"])
         )
-        env = Environment.from_values(checkout, common, Path.home(), Path(__file__).resolve(), variables)
+        tracker_file = checkout / ".agents" / "skills" / "handoff" / "tracker.json"
+        env = Environment.from_values(checkout, common, Path.home(), Path(__file__).resolve(), variables, tracker_file)
+        today = datetime.now(UTC).date()
         timing = WaitTiming(pause=time.sleep, now=time.monotonic)
         result: dict[str, Any]
         match args.command:
@@ -80,7 +94,12 @@ def main() -> None:
                     args.title,
                     args.worker,
                     args.model,
+                    args.recipe,
+                    args.issue,
+                    today,
                 )
+            case "track":
+                result = actions.track(env, commands, today, args.branch, args.recipe, args.pr, args.issue, args.stage)
             case "send":
                 result = actions.send(env, commands, timing, args.branch, sys.stdin.read())
             case "watch":
