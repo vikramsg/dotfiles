@@ -1,6 +1,5 @@
 """Order handoff effects and preserve resources when a later step fails."""
 
-import dataclasses
 import shlex
 from pathlib import Path
 from typing import Any, Literal
@@ -36,9 +35,9 @@ def check(env: Environment, commands: Commands, backend_flag: Backend | None) ->
             raise HandoffError(
                 f"OPENCODE_SESSION_ID {env.opencode_session_id} is not a session of this service"
             ) from error
-        return OpenCodeCoordinator(backend, env.opencode_session_id)
+        return OpenCodeCoordinator(backend=backend, session_id=env.opencode_session_id)
     if env.agy_conversation_id is not None:
-        return AgyCoordinator(backend, env.agy_conversation_id)
+        return AgyCoordinator(backend=backend, conversation_id=env.agy_conversation_id)
     raise HandoffError("OPENCODE_SESSION_ID and ANTIGRAVITY_CONVERSATION_ID are unset: no coordinator to report to")
 
 
@@ -54,7 +53,9 @@ def open_worker(
     coordinator = check(env, commands, backend_flag)
     match worker_kind:
         case "opencode":
-            launch: workers.WorkerLaunch = workers.OpenCodeLaunch.validated(commands, coordinator, raw_model)
+            launch: workers.WorkerLaunch = workers.OpenCodeLaunch.validated(
+                commands, coordinator.opencode_target(), raw_model
+            )
         case "agy":
             if not isinstance(coordinator, AgyCoordinator):
                 raise HandoffError(
@@ -87,10 +88,10 @@ def open_worker(
             case OpenCodeCoordinator():
                 if not isinstance(prepared.ref, OpenCodeWorkerRef):
                     raise HandoffError("native handoff requires an OpenCode worker")
-                ownership: NativeWorker | ExternalWorker = NativeWorker(coordinator, prepared.ref)
+                ownership: NativeWorker | ExternalWorker = NativeWorker(coordinator=coordinator, worker=prepared.ref)
             case AgyCoordinator():
-                ownership = ExternalWorker(coordinator, prepared.ref)
-        handle = Handle(branch, worktree, ownership, app.placement)
+                ownership = ExternalWorker(coordinator=coordinator, worker=prepared.ref)
+        handle = Handle(branch=branch, worktree=worktree, ownership=ownership, placement=app.placement)
         git_ops.save_handle(env, handle)
     except (HandoffError, OSError) as error:
         raise HandoffError(f"{error}. Already created and kept: {'; '.join(created) or 'nothing'}") from error
@@ -99,7 +100,7 @@ def open_worker(
         "branch": branch,
         "from": start,
         "worktree": str(worktree),
-        **dataclasses.asdict(app.placement),
+        **app.placement.model_dump(mode="json"),
     }
     match ownership:
         case NativeWorker(coordinator=parent, worker=ref):
@@ -118,7 +119,9 @@ def send(env: Environment, commands: Commands, timing: WaitTiming, branch: str, 
     app = apps.for_placement(commands, handle.placement)
     worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
     receipt_path = (
-        HandoffFiles(env.handle_path(branch)).receipt_path if isinstance(handle.ownership, ExternalWorker) else None
+        HandoffFiles(handle_path=env.handle_path(branch)).receipt_path
+        if isinstance(handle.ownership, ExternalWorker)
+        else None
     )
     return worker.send(text, receipt_path)
 
@@ -167,7 +170,7 @@ def notify(env: Environment, commands: Commands, timing: WaitTiming, branch: str
         case ExternalWorker():
             raise HandoffError("agy coordinators use background `wait`, not OpenCode watch notifications")
         case NativeWorker(coordinator=coordinator, worker=ref):
-            snapshot: OpenCodeSnapshot = workers.OpenCodeWorker(commands, ref, timing).snapshot()
+            snapshot: OpenCodeSnapshot = workers.OpenCodeWorker(commands=commands, ref=ref, timing=timing).snapshot()
     status_path = path.with_suffix(".watch-status")
     previous = status_path.read_text() if status_path.exists() else None
     step = snapshot.watch_step(branch, previous)
@@ -186,7 +189,7 @@ def wait(env: Environment, commands: Commands, timing: WaitTiming, branch: str) 
         raise HandoffError("OpenCode coordinators receive native background results; `wait` is for agy coordinators")
     app = apps.for_placement(commands, handle.placement)
     worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
-    return {"branch": branch, **worker.wait(HandoffFiles(env.handle_path(branch)).receipt_path).to_json()}
+    return {"branch": branch, **worker.wait(HandoffFiles(handle_path=env.handle_path(branch)).receipt_path).to_json()}
 
 
 def diagnose(env: Environment, commands: Commands, timing: WaitTiming, branch: str) -> dict[str, Any]:
@@ -207,7 +210,9 @@ def stop(env: Environment, commands: Commands, timing: WaitTiming, branch: str) 
     worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
     deleted = unwatch(env, commands, branch)["deleted_watches"]
     receipt = (
-        HandoffFiles(env.handle_path(branch)).receipt_path if isinstance(handle.ownership, ExternalWorker) else None
+        HandoffFiles(handle_path=env.handle_path(branch)).receipt_path
+        if isinstance(handle.ownership, ExternalWorker)
+        else None
     )
     return {**worker.stop(receipt), "deleted_watches": deleted}
 
@@ -221,7 +226,9 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
         raise HandoffError(f"the worker's space or tab also shows {', '.join(others)}; close them first")
     deleted = unwatch(env, commands, branch)["deleted_watches"]
     receipt = (
-        HandoffFiles(env.handle_path(branch)).receipt_path if isinstance(handle.ownership, ExternalWorker) else None
+        HandoffFiles(handle_path=env.handle_path(branch)).receipt_path
+        if isinstance(handle.ownership, ExternalWorker)
+        else None
     )
     interrupted = worker.interrupt(receipt)
     on_origin = git_ops.check_nothing_lost(commands, env.checkout, branch)
@@ -251,7 +258,7 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
     if receipt is not None:
         receipt.unlink(missing_ok=True)
     cleanup = worker.cleanup(receipt)
-    files = HandoffFiles(path)
+    files = HandoffFiles(handle_path=path)
     if files.directory.is_dir():
         files.directory.rmdir()
     return {

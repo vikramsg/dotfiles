@@ -6,8 +6,10 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from pydantic import TypeAdapter, ValidationError
 
 from models import (
+    AgyCoordinator,
     AgyInitialReceipt,
     AgyLiveSnapshot,
     AgyMessage,
@@ -17,16 +19,22 @@ from models import (
     AgyStatusSnapshot,
     AgyTranscript,
     AgyWorkerRef,
+    ChildSession,
     CompletedWait,
     ExitedWait,
     ExternalWorker,
     FailedWait,
     Handle,
     HandoffError,
+    MainSession,
     NativeWorker,
+    OpenCodeCoordinator,
+    OpenCodeModel,
     OpenCodeReceipt,
     OpenCodeResolvedReceipt,
+    OpenCodeSessionTarget,
     OpenCodeWorkerRef,
+    WorkerRef,
 )
 
 
@@ -128,15 +136,19 @@ def test_transcript_rejects_malformed_domain_values(row: dict[str, Any]) -> None
 @pytest.mark.parametrize("kind", ["completed", "failed", "exited"])
 def test_resolved_receipt_round_trip_preserves_input_identity(initial: bool, kind: str) -> None:
     worker = AgyWorkerRef.for_handle(Path("/handoff/task.json"))
-    message = AgyMessage(Path("/handoff/task-messages/msg-1.md"), UUID(int=1))
-    turn = AgyInitialReceipt(message) if initial else AgyReceipt("conv-test", 4, message)
+    message = AgyMessage(path=Path("/handoff/task-messages/msg-1.md"), id=UUID(int=1))
+    turn = (
+        AgyInitialReceipt(message=message)
+        if initial
+        else AgyReceipt(conversation_id="conv-test", step_index=4, message=message)
+    )
     evidence = {"status": "idle", **message.to_json()}
     result = {
-        "completed": CompletedWait(worker, "Report", evidence),
-        "failed": FailedWait(worker, "Interrupted", evidence),
-        "exited": ExitedWait(worker, evidence),
+        "completed": CompletedWait(worker=worker, report="Report", evidence=evidence),
+        "failed": FailedWait(worker=worker, error="Interrupted", evidence=evidence),
+        "exited": ExitedWait(worker=worker, evidence=evidence),
     }[kind]
-    receipt = AgyResolvedReceipt(turn, result)
+    receipt = AgyResolvedReceipt(turn=turn, result=result)
 
     parsed = AgyResolvedReceipt.from_json(json.loads(json.dumps(receipt.to_json())))
 
@@ -146,15 +158,15 @@ def test_resolved_receipt_round_trip_preserves_input_identity(initial: bool, kin
 
 @pytest.mark.parametrize("kind", ["completed", "failed", "exited"])
 def test_opencode_resolved_receipt_round_trip_preserves_input_identity(kind: str) -> None:
-    worker = OpenCodeWorkerRef("ses-test")
-    turn = OpenCodeReceipt("msg-test", 4, Path("/handoff/task.wait.results/result.json"))
+    worker = OpenCodeWorkerRef(session_id="ses-test")
+    turn = OpenCodeReceipt(message_id="msg-test", idle=4, result_path=Path("/handoff/task.wait.results/result.json"))
     evidence = {"message_id": turn.message_id}
     result = {
-        "completed": CompletedWait(worker, "Report", evidence),
-        "failed": FailedWait(worker, "Interrupted", evidence),
-        "exited": ExitedWait(worker, evidence),
+        "completed": CompletedWait(worker=worker, report="Report", evidence=evidence),
+        "failed": FailedWait(worker=worker, error="Interrupted", evidence=evidence),
+        "exited": ExitedWait(worker=worker, evidence=evidence),
     }[kind]
-    receipt = OpenCodeResolvedReceipt(turn, result)
+    receipt = OpenCodeResolvedReceipt(turn=turn, result=result)
 
     parsed = OpenCodeResolvedReceipt.from_json(json.loads(json.dumps(receipt.to_json())))
 
@@ -189,3 +201,82 @@ def test_agy_parses_modal_editor_state(mode: str) -> None:
 def test_agy_rejects_invalid_modal_editor_state(vim: object) -> None:
     with pytest.raises(HandoffError, match="supported editor mode"):
         AgyStatusSnapshot.from_json({"conversation_id": "conv-test", "agent_state": "idle", "vim": vim}, Path("/home"))
+
+
+@pytest.mark.parametrize("coordinator_kind", ["opencode", "agy"])
+@pytest.mark.parametrize("raw_model", [None, "claude-agent/sonnet", "claude-agent/sonnet#low"])
+def test_coordinator_target_couples_parentage_and_attachment(coordinator_kind: str, raw_model: str | None) -> None:
+    coordinator = (
+        OpenCodeCoordinator(backend="herdr", session_id="ses-parent")
+        if coordinator_kind == "opencode"
+        else AgyCoordinator(backend="herdr", conversation_id="conv-parent")
+    )
+    model = OpenCodeModel.from_cli(raw_model) if raw_model is not None else None
+
+    target = coordinator.opencode_target()
+
+    if coordinator_kind == "opencode":
+        assert isinstance(target, ChildSession)
+        assert target.creation_payload("task") == {"title": "task", "parentID": "ses-parent"}
+        assert target.attach_argv("ses-worker", model) == [
+            "opencode",
+            "mini",
+            "--session",
+            "ses-worker",
+            *(["--model", raw_model] if raw_model is not None else []),
+        ]
+    else:
+        assert isinstance(target, MainSession)
+        assert target.creation_payload("task") == {"title": "task"}
+        assert target.attach_argv("ses-worker", model) == ["opencode", "--session", "ses-worker"]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"kind": "child"},
+        {"kind": "main", "parent_id": "ses-parent"},
+        {"kind": "invalid"},
+    ],
+)
+def test_session_target_rejects_impossible_states(raw: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(OpenCodeSessionTarget).validate_python(raw)
+
+
+@pytest.mark.parametrize("kind", ["child", "main"])
+def test_session_target_round_trip(kind: str) -> None:
+    raw = {"kind": kind, **({"parent_id": "ses-parent"} if kind == "child" else {})}
+    adapter = TypeAdapter(OpenCodeSessionTarget)
+    target = adapter.validate_python(raw)
+
+    assert adapter.validate_json(target.model_dump_json()) == target
+
+
+def test_identity_is_frozen_and_evidence_copy_preserves_the_result() -> None:
+    worker = OpenCodeWorkerRef(session_id="ses-worker")
+    result = CompletedWait(worker=worker, report="Report", evidence={"status": "idle"})
+
+    with pytest.raises(ValidationError, match="frozen"):
+        worker.__setattr__("session_id", "ses-other")
+    copied = result.model_copy(update={"evidence": {**result.evidence, "message_id": "msg-1"}})
+
+    assert copied.worker == worker
+    assert copied.kind == result.kind == "completed"
+    assert copied.report == result.report
+    assert result.evidence == {"status": "idle"}
+    assert copied.evidence == {"status": "idle", "message_id": "msg-1"}
+
+
+def test_tagged_worker_validation_rejects_invalid_kind_and_native_ownership() -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(WorkerRef).validate_python({"kind": "invalid", "session_id": "ses-worker"})
+    with pytest.raises(ValidationError):
+        NativeWorker.model_validate(
+            {
+                "coordinator": AgyCoordinator(backend="herdr", conversation_id="conv-parent"),
+                "worker": OpenCodeWorkerRef(session_id="ses-worker"),
+            }
+        )
+    with pytest.raises(ValidationError):
+        OpenCodeWorkerRef.model_validate({"kind": "agy", "session_id": "ses-worker"})

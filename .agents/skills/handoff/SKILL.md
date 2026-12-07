@@ -13,7 +13,7 @@ The user talks to you. The worker runs in its own git worktree, shown next to yo
 | Coordinator | Worker | Replies |
 | --- | --- | --- |
 | OpenCode | OpenCode child session, shown with `opencode mini` | Native background results plus a five-minute watch for blocked/queued work |
-| Antigravity CLI (`agy`) | Top-level OpenCode session, shown with mini; the default | Background `wait` command |
+| Antigravity CLI (`agy`) | Top-level OpenCode session, shown with full `opencode`; the default | Background `wait` command |
 | `agy` | Interactive `agy` TUI with `--worker agy` | Background `wait` command, using live statusline state and transcript reports |
 
 Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it from your checkout of the repository, never from the worker's worktree. Every command prints JSON, and an error as `{"error": …}` with exit code 1:
@@ -87,7 +87,7 @@ For agy, list models with `agy models` and pass the exact first-column ID, such 
 
 Agy runs unmodified with `--mode auto` and a per-session settings overlay that trusts only its worktree and mirrors its statusline. It inherits global preferences without copying private settings into the overlay. Its markdown messages and state live under the git common directory; [the CLI README](cli/README.md) describes their lifetime.
 
-Mini keeps the model it was started with: typed input in its pane undoes a later `POST /api/session/<worker>/model`.
+OpenCode child workers use mini; top-level workers use the full TUI. Explicit models are selected through the session API before attachment. [The CLI README](cli/README.md#select-a-worker) describes the model-selection behavior of each TUI.
 
 For OpenCode workers, the repository's `.opencode/opencode.jsonc` sets `experimental.subagent_depth: 2`, allowing child workers to launch a reviewer. OpenCode reads it from the worker's worktree: a branch without that setting refuses with `Subagent depth limit reached (1)`. When that happens, report it to the user and launch nothing another way.
 

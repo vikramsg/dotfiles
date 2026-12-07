@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --no-project --script
 # /// script
 # requires-python = ">=3.14"
-# dependencies = []
+# dependencies = ["pydantic"]
 # ///
 """Open, message, observe and remove a handoff worker in Herdr or Rex.
 
@@ -60,13 +60,13 @@ def main() -> None:
     args = parser.parse_args()
     try:
         variables = dict(os.environ)
-        commands = Commands(variables)
+        commands = Commands(environment=variables)
         checkout = Path(commands.run(["git", "rev-parse", "--show-toplevel"]))
         common = Path(
             commands.run(["git", "-C", str(checkout), "rev-parse", "--path-format=absolute", "--git-common-dir"])
         )
         env = Environment.from_values(checkout, common, Path.home(), Path(__file__).resolve(), variables)
-        timing = WaitTiming(time.sleep, time.monotonic)
+        timing = WaitTiming(pause=time.sleep, now=time.monotonic)
         result: dict[str, Any]
         match args.command:
             case "check":
