@@ -38,6 +38,9 @@ from models import (
     OpenCodeWorkerRef,
     TrackerBoard,
     TrackerEntry,
+    TrackerInvalid,
+    TrackerIssue,
+    TrackerUnset,
     WorkerRef,
 )
 
@@ -460,20 +463,20 @@ def test_board_refuses_a_body_it_would_overwrite_wrongly(inner: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("variables", "tracker_json", "issue"),
+    ("variables", "tracker_json", "tracker"),
     [
-        ({}, None, None),
-        ({}, '{"issue": 5}', 5),
-        ({"HANDOFF_TRACKER_ISSUE": "9"}, '{"issue": 5}', 9),
-        ({"HANDOFF_TRACKER_ISSUE": ""}, '{"issue": 5}', 5),
+        ({}, None, TrackerUnset()),
+        ({}, '{"issue": 5}', TrackerIssue(issue=5)),
+        ({"HANDOFF_TRACKER_ISSUE": "9"}, '{"issue": 5}', TrackerIssue(issue=9)),
+        ({"HANDOFF_TRACKER_ISSUE": ""}, '{"issue": 5}', TrackerIssue(issue=5)),
     ],
 )
 def test_environment_reads_the_tracking_issue(
-    variables: dict[str, str], tracker_json: str | None, issue: int | None
+    variables: dict[str, str], tracker_json: str | None, tracker: Any
 ) -> None:
     env = Environment.from_values(Path("/c"), Path("/c/.git"), Path("/h"), Path("/cli"), variables, tracker_json)
 
-    assert env.tracker_issue == issue
+    assert env.tracker == tracker
 
 
 @pytest.mark.parametrize(
@@ -486,8 +489,10 @@ def test_environment_reads_the_tracking_issue(
         ({}, "{}", "tracker.json"),
     ],
 )
-def test_environment_refuses_an_invalid_tracking_issue(
+def test_environment_keeps_an_invalid_tracking_issue_without_raising(
     variables: dict[str, str], tracker_json: str | None, source: str
 ) -> None:
-    with pytest.raises(HandoffError, match=f"invalid {source}"):
-        Environment.from_values(Path("/c"), Path("/c/.git"), Path("/h"), Path("/cli"), variables, tracker_json)
+    env = Environment.from_values(Path("/c"), Path("/c/.git"), Path("/h"), Path("/cli"), variables, tracker_json)
+
+    assert isinstance(env.tracker, TrackerInvalid)
+    assert env.tracker.error.startswith(f"invalid {source}: ")

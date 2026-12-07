@@ -24,7 +24,7 @@ OpenCode sessions are created and moved into their worktree before attachment. A
 
 `open --pr <n>` uses the PR's head branch on origin. Fork heads and a local branch that differs from the PR head are refused. New branches start from origin's fetched default branch with no upstream.
 
-`--recipe new-change|continue-pr|research-issue|research-pr` is required. `continue-pr` and `research-pr` need `--pr`, `research-issue` refuses it, and `new-change` refuses `--pr` on `open`; each refusal happens before anything is created. `--issue <n>` records the GitHub issue the task works on.
+`--recipe new-change|continue-pr|research-issue|research-pr` is required. `continue-pr` and `research-pr` need `--pr`; `new-change` and `research-issue` need a branch name. A mismatch is refused before any `gh` or `git` call. `--issue <n>` records the GitHub issue the task works on.
 
 ## Tracking issue
 
@@ -48,13 +48,13 @@ The markers and table are appended to a body that has none; text outside the mar
 | `blocked` | A decision or permission is pending |
 | `research` | A research recipe's start and usual stage |
 
-The issue number comes from `HANDOFF_TRACKER_ISSUE`, or else from `.agents/skills/handoff/tracker.json` in the coordinator's checkout, as `{"issue": <n>}`. An invalid value refuses every command. With neither, tracking is disabled.
+The issue number comes from `HANDOFF_TRACKER_ISSUE`, or else from `.agents/skills/handoff/tracker.json` in the coordinator's checkout, as `{"issue": <n>}`. With neither, tracking is disabled. An invalid value affects only `open`, `track` and `remove`, as the table below says; other commands ignore it.
 
 | Command | Tracking |
 | --- | --- |
-| `open` | Adds or replaces the branch's row after the handle is saved. Prints `"tracker"`: `{"kind": "synced", "issue": <n>}`, `{"kind": "disabled"}` or `{"kind": "failed", "issue": <n>, "error": …}`. A failure keeps the worker and every created resource |
-| `track <branch> [--recipe r] [--pr n] [--issue n] [--stage s]` | Replaces the given fields and the date. Requires the branch's handle, a configured issue and at least one option. A branch without a row needs `--recipe` to add one. A GitHub failure exits one |
-| `remove` | Deletes the branch's row after every local step succeeded, reporting `"tracker"` as `open` does |
+| `open` | Adds or replaces the branch's row after the handle is saved. Prints `"tracker"`: `{"kind": "synced", "issue": <n>}`, `{"kind": "disabled"}`, or `{"kind": "failed", "error": …}` for an invalid setting or a GitHub failure. A failure keeps the worker and every created resource |
+| `track <branch> [--recipe r] [--pr n] [--issue n] [--stage s]` | Replaces the given fields and the date. Requires the branch's handle and at least one option. A branch without a row needs `--recipe` to add one. Disabled tracking prints `"tracker": {"kind": "disabled"}` and calls no `gh`; an invalid setting or a GitHub failure exits one |
+| `remove` | Deletes the branch's row after every local step succeeded, reporting `"tracker"` as `open` does. A branch without a row leaves the issue unedited |
 
 Concurrent writers are not coordinated: the last `gh issue edit` wins.
 

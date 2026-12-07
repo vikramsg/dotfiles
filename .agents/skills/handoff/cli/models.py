@@ -53,10 +53,25 @@ class ExitedPane(FrozenModel):
 type PaneState = Annotated[LivePane | ExitedPane, Field(discriminator="kind")]
 
 
-class TrackerConfig(FrozenModel):
-    """`.agents/skills/handoff/tracker.json` in the coordinator's checkout: `{"issue": <n>}`."""
+class TrackerIssue(FrozenModel):
+    """The configured tracking issue; also the schema of `tracker.json`: `{"issue": <n>}`."""
 
     issue: PositiveInt
+    kind: Literal["issue"] = "issue"
+
+
+class TrackerUnset(FrozenModel):
+    kind: Literal["unset"] = "unset"
+
+
+class TrackerInvalid(FrozenModel):
+    """A tracking-issue setting that does not parse; only commands that write the issue report it."""
+
+    error: str
+    kind: Literal["invalid"] = "invalid"
+
+
+type TrackerSetting = Annotated[TrackerIssue | TrackerUnset | TrackerInvalid, Field(discriminator="kind")]
 
 
 class Environment(FrozenModel):
@@ -69,7 +84,7 @@ class Environment(FrozenModel):
     rex_block: str | None
     opencode_session_id: str | None
     agy_conversation_id: str | None
-    tracker_issue: PositiveInt | None = None
+    tracker: TrackerSetting = TrackerUnset()
 
     @classmethod
     def from_values(
@@ -81,20 +96,20 @@ class Environment(FrozenModel):
         variables: Mapping[str, str],
         tracker_json: str | None = None,
     ) -> Environment:
-        """`HANDOFF_TRACKER_ISSUE` overrides `tracker_json`; with neither, tracking is disabled."""
+        """`HANDOFF_TRACKER_ISSUE` overrides `tracker_json`; with neither, tracking is unset. Never raises for them."""
         override = variables.get("HANDOFF_TRACKER_ISSUE") or None
         try:
             if override is not None:
-                tracker: TrackerConfig | None = TrackerConfig.model_validate({"issue": override})
+                tracker: TrackerSetting = TrackerIssue.model_validate({"issue": override})
             elif tracker_json is not None:
-                tracker = TrackerConfig.model_validate_json(tracker_json)
+                tracker = TrackerIssue.model_validate_json(tracker_json)
             else:
-                tracker = None
+                tracker = TrackerUnset()
         except ValidationError as error:
             source = "HANDOFF_TRACKER_ISSUE" if override is not None else "tracker.json"
-            raise HandoffError.from_validation(source, error) from None
+            tracker = TrackerInvalid(error=str(HandoffError.from_validation(source, error)))
         return cls(
-            tracker_issue=tracker.issue if tracker is not None else None,
+            tracker=tracker,
             checkout=checkout,
             common_dir=common_dir,
             home=home,
@@ -349,9 +364,14 @@ class TrackerEntry(FrozenModel):
             raise ValueError("must not be empty or contain whitespace, control characters, |, `, < or >")
         return branch
 
+    @staticmethod
+    def works_on_pr(recipe: HandoffRecipe) -> bool:
+        """Whether the recipe opens an existing PR's head rather than a new branch."""
+        return recipe in ("continue-pr", "research-pr")
+
     @model_validator(mode="after")
     def _pr_matches_recipe(self) -> TrackerEntry:
-        if self.recipe in ("continue-pr", "research-pr") and self.pr is None:
+        if self.works_on_pr(self.recipe) and self.pr is None:
             raise ValueError(f"{self.recipe} needs a PR")
         if self.recipe == "research-issue" and self.pr is not None:
             raise ValueError("research-issue has no PR")
@@ -495,9 +515,8 @@ class TrackerDisabled(FrozenModel):
 
 
 class TrackerFailed(FrozenModel):
-    """Reading or writing the tracking issue failed; the command's other effects stand."""
+    """The tracking-issue setting is invalid, or reading or writing the issue failed; other effects stand."""
 
-    issue: int
     error: str
     kind: Literal["failed"] = "failed"
 

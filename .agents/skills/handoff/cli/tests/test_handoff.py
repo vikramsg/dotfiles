@@ -876,7 +876,8 @@ class World(FrozenModel):
 
     def calls(self) -> list[list[str]]:
         """Read the fake executables' calls in order."""
-        return [json.loads(line) for line in (self.state_dir / "calls.jsonl").read_text().splitlines()]
+        path = self.state_dir / "calls.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
     def prompt_texts(self) -> list[str]:
         return [prompt["body"]["text"] for prompt in self.state("opencode").get("prompts", [])]
@@ -2115,11 +2116,12 @@ def test_tracker_issue_variable_overrides_tracker_json(world: World) -> None:
     assert world.issue_body(5) == ""
 
 
-def test_without_a_tracking_issue_open_and_remove_touch_no_issue(world: World) -> None:
+def test_without_a_tracking_issue_open_track_and_remove_touch_no_issue(world: World) -> None:
     opened = world.run_ok("open", "--recipe", "new-change", "task")
+    tracked = world.run_ok("track", "task", "--stage", "implementing")
     removed = world.run_ok("remove", "task")
 
-    assert opened["tracker"] == removed["tracker"] == {"kind": "disabled"}
+    assert opened["tracker"] == tracked["tracker"] == removed["tracker"] == {"kind": "disabled"}
     assert [call for call in world.calls() if call[:2] == ["gh", "issue"]] == []
 
 
@@ -2148,9 +2150,9 @@ def test_open_pr_tracks_the_pr_and_issue(world: World) -> None:
     ("args", "refusal"),
     [
         (["--pr", "7", "--recipe", "new-change"], "new-change starts a new branch"),
-        (["--pr", "7", "--recipe", "research-issue"], "research-issue has no PR"),
-        (["task", "--recipe", "continue-pr"], "continue-pr needs a PR"),
-        (["task", "--recipe", "research-pr"], "research-pr needs a PR"),
+        (["--pr", "7", "--recipe", "research-issue"], "research-issue starts a new branch"),
+        (["task", "--recipe", "continue-pr"], "continue-pr opens an existing PR"),
+        (["task", "--recipe", "research-pr"], "research-pr opens an existing PR"),
     ],
 )
 def test_open_refuses_a_recipe_that_does_not_fit_its_target_before_creating_anything(
@@ -2164,9 +2166,9 @@ def test_open_refuses_a_recipe_that_does_not_fit_its_target_before_creating_anyt
 
     assert result.returncode == 1
     assert refusal in json.loads(result.stderr)["error"]
+    assert [call for call in world.calls() if call[0] == "gh"] == []
     assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") != 0
     assert not world.worktree_parent.exists()
-    assert world.issue_body() == ""
 
 
 def test_track_updates_the_row_and_keeps_other_rows(world: World) -> None:
@@ -2202,7 +2204,8 @@ def test_track_adds_a_missing_row_only_with_a_recipe(world: World) -> None:
     [
         (["other", "--stage", "blocked"], True, "no handoff for other"),
         (["task"], True, "changes nothing"),
-        (["task", "--stage", "blocked"], False, "no tracking issue"),
+        (["task"], False, "changes nothing"),
+        (["other", "--stage", "blocked"], False, "no handoff for other"),
         (["task", "--recipe", "research-issue", "--pr", "4"], True, "research-issue has no PR"),
     ],
 )
@@ -2266,3 +2269,32 @@ def test_track_writes_the_date_it_is_given(world: World) -> None:
 
     [entry] = TrackerBoard.from_issue_body(world.issue_body()).entries
     assert (entry.stage, entry.updated) == ("blocked", date(2030, 1, 2))
+
+
+def test_an_invalid_tracking_setting_fails_only_the_tracking(world: World) -> None:
+    _write(world.checkout / ".agents/skills/handoff/tracker.json", '{"issue": "five"}')
+
+    world.run_ok("check")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
+    tracked = world.run("track", "task", "--stage", "blocked")
+    removed = world.run_ok("remove", "task")
+
+    assert opened["tracker"]["kind"] == removed["tracker"]["kind"] == "failed"
+    assert opened["tracker"]["error"].startswith("invalid tracker.json: ")
+    assert tracked.returncode == 1
+    assert "invalid tracker.json" in tracked.stderr
+    assert not Path(opened["worktree"]).exists()
+    assert [call for call in world.calls() if call[:2] == ["gh", "issue"]] == []
+
+
+def test_remove_of_a_branch_without_a_row_leaves_the_issue_unedited(world: World) -> None:
+    world.configure_tracker({"5": ""})
+    world.run_ok("open", "--recipe", "new-change", "task")
+    world.set_issues({"5": "Notes without a table.\n"})
+    edits = len([call for call in world.calls() if call[:3] == ["gh", "issue", "edit"]])
+
+    removed = world.run_ok("remove", "task")
+
+    assert removed["tracker"] == {"issue": 5, "kind": "synced"}
+    assert len([call for call in world.calls() if call[:3] == ["gh", "issue", "edit"]]) == edits
+    assert world.issue_body() == "Notes without a table.\n"

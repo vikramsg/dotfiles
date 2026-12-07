@@ -14,11 +14,11 @@ The brief adds:
 
 ## Review the design
 
-Read the design file, not only the summary. Reply with what must change, or approve it; the worker edits only after approval. When a tracking issue is configured, run `track <b> --stage implementing` once you approve the design, or when the change skips the checkpoint.
+Read the design file, not only the summary. Reply with what must change, or approve it; the worker edits only after approval. Once you approve it, or the change skips the checkpoint, run `track <b> --stage implementing`.
 
 ## Review the diff
 
-When the worker reports the PR and a tracking issue is configured, run `track <b> --pr <n> --stage in-review`. Then read the PR's commits:
+When the worker reports the PR, run `track <b> --pr <n> --stage in-review`. Then read the PR's commits:
 
 ```sh
 git -C <worktree> fetch origin <default branch>

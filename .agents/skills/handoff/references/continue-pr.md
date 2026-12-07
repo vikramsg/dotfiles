@@ -19,8 +19,8 @@ The brief adds:
 
 ## Review the design
 
-Read the design file, not only the summary. Reply with what must change, or approve it; the worker edits only after approval. When a tracking issue is configured, run `track <b> --stage implementing` once you approve the design, or when the work skips the checkpoint.
+Read the design file, not only the summary. Reply with what must change, or approve it; the worker edits only after approval. Once you approve it, or the work skips the checkpoint, run `track <b> --stage implementing`.
 
 ## Review the diff
 
-When the worker reports that it pushed and a tracking issue is configured, run `track <b> --stage in-review`. Review only what changed since the handoff started, from the commit at the end of the `from` that `open --pr` printed: each listed item is addressed and nothing else changed. After a rebase, compare with `git range-diff`, read each resolved conflict, and `git show` each commit the old head lacks, which `range-diff` lists by title only.
+When the worker reports that it pushed, run `track <b> --pr <n> --stage in-review`. Review only what changed since the handoff started, from the commit at the end of the `from` that `open --pr` printed: each listed item is addressed and nothing else changed. After a rebase, compare with `git range-diff`, read each resolved conflict, and `git show` each commit the old head lacks, which `range-diff` lists by title only.

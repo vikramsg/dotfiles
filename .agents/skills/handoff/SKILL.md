@@ -175,28 +175,9 @@ You are the user's single point of contact: the user talks to you, not to the wo
   | `exited` | The agy process or worker session is gone | Read the exit evidence and screen; report the failure |
 
   `terminal_live: false` (Herdr only) means the pane is gone. OpenCode workers can still work in the service; agy runs in its pane, so a missing/finished process means exited. Do not repeatedly run `diagnose`: native results/watch or background `wait` supply updates.
-- **Tracking issue.** Keep the handoff's row current, as [Track the handoff](#track-the-handoff) describes.
+- **Tracking issue.** Run `track <b> --stage implementing` when the design is approved or skipped, `track <b> --pr <n> --stage in-review` when the work is in a PR, and `track <b> --stage blocked` while a user decision is pending. When `open` reported a failed `tracker`, the first `track` also passes `--recipe <r>` and the `--pr`/`--issue` that `open` had, to add the row; when `remove` reported one, tell the user. [The CLI README](cli/README.md#tracking-issue) describes configuration and the issue's format.
 - **Stop.** When the user says the work is done or merged, run `stop <b>`. It stops an OpenCode watch and interrupts work without closing resources. For agy, it refuses queued inputs and running/unverified subagents or background tasks, including work appearing while interruption settles. Stop background work and clear queued inputs in the pane before retrying. A pending turn with only a stale idle snapshot also refuses: wait for its result or active state before stopping. Confirmed interruption records a result for any outstanding wait. After sending more work, resume the appropriate observation method.
 - **Trouble.** When the worker stops replying, a watch message reports trouble, or its screen shows an error: run `diagnose <b>` and read it as [session diagnostics](references/session-diagnostics.md) describes. Report the cause and its evidence to the user.
-
-### Track the handoff
-
-When a tracking issue is configured, each active handoff has one row in a table in that issue's body, between `<!-- handoff-tracker:start -->` and `<!-- handoff-tracker:end -->`. Text outside the markers is kept. A row holds only the branch, recipe, PR, issue, stage and the UTC date of its last update: never paths, machine or user names, session or terminal IDs, or prompt text.
-
-`open` adds the row and `remove` deletes it. When a tracking issue is configured, run `track <b>` when the stage changes or the worker opens a PR:
-
-| When | Run |
-| --- | --- |
-| `open` for a change recipe | Nothing: the row starts at `design` |
-| `open` for a research recipe | Nothing: the row starts at `research` |
-| You approve the design, or the change skips the checkpoint | `track <b> --stage implementing` |
-| The worker opens a PR for a new change | `track <b> --pr <n> --stage in-review` |
-| The worker pushes its work for review on an existing PR | `track <b> --stage in-review` |
-| The worker or you wait for the user's decision or permission | `track <b> --stage blocked`, and the previous stage once it is answered |
-
-`open` and `remove` report a GitHub failure as `"tracker": {"kind": "failed", …}` and keep everything else they did. After a failed `open`, `track <b> --recipe <r> --stage <s>`, with the `--pr` and `--issue` that `open` had, adds the missing row. After a failed `remove`, tell the user that the issue keeps the branch's row. `track` itself exits with an error when GitHub fails or no tracking issue is configured.
-
-To configure the tracking issue, write its number to `.agents/skills/handoff/tracker.json` in your checkout, as `{"issue": <n>}`. `HANDOFF_TRACKER_ISSUE=<n>` in the environment overrides the file. With neither, `open` and `remove` report `"tracker": {"kind": "disabled"}`.
 
 ### Clean up
 
