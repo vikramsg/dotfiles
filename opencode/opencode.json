@@ -58,8 +58,8 @@
   "providers": {
     "azure": {
       "settings": {
-        "resourceName": "orbio-p-eastus2-openai",
-        "baseURL": "https://eastus2.api.cognitive.microsoft.com/openai/v1"
+        "resourceName": "orbio-openai-prod",
+        "baseURL": "https://westeurope.api.cognitive.microsoft.com/openai/v1"
       },
       "models": {
         "gpt-6.1-sol": {
@@ -89,16 +89,7 @@
             "input": ["text", "image", "pdf"],
             "output": ["text"]
           }
-        }
-      }
-    },
-    "orbio-openai-prod": {
-      "name": "orbio-openai-prod",
-      "canonical": "azure",
-      "settings": {
-        "baseURL": "https://westeurope.api.cognitive.microsoft.com/openai/v1"
-      },
-      "models": {
+        },
         "gpt-6.2-sol": {
           "settings": {
             "reasoningEffort": "medium",
