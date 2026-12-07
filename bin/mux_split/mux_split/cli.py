@@ -1,22 +1,25 @@
 """mux-split: split or fork what a Rex or Herdr pane shows into a pane to its right.
 
-Inner to outer: `shell` runs every command; `opencode` reads and forks OpenCode sessions;
-`apps` turns a pane's live OSC 7577 report and foreground into a `PaneState`, which answers
-both keys; `rex` and `herdr` read that state and place panes. The runs here put those steps
-in order, and main() alone reads the settings, the arguments and PATH.
+Inner to outer: `shell` runs every command; `opencode` reads and forks OpenCode sessions,
+and `agy` forks agy conversations; `apps` turns a pane's live OSC 7577 report and foreground
+into a `PaneState`, which answers both keys; `rex` and `herdr` read that state and place
+panes. The runs here put those steps in order, and main() alone reads the settings, the
+arguments and PATH.
 """
 
 import argparse
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, TextIO
 
 from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings
 
-from mux_split.apps import Fork, ForkableOpenCode, Placement
+from mux_split.agy import fork_conversation
+from mux_split.apps import App, Fork, ForkableAgy, ForkableOpenCode, Launch, Placement
 from mux_split.herdr import HerdrPane, place_in_herdr, terminal_state
 from mux_split.opencode import (
     CommandPrompt,
@@ -134,6 +137,17 @@ def fork_now(
     return fork
 
 
+def fork_agy(
+    shell: ShellClient, *, source: ForkableAgy, agy: Path, out: TextIO
+) -> Launch:
+    """All of the source conversation, forked, and the launch that opens the fork. Its ID
+    is written to out at once, so the user can still open the fork if placing it fails.
+    Nothing is said to the fork: any ACP prompt would start a model turn."""
+    fork_id = fork_conversation(shell, agy=agy, source=source)
+    print(f"Forked agy conversation: {fork_id}", file=out, flush=True)
+    return source.launch(fork_id)
+
+
 # --- The keys -----------------------------------------------------------------------------
 
 
@@ -150,22 +164,43 @@ def new_in_rex(shell: ShellClient, *, block_id: str, session_id: str) -> Placeme
 
 
 def fork_in_rex(
-    shell: ShellClient, *, block_id: str, session_id: str, opencode: Path, out: TextIO
+    shell: ShellClient,
+    *,
+    block_id: str,
+    session_id: str,
+    which: Callable[[str], str | None],
+    out: TextIO,
 ) -> Placement:
-    """Forks the session the block shows into a block to its right, keeping the focus.
-    Nothing is changed when the block shows nothing to fork."""
+    """Forks the session or conversation the block shows into a block to its right,
+    keeping the focus. Nothing is changed when the block shows nothing to fork, or when
+    PATH lacks its app. which finds an app on this machine's PATH."""
     rex, pane = rex_anchor(shell, block_id=block_id, session_id=session_id)
-    source = block_state(shell, rex=rex, block_id=block_id).forkable()
-    fork = fork_now(shell, source=source, opencode=opencode, out=out)
-    return fork_into_rex(
-        shell,
-        pane=pane,
-        fork=fork,
-        source=source,
-        opencode=opencode,
-        rex=rex,
-        announce_block=False,
-    )
+    match block_state(shell, rex=rex, block_id=block_id).forkable():
+        case ForkableOpenCode() as source:
+            opencode = App.OPENCODE.executable(which)
+            fork = fork_now(shell, source=source, opencode=opencode, out=out)
+            return fork_into_rex(
+                shell,
+                pane=pane,
+                fork=fork,
+                source=source,
+                opencode=opencode,
+                rex=rex,
+                announce_block=False,
+            )
+        case ForkableAgy() as source:
+            launch = fork_agy(
+                shell, source=source, agy=App.AGY.executable(which), out=out
+            )
+            new = show_in_rex(
+                shell, rex=rex, pane=pane, launch=launch, focus=False, keep_open=True
+            )
+            return Placement(
+                new=new,
+                anchor=block_id,
+                where=rex_where(shell, rex=rex, pane=pane),
+                focus=False,
+            )
 
 
 def new_in_herdr(
@@ -184,20 +219,34 @@ def fork_in_herdr(
     shell: ShellClient,
     *,
     pane: HerdrPane,
-    opencode: Path,
+    which: Callable[[str], str | None],
     terminals_file: Path,
     out: TextIO,
 ) -> Placement:
-    """Forks the session the terminal shows right of its pane, keeping the focus.
-    Nothing is changed when the terminal shows nothing to fork."""
+    """Forks the session or conversation the terminal shows right of its pane, keeping
+    the focus. Nothing is changed when the terminal shows nothing to fork, or when PATH
+    lacks its app. which finds an app on this machine's PATH."""
     state = terminal_state(
         shell, terminal=pane.hc_terminal_id, terminals_file=terminals_file
     )
-    source = state.forkable()
-    fork = fork_now(shell, source=source, opencode=opencode, out=out)
-    return fork_into_herdr(
-        shell, pane=pane, fork=fork, source=source, opencode=opencode
-    )
+    match state.forkable():
+        case ForkableOpenCode() as source:
+            opencode = App.OPENCODE.executable(which)
+            fork = fork_now(shell, source=source, opencode=opencode, out=out)
+            return fork_into_herdr(
+                shell, pane=pane, fork=fork, source=source, opencode=opencode
+            )
+        case ForkableAgy() as source:
+            launch = fork_agy(
+                shell, source=source, agy=App.AGY.executable(which), out=out
+            )
+            return place_in_herdr(
+                shell,
+                pane=pane,
+                launch=launch,
+                focus=False,
+                before_shown=lambda new: None,
+            )
 
 
 # --- /split -------------------------------------------------------------------------------
@@ -267,7 +316,10 @@ def parser() -> argparse.ArgumentParser:
     verbs = parser.add_subparsers(dest="verb", required=True)
     for verb, help in (
         ("new", "open the same app, new, or a shell, in a focused pane"),
-        ("fork", "fork the shown OpenCode session into a pane, keeping the focus"),
+        (
+            "fork",
+            "fork the shown OpenCode session or agy conversation into a pane, keeping the focus",
+        ),
     ):
         key = verbs.add_parser(verb, help=help)
         target = key.add_mutually_exclusive_group(required=True)
@@ -293,12 +345,13 @@ def parser() -> argparse.ArgumentParser:
 
 
 def run_key(
-    args: argparse.Namespace, *, opencode: str | None, terminals_file: Path
+    args: argparse.Namespace,
+    *,
+    which: Callable[[str], str | None],
+    terminals_file: Path,
 ) -> Placement:
-    """The key's run. opencode is its path on this machine, needed only to fork."""
+    """The key's run. which finds an app on this machine's PATH, needed only to fork."""
     shell = SubprocessShell()
-    if args.verb == "fork" and not opencode:
-        raise RuntimeError("opencode is not on PATH")
     if args.rex_block:
         if args.verb == "new":
             return new_in_rex(
@@ -308,7 +361,7 @@ def run_key(
             shell,
             block_id=args.rex_block,
             session_id=args.rex_session,
-            opencode=Path(opencode),
+            which=which,
             out=sys.stdout,
         )
     pane = HerdrPane(hc_terminal_id=args.terminal)
@@ -317,7 +370,7 @@ def run_key(
     return fork_in_herdr(
         shell,
         pane=pane,
-        opencode=Path(opencode),
+        which=which,
         terminals_file=terminals_file,
         out=sys.stdout,
     )
@@ -338,7 +391,7 @@ def main() -> None:
         try:
             placement = run_key(
                 args,
-                opencode=shutil.which("opencode"),
+                which=shutil.which,
                 terminals_file=Settings().terminals_file(),
             )
         except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:

@@ -73,8 +73,48 @@ def test_a_new_agy_keeps_every_persistent_flag_as_spelled_but_not_the_conversati
 
     assert session.conversation_id == "c1"
     assert session.new() == apps.Launch(cwd=Path("/reported"), argv=("agy", *flags))
-    with pytest.raises(apps.ForkRefused, match="agy does not support forking"):
+
+
+def test_an_agy_fork_opens_with_every_persistent_flag_as_spelled():
+    flags = ("-model", "m", "--add-dir=/x", "-sandbox", "--remote-control=true")
+    session = apps.AgySession.from_report(
+        reported("agy", *flags[:3], "--conversation", "c1", *flags[3:])
+    )
+    source = session.forkable()
+
+    assert source.conversation_id == "c1"
+    assert source.launch("c2") == apps.Launch(
+        cwd=Path("/reported"), argv=("agy", *flags, "--conversation", "c2")
+    )
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ("--remote-agent",),
+        ("--remote-agent=true",),
+        ("-remote-agent=1",),
+        ("--remote-agent=false", "--remote-agent"),
+    ],
+)
+def test_an_agy_on_a_remote_agent_cannot_be_forked(flags):
+    session = apps.AgySession.from_report(
+        reported("agy", *flags, "--conversation", "c1")
+    )
+    with pytest.raises(apps.ForkRefused, match="remote-agent"):
         session.forkable()
+
+
+@pytest.mark.parametrize(
+    "flags", [("--remote-agent=false",), ("--remote-agent", "-remote-agent=F")]
+)
+def test_an_agy_with_its_remote_agent_turned_off_forks_with_the_flag_kept(flags):
+    session = apps.AgySession.from_report(
+        reported("agy", *flags, "--conversation", "c1")
+    )
+    assert session.forkable().launch("c2").argv == (
+        "agy", *flags, "--conversation", "c2"
+    )  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -98,6 +138,7 @@ def test_a_new_agy_keeps_every_persistent_flag_as_spelled_but_not_the_conversati
         ("agy", "--conversation", "c1", "--settings", "/tmp/s.json"),
         ("agy", "--conversation", "c1", "---model", "m"),
         ("agy", "--conversation", "c1", "hello"),
+        ("agy", "--conversation", "c1", "--sandbox=yes"),
     ],
 )
 def test_a_malformed_app_report_is_invalid(argv):

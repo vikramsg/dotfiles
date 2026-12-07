@@ -13,6 +13,7 @@ reads what a live report and the foreground process say. Nothing here runs a com
 
 import posixpath
 import re
+from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal
@@ -136,6 +137,13 @@ class App(StrEnum):
     def bare(self, cwd: Path | None) -> Launch:
         return Launch(cwd=cwd, argv=(self.value,))
 
+    def executable(self, which: Callable[[str], str | None]) -> Path:
+        """Where this machine's PATH finds the app, for the commands that fork."""
+        path = which(self.value)
+        if not path:
+            raise RuntimeError(f"{self} is not on PATH")
+        return Path(path)
+
 
 # --- OpenCode -----------------------------------------------------------------------------
 
@@ -189,6 +197,7 @@ class ForkableOpenCode(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
+    app: Literal[App.OPENCODE] = App.OPENCODE
     session_id: str
     auto: bool
     remote: RemoteOrigin | None
@@ -325,6 +334,23 @@ class AgyFlag(StrEnum):
         )
 
 
+class ForkableAgy(BaseModel):
+    """An agy conversation saved on this machine, which `agy acp` can fork."""
+
+    model_config = ConfigDict(frozen=True)
+
+    app: Literal[App.AGY] = App.AGY
+    conversation_id: str
+    flags: tuple[str, ...]
+    cwd: Path
+
+    def launch(self, fork_id: str) -> Launch:
+        """The fork with this conversation's persistent flags, in the reported directory."""
+        return Launch(
+            cwd=self.cwd, argv=("agy", *self.flags, "--conversation", fork_id)
+        )
+
+
 class AgySession(BaseModel):
     """`agy <persistent flags> --conversation <id>`. agy takes Go flags: one or two dashes,
     with the value after `=` or as the next word; the flags keep their spelling."""
@@ -334,11 +360,14 @@ class AgySession(BaseModel):
     app: Literal[App.AGY] = App.AGY
     conversation_id: str = Field(min_length=1)
     flags: tuple[str, ...]
+    # The conversation runs on a remote agent, not in this machine's saved conversations.
+    remote_agent: bool
     cwd: Path
 
     @classmethod
     def from_report(cls, reported: ReportedCommand) -> AgySession:
         conversation = None
+        remote_agent = False
         flags: list[str] = []
         words = iter(reported.argv[1:])
         for word in words:
@@ -359,25 +388,53 @@ class AgySession(BaseModel):
                 spelled.append(value)
             if flag.takes_value() and not value:
                 raise ValueError(f"the agy report has no value for {written}")
+            # A boolean flag is on, unless written `=false`; Go's flag package reads its
+            # value with strconv.ParseBool.
+            on = True
+            if not flag.takes_value() and value is not None:
+                if value in ("0", "f", "F", "FALSE", "false", "False"):
+                    on = False
+                elif value not in ("1", "t", "T", "TRUE", "true", "True"):
+                    raise ValueError(
+                        f"the agy report has a non-boolean value for {written}"
+                    )
             if flag is AgyFlag.CONVERSATION:
                 if conversation is not None:
                     raise ValueError("the agy report has more than one conversation")
                 conversation = value
             else:
+                if flag is AgyFlag.REMOTE_AGENT:
+                    # The last one counts, as with any Go flag.
+                    remote_agent = on
                 flags += spelled
         if conversation is None:
             raise ValueError("the agy report names no conversation")
-        return cls(conversation_id=conversation, flags=tuple(flags), cwd=reported.cwd)
+        return cls(
+            conversation_id=conversation,
+            flags=tuple(flags),
+            remote_agent=remote_agent,
+            cwd=reported.cwd,
+        )
 
     def new(self) -> Launch:
         """A new agy with the same persistent flags, in the reported directory."""
         return Launch(cwd=self.cwd, argv=("agy", *self.flags))
 
-    def forkable(self) -> ForkableOpenCode:
-        raise ForkRefused("agy does not support forking conversations")
+    def forkable(self) -> ForkableAgy:
+        if self.remote_agent:
+            raise ForkRefused(
+                "this agy runs --remote-agent; its conversation is not saved on this machine to fork"
+            )
+        return ForkableAgy(
+            conversation_id=self.conversation_id, flags=self.flags, cwd=self.cwd
+        )
 
 
 # --- What a pane shows --------------------------------------------------------------------
+
+
+# What the fork key acts on: a session or conversation its app can fork.
+Forkable = Annotated[ForkableOpenCode | ForkableAgy, Field(discriminator="app")]
 
 
 class ActiveSession(BaseModel):
@@ -388,7 +445,7 @@ class ActiveSession(BaseModel):
     def new(self) -> Launch:
         return self.session.new()
 
-    def forkable(self) -> ForkableOpenCode:
+    def forkable(self) -> Forkable:
         return self.session.forkable()
 
 
@@ -401,7 +458,7 @@ class AppWithoutSession(BaseModel):
     def new(self) -> Launch:
         return self.app.bare(self.cwd)
 
-    def forkable(self) -> ForkableOpenCode:
+    def forkable(self) -> Forkable:
         raise ForkRefused(f"{self.app} has no active session to fork")
 
 
@@ -415,7 +472,7 @@ class NoApp(BaseModel):
     def new(self) -> Launch:
         return Launch(cwd=self.cwd)
 
-    def forkable(self) -> ForkableOpenCode:
+    def forkable(self) -> Forkable:
         raise ForkRefused(
             f"{self.program} is not opencode or agy; there is no session to fork"
         )

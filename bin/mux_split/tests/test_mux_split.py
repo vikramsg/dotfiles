@@ -1,15 +1,39 @@
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from mux_split import apps, cli, herdr, rex
+from mux_split import agy, apps, cli, herdr, rex, shell
 from mux_split import opencode as opencode_api
+
+
+class FakeChannel:
+    """A LineChannel that answers with its queued lines, in order, and records the
+    requests sent. A queued exception is raised instead; with nothing queued, it times
+    out."""
+
+    def __init__(self, *replies: str | BaseException) -> None:
+        self.replies = list(replies)
+        self.sent: list[dict] = []
+        self.closed = False
+
+    def send(self, line: str) -> None:
+        self.sent.append(json.loads(line))
+
+    def receive(self, timeout: float) -> str:
+        if not self.replies:
+            raise TimeoutError("no reply queued")
+        reply = self.replies.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
 
 
 class FakeShell:
@@ -19,8 +43,11 @@ class FakeShell:
     def __init__(
         self,
         outputs: dict[tuple[str, ...], list[str | subprocess.CompletedProcess[str]]],
+        channels: dict[tuple[tuple[str, ...], Path], FakeChannel] | None = None,
     ) -> None:
         self.outputs = outputs
+        # The programs open() talks to, by command and directory.
+        self.channels = channels or {}
         self.calls: list[tuple[tuple[str, ...], str | None]] = []
 
     def run(
@@ -34,6 +61,22 @@ class FakeShell:
         if isinstance(output, subprocess.CompletedProcess):
             return output
         return subprocess.CompletedProcess(argv, 0, stdout=output, stderr="")
+
+    @contextmanager
+    def open(self, argv: list[str], *, cwd: Path):
+        self.calls.append((tuple(argv), None))
+        channel = self.channels.get((tuple(argv), cwd))
+        if channel is None:
+            raise AssertionError(f"unexpected program: {argv} in {cwd}")
+        try:
+            yield channel
+        finally:
+            channel.closed = True
+
+
+def which_finds(**paths: str):
+    """A PATH lookup that finds only the given apps."""
+    return paths.get
 
 
 # --- Where the fork ends ----------------------------------------------------------------
@@ -989,7 +1032,7 @@ def test_rex_fork_forks_the_full_reported_session_into_the_captured_profile_pane
         shell,
         block_id="block:anchor",
         session_id="session:captured",
-        opencode=Path(opencode),
+        which=which_finds(opencode=opencode),
         out=out,
     )
     assert result == apps.Placement(
@@ -1176,7 +1219,7 @@ def test_rex_without_a_live_app_report_new_opens_the_app_or_a_shell_and_fork_ref
             shell,
             block_id="block:anchor",
             session_id="session:captured",
-            opencode=Path("/me/bin/opencode"),
+            which=which_finds(opencode="/me/bin/opencode"),
             out=out,
         )
     assert out.getvalue() == ""
@@ -1195,7 +1238,11 @@ def test_rex_new_in_a_shell_block_without_a_foreground_directory_uses_the_shells
     ("command", "foreground", "ancestors"),
     [
         (["opencode", "--standalone", "--session", "ses_a"], OPENCODE_FOREGROUND, []),
-        (["agy", "--model", "m", "--conversation", "c1"], AGY_FOREGROUND, []),
+        (
+            ["agy", "--model", "m", "--remote-agent", "--conversation", "c1"],
+            AGY_FOREGROUND,
+            [],
+        ),
     ],
 )
 def test_rex_fork_refuses_a_session_its_app_cannot_fork(command, foreground, ancestors):
@@ -1207,14 +1254,12 @@ def test_rex_fork_refuses_a_session_its_app_cannot_fork(command, foreground, anc
     shell, _ = rex_key_shell(
         records=[record], foreground=foreground, ancestors=ancestors
     )
-    with pytest.raises(
-        apps.ForkRefused, match="standalone|agy does not support forking"
-    ):
+    with pytest.raises(apps.ForkRefused, match="standalone|remote-agent"):
         cli.fork_in_rex(
             shell,
             block_id="block:anchor",
             session_id="session:captured",
-            opencode=Path("/me/bin/opencode"),
+            which=which_finds(opencode="/me/bin/opencode"),
             out=io.StringIO(),
         )
     assert rex_unchanged(shell)
@@ -1290,7 +1335,7 @@ def test_rex_malformed_app_report_fails_both_keys_before_mutation(record):
             shell,
             block_id="block:anchor",
             session_id="session:captured",
-            opencode=Path("/me/bin/opencode"),
+            which=which_finds(opencode="/me/bin/opencode"),
             out=io.StringIO(),
         )
     assert rex_unchanged(shell)
@@ -1326,7 +1371,7 @@ def test_rex_ambiguous_or_empty_block_fails_both_keys_before_mutation(
                 shell,
                 block_id="block:anchor",
                 session_id="session:captured",
-                opencode=Path("/me/bin/opencode"),
+                which=which_finds(opencode="/me/bin/opencode"),
                 out=io.StringIO(),
             )
     assert rex_unchanged(shell)
@@ -1435,7 +1480,7 @@ def test_rex_fork_reports_the_existing_fork_if_placement_fails():
             shell,
             block_id="block:anchor",
             session_id="session:captured",
-            opencode=Path(opencode),
+            which=which_finds(opencode=opencode),
             out=out,
         )
     assert out.getvalue() == "Forked OpenCode session: ses_fork\n"
@@ -2213,8 +2258,9 @@ def test_agy_reported_by_its_wrapper_shows_its_conversation(tmp_path):
     assert state.new() == apps.Launch(
         cwd=Path("/reported"), argv=("agy", "--model", "m", "-sandbox")
     )
-    with pytest.raises(apps.ForkRefused, match="agy does not support forking"):
-        state.forkable()
+    assert state.forkable() == apps.ForkableAgy(
+        conversation_id="c1", flags=("--model", "m", "-sandbox"), cwd=Path("/reported")
+    )
 
 
 @pytest.mark.parametrize(
@@ -2386,7 +2432,7 @@ def test_herdr_fork_refuses_before_any_change(tmp_path):
         cli.fork_in_herdr(
             shell,
             pane=herdr.HerdrPane(hc_terminal_id="t1"),
-            opencode=Path("/bin/opencode"),
+            which=which_finds(opencode="/bin/opencode"),
             terminals_file=file,
             out=out,
         )
@@ -2438,7 +2484,7 @@ def test_a_terminal_forks_all_of_its_session_right_of_its_pane(tmp_path, server)
     placement = cli.fork_in_herdr(
         shell,
         pane=herdr.HerdrPane(hc_terminal_id="t1"),
-        opencode=Path(opencode),
+        which=which_finds(opencode=opencode),
         terminals_file=file,
         out=out,
     )
@@ -2447,3 +2493,265 @@ def test_a_terminal_forks_all_of_its_session_right_of_its_pane(tmp_path, server)
     assert placement == apps.Placement(
         new="t2", anchor="t1", where="space / tab", focus=False
     )
+
+
+# --- agy: forking through ACP ------------------------------------------------------------
+
+
+def acp_result(id, result):
+    return json.dumps({"jsonrpc": "2.0", "id": id, "result": result})
+
+
+def acp_error(id, message):
+    return json.dumps(
+        {"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": message}}
+    )
+
+
+AGY = "/me/bin/agy"
+INITIALIZED = acp_result(
+    0,
+    {
+        "protocolVersion": 1,
+        "agentCapabilities": {"sessionCapabilities": {"resume": {}, "fork": {}}},
+    },
+)
+AGY_SOURCE = apps.ForkableAgy(
+    conversation_id="c1", flags=("-model", "m"), cwd=Path("/reported")
+)
+FORK_REQUEST = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "session/fork",
+    "params": {"sessionId": "c1", "cwd": "/reported", "mcpServers": []},
+}
+
+
+def acp_shell(channel):
+    return FakeShell({}, {((AGY, "acp"), Path("/reported")): channel})
+
+
+def test_agy_forks_the_conversation_after_checking_acp_can():
+    channel = FakeChannel(
+        INITIALIZED,
+        # The agent's own notifications and requests are not replies, even with an
+        # id this client also uses.
+        json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {}}),
+        json.dumps(
+            {"jsonrpc": "2.0", "id": 1, "method": "fs/read_text_file", "params": {}}
+        ),
+        acp_result(1, {"sessionId": "c2"}),
+    )
+    fork = agy.fork_conversation(acp_shell(channel), agy=Path(AGY), source=AGY_SOURCE)
+
+    assert fork == "c2"
+    assert channel.sent == [
+        {
+            "jsonrpc": "2.0",
+            "id": 0,
+            "method": "initialize",
+            "params": {"protocolVersion": 1, "clientCapabilities": {}},
+        },
+        FORK_REQUEST,
+    ]
+    assert channel.closed
+
+
+def test_agy_without_session_fork_is_refused_before_forking():
+    channel = FakeChannel(
+        acp_result(0, {"agentCapabilities": {"sessionCapabilities": {"resume": {}}}})
+    )
+    with pytest.raises(apps.ForkRefused, match="session/fork"):
+        agy.fork_conversation(acp_shell(channel), agy=Path(AGY), source=AGY_SOURCE)
+    assert [request["method"] for request in channel.sent] == ["initialize"]
+    assert channel.closed
+
+
+@pytest.mark.parametrize(
+    ("replies", "error", "match", "sent"),
+    [
+        ([acp_error(0, "Unsupported protocol")], RuntimeError, "initialize: Unsup", 1),
+        (
+            [INITIALIZED, acp_error(1, "Session not found: c1")],
+            RuntimeError,
+            "session/fork: Session not found",
+            2,
+        ),
+        ([INITIALIZED, acp_result(1, {"id": "c2"})], ValueError, "sessionId", 2),
+        ([INITIALIZED, "not json"], ValueError, "Expecting value", 2),
+        ([INITIALIZED], TimeoutError, "session/fork", 2),
+        ([INITIALIZED, EOFError()], RuntimeError, "exited before replying", 2),
+    ],
+)
+def test_an_agy_fork_that_fails_releases_agy_acp(replies, error, match, sent):
+    channel = FakeChannel(*replies)
+    with pytest.raises(error, match=match):
+        agy.fork_conversation(acp_shell(channel), agy=Path(AGY), source=AGY_SOURCE)
+    assert len(channel.sent) == sent
+    assert channel.closed
+
+
+ECHO = "import sys\nfor line in sys.stdin:\n    print(line.strip().upper(), flush=True)"
+# Says its pid, then ignores both stdin's end and SIGTERM.
+STUCK = (
+    "import os, signal, time\n"
+    "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+    "print(os.getpid(), flush=True)\n"
+    "time.sleep(60)"
+)
+
+
+def test_a_program_opened_from_the_shell_is_spoken_to_a_line_at_a_time(tmp_path):
+    with shell.SubprocessShell().open([sys.executable, "-c", ECHO], cwd=tmp_path) as c:
+        c.send("hello")
+        assert c.receive(timeout=10) == "HELLO"
+    # Its stdin closed, so it exited and its output ended.
+    with pytest.raises(EOFError):
+        c.receive(timeout=0)
+
+
+def test_a_program_that_does_not_exit_is_killed_and_reaped(tmp_path):
+    shell_client = shell.SubprocessShell(close_timeout=0.2)
+    argv = [sys.executable, "-c", STUCK]
+    with pytest.raises(TimeoutError), shell_client.open(argv, cwd=tmp_path) as c:
+        pid = int(c.receive(timeout=10))
+        c.receive(timeout=0.2)
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    with pytest.raises(EOFError):
+        c.receive(timeout=0)
+
+
+def agy_rex_shell(*command):
+    shell, rex = rex_key_shell(
+        records=[agy_record(*command)], foreground=AGY_FOREGROUND
+    )
+    channel = FakeChannel(INITIALIZED, acp_result(1, {"sessionId": "c2"}))
+    shell.channels[((AGY, "acp"), Path("/reported"))] = channel
+    return shell, rex, channel
+
+
+def test_rex_fork_forks_the_agy_conversation_into_a_block_right_of_it():
+    shell, rex, channel = agy_rex_shell(
+        "-model", "m", "--sandbox", "--conversation", "c1"
+    )
+    split_call = rex_split(
+        rex,
+        "--keep-open",
+        "--cwd",
+        "/reported",
+        "--",
+        "agy", "-model", "m", "--sandbox", "--conversation", "c2",
+        focus=False,
+    )  # fmt: skip
+    shell.outputs[split_call] = ['{"block_ids":["block:new"]}']
+    out = io.StringIO()
+
+    placement = cli.fork_in_rex(
+        shell,
+        block_id="block:anchor",
+        session_id="session:captured",
+        # opencode is not needed to fork agy.
+        which=which_finds(agy=AGY),
+        out=out,
+    )
+
+    assert placement == apps.Placement(
+        new="block:new", anchor="block:anchor", where="profile / Agents", focus=False
+    )
+    assert out.getvalue() == "Forked agy conversation: c2\n"
+    assert channel.sent[1] == FORK_REQUEST
+    assert channel.closed
+    calls = [argv for argv, _ in shell.calls]
+    assert calls.index((AGY, "acp")) < calls.index(split_call)
+
+
+def test_rex_agy_fork_reports_the_existing_fork_if_placement_fails():
+    shell, rex, _ = agy_rex_shell("--conversation", "c1")
+    split_call = rex_split(
+        rex, "--keep-open", "--cwd", "/reported", "--", "agy", "--conversation", "c2",
+        focus=False,
+    )  # fmt: skip
+    shell.outputs[split_call] = [
+        subprocess.CompletedProcess([], 1, stdout="", stderr="split refused")
+    ]
+    out = io.StringIO()
+    with pytest.raises(RuntimeError, match="split refused"):
+        cli.fork_in_rex(
+            shell,
+            block_id="block:anchor",
+            session_id="session:captured",
+            which=which_finds(agy=AGY),
+            out=out,
+        )
+    assert out.getvalue() == "Forked agy conversation: c2\n"
+
+
+def test_rex_fork_without_the_shown_app_on_path_changes_nothing():
+    shell, _, channel = agy_rex_shell("--conversation", "c1")
+    with pytest.raises(RuntimeError, match="agy is not on PATH"):
+        cli.fork_in_rex(
+            shell,
+            block_id="block:anchor",
+            session_id="session:captured",
+            which=which_finds(opencode="/me/bin/opencode"),
+            out=io.StringIO(),
+        )
+    assert channel.sent == []
+    assert rex_unchanged(shell)
+
+
+def test_herdr_fork_forks_the_agy_conversation_right_of_its_pane(tmp_path):
+    argv = ["agy", "-model", "m", "--conversation", "c1"]
+    words = {"100": record(100, argv, offset=10)}
+    file = saved_terminals(tmp_path, {"address": "t1", "resume": {"words": words}})
+    layout = {
+        "spaces": [
+            {"tabs": [{"root": {"type": "block", "content": {"terminal": "t1"}}}]}
+        ]
+    }
+    run = (
+        "hc", "run", "--json", "--bg", "--keep", "--no-parent", "--cwd", "/reported",
+        "--", "agy", "-model", "m", "--conversation", "c2",
+    )  # fmt: skip
+    shell = herdr_key_shell(AGY_WRAPPER, words, run=run, layout=layout)
+    channel = FakeChannel(INITIALIZED, acp_result(1, {"sessionId": "c2"}))
+    shell.channels[((AGY, "acp"), Path("/reported"))] = channel
+    out = io.StringIO()
+
+    placement = cli.fork_in_herdr(
+        shell,
+        pane=herdr.HerdrPane(hc_terminal_id="t1"),
+        which=which_finds(agy=AGY),
+        terminals_file=file,
+        out=out,
+    )
+
+    assert placement == apps.Placement(
+        new="t2", anchor="t1", where="space / tab", focus=False
+    )
+    assert out.getvalue() == "Forked agy conversation: c2\n"
+    assert channel.closed
+    calls = [argv for argv, _ in shell.calls]
+    assert calls.index((AGY, "acp")) < calls.index(run)
+    # Shown by the layout edit, and nothing is said to the fork.
+    assert calls.count(("hc", "connect")) == 2
+
+
+def test_herdr_fork_refuses_a_remote_agent_before_any_change(tmp_path):
+    argv = ["agy", "--remote-agent", "--conversation", "c1"]
+    words = {"100": record(100, argv, offset=10)}
+    file = saved_terminals(tmp_path, {"address": "t1", "resume": {"words": words}})
+    shell = live_terminal(100, AGY_WRAPPER)
+    out = io.StringIO()
+
+    with pytest.raises(apps.ForkRefused, match="remote-agent"):
+        cli.fork_in_herdr(
+            shell,
+            pane=herdr.HerdrPane(hc_terminal_id="t1"),
+            which=which_finds(agy=AGY),
+            terminals_file=file,
+            out=out,
+        )
+    assert [argv for argv, _ in shell.calls] == [("hc", "get", "--json", "t1")]
+    assert out.getvalue() == ""

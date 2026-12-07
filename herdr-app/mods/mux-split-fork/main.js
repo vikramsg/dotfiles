@@ -1,5 +1,5 @@
-// Forks the OpenCode session shown in the focused pane into a pane to its right, keeping
-// the focus, through `mux-split fork --terminal <id>` on the pane's machine (see
+// Forks the OpenCode session or agy conversation shown in the focused pane into a pane to its
+// right, keeping the focus, through `mux-split fork --terminal <id>` on the pane's machine (see
 // bin/mux_split/README.md). Opened with `mod.open:mux-split-fork`; this copy acts, then closes
 // itself. Only a failure shows a toast: the new pane is the success.
 
@@ -22,7 +22,7 @@ export default class MuxSplitFork extends View {
     const f = focused();
     cx.spawn(async () => {
       try {
-        if (!f?.pane || !f.terminal) throw new Error("Focus a pane running OpenCode.");
+        if (!f?.pane || !f.terminal) throw new Error("Focus a terminal pane.");
         await fork(f.terminal);
       } catch (e) {
         notify({ title: "Could not fork the session", body: String(e?.message ?? e), level: "warning" });

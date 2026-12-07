@@ -19,7 +19,7 @@ See [record verification](../bin/osc7577/README.md#verification) and Rex's [resu
 
 `Cmd+Shift+N` (**New Split** in the command palette) opens a pane to the right of the focused one and focuses it. It runs what the pane shows, new: OpenCode or agy with the flags the pane runs it with, or a shell for anything else.
 
-`Cmd+Shift+F` (**Fork Session**) forks the OpenCode session the pane shows, including after an in-pane session switch, into a pane to the right, keeping the focus. It refuses agy, `opencode --standalone`, and a pane with no session, and then creates nothing.
+`Cmd+Shift+F` (**Fork Session**) forks the OpenCode session or agy conversation the pane shows, including after an in-pane switch, into a pane to the right, keeping the focus. It refuses `opencode --standalone`, `agy --remote-agent`, and a pane with no session, and then creates nothing.
 
 Both run [`mux-split`](../bin/mux_split/README.md) on the pane's machine, so a pane on another machine needs it installed there. They need stable Rex `1.0.1`/API 31. The [mux-split README](../bin/mux_split/README.md#what-the-keys-do) lists what each key does for each kind of pane.
 

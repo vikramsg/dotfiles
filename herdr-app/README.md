@@ -87,7 +87,7 @@ Mods' keys:
 | `Ctrl+Cmd+F` | Enter or leave full screen |
 | `Cmd+Shift+R` | Reopen OpenCode sessions in terminals restored after a restart |
 | `Cmd+Shift+N` | New copy of the focused pane's agent (OpenCode or agy, with its flags), or a shell, in a pane to its right ([mux-split-new](#mux-split-new-and-mux-split-fork)) |
-| `Cmd+Shift+F` | Fork the focused pane's OpenCode session into a pane to its right ([mux-split-fork](#mux-split-new-and-mux-split-fork)) |
+| `Cmd+Shift+F` | Fork the focused pane's OpenCode session or agy conversation into a pane to its right ([mux-split-fork](#mux-split-new-and-mux-split-fork)) |
 | `Cmd+Shift+G` / `Cmd+G` | gitview in the Changes panel / in a tab of its own |
 | `Cmd`-click a file path in a terminal | Open the file in an editor pane beside it ([File Editor](#file-editor)) |
 | `Cmd+O` | Go to a file of the project ([Go to File](#go-to-file)) |
@@ -118,7 +118,7 @@ macOS full screen on a key. The app's own commands only maximize the window.
 
 ### mux-split-new and mux-split-fork
 
-`Cmd+Shift+N` opens a pane right of the focused one and focuses it, running what the pane shows, new: OpenCode or agy with the flags it runs with, or a shell for anything else. `Cmd+Shift+F` forks the OpenCode session the pane shows into a pane to its right, keeping the focus.
+`Cmd+Shift+N` opens a pane right of the focused one and focuses it, running what the pane shows, new: OpenCode or agy with the flags it runs with, or a shell for anything else. `Cmd+Shift+F` forks the OpenCode session or agy conversation the pane shows into a pane to its right, keeping the focus.
 
 - Both run [`mux-split`](../bin/mux_split/README.md) on the pane's machine, so each machine needs it installed (`just mux-split`).
 - The [mux-split README](../bin/mux_split/README.md#what-the-keys-do) lists what each key does for each kind of pane.

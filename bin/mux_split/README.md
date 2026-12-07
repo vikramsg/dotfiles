@@ -17,15 +17,27 @@ What a pane shows is decided from its foreground process and the OSC 7577 report
 | --- | --- | --- |
 | OpenCode with a reported session | A new `opencode` in the reported directory, keeping `--auto` and `--server <url>`; the new pane takes the focus | Forks the whole session shown, including after a switch inside OpenCode, and opens `opencode --session <fork>` with the same flags in the fork's directory, or with `--server`, in the reported directory, since the server's directories may be on another machine; the focus stays |
 | `opencode --standalone` with a reported session | A new `opencode --standalone`, with its other flags, in the reported directory; focused | Refused: the standalone server is private, so the session cannot be forked |
-| agy with a reported conversation | A new `agy` in the reported directory, keeping `--model`, `--effort`, `--mode`, `--agent`, `--add-dir`, `--project`, `--sandbox`, `--dangerously-skip-permissions`, `--remote-agent` and `--remote-control` as spelled; focused | Refused: agy does not support forking conversations |
+| agy with a reported conversation | A new `agy` in the reported directory, keeping `--model`, `--effort`, `--mode`, `--agent`, `--add-dir`, `--project`, `--sandbox`, `--dangerously-skip-permissions`, `--remote-agent` and `--remote-control` as spelled; focused | Forks the whole conversation with `agy acp` (see [Forking agy](#forking-agy)) and opens `agy <the same flags> --conversation <fork>` in the reported directory; the focus stays |
+| agy with a reported conversation and `--remote-agent` on | As above | Refused: the conversation runs on a remote agent, and only conversations saved on the pane's machine are forked |
 | OpenCode or agy without a reported session, such as OpenCode's Home, `/clear`, OpenCode Mini, an OpenCode `--server` whose password is in the environment, or agy before its first message | A bare `opencode` or `agy` in the foreground's directory; focused | Refused: the app has no active session to fork. The launch command's session and stale reports are never used |
 | A shell or any other program, including a pane with a stale report left by an app that exited and a program other than OpenCode or agy that reports for itself | A shell in the foreground's directory, or the home directory when that cannot be read; focused | Refused, naming the foreground program |
 | A report from OpenCode or agy with an argument the keys do not know, a missing or repeated session, or a flag without its value; more than one live report; nothing running; a Rex anchor that is not a placed terminal | Fails with an error | Fails with an error |
 
 - A refusal or error happens before anything is created: no fork, no pane, no message.
-- A fork that fails after OpenCode created it prints `Forked OpenCode session: <id>` first, so it can still be opened; mux-split does not delete it or retry.
+- A fork that fails after OpenCode or agy created it prints `Forked OpenCode session: <id>` or `Forked agy conversation: <id>` first, so it can still be opened; mux-split does not delete it or retry.
+- An OpenCode fork is told, as a message, where it came from and to wait. An agy fork is told nothing: any prompt to agy starts a model turn, so the fork opens idle.
 - The new program is started by name, through the pane machine's login shell, so `opencode` and `agy` resolve to their [osc7577 wrappers](../osc7577/README.md) and report their sessions in turn.
 - agy reports only under the osc7577 wrapper. An agy started any other way, such as through mise's shim when that comes first on `PATH`, is always "without a reported session".
+
+## Forking agy
+
+`agy acp` is agy's [Agent Client Protocol](https://agentclientprotocol.com) server. mux-split starts it in the reported directory, from the `agy` on the pane machine's `PATH`, and calls its `session/fork` method over stdin and stdout.
+
+- `agy acp` must advertise `sessionCapabilities.fork` in its reply to `initialize`. Without it, the key is refused before anything is forked. agy 1.5.25 advertises it.
+- The source conversation can stay open in its pane while it is forked.
+- A conversation forked while its agent is mid-turn gets the prompt in flight without its answer. The source's turn keeps running undisturbed. To fork a finished turn, wait until the source pane is idle.
+- `agy acp` cancels its pending work when its stdin closes, so mux-split keeps the process open until the fork's reply. It waits 30 seconds for each reply, then fails and stops the process.
+- A conversation started with `--remote-agent` is refused, since it is not saved on the pane's machine.
 
 ## Which report counts
 
@@ -41,7 +53,7 @@ A report left behind by a program that crashed or was killed, or by one suspende
 
 `mux-split new|fork --rex-block <block-id> --rex-session <session-id>` acts on that block. Rex's actions capture both IDs from the focused pane. For a remote pane, the Mac re-runs the action on the owning server, which runs `mux-split` on that machine. Profile calls keep that server's local runtime and pin its endpoint for every read and placement.
 
-The CLI and the pane's running Rex server need stable `1.0.1`/API revision 31 or later. mux-split reads the block's `process` and `program_resume_records` and splits with `rex split`; a forked block stays open after OpenCode exits.
+The CLI and the pane's running Rex server need stable `1.0.1`/API revision 31 or later. mux-split reads the block's `process` and `program_resume_records` and splits with `rex split`; a forked block stays open after OpenCode or agy exits.
 
 The tests run against fake commands and a Lua/LuaJIT fixture for the actions in [`rex/keys.lua`](../../rex/keys.lua), including an isolated shell for argument and profile-environment handling. The Lua checks are skipped when neither interpreter is installed.
 
