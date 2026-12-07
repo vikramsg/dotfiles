@@ -1,4 +1,4 @@
-"""Branch, worktree, handle and note operations in the coordinator's checkout."""
+"""Branch, worktree, handle, note and tracking-issue operations in the coordinator's checkout."""
 
 import filecmp
 import itertools
@@ -7,8 +7,18 @@ import re
 import shutil
 from pathlib import Path
 
-from models import CopiedNotes, Environment, Handle, HandoffError, PrHead
+from models import CopiedNotes, Environment, Handle, HandoffError, PrHead, TrackerBoard
 from processes import Commands
+
+
+def load_tracker_board(commands: Commands, checkout: Path, issue: int) -> TrackerBoard:
+    """Read issue `issue` of the checkout's GitHub repository."""
+    view = commands.run(["gh", "issue", "view", str(issue), "--json", "body"], cwd=checkout)
+    return TrackerBoard.from_issue_body(json.loads(view)["body"])
+
+
+def save_tracker_board(commands: Commands, checkout: Path, issue: int, board: TrackerBoard) -> None:
+    commands.run(["gh", "issue", "edit", str(issue), "--body-file", "-"], cwd=checkout, stdin=board.render())
 
 
 def load_handle(env: Environment, branch: str) -> Handle:
