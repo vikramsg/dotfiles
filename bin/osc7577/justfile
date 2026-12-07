@@ -31,3 +31,7 @@ retire-agy:
 
 test:
     node --test "{{justfile_directory()}}/tests/"*.test.js
+
+# Verify actual wrapper trust/restoration using only newly owned disposable Rex resources.
+test-rex:
+    node --test "{{justfile_directory()}}/tests/agy-rex.integration.js"

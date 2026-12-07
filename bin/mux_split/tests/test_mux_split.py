@@ -839,7 +839,7 @@ AGY_FOREGROUND = {
     "name": "node",
     "path": "/opt/homebrew/bin/node",
     "argv0": "node",
-    "script": "/me/dotfiles/bin/osc7577/plugins/agy/wrapper.js",
+    "script": "/me/dotfiles/bin/osc7577/plugins/agy/runtime/agy",
     "cwd": "/work/foreground",
 }
 # agy itself, as Rex reports an agy started without the wrapper.
@@ -2155,8 +2155,7 @@ def live_terminal(pid, argv, name=None, cwd="/work/foreground"):
 # The osc7577 agy wrapper leads its job, so herdr-core reports it as the foreground.
 AGY_WRAPPER = [
     "node",
-    "/me/dotfiles/bin/osc7577/plugins/agy/bin/../wrapper.js",
-    "/me/mise/shims/agy",
+    "/me/dotfiles/bin/osc7577/plugins/agy/bin/../runtime/agy",
 ]
 
 
@@ -2277,6 +2276,7 @@ def test_without_a_live_app_report_new_opens_the_app_or_a_shell_and_fork_refuses
     [
         # Without reports, the launch command's session does not count.
         (["/home/me/.local/bin/opencode", "-s", "ses_a"], ("opencode",)),
+        (AGY_WRAPPER, ("agy",)),
         (["ssh", "-s", "subsystem"], ()),
     ],
 )

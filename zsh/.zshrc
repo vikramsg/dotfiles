@@ -124,7 +124,13 @@ if [[ -f "$HOME/.zshrc.local" ]]; then
     source "$HOME/.zshrc.local"
 fi
 
-# Login files, mise and interactive setup can put real tools ahead of the resume wrappers.
-if [[ -d "$osc7577_bin" ]]; then
-    path=("$osc7577_bin" ${path:#$osc7577_bin})
-fi
+# Mise updates PATH on prompts and directory changes; restore wrappers after its hooks.
+_osc7577_prepend_bin() {
+    if [[ -d "$osc7577_bin" ]]; then
+        path=("$osc7577_bin" ${path:#$osc7577_bin})
+    fi
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook precmd _osc7577_prepend_bin
+add-zsh-hook chpwd _osc7577_prepend_bin
+_osc7577_prepend_bin

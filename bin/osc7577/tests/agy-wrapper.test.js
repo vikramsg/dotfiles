@@ -4,7 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { EventEmitter } from "node:events";
 import { spawn, spawnSync } from "node:child_process";
-import { runAgy } from "../plugins/agy/wrapper.js";
+import { runAgy, startAgy } from "../plugins/agy/runtime/agy";
+import { AgyLaunch } from "../plugins/agy/models.js";
 import { temporary, TestProcess, decode } from "./fixtures.js";
 
 function wrapperDir() { return path.join(import.meta.dirname, "../plugins/agy/bin"); }
@@ -12,6 +13,7 @@ function wrapperDir() { return path.join(import.meta.dirname, "../plugins/agy/bi
 function shellFixture(t) {
   const directory = temporary(t);
   fs.writeFileSync(path.join(directory, "agy"), `#!/bin/sh
+if [ -n "\${AGY_OSC7577_REAL:-}" ] || [ -n "\${AGY_OSC7577_ORIGINAL_ARGV:-}" ]; then exit 74; fi
 printf '%s\\n' "\${OSC7577_TOKEN-unset}" "\${AGY_OSC7577_STATE-unset}" "$@"
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(directory, "node"), '#!/bin/sh\nprintf "%s\\n" "NODE" "$@"\nexit 73\n', { mode: 0o755 });
@@ -27,7 +29,8 @@ function shellRun(t, args, env = {}, folders) {
 }
 
 test("no-token, headless, help/version and standalone launches exec without Node", (t) => {
-  const without = shellRun(t, ["--settings", "temporary"], { AGY_OSC7577_STATE: "/inherited" });
+  const without = shellRun(t, ["--settings", "temporary"], { AGY_OSC7577_STATE: "/inherited",
+    AGY_OSC7577_REAL: "/stale", AGY_OSC7577_ORIGINAL_ARGV: "private" });
   assert.equal(without.status, 0);
   assert.equal(without.stdout, "unset\nunset\n--settings\ntemporary\n");
   for (const args of [
@@ -37,10 +40,69 @@ test("no-token, headless, help/version and standalone launches exec without Node
     ...["models", "usage", "acp", "mcp", "plugin", "plugins", "conversations", "update", "help",
       "agents", "agent", "changelog", "install", "mic-serve", "remote-control"].map((name) => [name]),
   ]) {
-    const result = shellRun(t, args, { OSC7577_TOKEN: "k".repeat(32) });
+    const result = shellRun(t, args, { OSC7577_TOKEN: "k".repeat(32),
+      AGY_OSC7577_REAL: "/stale", AGY_OSC7577_ORIGINAL_ARGV: "private" });
     assert.equal(result.status, 0, args.join(" "));
     assert.equal(result.stdout, `unset\nunset\n${args.join("\n")}\n`);
   }
+});
+
+test("entry canonicalization preserves REAL and owner across exec before acquiring resources", async (t) => {
+  const directory = temporary(t);
+  const owner = new TestProcess();
+  const args = ["-model=x", "--sandbox", "false"];
+  const env = { AGY_OSC7577_REAL: "/real/agy", OSC7577_TOKEN: "k".repeat(32) };
+  const replaced = new Error("replacement sentinel");
+  await assert.rejects(startAgy({
+    args, env, owner, cwd: directory, execPath: "/node", entry: "/runtime/agy",
+    temporaryDirectory: directory, openTTY: () => { throw new Error("must not open tty before exec"); },
+    execve: (file, argv, nextEnv) => {
+      assert.equal(file, "/node");
+      assert.deepEqual(argv, ["/node", "/runtime/agy", "--model", "x", "--sandbox=true", "--", "false"]);
+      assert.equal(nextEnv.AGY_OSC7577_REAL, "/real/agy");
+      assert.equal(nextEnv.OSC7577_TOKEN, env.OSC7577_TOKEN);
+      assert.deepEqual(JSON.parse(nextEnv.AGY_OSC7577_ORIGINAL_ARGV), { pid: owner.pid, args });
+      assert.deepEqual(fs.readdirSync(directory), []);
+      throw replaced;
+    },
+  }), (error) => error === replaced);
+});
+
+test("canonical and re-entry paths strip every private variable before spawning exact child argv", async (t) => {
+  for (const original of [["--model", "x", "--sandbox=false"], ["-model=x", "--sandbox", "false"]]) {
+    const directory = temporary(t);
+    const owner = new TestProcess();
+    const launch = AgyLaunch.parse(original);
+    const env = { AGY_OSC7577_REAL: "/real/agy", OSC7577_TOKEN: "k".repeat(32),
+      ...(JSON.stringify(original) !== JSON.stringify(launch.argv)
+        ? { AGY_OSC7577_ORIGINAL_ARGV: launch.handoff(owner.pid) } : {}) };
+    const child = new EventEmitter();
+    const outcome = await startAgy({
+      args: launch.argv, env, owner, cwd: directory, execPath: "/node", entry: "/runtime/agy",
+      execve: () => { throw new Error("canonical entry must not exec again"); },
+      temporaryDirectory: directory, openTTY: () => ({ write: () => {}, close: () => {} }),
+      spawnChild: (real, args, settings) => {
+        assert.equal(real, "/real/agy");
+        assert.deepEqual(args, original);
+        for (const name of ["OSC7577_TOKEN", "AGY_OSC7577_REAL", "AGY_OSC7577_ORIGINAL_ARGV"]) {
+          assert.equal(settings.env[name], undefined);
+        }
+        queueMicrotask(() => child.emit("exit", 0, null));
+        return child;
+      },
+    });
+    assert.equal(outcome.code, 0);
+    assert.deepEqual(fs.readdirSync(directory), []);
+  }
+});
+
+test("entry rejects missing or empty REAL and unsupported exec before resource acquisition", async (t) => {
+  for (const env of [{}, { AGY_OSC7577_REAL: "" }]) {
+    await assert.rejects(startAgy({ args: [], env, owner: new TestProcess(), cwd: "/",
+      execve: () => {} }), /AGY_OSC7577_REAL/);
+  }
+  await assert.rejects(startAgy({ args: [], env: { AGY_OSC7577_REAL: "/real/agy" },
+    owner: new TestProcess(), cwd: "/" }), /Node 22.15/);
 });
 
 test("settings and option values that look like headless commands still enter Node", (t) => {
@@ -52,10 +114,9 @@ test("settings and option values that look like headless commands still enter No
   ]) {
     const result = shellRun(t, args, { OSC7577_TOKEN: "k".repeat(32) });
     assert.equal(result.status, 73, args.join(" "));
-    const [marker, script, real, ...forwarded] = result.stdout.trimEnd().split("\n");
+    const [marker, script, ...forwarded] = result.stdout.trimEnd().split("\n");
     assert.equal(marker, "NODE");
-    assert.equal(fs.realpathSync(script), path.resolve(wrapperDir(), "../wrapper.js"));
-    assert.equal(path.basename(real), "agy");
+    assert.equal(fs.realpathSync(script), path.resolve(wrapperDir(), "../runtime/agy"));
     assert.deepEqual(forwarded, args);
   }
 });
@@ -76,7 +137,7 @@ test("interactive launches resolve the Node entry point through installed symlin
   const result = shellRun(t, ["--settings", "temporary"], { OSC7577_TOKEN: "k".repeat(32) }, [directory, wrapperDir()]);
   assert.equal(result.status, 73);
   const [, script] = result.stdout.trimEnd().split("\n");
-  assert.equal(fs.realpathSync(script), path.resolve(wrapperDir(), "../wrapper.js"));
+  assert.equal(fs.realpathSync(script), path.resolve(wrapperDir(), "../runtime/agy"));
 });
 
 function runningFixture(t, options = {}) {
@@ -89,9 +150,10 @@ function runningFixture(t, options = {}) {
   let stateFile;
   let watcherRead;
   let closed = 0;
-  const env = { OSC7577_TOKEN: "k".repeat(32), PATH: "/usr/bin:/bin", AGY_OSC7577_STATE: "/inherited" };
+  const env = { OSC7577_TOKEN: "k".repeat(32), PATH: "/usr/bin:/bin", AGY_OSC7577_STATE: "/inherited",
+    AGY_OSC7577_REAL: "/real/agy", AGY_OSC7577_ORIGINAL_ARGV: "private" };
   const completed = runAgy({
-    real: "/real/agy", args: options.args ?? ["--settings", "/temporary", "--model", "x"],
+    real: "/real/agy", launch: AgyLaunch.parse(options.args ?? ["--settings", "/temporary", "--model", "x"]),
     cwd: directory, env, owner, temporaryDirectory: directory,
     openTTY: options.openTTY ?? (() => ({
       write: (report) => {
@@ -105,6 +167,8 @@ function runningFixture(t, options = {}) {
       assert.equal(settings.stdio, "inherit");
       assert.equal(settings.detached, undefined);
       assert.equal(settings.env.OSC7577_TOKEN, undefined);
+      assert.equal(settings.env.AGY_OSC7577_REAL, undefined);
+      assert.equal(settings.env.AGY_OSC7577_ORIGINAL_ARGV, undefined);
       assert.equal(settings.cwd, directory);
       assert.deepEqual(args, options.args ?? ["--settings", "/temporary", "--model", "x"]);
       stateFile = settings.env.AGY_OSC7577_STATE;
@@ -114,7 +178,10 @@ function runningFixture(t, options = {}) {
       return child;
     },
   });
-  t.after(() => child.emit("exit", 1, null));
+  t.after(async () => {
+    child.emit("exit", 1, null);
+    await completed.catch(() => {});
+  });
   return {
     owner, child, reports, completed, env,
     get stateFile() { return stateFile; },
@@ -125,7 +192,10 @@ function runningFixture(t, options = {}) {
       fs.renameSync(temporaryFile, stateFile);
     },
     reported() {
-      return new Promise((resolve) => { watcherRead = resolve; });
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`no watcher report after ${reports.length} records`)), 5000);
+        watcherRead = () => { clearTimeout(timer); resolve(); };
+      });
     },
   };
 }
@@ -155,7 +225,7 @@ test("atomic renames report conversation switches/cwd, deduplicate and clear hom
   let reported = fixture.reported();
   fixture.update(JSON.stringify({ conversation_id: "first", cwd: "/w" }));
   await reported;
-  assert.deepEqual(fixture.reports[0].argv, ["agy", "--model", "x", "--conversation", "first"]);
+  assert.deepEqual(fixture.reports[0].argv, ["agy", "--conversation", "first", "--model", "x"]);
   fixture.update(JSON.stringify({ conversation_id: "first", cwd: "/w" }));
   // SIGCONT reads synchronously and forces refresh, without relying on a timer.
   fixture.owner.emit("SIGCONT");
@@ -164,7 +234,7 @@ test("atomic renames report conversation switches/cwd, deduplicate and clear hom
   fixture.update(JSON.stringify({ conversation_id: "second", cwd: "/other" }));
   await reported;
   assert.equal(fixture.reports.at(-1).cwd, "/other");
-  assert.equal(fixture.reports.at(-1).argv.at(-1), "second");
+  assert.equal(fixture.reports.at(-1).argv[2], "second");
   reported = fixture.reported();
   fixture.update(JSON.stringify({ conversation_id: "", cwd: "/other" }));
   await reported;
@@ -183,7 +253,7 @@ test("malformed updates preserve prior commands; SIGCONT rereads the latest stat
   fixture.update("bad json");
   fixture.owner.emit("SIGCONT");
   assert.equal(fixture.reports.length, count + 1);
-  assert.equal(fixture.reports.at(-1).argv.at(-1), "c");
+  assert.equal(fixture.reports.at(-1).argv[2], "c");
   fixture.child.emit("exit", 1, null);
   await fixture.completed;
   assert.equal(fixture.reports.some((report) => report.clear), false);
@@ -221,14 +291,14 @@ test("HUP/TERM forward to child and preserve even if it then exits zero; Ctrl-C 
 test("setup and spawn failures release transient state, tty and process handlers", async (t) => {
   const directory = temporary(t);
   await assert.rejects(runAgy({
-    real: "/real/agy", args: [], cwd: directory, env: { OSC7577_TOKEN: "k".repeat(32) },
+    real: "/real/agy", launch: AgyLaunch.parse([]), cwd: directory, env: { OSC7577_TOKEN: "k".repeat(32) },
     owner: new TestProcess(), temporaryDirectory: directory,
     openTTY: () => { throw new Error("tty gone"); },
   }), /tty gone/);
   assert.deepEqual(fs.readdirSync(directory), []);
   let closed = 0;
   await assert.rejects(runAgy({
-    real: "/real/agy", args: [], cwd: directory, env: { OSC7577_TOKEN: "k".repeat(32) },
+    real: "/real/agy", launch: AgyLaunch.parse([]), cwd: directory, env: { OSC7577_TOKEN: "k".repeat(32) },
     owner: new TestProcess(), temporaryDirectory: directory,
     openTTY: () => ({ write: () => {}, close: () => { closed++; } }),
     spawnChild: () => { throw new Error("spawn threw"); },
@@ -255,13 +325,13 @@ process.exitCode = 7;
 `);
   const reports = [];
   const outcome = await runAgy({
-    real: process.execPath, args: [script, "--settings", "temporary", "--sandbox"], cwd: directory,
+    real: process.execPath, launch: AgyLaunch.parse([script, "--settings", "temporary", "--sandbox"]), cwd: directory,
     env: { OSC7577_TOKEN: "k".repeat(32) }, owner: new TestProcess(), temporaryDirectory: directory,
     openTTY: () => ({ write: (report) => reports.push(decode(report, "k".repeat(32))), close: () => {} }),
     spawnChild: spawn,
   });
   assert.equal(outcome.code, 7);
-  assert.equal(reports.at(-1).argv.at(-1), "actual");
+  assert.equal(reports.at(-1).argv[2], "actual");
   assert.equal(reports.at(-1).clear, undefined);
   assert.deepEqual(fs.readdirSync(directory), ["child.cjs"]);
 });
