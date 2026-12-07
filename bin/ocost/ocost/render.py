@@ -110,11 +110,13 @@ def project_table(rows: list[ProjectUsage], *, limit: int | None = None) -> Tabl
 
 def model_table(models: list[ModelUsage], *, limit: int | None = None) -> Table:
     visible = models if limit is None else models[:limit]
-    result = table("Provider / model (variant)", "Cost (USD)", "Steps")
+    result = table("Provider / model (variant)", "Cost (USD)", "Steps", "Tokens")
     for model in visible:
-        result.add_row(Text(model_label(model)), money(model.cost), number(model.steps))
+        # OpenCode reports uncached input and output without reasoning, so all five counters contribute once.
+        total_tokens = sum(model.tokens.values())
+        result.add_row(Text(model_label(model)), money(model.cost), number(model.steps), number(total_tokens))
     if limit is not None and len(models) > limit:
-        result.add_row(Text(f"… {len(models) - limit} more — use --verbose"), "", "")
+        result.add_row(Text(f"… {len(models) - limit} more — use --verbose"), "", "", "")
     return result
 
 
