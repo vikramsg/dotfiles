@@ -77,9 +77,8 @@ def main() -> None:
         common = Path(
             commands.run(["git", "-C", str(checkout), "rev-parse", "--path-format=absolute", "--git-common-dir"])
         )
-        tracker_path = checkout / ".agents" / "skills" / "handoff" / "tracker.json"
-        tracker_json = tracker_path.read_text() if tracker_path.exists() else None
-        env = Environment.from_values(checkout, common, Path.home(), Path(__file__).resolve(), variables, tracker_json)
+        tracker_file = checkout / ".agents" / "skills" / "handoff" / "tracker.json"
+        env = Environment.from_values(checkout, common, Path.home(), Path(__file__).resolve(), variables, tracker_file)
         today = datetime.now(UTC).date()
         timing = WaitTiming(pause=time.sleep, now=time.monotonic)
         result: dict[str, Any]

@@ -2263,7 +2263,8 @@ def test_track_writes_the_date_it_is_given(world: World) -> None:
     world.configure_tracker({"5": ""})
     world.run_ok("open", "--recipe", "new-change", "task")
     script = Path(__file__).parents[1] / "handoff.py"
-    env = Environment.from_values(world.checkout, world.common_dir, world.root, script, world.env(), '{"issue": 5}')
+    tracker_file = world.checkout / ".agents/skills/handoff/tracker.json"
+    env = Environment.from_values(world.checkout, world.common_dir, world.root, script, world.env(), tracker_file)
 
     actions.track(env, Commands(environment=world.env()), date(2030, 1, 2), "task", None, None, None, "blocked")
 
@@ -2271,8 +2272,13 @@ def test_track_writes_the_date_it_is_given(world: World) -> None:
     assert (entry.stage, entry.updated) == ("blocked", date(2030, 1, 2))
 
 
-def test_an_invalid_tracking_setting_fails_only_the_tracking(world: World) -> None:
-    _write(world.checkout / ".agents/skills/handoff/tracker.json", '{"issue": "five"}')
+@pytest.mark.parametrize("unusable", ["invalid", "directory"])
+def test_an_unusable_tracking_setting_fails_only_the_tracking(world: World, unusable: str) -> None:
+    tracker_file = world.checkout / ".agents/skills/handoff/tracker.json"
+    if unusable == "directory":
+        tracker_file.mkdir(parents=True)
+    else:
+        _write(tracker_file, '{"issue": "five"}')
 
     world.run_ok("check")
     opened = world.run_ok("open", "--recipe", "new-change", "task")
@@ -2280,9 +2286,9 @@ def test_an_invalid_tracking_setting_fails_only_the_tracking(world: World) -> No
     removed = world.run_ok("remove", "task")
 
     assert opened["tracker"]["kind"] == removed["tracker"]["kind"] == "failed"
-    assert opened["tracker"]["error"].startswith("invalid tracker.json: ")
+    assert opened["tracker"]["error"].startswith("cannot read " if unusable == "directory" else "invalid ")
     assert tracked.returncode == 1
-    assert "invalid tracker.json" in tracked.stderr
+    assert "tracker.json" in json.loads(tracked.stderr)["error"]
     assert not Path(opened["worktree"]).exists()
     assert [call for call in world.calls() if call[:2] == ["gh", "issue"]] == []
 

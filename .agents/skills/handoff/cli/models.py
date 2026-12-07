@@ -94,20 +94,26 @@ class Environment(FrozenModel):
         home: Path,
         cli_path: Path,
         variables: Mapping[str, str],
-        tracker_json: str | None = None,
+        tracker_file: Path | None = None,
     ) -> Environment:
-        """`HANDOFF_TRACKER_ISSUE` overrides `tracker_json`; with neither, tracking is unset. Never raises for them."""
+        """`HANDOFF_TRACKER_ISSUE` overrides `tracker_file`, which is read only then; with neither, tracking is unset.
+
+        A setting that cannot be read or parsed becomes `TrackerInvalid` instead of raising, so only the commands that
+        write the tracking issue see it.
+        """
         override = variables.get("HANDOFF_TRACKER_ISSUE") or None
         try:
             if override is not None:
                 tracker: TrackerSetting = TrackerIssue.model_validate({"issue": override})
-            elif tracker_json is not None:
-                tracker = TrackerIssue.model_validate_json(tracker_json)
+            elif tracker_file is not None and tracker_file.exists():
+                tracker = TrackerIssue.model_validate_json(tracker_file.read_bytes())
             else:
                 tracker = TrackerUnset()
         except ValidationError as error:
-            source = "HANDOFF_TRACKER_ISSUE" if override is not None else "tracker.json"
+            source = "HANDOFF_TRACKER_ISSUE" if override is not None else str(tracker_file)
             tracker = TrackerInvalid(error=str(HandoffError.from_validation(source, error)))
+        except OSError as error:
+            tracker = TrackerInvalid(error=f"cannot read {tracker_file}: {error}")
         return cls(
             tracker=tracker,
             checkout=checkout,

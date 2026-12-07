@@ -48,7 +48,7 @@ The markers and table are appended to a body that has none; text outside the mar
 | `blocked` | A decision or permission is pending |
 | `research` | A research recipe's start and usual stage |
 
-The issue number comes from `HANDOFF_TRACKER_ISSUE`, or else from `.agents/skills/handoff/tracker.json` in the coordinator's checkout, as `{"issue": <n>}`. With neither, tracking is disabled. An invalid value affects only `open`, `track` and `remove`, as the table below says; other commands ignore it.
+The issue number comes from `HANDOFF_TRACKER_ISSUE`, or else from `.agents/skills/handoff/tracker.json` in the coordinator's checkout, as `{"issue": <n>}`. The file is read only without the variable. With neither, tracking is disabled. A value that cannot be read or parsed affects only `open`, `track` and `remove`, as the table below says; other commands ignore it.
 
 | Command | Tracking |
 | --- | --- |

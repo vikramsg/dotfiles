@@ -463,36 +463,52 @@ def test_board_refuses_a_body_it_would_overwrite_wrongly(inner: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("variables", "tracker_json", "tracker"),
+    ("variables", "content", "tracker"),
     [
         ({}, None, TrackerUnset()),
-        ({}, '{"issue": 5}', TrackerIssue(issue=5)),
-        ({"HANDOFF_TRACKER_ISSUE": "9"}, '{"issue": 5}', TrackerIssue(issue=9)),
-        ({"HANDOFF_TRACKER_ISSUE": ""}, '{"issue": 5}', TrackerIssue(issue=5)),
+        ({}, b'{"issue": 5}', TrackerIssue(issue=5)),
+        ({"HANDOFF_TRACKER_ISSUE": "9"}, b'{"issue": 5}', TrackerIssue(issue=9)),
+        ({"HANDOFF_TRACKER_ISSUE": "9"}, b"\xff\xfe", TrackerIssue(issue=9)),
+        ({"HANDOFF_TRACKER_ISSUE": "9"}, "directory", TrackerIssue(issue=9)),
+        ({"HANDOFF_TRACKER_ISSUE": ""}, b'{"issue": 5}', TrackerIssue(issue=5)),
     ],
 )
 def test_environment_reads_the_tracking_issue(
-    variables: dict[str, str], tracker_json: str | None, tracker: Any
+    tmp_path: Path, variables: dict[str, str], content: bytes | str | None, tracker: Any
 ) -> None:
-    env = Environment.from_values(Path("/c"), Path("/c/.git"), Path("/h"), Path("/cli"), variables, tracker_json)
+    tracker_file = tmp_path / "tracker.json"
+    if content == "directory":
+        tracker_file.mkdir()
+    elif isinstance(content, bytes):
+        tracker_file.write_bytes(content)
+
+    env = Environment.from_values(Path("/c"), Path("/c/.git"), Path("/h"), Path("/cli"), variables, tracker_file)
 
     assert env.tracker == tracker
 
 
 @pytest.mark.parametrize(
-    ("variables", "tracker_json", "source"),
+    ("variables", "content", "error"),
     [
-        ({"HANDOFF_TRACKER_ISSUE": "abc"}, None, "HANDOFF_TRACKER_ISSUE"),
-        ({"HANDOFF_TRACKER_ISSUE": "0"}, None, "HANDOFF_TRACKER_ISSUE"),
-        ({}, "{not json", "tracker.json"),
-        ({}, '{"issue": 5, "repo": "x"}', "tracker.json"),
-        ({}, "{}", "tracker.json"),
+        ({"HANDOFF_TRACKER_ISSUE": "abc"}, None, "invalid HANDOFF_TRACKER_ISSUE: "),
+        ({"HANDOFF_TRACKER_ISSUE": "0"}, None, "invalid HANDOFF_TRACKER_ISSUE: "),
+        ({}, b"{not json", "invalid {file}: "),
+        ({}, b"\xff\xfe", "invalid {file}: "),
+        ({}, b'{"issue": 5, "repo": "x"}', "invalid {file}: "),
+        ({}, b"{}", "invalid {file}: "),
+        ({}, "directory", "cannot read {file}: "),
     ],
 )
-def test_environment_keeps_an_invalid_tracking_issue_without_raising(
-    variables: dict[str, str], tracker_json: str | None, source: str
+def test_environment_keeps_an_unusable_tracking_setting_without_raising(
+    tmp_path: Path, variables: dict[str, str], content: bytes | str | None, error: str
 ) -> None:
-    env = Environment.from_values(Path("/c"), Path("/c/.git"), Path("/h"), Path("/cli"), variables, tracker_json)
+    tracker_file = tmp_path / "tracker.json"
+    if content == "directory":
+        tracker_file.mkdir()
+    elif isinstance(content, bytes):
+        tracker_file.write_bytes(content)
+
+    env = Environment.from_values(Path("/c"), Path("/c/.git"), Path("/h"), Path("/cli"), variables, tracker_file)
 
     assert isinstance(env.tracker, TrackerInvalid)
-    assert env.tracker.error.startswith(f"invalid {source}: ")
+    assert env.tracker.error.startswith(error.format(file=tracker_file))
