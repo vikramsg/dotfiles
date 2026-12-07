@@ -45,8 +45,8 @@ local function ctx(server)
 end
 
 for key, expected in pairs({
-  ["shift+cmd+n"] = { title = "New Split", verb = "new", failure = "Could not split the pane" },
-  ["shift+cmd+f"] = { title = "Fork Session", verb = "fork", failure = "Could not fork the session" },
+  ["shift+cmd+n"] = { title = "New Split", verb = "new" },
+  ["shift+cmd+f"] = { title = "Fork Session", verb = "fork" },
 }) do
   local action = actions[bindings[key]]
   assert(action and action.title == expected.title and action.category == "Pane")
@@ -73,24 +73,32 @@ for key, expected in pairs({
   assert(calls[1].args.session_id == "session:captured")
   assert(calls[2].argv[5] == expected.verb and calls[2].argv[6] == "block:captured")
 
-  ok = run({})
-  assert(not ok and #calls == 0)
+  -- Errors are exactly the message: Rex's one-line toast shows them after its own prefix.
+  ok, result = run({})
+  assert(not ok and result == "Focus a Rex pane." and #calls == 0)
 
   fail = "owning server unavailable"
   ok, result = run(ctx("vm-us"))
-  assert(not ok and result:find(fail, 1, true) and #calls == 1)
+  assert(not ok and result == fail and #calls == 1)
   ok, result = run(ctx())
-  assert(not ok and result:find(fail, 1, true) and #calls == 1)
+  assert(not ok and result == fail and #calls == 1)
   fail = nil
 
-  -- mux-split's output reaches the error, such as a fork made before placement failed.
-  exec_result = {
-    ok = false, stdout = "Forked OpenCode session: ses_fork\n",
-    stderr = "mux-split: could not place the fork",
-  }
-  ok, result = run(ctx())
-  assert(not ok and result:find(expected.failure, 1, true))
-  assert(result:find("ses_fork", 1, true) and result:find("could not place", 1, true))
+  -- mux-split's error comes first, with what it printed before failing, such as a fork made
+  -- before placement failed.
+  for _, case in ipairs({
+    {
+      stdout = "Forked OpenCode session: ses_fork\n", stderr = "mux-split: could not place the fork\n",
+      error = "could not place the fork (Forked OpenCode session: ses_fork)",
+    },
+    { stdout = "", stderr = "/bin/sh: mux-split: not found\n", error = "/bin/sh: mux-split: not found" },
+    { stdout = "Forked OpenCode session: ses_fork\n", stderr = "", error = "Forked OpenCode session: ses_fork" },
+    { stdout = " \n", stderr = "", error = "mux-split failed with no output" },
+  }) do
+    exec_result = { ok = false, stdout = case.stdout, stderr = case.stderr }
+    ok, result = run(ctx())
+    assert(not ok and result == case.error, result)
+  end
   exec_result = { ok = true, stdout = "Placed block:new", stderr = "" }
 end
 print("Rex actions: bindings, local/remote capture, environment and failure behavior passed")

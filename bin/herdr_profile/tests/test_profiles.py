@@ -28,6 +28,7 @@ def sources(tmp_path):
     repo = tmp_path / "repo/herdr-app"
     (repo / "themes").mkdir(parents=True)
     (repo / "mods/own").mkdir(parents=True)
+    (repo / "mods/own/mod.json").write_text("{}")
     (repo / "settings.json").write_text("{}")
     (repo / "keys.json").write_text("{}")
     (repo / "themes/dark.json").write_text("{}")
@@ -58,6 +59,39 @@ def test_local_setup_links_repo_config_and_copies_only_third_party_mods(sources,
     assert not copied.is_symlink()
     assert (copied / "icons/branch.svg").read_text() == "<svg/>"
     assert not (work.home / "mods/shipped").exists()
+
+
+def test_setup_skips_repo_mod_folders_without_a_manifest(sources, work):
+    leftover = sources.repo_config / "mods/leftover"
+    leftover.mkdir()
+    (leftover / "herdr.d.ts").write_text("")
+
+    setup_profile(work, sources, local=True)
+
+    assert not (work.home / "mods/leftover").exists(follow_symlinks=False)
+
+
+def test_setup_again_removes_links_to_repo_mods_and_themes_that_are_gone(sources, work, tmp_path):
+    (sources.repo_config / "mods/kept").mkdir()
+    (sources.repo_config / "mods/kept/mod.json").write_text("{}")
+    (sources.repo_config / "mods/deleted").mkdir()
+    (sources.repo_config / "mods/deleted/mod.json").write_text("{}")
+    setup_profile(work, sources, local=True)
+    (tmp_path / "elsewhere").mkdir()
+    (work.home / "mods/external").symlink_to(tmp_path / "elsewhere")
+    # A deleted mod whose gitignored files keep its folder, a deleted mod, and a deleted theme.
+    (sources.repo_config / "mods/own/mod.json").unlink()
+    (sources.repo_config / "mods/deleted/mod.json").unlink()
+    (sources.repo_config / "mods/deleted").rmdir()
+    (sources.repo_config / "themes/dark.json").unlink()
+
+    setup_profile(work, sources, local=True)
+
+    mods = {entry.name for entry in (work.home / "mods").iterdir()}
+    assert mods == {"kept", "gitview", "external"}
+    assert (work.home / "mods/kept").resolve() == sources.repo_config / "mods/kept"
+    assert not (work.home / "mods/gitview").is_symlink()
+    assert list((work.home / "themes").iterdir()) == []
 
 
 def test_setup_again_mirrors_changed_and_deleted_mod_files(sources, work):
