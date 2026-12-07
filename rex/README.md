@@ -1,41 +1,8 @@
 # Rex
 
-`just rex` links this directory to `~/.config/rex`. On the Mac, its app preferences, including New Quick Switcher for Go to Anything, apply when each running Rex.app instance is safely relaunched, not on server config reload.
+`just rex` links this directory to `~/.config/rex`. The key bindings are listed at the top of [keys.lua](keys.lua).
 
-## Keyboard shortcuts
-
-These are the bindings in [keys.lua](keys.lua), not all of Rex's [native Mac defaults](https://www.superlogical.com/rex/docs/reference/mac-actions.md).
-
-| Key | Action | Description |
-| --- | --- | --- |
-| `Cmd+P` | Go to Anything… | Search sessions, panes, and processes |
-| `Option+Cmd+P` | Find Tab… | Search open tabs in this session |
-| `Option+Tab` | Last Used Tab | Alternate between this session's two most recent tabs with live pane-focus history |
-| `Shift+Cmd+P` | Command Palette… | Search actions and their shortcuts |
-| `Shift+Cmd+Left/Down/Up/Right` | Split Pane | Split in that direction |
-| `Option+Cmd+Left/Down/Up/Right` | Focus Pane | Focus in that direction |
-| `Option+Shift+Cmd+Left/Down/Up/Right` | Move Pane | Move in that direction |
-| `Option+Cmd+H/J/K/L` | Resize Pane | Resize left/down/up/right; hold to repeat |
-| `Cmd+[` | Focus Previous Pane | Return to the previous pane |
-| `Shift+Cmd+Enter` | Zoom Pane | Zoom or unzoom the pane |
-| `Option+Cmd+=` | Balance Splits | Equalize split sizes |
-| `Ctrl+Cmd+T` | New Floating Pane | Open a floating pane |
-| `Shift+Cmd+F` | Fork OpenCode | Fork the displayed session into a pane to the right without moving focus |
-| `Shift+Cmd+N` | New OpenCode Pane | Open a new OpenCode session in a focused pane to the right |
-| `Cmd+E` | Toggle Neovim | Show or hide this tab's Neovim in the invoking pane's directory |
-| `Cmd+R` | Toggle rexdiff | Review the left agent with [rexdiff](https://github.com/rednafi/rexdiff); replaces Refresh Sessions |
-| `Cmd+T` | New Tab | Open a tab |
-| `Cmd+1–9` | Go to Tab | Select tab 1–9 using the physical number row |
-| `Ctrl+Shift+Cmd+Up/Down` | Show Previous/Next Tab | Select the previous/next tab |
-| `Shift+Cmd+R` | Rename Tab | Rename the current tab |
-| `Cmd+B` | Toggle Sidebar | Show or hide the tab sidebar |
-| `Option+Cmd+F` | Focus Tab Filter | Type in the tab filter; show the sidebar first |
-| `Cmd+G` | Open Ziggity | Open Ziggity in a new tab in the pane's directory |
-| `Cmd+K` | Change Session… | Switch sessions |
-| `Cmd+N` | New Session | Create a session |
-| `Option+Cmd+R` | Rename Session | Rename the current session |
-| `Shift+Cmd+C` | Enter Copy Mode | Navigate and select terminal scrollback |
-| `Ctrl+Cmd+R` | Reload Config | Reload this configuration |
+On the Mac, safely relaunch each running Rex.app instance to apply native app preferences set by `just rex`.
 
 ## Fork OpenCode
 
@@ -50,6 +17,11 @@ Press `Cmd+Shift+N`, or choose **New OpenCode Pane** in the command palette, to 
 ## Right sidebar
 
 Each tab has one full-height column on the right, beside all of the tab's panes, which shows one app at a time:
+
+| Key | Action | App |
+| --- | --- | --- |
+| `Cmd+E` | **Toggle Neovim** | Neovim, in the directory of the pane you pressed it in |
+| `Cmd+R` | **Toggle rexdiff** | [rexdiff](https://github.com/rednafi/rexdiff), reviewing the agent in the pane you pressed it in. `Cmd+R` replaces the default shortcut for **Refresh Sessions**. |
 
 | Current right column | `Cmd+R` — Toggle rexdiff | `Cmd+E` — Toggle Neovim |
 | --- | --- | --- |

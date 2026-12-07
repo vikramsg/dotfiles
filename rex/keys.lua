@@ -1,4 +1,47 @@
--- Configured keyboard shortcuts: README.md#keyboard-shortcuts.
+-- Keyboard shortcuts. Every shortcut is a single chord; there is no prefix key.
+-- Most are Rex's own defaults, bound here so they stay if those defaults change.
+-- Rex's other defaults, such as Cmd+W to close and Cmd+D to split right, also work.
+--
+-- Panes
+--   Shift+Cmd+Left/Down/Up/Right       split in that direction
+--   Alt+Cmd+Left/Down/Up/Right         focus the pane in that direction
+--   Alt+Shift+Cmd+Left/Down/Up/Right   move the pane in that direction
+--   Alt+Cmd+H/J/K/L                    resize left / down / up / right
+--   Cmd+[                              focus the previous pane
+--   Shift+Cmd+Enter                    zoom or unzoom the pane
+--   Alt+Cmd+=                          balance splits
+--   Ctrl+Cmd+T                         new floating pane
+--   Shift+Cmd+F                        fork the displayed OpenCode session to the right
+--   Shift+Cmd+N                        open a new OpenCode session in a pane to the right
+--
+-- Right sidebar (sidebar_apps.lua): one full-height column per tab, beside its panes
+--   Cmd+E                              show or hide Neovim
+--   Cmd+R                              show or hide rexdiff for the agent on the left
+--                                      (replaces Rex's default Cmd+R, Refresh Sessions)
+--
+-- Tabs
+--   Cmd+T                              new tab
+--   Cmd+1..9                           go to tab 1..9
+--   Ctrl+Cmd+Shift+Up / Down           previous / next tab
+--   Alt+Tab                            last used tab in this session
+--   Alt+Cmd+P                          find a tab in this session
+--   Shift+Cmd+R                        rename the tab
+--   Cmd+B                              show or hide the tab sidebar
+--   Alt+Cmd+F                          type in the sidebar's tab filter (show the sidebar first)
+--   Cmd+G                              open Ziggity in a new tab, in the pane's directory
+--
+-- Sessions
+--   Cmd+K                              switch session
+--   Cmd+N                              new session
+--   Alt+Cmd+R                          rename the session
+--
+-- Go to anything
+--   Cmd+P                              open Go to Anything…
+--
+-- Other
+--   Shift+Cmd+C                        enter copy mode
+--   Shift+Cmd+P                        command palette
+--   Ctrl+Cmd+R                         reload this config
 
 -- Panes
 for _, direction in ipairs({ "left", "down", "up", "right" }) do
