@@ -10,7 +10,7 @@ These are the bindings in [keys.lua](keys.lua), not all of Rex's [native Mac def
 | --- | --- | --- |
 | `Cmd+P` | Go to Anything… | Search sessions, panes, and processes |
 | `Option+Cmd+P` | Find Tab… | Search open tabs in this session |
-| `Option+Tab` | Last Used Tab | Switch to the last visited eligible tab in this session |
+| `Option+Tab` | Last Used Tab | Alternate between this session's two most recent tabs with live pane-focus history |
 | `Shift+Cmd+P` | Command Palette… | Search actions and their shortcuts |
 | `Shift+Cmd+Left/Down/Up/Right` | Split Pane | Split in that direction |
 | `Option+Cmd+Left/Down/Up/Right` | Focus Pane | Focus in that direction |
