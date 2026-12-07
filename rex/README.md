@@ -1,38 +1,41 @@
 # Rex
 
-`just rex` links this directory to `~/.config/rex`. The main key bindings are listed at the top of [keys.lua](keys.lua).
+`just rex` links this directory to `~/.config/rex`. On the Mac, its app preferences, including New Quick Switcher for Go to Anything, apply when each running Rex.app instance is safely relaunched, not on server config reload.
 
-## Tab navigation
+## Keyboard shortcuts
 
-### Go to Anything
+These are the bindings in [keys.lua](keys.lua), not all of Rex's [native Mac defaults](https://www.superlogical.com/rex/docs/reference/mac-actions.md).
 
-Press `Cmd+P`, or choose **Go to Anything…** in the command palette (`Cmd+Shift+P`), to search sessions, panes and processes with Rex's native New Quick Switcher.
-
-On the Mac, run `just --justfile rex/justfile app-settings` from the repository root to enable New Quick Switcher, then safely quit and relaunch each running Rex app instance. `just rex` also applies these preferences. Reloading the server config alone does not apply native app preferences.
-
-### Tab picker
-
-Press `Option+Cmd+P`, or choose **Find Tab…** in the command palette (`Cmd+Shift+P`), to search the open tabs in the current session. Rows follow sidebar order, including never-visited tabs. Each row shows its tab number; the current tab is marked. Unnamed tabs use their focused terminal's title, or `Tab N` when no title is available.
-
-Type to filter, use the arrow keys to choose a row, and press Return to switch. Escape leaves navigation and focus history unchanged. Confirmation selects the tab by ID, so renaming or reordering it cannot select another tab. A tab closed or moved to another session while the picker is open produces a native error without selecting a replacement. `Option+Tab` returns to the tab just left; `Cmd+P` opens **Go to Anything…**.
-
-Rex's native prompts can appear on every compatible, nonbusy app connected to the action's server. The first answer wins; cancellation on one app cancels everywhere. Confirmation navigates the invoking app, not whichever app answered. See [native prompt scope](https://www.superlogical.com/rex/docs/customize/custom-ui.md#which-apps-are-asked).
-
-### Last used tab
-
-Press `Option+Tab`, or choose **Last Used Tab** in the command palette, to switch to the most recent different tab in Rex's live pane-focus history for the current session. Only open tabs with a live focused-pane history entry are selectable. Repeated presses switch between two eligible tabs, not backward through older tabs. Previous/next tab navigation remains on `Ctrl+Cmd+Shift+Up` / `Down`.
-
-| State | Option+Tab result |
-| --- | --- |
-| Visited A → C → B; C's tracked pane is still open | Switch B → C |
-| Immediately press again | Switch C → B; further presses alternate B and C |
-| Manually select A from B, by click or ordinary tab navigation | Switch A → B; opening a focused tab also makes the tab just left its predecessor |
-| Change panes inside the current tab | Switch to the same last used different tab; pane changes do not count as tab navigation |
-| The prior tab closed | Skip it and switch to the most recent eligible open tab |
-| The prior tab stays open, but its last tracked pane closes | Its latest visit may be lost: skip it for an older eligible tab, or leave focus unchanged if none remains |
-| No other tab with a live focused-pane history entry in this session | Leave focus unchanged; never switch sessions |
-
-History belongs to Rex's invoking principal, scoped to the current session, not a separate list in this config.
+| Key | Action | Description |
+| --- | --- | --- |
+| `Cmd+P` | Go to Anything… | Search sessions, panes, and processes |
+| `Option+Cmd+P` | Find Tab… | Search open tabs in this session |
+| `Option+Tab` | Last Used Tab | Switch to the last visited eligible tab in this session |
+| `Shift+Cmd+P` | Command Palette… | Search actions and their shortcuts |
+| `Shift+Cmd+Left/Down/Up/Right` | Split Pane | Split in that direction |
+| `Option+Cmd+Left/Down/Up/Right` | Focus Pane | Focus in that direction |
+| `Option+Shift+Cmd+Left/Down/Up/Right` | Move Pane | Move in that direction |
+| `Option+Cmd+H/J/K/L` | Resize Pane | Resize left/down/up/right; hold to repeat |
+| `Cmd+[` | Focus Previous Pane | Return to the previous pane |
+| `Shift+Cmd+Enter` | Zoom Pane | Zoom or unzoom the pane |
+| `Option+Cmd+=` | Balance Splits | Equalize split sizes |
+| `Ctrl+Cmd+T` | New Floating Pane | Open a floating pane |
+| `Shift+Cmd+F` | Fork OpenCode | Fork the displayed session into a pane to the right without moving focus |
+| `Shift+Cmd+N` | New OpenCode Pane | Open a new OpenCode session in a focused pane to the right |
+| `Cmd+E` | Toggle Neovim | Show or hide this tab's Neovim in the invoking pane's directory |
+| `Cmd+R` | Toggle rexdiff | Review the left agent with [rexdiff](https://github.com/rednafi/rexdiff); replaces Refresh Sessions |
+| `Cmd+T` | New Tab | Open a tab |
+| `Cmd+1–9` | Go to Tab | Select tab 1–9 using the physical number row |
+| `Ctrl+Shift+Cmd+Up/Down` | Show Previous/Next Tab | Select the previous/next tab |
+| `Shift+Cmd+R` | Rename Tab | Rename the current tab |
+| `Cmd+B` | Toggle Sidebar | Show or hide the tab sidebar |
+| `Option+Cmd+F` | Focus Tab Filter | Type in the tab filter; show the sidebar first |
+| `Cmd+G` | Open Ziggity | Open Ziggity in a new tab in the pane's directory |
+| `Cmd+K` | Change Session… | Switch sessions |
+| `Cmd+N` | New Session | Create a session |
+| `Option+Cmd+R` | Rename Session | Rename the current session |
+| `Shift+Cmd+C` | Enter Copy Mode | Navigate and select terminal scrollback |
+| `Ctrl+Cmd+R` | Reload Config | Reload this configuration |
 
 ## Fork OpenCode
 
@@ -47,11 +50,6 @@ Press `Cmd+Shift+N`, or choose **New OpenCode Pane** in the command palette, to 
 ## Right sidebar
 
 Each tab has one full-height column on the right, beside all of the tab's panes, which shows one app at a time:
-
-| Key | Action | App |
-| --- | --- | --- |
-| `Cmd+E` | **Toggle Neovim** | Neovim, in the directory of the pane you pressed it in |
-| `Cmd+R` | **Toggle rexdiff** | [rexdiff](https://github.com/rednafi/rexdiff), reviewing the agent in the pane you pressed it in. `Cmd+R` replaces the default shortcut for **Refresh Sessions**. |
 
 | Current right column | `Cmd+R` — Toggle rexdiff | `Cmd+E` — Toggle Neovim |
 | --- | --- | --- |
