@@ -345,7 +345,7 @@ def test_repository_permissions_install_and_repeat_without_clobbering_local_stat
         "trustedWorkspaces": ["/local/work"],
         "permissions": {
             "allow": ["command(local)", f"read_file({home}/.config)", "command(local)"],
-            "deny": ["command(sudo)"],
+            "deny": ["command(local-denied)", "command(local-denied)"],
             "ask": ["command(git push)"],
         },
     }
@@ -361,9 +361,9 @@ def test_repository_permissions_install_and_repeat_without_clobbering_local_stat
             f"read_file({home}/.config)",
             f"write_file({home}/.herdr/worktrees)",
             f"read_file({home}/.local)",
-            "command(rex)", "command(hc)", "command(opencode)", "command(git)", "command(gh)",
+            "command(*)",
         ],
-        "deny": current["permissions"]["deny"],
+        "deny": ["command(local-denied)", "command(rm -rf)", "command(sudo)"],
         "ask": current["permissions"]["ask"],
     }
     assert result["trustedWorkspaces"] == current["trustedWorkspaces"]
