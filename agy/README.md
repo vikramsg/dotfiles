@@ -26,13 +26,15 @@ When the installed Antigravity CLI reports OSC 7577 natively, `just osc7577-reti
 
 ### Global permissions
 
-The allow rules in [settings.json](settings.json) grant recursive read-write access to `~/.herdr/worktrees` and recursive read-only access to `~/.config` and `~/.local`, for both the terminal sandbox and file tools. Write access implies read access. They also allow `rex`, `hc`, `opencode`, `git`, and `gh` commands inside or outside the sandbox.
+The allow rules in [settings.json](settings.json) grant recursive read-write access to `~/.herdr/worktrees` and recursive read-only access to `~/.config` and `~/.local`, for both the terminal sandbox and file tools. Write access implies read access.
 
-Keep managed path rules home-relative (`~/...`). The merger expands these targets to the installing machine's `$HOME`, because the [terminal sandbox](https://antigravity.google/docs/sandbox#cli-permissions-integration) requires absolute paths. It does not expand command rules, statusline commands or host-local rules.
+The global command rules allow all commands inside and outside the sandbox with `command(*)`, except the prefixes blocked by `command(rm -rf)` and `command(sudo)`. Antigravity's [precedence](https://antigravity.google/docs/permissions#cli-fine-grained-permissions) is `deny > ask > allow`, so these denials override the wildcard allow and host-local `deny` and `ask` rules remain effective.
+
+Keep managed path rules home-relative (`~/...`). The merger expands these targets to the installing machine's `$HOME` on macOS and Linux (`vm-us`), because the [terminal sandbox](https://antigravity.google/docs/sandbox#cli-permissions-integration) requires absolute paths. It does not expand command rules, statusline commands or host-local rules.
 
 When the source manages `permissions`, each `allow`, `deny` and `ask` list keeps host-local entries first, appends managed entries, and removes exact-string duplicates. Interactive “always allow” approvals survive repeated installs. Other lists retain the usual replacement behavior. If the source omits `permissions`, host-local permissions stay untouched. Invalid permission objects or lists stop the merge without changing the target.
 
-Host-local `deny` and `ask` rules remain effective: Antigravity's [precedence](https://antigravity.google/docs/permissions#cli-fine-grained-permissions) is `deny > ask > allow`. Command allow rules do not grant additional filesystem or network access inside the sandbox, and business or enterprise accounts use separate `unsandboxed` rules for sandbox bypass.
+Command allow rules do not grant additional filesystem or network access inside the sandbox, and business or enterprise accounts use separate `unsandboxed` rules for sandbox bypass.
 
 Removing a managed rule does not revoke its installed entry, because the merger cannot distinguish it from a host-local approval. To revoke it, remove it from [settings.json](settings.json) and remove the global rule through `/permissions` on each host.
 

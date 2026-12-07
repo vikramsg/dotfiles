@@ -6,11 +6,11 @@
       "write_file(~/.herdr/worktrees)",
       "read_file(~/.config)",
       "read_file(~/.local)",
-      "command(rex)",
-      "command(hc)",
-      "command(opencode)",
-      "command(git)",
-      "command(gh)"
+      "command(*)"
+    ],
+    "deny": [
+      "command(rm -rf)",
+      "command(sudo)"
     ]
   },
   "statusLine": {
