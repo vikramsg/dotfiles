@@ -3,7 +3,6 @@ from pathlib import Path
 import pytest
 
 from mux_split import apps
-from mux_split.opencode import Fork
 
 
 def reported(*argv):
@@ -35,18 +34,21 @@ def test_a_new_opencode_keeps_the_reported_flags_but_not_the_session(argv, new):
 
 
 @pytest.mark.parametrize("server", [None, "http://host:1234/"])
-def test_an_opencode_fork_opens_with_the_reported_flags_in_the_forks_directory(server):
+def test_an_opencode_fork_opens_with_the_reported_flags_on_this_machine(server):
     connection = ("--server", server) if server else ()
     session = apps.OpenCodeSession.from_report(
         reported("opencode", "--auto", *connection, "--session", "ses_a")
     )
     source = session.forkable()
-    fork = Fork.model_validate({"id": "ses_fork", "location": {"directory": "/fork"}})
+    fork = apps.Fork.model_validate(
+        {"id": "ses_fork", "location": {"directory": "/fork"}}
+    )
 
     assert source.session_id == "ses_a"
     assert (str(source.server) if source.server else None) == server
+    # A remote server's fork directory may be on that server's machine.
     assert source.launch(fork) == apps.Launch(
-        cwd=Path("/fork"),
+        cwd=Path("/reported") if server else Path("/fork"),
         argv=("opencode", "--auto", *connection, "--session", "ses_fork"),
     )
 

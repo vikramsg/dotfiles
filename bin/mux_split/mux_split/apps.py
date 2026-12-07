@@ -17,13 +17,20 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
-
-from mux_split.opencode import Fork
+from pydantic import AliasPath, AnyHttpUrl, BaseModel, ConfigDict, Field
 
 
 class ForkRefused(RuntimeError):
     """The pane shows nothing that can be forked; raised before anything is changed."""
+
+
+class Fork(BaseModel):
+    """A session OpenCode forked, and its directory."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    directory: Path = Field(validation_alias=AliasPath("location", "directory"))
 
 
 class Launch(BaseModel):
@@ -166,23 +173,40 @@ class RemoteServer(BaseModel):
         return ("--server", str(self.url))
 
 
+class RemoteOrigin(BaseModel):
+    """An OpenCode server reached with `--server`, and the directory on this machine the
+    reported TUI runs in. The server's session directories may be on another machine, so
+    a fork opens in this directory, as the osc7577 reporter resumes it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    url: AnyHttpUrl
+    cwd: Path
+
+
 class ForkableOpenCode(BaseModel):
-    """An OpenCode session on a server `opencode api` can reach."""
+    """An OpenCode session on a server `opencode api` can reach: the shared local service,
+    or a remote one."""
 
     model_config = ConfigDict(frozen=True)
 
     session_id: str
     auto: bool
-    server: AnyHttpUrl | None
+    remote: RemoteOrigin | None
+
+    @property
+    def server(self) -> AnyHttpUrl | None:
+        return self.remote.url if self.remote else None
 
     def launch(self, fork: Fork) -> Launch:
-        """The fork with this session's persistent flags, in the fork's directory."""
+        """The fork with this session's persistent flags: in the fork's directory on the
+        shared service, in the reported directory on a remote one."""
         flags = ("--auto",) if self.auto else ()
-        if self.server is not None:
-            flags += ("--server", str(self.server))
-        return Launch(
-            cwd=fork.directory, argv=("opencode", *flags, "--session", fork.id)
-        )
+        cwd = fork.directory
+        if self.remote is not None:
+            flags += ("--server", str(self.remote.url))
+            cwd = self.remote.cwd
+        return Launch(cwd=cwd, argv=("opencode", *flags, "--session", fork.id))
 
 
 class OpenCodeSession(BaseModel):
@@ -261,11 +285,13 @@ class OpenCodeSession(BaseModel):
                 )
             case RemoteServer(url=url):
                 return ForkableOpenCode(
-                    session_id=self.session_id, auto=self.auto, server=url
+                    session_id=self.session_id,
+                    auto=self.auto,
+                    remote=RemoteOrigin(url=url, cwd=self.cwd),
                 )
             case SharedServer():
                 return ForkableOpenCode(
-                    session_id=self.session_id, auto=self.auto, server=None
+                    session_id=self.session_id, auto=self.auto, remote=None
                 )
 
 

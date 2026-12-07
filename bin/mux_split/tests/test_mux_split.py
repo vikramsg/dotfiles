@@ -967,7 +967,8 @@ def test_rex_fork_forks_the_full_reported_session_into_the_captured_profile_pane
         rex,
         "--keep-open",
         "--cwd",
-        "/work with spaces",
+        # A remote server's session directory may be on another machine.
+        "/reported" if server else "/work with spaces",
         "--",
         "opencode",
         "--auto",
@@ -2090,7 +2091,7 @@ def test_in_herdr_a_terminal_the_layout_does_not_show_is_ended(admitted, error):
             ("hc", "rm", "t2"): [""],
         }
     )
-    fork = opencode_api.Fork.model_validate(
+    fork = apps.Fork.model_validate(
         {"id": "ses_fork", "location": {"directory": "/work"}}
     )
 
@@ -2100,7 +2101,7 @@ def test_in_herdr_a_terminal_the_layout_does_not_show_is_ended(admitted, error):
             pane=herdr.HerdrPane(hc_terminal_id="t1"),
             fork=fork,
             source=apps.ForkableOpenCode(
-                session_id="ses_parent", auto=False, server=None
+                session_id="ses_parent", auto=False, remote=None
             ),
             opencode=Path(opencode),
         )
@@ -2410,7 +2411,9 @@ def test_a_terminal_forks_all_of_its_session_right_of_its_pane(tmp_path, server)
         "You run in Herdr terminal t2. Stop and wait for instructions."
     )
     run = (
-        "hc", "run", "--json", "--bg", "--keep", "--no-parent", "--cwd", "/work",
+        # A remote server's session directory may be on another machine.
+        "hc", "run", "--json", "--bg", "--keep", "--no-parent",
+        "--cwd", "/reported" if server else "/work",
         "--", "opencode", "--auto", *connection, "--session", "ses_fork",
     )  # fmt: skip
     shell = herdr_key_shell(["/bin/opencode"], words, run=run, layout=layout)

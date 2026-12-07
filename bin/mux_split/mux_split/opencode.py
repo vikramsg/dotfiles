@@ -20,6 +20,7 @@ from pydantic import (
     TypeAdapter,
 )
 
+from mux_split.apps import Fork
 from mux_split.shell import ShellClient, run_json
 
 # --- OpenCode messages ------------------------------------------------------------------
@@ -268,13 +269,6 @@ class OpenCodeClient(BaseModel):
         if self.server is not None:
             argv += ["--server", str(self.server)]
         return [*argv, *args]
-
-
-class Fork(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    id: str
-    directory: Path = Field(validation_alias=AliasPath("location", "directory"))
 
 
 class MessagePage(BaseModel):

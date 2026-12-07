@@ -16,11 +16,10 @@ from typing import Annotated, TextIO
 from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings
 
-from mux_split.apps import ForkableOpenCode, Placement
+from mux_split.apps import Fork, ForkableOpenCode, Placement
 from mux_split.herdr import HerdrPane, place_in_herdr, terminal_state
 from mux_split.opencode import (
     CommandPrompt,
-    Fork,
     admit_message,
     command_prompt,
     fork_boundary,
@@ -222,7 +221,7 @@ def split(
     fork = fork_session(shell, opencode=opencode, parent_id=parent_id, before=before)
     print(f"Forked OpenCode session: {fork.id}", file=out, flush=True)
     # The shared local service, which the calling shell's `opencode api` reached.
-    source = ForkableOpenCode(session_id=parent_id, auto=False, server=None)
+    source = ForkableOpenCode(session_id=parent_id, auto=False, remote=None)
     match pane:
         case RexPane():
             return fork_into_rex(
