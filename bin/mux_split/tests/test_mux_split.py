@@ -2508,32 +2508,44 @@ def acp_error(id, message):
     )
 
 
-AGY = "/me/bin/agy"
-INITIALIZED = acp_result(
-    0,
-    {
-        "protocolVersion": 1,
-        "agentCapabilities": {"sessionCapabilities": {"resume": {}, "fork": {}}},
-    },
-)
-AGY_SOURCE = apps.ForkableAgy(
-    conversation_id="c1", flags=("-model", "m"), cwd=Path("/reported")
-)
-FORK_REQUEST = {
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "session/fork",
-    "params": {"sessionId": "c1", "cwd": "/reported", "mcpServers": []},
-}
+def agy_path():
+    return "/me/bin/agy"
+
+
+def initialized():
+    """agy acp's reply to initialize, with session/fork among its capabilities."""
+    return acp_result(
+        0,
+        {
+            "protocolVersion": 1,
+            "agentCapabilities": {"sessionCapabilities": {"resume": {}, "fork": {}}},
+        },
+    )
+
+
+def agy_source():
+    return apps.ForkableAgy(
+        conversation_id="c1", flags=("-model", "m"), cwd=Path("/reported")
+    )
+
+
+def fork_request():
+    """The session/fork request for agy_source()."""
+    return {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "session/fork",
+        "params": {"sessionId": "c1", "cwd": "/reported", "mcpServers": []},
+    }
 
 
 def acp_shell(channel):
-    return FakeShell({}, {((AGY, "acp"), Path("/reported")): channel})
+    return FakeShell({}, {((agy_path(), "acp"), Path("/reported")): channel})
 
 
 def test_agy_forks_the_conversation_after_checking_acp_can():
     channel = FakeChannel(
-        INITIALIZED,
+        initialized(),
         # The agent's own notifications and requests are not replies, even with an
         # id this client also uses.
         json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {}}),
@@ -2542,7 +2554,9 @@ def test_agy_forks_the_conversation_after_checking_acp_can():
         ),
         acp_result(1, {"sessionId": "c2"}),
     )
-    fork = agy.fork_conversation(acp_shell(channel), agy=Path(AGY), source=AGY_SOURCE)
+    fork = agy.fork_conversation(
+        acp_shell(channel), agy=Path(agy_path()), source=agy_source()
+    )
 
     assert fork == "c2"
     assert channel.sent == [
@@ -2552,7 +2566,7 @@ def test_agy_forks_the_conversation_after_checking_acp_can():
             "method": "initialize",
             "params": {"protocolVersion": 1, "clientCapabilities": {}},
         },
-        FORK_REQUEST,
+        fork_request(),
     ]
     assert channel.closed
 
@@ -2562,7 +2576,9 @@ def test_agy_without_session_fork_is_refused_before_forking():
         acp_result(0, {"agentCapabilities": {"sessionCapabilities": {"resume": {}}}})
     )
     with pytest.raises(apps.ForkRefused, match="session/fork"):
-        agy.fork_conversation(acp_shell(channel), agy=Path(AGY), source=AGY_SOURCE)
+        agy.fork_conversation(
+            acp_shell(channel), agy=Path(agy_path()), source=agy_source()
+        )
     assert [request["method"] for request in channel.sent] == ["initialize"]
     assert channel.closed
 
@@ -2572,37 +2588,30 @@ def test_agy_without_session_fork_is_refused_before_forking():
     [
         ([acp_error(0, "Unsupported protocol")], RuntimeError, "initialize: Unsup", 1),
         (
-            [INITIALIZED, acp_error(1, "Session not found: c1")],
+            [initialized(), acp_error(1, "Session not found: c1")],
             RuntimeError,
             "session/fork: Session not found",
             2,
         ),
-        ([INITIALIZED, acp_result(1, {"id": "c2"})], ValueError, "sessionId", 2),
-        ([INITIALIZED, "not json"], ValueError, "Expecting value", 2),
-        ([INITIALIZED], TimeoutError, "session/fork", 2),
-        ([INITIALIZED, EOFError()], RuntimeError, "exited before replying", 2),
+        ([initialized(), acp_result(1, {"id": "c2"})], ValueError, "sessionId", 2),
+        ([initialized(), "not json"], ValueError, "Expecting value", 2),
+        ([initialized()], TimeoutError, "session/fork", 2),
+        ([initialized(), EOFError()], RuntimeError, "exited before replying", 2),
     ],
 )
 def test_an_agy_fork_that_fails_releases_agy_acp(replies, error, match, sent):
     channel = FakeChannel(*replies)
     with pytest.raises(error, match=match):
-        agy.fork_conversation(acp_shell(channel), agy=Path(AGY), source=AGY_SOURCE)
+        agy.fork_conversation(
+            acp_shell(channel), agy=Path(agy_path()), source=agy_source()
+        )
     assert len(channel.sent) == sent
     assert channel.closed
 
 
-ECHO = "import sys\nfor line in sys.stdin:\n    print(line.strip().upper(), flush=True)"
-# Says its pid, then ignores both stdin's end and SIGTERM.
-STUCK = (
-    "import os, signal, time\n"
-    "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-    "print(os.getpid(), flush=True)\n"
-    "time.sleep(60)"
-)
-
-
 def test_a_program_opened_from_the_shell_is_spoken_to_a_line_at_a_time(tmp_path):
-    with shell.SubprocessShell().open([sys.executable, "-c", ECHO], cwd=tmp_path) as c:
+    echo = "import sys\nfor line in sys.stdin:\n    print(line.strip().upper(), flush=True)"
+    with shell.SubprocessShell().open([sys.executable, "-c", echo], cwd=tmp_path) as c:
         c.send("hello")
         assert c.receive(timeout=10) == "HELLO"
     # Its stdin closed, so it exited and its output ended.
@@ -2611,8 +2620,15 @@ def test_a_program_opened_from_the_shell_is_spoken_to_a_line_at_a_time(tmp_path)
 
 
 def test_a_program_that_does_not_exit_is_killed_and_reaped(tmp_path):
+    # Says its pid, then ignores both stdin's end and SIGTERM.
+    stuck = (
+        "import os, signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "print(os.getpid(), flush=True)\n"
+        "time.sleep(60)"
+    )
     shell_client = shell.SubprocessShell(close_timeout=0.2)
-    argv = [sys.executable, "-c", STUCK]
+    argv = [sys.executable, "-c", stuck]
     with pytest.raises(TimeoutError), shell_client.open(argv, cwd=tmp_path) as c:
         pid = int(c.receive(timeout=10))
         c.receive(timeout=0.2)
@@ -2626,8 +2642,8 @@ def agy_rex_shell(*command):
     shell, rex = rex_key_shell(
         records=[agy_record(*command)], foreground=AGY_FOREGROUND
     )
-    channel = FakeChannel(INITIALIZED, acp_result(1, {"sessionId": "c2"}))
-    shell.channels[((AGY, "acp"), Path("/reported"))] = channel
+    channel = FakeChannel(initialized(), acp_result(1, {"sessionId": "c2"}))
+    shell.channels[((agy_path(), "acp"), Path("/reported"))] = channel
     return shell, rex, channel
 
 
@@ -2652,7 +2668,7 @@ def test_rex_fork_forks_the_agy_conversation_into_a_block_right_of_it():
         block_id="block:anchor",
         session_id="session:captured",
         # opencode is not needed to fork agy.
-        which=which_finds(agy=AGY),
+        which=which_finds(agy=agy_path()),
         out=out,
     )
 
@@ -2660,10 +2676,10 @@ def test_rex_fork_forks_the_agy_conversation_into_a_block_right_of_it():
         new="block:new", anchor="block:anchor", where="profile / Agents", focus=False
     )
     assert out.getvalue() == "Forked agy conversation: c2\n"
-    assert channel.sent[1] == FORK_REQUEST
+    assert channel.sent[1] == fork_request()
     assert channel.closed
     calls = [argv for argv, _ in shell.calls]
-    assert calls.index((AGY, "acp")) < calls.index(split_call)
+    assert calls.index((agy_path(), "acp")) < calls.index(split_call)
 
 
 def test_rex_agy_fork_reports_the_existing_fork_if_placement_fails():
@@ -2681,7 +2697,7 @@ def test_rex_agy_fork_reports_the_existing_fork_if_placement_fails():
             shell,
             block_id="block:anchor",
             session_id="session:captured",
-            which=which_finds(agy=AGY),
+            which=which_finds(agy=agy_path()),
             out=out,
         )
     assert out.getvalue() == "Forked agy conversation: c2\n"
@@ -2715,14 +2731,14 @@ def test_herdr_fork_forks_the_agy_conversation_right_of_its_pane(tmp_path):
         "--", "agy", "-model", "m", "--conversation", "c2",
     )  # fmt: skip
     shell = herdr_key_shell(AGY_WRAPPER, words, run=run, layout=layout)
-    channel = FakeChannel(INITIALIZED, acp_result(1, {"sessionId": "c2"}))
-    shell.channels[((AGY, "acp"), Path("/reported"))] = channel
+    channel = FakeChannel(initialized(), acp_result(1, {"sessionId": "c2"}))
+    shell.channels[((agy_path(), "acp"), Path("/reported"))] = channel
     out = io.StringIO()
 
     placement = cli.fork_in_herdr(
         shell,
         pane=herdr.HerdrPane(hc_terminal_id="t1"),
-        which=which_finds(agy=AGY),
+        which=which_finds(agy=agy_path()),
         terminals_file=file,
         out=out,
     )
@@ -2733,7 +2749,7 @@ def test_herdr_fork_forks_the_agy_conversation_right_of_its_pane(tmp_path):
     assert out.getvalue() == "Forked agy conversation: c2\n"
     assert channel.closed
     calls = [argv for argv, _ in shell.calls]
-    assert calls.index((AGY, "acp")) < calls.index(run)
+    assert calls.index((agy_path(), "acp")) < calls.index(run)
     # Shown by the layout edit, and nothing is said to the fork.
     assert calls.count(("hc", "connect")) == 2
 
@@ -2749,7 +2765,7 @@ def test_herdr_fork_refuses_a_remote_agent_before_any_change(tmp_path):
         cli.fork_in_herdr(
             shell,
             pane=herdr.HerdrPane(hc_terminal_id="t1"),
-            which=which_finds(agy=AGY),
+            which=which_finds(agy=agy_path()),
             terminals_file=file,
             out=out,
         )

@@ -53,8 +53,12 @@ def acp_call(
     deadline = time.monotonic() + 30
     reply = TypeAdapter(AcpResult | AcpFailure)
     while True:
+        remaining = deadline - time.monotonic()
         try:
-            line = channel.receive(timeout=max(deadline - time.monotonic(), 0))
+            # Checked before each line, so queued notifications cannot outlast it.
+            if remaining <= 0:
+                raise TimeoutError
+            line = channel.receive(timeout=remaining)
         except EOFError:
             raise RuntimeError(f"agy acp exited before replying to {method}") from None
         except TimeoutError:
