@@ -3,11 +3,12 @@
 # requires-python = ">=3.14"
 # dependencies = []
 # ///
-"""Fake `opencode api`: the endpoints the handoff script calls, answered from `opencode.json` in `$FAKE_STATE`.
+"""Fake OpenCode API and full/mini attachment, using `opencode.json` in `$FAKE_STATE`.
 
 Like the real CLI, a failed request prints the error body on stdout and the HTTP status on stderr, and exits 1.
 """
 
+import argparse
 import json
 import re
 import sys
@@ -19,16 +20,36 @@ import fake_state
 
 
 def main() -> None:
-    fake_state.record(["opencode", *sys.argv[1:]])
-    if sys.argv[1] != "api":
-        fake_state.fail(f"fake opencode only knows `api`, not {sys.argv[1]}")
+    args = sys.argv[1:]
+    fake_state.record(["opencode", *args])
+    state = fake_state.load("opencode")
+    if args[:1] != ["api"]:
+        _attach(state, args)
+        fake_state.save("opencode", state)
+        return
     method, path = sys.argv[2], sys.argv[3]
     body = json.loads(sys.argv[sys.argv.index("--data") + 1]) if "--data" in sys.argv else None
-    state = fake_state.load("opencode")
     result = _answer(state, method, path, body)
     fake_state.save("opencode", state)
     if result is not None:
         print(json.dumps(result))
+
+
+def _attach(state: dict[str, Any], argv: list[str]) -> None:
+    mini = argv[:1] == ["mini"]
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--session", "-s", required=True)
+    if mini:
+        parser.add_argument("--model", "-m")
+    args = parser.parse_args(argv[1:] if mini else argv)
+    session = state.get("sessions", {}).get(args.session)
+    if session is None:
+        fake_state.fail(f"attachment requires an existing session: {args.session}")
+    if not mini and session.get("parentID") is not None:
+        fake_state.fail("full TUI cannot attach to a child session")
+    state.setdefault("attachments", []).append(
+        {"session_id": args.session, "interface": "mini" if mini else "full", "model": session.get("model")}
+    )
 
 
 def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
@@ -119,6 +140,8 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
             session["location"] = {"directory": body["directory"]}
             return None
         case "post", "/model":
+            if state.get("model_error"):
+                fake_state.fail(state["model_error"])
             session["model"] = body["model"]
             return None
         case "post", "/interrupt":

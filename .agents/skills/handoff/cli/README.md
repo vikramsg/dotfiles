@@ -1,6 +1,6 @@
 # Handoff CLI
 
-`handoff.py` delegates work from OpenCode or Antigravity CLI (`agy`) into a separate git worktree shown in Herdr or Rex. Run it from the coordinator's checkout, directly or with `uv run --no-project --script handoff.py`. It has no runtime Python dependencies and changes no installed configuration.
+`handoff.py` delegates work from OpenCode or Antigravity CLI (`agy`) into a separate git worktree shown in Herdr or Rex. Run it from the coordinator's checkout, directly or with `uv run --no-project --script handoff.py`. uv supplies its Pydantic runtime dependency from inline script metadata. It changes no installed configuration.
 
 ## Select a worker
 
@@ -16,9 +16,11 @@
 | Coordinator | Default worker | Other worker | Observation |
 | --- | --- | --- | --- |
 | OpenCode | OpenCode child session with mini | None | Native background results and `watch task` every five minutes |
-| `agy` | Top-level OpenCode session with mini, without `parentID` | `--worker agy`: interactive `agy --mode auto --settings <overlay>` | Run `wait task` as a background command |
+| `agy` | Top-level OpenCode session with full `opencode`, without `parentID` | `--worker agy`: interactive `agy --mode auto --settings <overlay>` | Run `wait task` as a background command |
 
 An explicit OpenCode model uses `provider/model[#variant]`. An explicit agy model must match an exact first-column ID from `agy models`. Omit `--model` to use the selected CLI's default. Model validation runs before resource creation.
+
+OpenCode sessions are created and moved into their worktree before attachment. An explicit model and variant are set with `POST /api/session/<id>/model` before the TUI starts. Full attachment uses `opencode --session <id>`: OpenCode v2.4.5 has no full-TUI `--model` flag and reads the session's model, unless an in-pane model draft takes precedence. Child attachment uses `opencode mini --session <id>` with `--model` when specified. Mini retains its selected model; ordinary typed input in its pane can undo a later API model change.
 
 `open --pr <n>` uses the PR's head branch on origin. Fork heads and a local branch that differs from the PR head are refused. New branches start from origin's fetched default branch with no upstream.
 
@@ -97,10 +99,10 @@ It runs `ruff format --check`, `ruff check`, `ty check` and `pytest` across the 
 
 ## Tests
 
-`tests/test_handoff.py` runs `handoff.py` as a subprocess in a real git repository with a bare `origin`, with `HOME` in pytest's temporary folder. The fakes in `tests/fakes/` (`hc`, `opencode`, `gh`, `rex`, `agy`) come first on `PATH`. Each keeps its state as JSON in `$FAKE_STATE` and appends every call it receives to `calls.jsonl` there. Tests set scenarios by writing JSON and verify effects by reading it back. Agy launches invoke only the fake and generated POSIX mirror, never a live TUI or app pane.
+`tests/test_handoff.py` runs `handoff.py` as a subprocess in a real git repository with a bare `origin`, with `HOME` in pytest's temporary folder. The fakes in `tests/fakes/` (`hc`, `opencode`, `gh`, `rex`, `agy`) come first on `PATH`. Each keeps its state as JSON in `$FAKE_STATE` and appends every call it receives to `calls.jsonl` there. Tests set scenarios by writing JSON and verify effects by reading it back. Worker launches invoke only local fakes and agy's generated POSIX mirror, never a live TUI or app pane. The OpenCode fake checks full/mini attachment arguments and records the model set before attachment.
 
-`tests/test_models.py` checks handle compatibility and transcript watermarks. `tests/test_workers.py` passes a fake app and clock explicitly to check boot deadlines, completion correlation and transcript fallback without real sleeps or monkeypatching.
+`tests/test_models.py` checks handle/receipt compatibility, transcript watermarks, frozen identities and session-target validation. `tests/test_workers.py` passes fake commands, app and clock explicitly to check launch ordering, boot deadlines, completion correlation and transcript fallback without real sleeps or monkeypatching.
 
-The implementation separates pure types (`models.py`), git operations (`git_ops.py`), app runtimes (`apps.py`), worker runtimes (`workers.py`) and effect ordering (`actions.py`). `processes.py` owns subprocess execution with the entrypoint-supplied environment; `handoff.py` owns argparse and dependency construction.
+The implementation separates pure Pydantic models (`models.py`), git operations (`git_ops.py`), app runtimes (`apps.py`), worker runtimes (`workers.py`) and effect ordering (`actions.py`). Each OpenCode session target owns both its parentage payload and TUI attachment arguments. `processes.py` owns subprocess execution with the entrypoint-supplied environment; `handoff.py` owns argparse and dependency construction.
 
 When the CLI calls a new endpoint or subcommand, add it to the matching fake; a fake fails on anything it does not know.

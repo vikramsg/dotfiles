@@ -3,14 +3,14 @@
 import json
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from models import (
     Backend,
     Environment,
     ExitedPane,
+    FrozenModel,
     HandoffError,
     HerdrPlacement,
     LivePane,
@@ -21,6 +21,7 @@ from models import (
 from processes import Commands
 
 
+@runtime_checkable
 class AppRuntime(Protocol):
     @property
     def placement(self) -> Placement: ...
@@ -33,8 +34,7 @@ class AppRuntime(Protocol):
     def close(self) -> None: ...
 
 
-@dataclass(frozen=True)
-class HerdrRuntime:
+class HerdrRuntime(FrozenModel):
     commands: Commands
     placement: HerdrPlacement
 
@@ -83,7 +83,7 @@ class HerdrRuntime:
             update_spaces(commands, lambda spaces: [*spaces, space])
         except HandoffError as error:
             raise HandoffError(f"{error}; kept Herdr terminal {terminal}") from error
-        return cls(commands, HerdrPlacement(terminal, space_id))
+        return cls(commands=commands, placement=HerdrPlacement(terminal=terminal, space_id=space_id))
 
     def send_line(self, text: str) -> None:
         self.commands.run(["hc", "send", self.placement.terminal, text])
@@ -101,10 +101,10 @@ class HerdrRuntime:
         result = self.commands.capture(["hc", "get", self.placement.terminal, "--json"])
         if result.returncode != 0:
             if hc_not_found(result.stderr):
-                return ExitedPane({"missing": self.placement.terminal})
+                return ExitedPane(evidence={"missing": self.placement.terminal})
             raise HandoffError(f"hc get {self.placement.terminal}: {result.stderr.strip() or result.stdout.strip()}")
         data = json.loads(result.stdout)
-        return LivePane(data) if data["state"] == "live" else ExitedPane(data)
+        return LivePane(evidence=data) if data["state"] == "live" else ExitedPane(evidence=data)
 
     def diagnostic_fields(self) -> dict[str, Any]:
         return {"terminal_live": isinstance(self.process_state(), LivePane)}
@@ -133,8 +133,7 @@ class HerdrRuntime:
                 raise HandoffError(f"hc {command} {self.placement.terminal}: {result.stderr.strip()}")
 
 
-@dataclass(frozen=True)
-class RexRuntime:
+class RexRuntime(FrozenModel):
     commands: Commands
     placement: RexPlacement
 
@@ -168,7 +167,10 @@ class RexRuntime:
                 ]
             )
         )
-        return cls(commands, RexPlacement(window["window_id"], window["block_ids"][0]))
+        return cls(
+            commands=commands,
+            placement=RexPlacement(window_id=window["window_id"], block_id=window["block_ids"][0]),
+        )
 
     def send_line(self, text: str) -> None:
         self.commands.run(["rex", "send", "-b", self.placement.block_id, text])
@@ -187,13 +189,13 @@ class RexRuntime:
         result = self.commands.capture(["rex", "block", "call", "-b", self.placement.block_id, "process"])
         if result.returncode != 0:
             if "not_found" in result.stderr or "not found" in result.stderr.lower():
-                return ExitedPane({"missing": self.placement.block_id})
+                return ExitedPane(evidence={"missing": self.placement.block_id})
             raise HandoffError(f"rex process {self.placement.block_id}: {result.stderr.strip()}")
         data = json.loads(result.stdout)
-        return LivePane(data) if data["last_exit"] is None else ExitedPane(data)
+        return LivePane(evidence=data) if data["last_exit"] is None else ExitedPane(evidence=data)
 
     def diagnostic_fields(self) -> dict[str, Any]:
-        # Mini can exit while its OpenCode service session keeps running.
+        # Either OpenCode TUI can exit while its service session keeps running.
         return {}
 
     def other_panes(self) -> list[str]:
@@ -218,9 +220,9 @@ def open_pane(
 def for_placement(commands: Commands, placement: Placement) -> AppRuntime:
     match placement:
         case HerdrPlacement():
-            return HerdrRuntime(commands, placement)
+            return HerdrRuntime(commands=commands, placement=placement)
         case RexPlacement():
-            return RexRuntime(commands, placement)
+            return RexRuntime(commands=commands, placement=placement)
 
 
 def space_terminals(space: object) -> list[str]:

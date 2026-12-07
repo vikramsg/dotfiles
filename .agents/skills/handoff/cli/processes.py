@@ -3,16 +3,14 @@
 import json
 import subprocess
 from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from shutil import which
 from typing import Any
 
-from models import HandoffError, SessionNotFoundError
+from models import FrozenModel, HandoffError, SessionNotFoundError
 
 
-@dataclass(frozen=True)
-class Commands:
+class Commands(FrozenModel):
     environment: Mapping[str, str]
 
     def capture(
