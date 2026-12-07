@@ -300,7 +300,7 @@ Once you have the login finished, open `~/.local/share/opencode/auth.json` and c
 
 OpenCode's built-in **Claude Agent** provider (`claude-agent`) runs through the local `claude` CLI login. It uses your Claude Pro, Max or Team subscription, not an Anthropic API key, so usage counts against the plan's limits.
 
-`opencode.json` selects `claude-agent/opus` and `claude-agent/sonnet`. These are aliases for the latest model of each family, so they move forward when Claude Code ships a new version. On each machine (Mac and `vm-us`), sign in to the CLI:
+`opencode.json` selects `claude-agent/opus` as the default model. This alias points to the latest Opus model, so it moves forward when Claude Code ships a new version. The `general` and `explore` subagents use `azure/gpt-6.2-sol#medium` instead, which needs the Azure connection rather than this login. On each machine (Mac and `vm-us`), sign in to the CLI:
 
 ```bash
 claude update
