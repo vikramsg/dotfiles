@@ -52,7 +52,9 @@ An idle agy TUI can have no conversation ID before its first input. The first se
 
 `wait` checks snapshots internally every second and has no ordinary-turn deadline. It does not use OpenCode's session wait endpoint alone, which can remain waiting while a permission request is pending. Agy completion requires idle state after observed activity or a final transcript row newer than the send watermark. Tool-call prose is not a final report; an interrupted turn can become idle without a new report.
 
-`diagnose <branch>` reads state, subagents and the last 40 nonblank screen lines. `stop <branch>` interrupts work without closing resources. `remove <branch>` interrupts, checks commit safety, copies gitignored notes outside `.agents/skills/`, closes the pane and removes the worktree/branch/handle. It refuses other panes or lost commits; dirty work requires explicit `--force`.
+`diagnose <branch>` reads state, subagents and the last 40 nonblank screen lines. `stop <branch>` interrupts work without closing resources.
+
+`remove <branch>` interrupts, checks commit safety, copies gitignored notes outside `.agents/skills/`, closes the worker's Herdr space or Rex tab and removes the worktree, branch, session and handle. Herdr kills and removes the terminals in every tab of that space; Rex closes the tab with all its panes. Lost commits are refused; dirty or untracked files require `--force`.
 
 For agy, `stop`/`remove` refuse a nonzero `pending_input_count`, including a queue appearing while interruption settles. Clear queued inputs in the pane before retrying. No unverified queue-cancellation gesture is sent, and `--force` does not bypass this refusal. A pending receipt with no completed report or observed active turn also refuses; idle alone does not establish quiescence. Confirmed interruption records a failed/interrupted result for outstanding waits. Commit-safety checks run only after quiescence is established.
 
