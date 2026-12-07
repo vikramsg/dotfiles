@@ -61,6 +61,8 @@ def main() -> None:
         case "rm":
             if args[0] not in terminals:
                 fake_state.fail_not_found()
+            if terminals[args[0]]["state"] == "live":
+                fake_state.fail("cannot remove a live terminal")
             del terminals[args[0]]
         case "connect":
             for line in sys.stdin:
@@ -83,6 +85,8 @@ def _rpc(state: dict[str, Any], method: str, params: dict[str, Any]) -> dict[str
             if state.get("doc_set_conflicts", 0) > 0:
                 state["doc_set_conflicts"] -= 1
                 document["version"] += 1
+                if state.get("doc_set_values"):
+                    document["value"] = state["doc_set_values"].pop(0)
             if params["version"] != document["version"]:
                 return {"error": {"code": -32000, "message": "conflict", "data": {"kind": "conflict"}}}
             state["document"] = {"value": params["value"], "version": document["version"] + 1}

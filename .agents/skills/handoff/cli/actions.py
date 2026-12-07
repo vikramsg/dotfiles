@@ -221,9 +221,6 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
     handle = git_ops.load_handle(env, branch)
     app = apps.for_placement(commands, handle.placement)
     worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
-    others = app.other_panes()
-    if others:
-        raise HandoffError(f"the worker's space or tab also shows {', '.join(others)}; close them first")
     deleted = unwatch(env, commands, branch)["deleted_watches"]
     receipt = (
         HandoffFiles(handle_path=env.handle_path(branch)).receipt_path
