@@ -92,41 +92,24 @@
         }
       }
     },
-    "azure-westeurope": {
-      "name": "Azure (West Europe)",
+    "orbio-openai-prod": {
       "canonical": "azure",
-      "env": ["AZURE_WESTEUROPE_API_KEY"],
       "settings": {
-        "resourceName": "orbio-openai-prod",
         "baseURL": "https://westeurope.api.cognitive.microsoft.com/openai/v1"
       },
       "models": {
         "gpt-6.2-sol": {
-          "name": "gpt-6.2-sol",
-          "modelID": "gpt-6.2-sol",
           "settings": {
             "reasoningEffort": "medium",
             "reasoningSummary": "auto",
             "serviceTier": "priority"
-          },
-          "capabilities": {
-            "tools": true,
-            "input": ["text", "image", "pdf"],
-            "output": ["text"]
           }
         },
         "gpt-6.2-astra": {
-          "name": "gpt-6.2-astra",
-          "modelID": "gpt-6.2-astra",
           "settings": {
             "reasoningEffort": "medium",
             "reasoningSummary": "auto",
             "serviceTier": "priority"
-          },
-          "capabilities": {
-            "tools": true,
-            "input": ["text", "image", "pdf"],
-            "output": ["text"]
           }
         }
       }
