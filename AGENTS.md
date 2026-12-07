@@ -1,6 +1,6 @@
 Before writing code, read [docs/anti-patterns.md](docs/anti-patterns.md): new and changed code avoids those anti-patterns even where the surrounding code uses them.
 
-Load the `writing` skill before planning or writing prose for this repository or its PRs. Follow [docs/writing.md](docs/writing.md) even when the surrounding text does not.
+Load the `writing` skill before planning or writing prose for this repository or its PRs, including when writing agent guidance. Follow [docs/writing.md](docs/writing.md) even when the surrounding text does not.
 
 When the user's correction of agent work leads you to change agent instructions, such as an `AGENTS.md`, a skill, `REVIEW.md` or a doc they send agents to, add a row to [docs/agents/agent-notes.md](docs/agents/agent-notes.md) in the same PR.
 
