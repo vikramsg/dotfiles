@@ -1,6 +1,18 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/settings.json",
   "altScreenMode": "always",
+  "permissions": {
+    "allow": [
+      "write_file(~/.herdr/worktrees)",
+      "read_file(~/.config)",
+      "read_file(~/.local)",
+      "command(rex)",
+      "command(hc)",
+      "command(opencode)",
+      "command(git)",
+      "command(gh)"
+    ]
+  },
   "statusLine": {
     "type": "command",
     "command": "~/.gemini/antigravity-cli/statusline.sh",
