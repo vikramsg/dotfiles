@@ -47,10 +47,10 @@
   ],
   "agents": {
     "explore": {
-      "model": "claude-agent/sonnet#high"
+      "model": "azure/gpt-6.2-sol#medium"
     },
     "general": {
-      "model": "claude-agent/sonnet#high"
+      "model": "azure/gpt-6.2-sol#medium"
     }
   },
   "lsp": false,
