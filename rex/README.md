@@ -4,15 +4,13 @@
 
 On the Mac, safely relaunch each running Rex.app instance to apply native app preferences set by `just rex`.
 
-## Fork OpenCode
+## Split and fork
 
-Focus a reporting OpenCode TUI pane and press `Cmd+Shift+F`, or choose **Fork OpenCode** in the command palette. It forks the full session currently displayed, including after an in-pane session switch, and opens the fork immediately to the right on the pane's machine without moving focus.
+`Cmd+Shift+N` (**New Split** in the command palette) opens a pane to the right of the focused one and focuses it. It runs what the pane shows, new: OpenCode or agy with the flags the pane runs it with, or a shell for anything else.
 
-If the pane has no usable current-session report, the action explains why and creates neither a fork nor a pane. It requires stable Rex `1.0.1`/API 31 and a route-reporting client; Mini `v2.4.5` does not supply that report. See the [helper's requirements and failure behavior](../bin/opencode_split/README.md#rex).
+`Cmd+Shift+F` (**Fork Session**) forks the OpenCode session the pane shows, including after an in-pane session switch, into a pane to the right, keeping the focus. It refuses agy, `opencode --standalone`, and a pane with no session, and then creates nothing.
 
-## New OpenCode pane
-
-Press `Cmd+Shift+N`, or choose **New OpenCode Pane** in the command palette, to open a new OpenCode session in a focused pane to the right of the current one. It starts on the pane's machine, in the directory of the pane's foreground program, or of its shell when that can't be read, and in the home directory when neither can.
+Both run [`mux-split`](../bin/mux_split/README.md) on the pane's machine, so a pane on another machine needs it installed there. They need stable Rex `1.0.1`/API 31. The [mux-split README](../bin/mux_split/README.md#what-the-keys-do) lists what each key does for each kind of pane.
 
 ## Right sidebar
 

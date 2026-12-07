@@ -11,8 +11,9 @@
 --   Shift+Cmd+Enter                    zoom or unzoom the pane
 --   Alt+Cmd+=                          balance splits
 --   Ctrl+Cmd+T                         new floating pane
---   Shift+Cmd+F                        fork the displayed OpenCode session to the right
---   Shift+Cmd+N                        open a new OpenCode session in a pane to the right
+--   Shift+Cmd+N                        split right with a new copy of the pane's agent
+--                                      (opencode or agy, with its flags), or a shell
+--   Shift+Cmd+F                        fork the pane's OpenCode session to the right
 --
 -- Right sidebar (sidebar_apps.lua): one full-height column per tab, beside its panes
 --   Cmd+E                              show or hide Neovim
@@ -69,77 +70,51 @@ rex.bind("shift+cmd+enter", "pane.zoom")
 rex.bind("alt+cmd+=", "pane.balance")
 rex.bind("ctrl+cmd+t", "pane.new_floating")
 
-rex.action{
-  name = "opencode_fork",
-  title = "Fork OpenCode",
-  category = "Pane",
-  run = function(ctx)
-    local session, block = ctx.session_id, ctx.block_id
-    if not session or not block then
-      error("Focus a Rex pane showing OpenCode.")
-    end
-    -- Mac actions start locally even for remote panes. Re-enter on the owning
-    -- server, without forwarding that server context a second time.
-    if ctx.server then
-      local result, err = rex.call("client.action", {
-        action = "opencode_fork",
-        session_id = session,
-        block_id = block,
+-- Split and fork run `mux-split` on the pane's machine; it reads what the pane
+-- shows and decides what to open (see bin/mux_split/README.md).
+local function mux_split_action(name, title, verb, failure)
+  rex.action{
+    name = name,
+    title = title,
+    category = "Pane",
+    run = function(ctx)
+      local session, block = ctx.session_id, ctx.block_id
+      if not session or not block then
+        error("Focus a Rex pane.")
+      end
+      -- Mac actions start locally even for remote panes. Re-enter on the owning
+      -- server, without forwarding that server context a second time.
+      if ctx.server then
+        local result, err = rex.call("client.action", {
+          action = name,
+          session_id = session,
+          block_id = block,
+        })
+        if err then error(err) end
+        return result.result
+      end
+      -- Keep the executing server's runtime (including profiles), not a client
+      -- shell's inherited home/server selection. Login startup supplies tool PATH.
+      local result, err = rex.exec({
+        "/bin/sh", "-c",
+        'unset REX_SERVER REX_HOME; exec "${SHELL:-/bin/sh}" -lc \'unset REX_SERVER REX_HOME; if [ "$4" = x ]; then export REX_RUNTIME_DIR="$5"; else unset REX_RUNTIME_DIR; fi; exec mux-split "$1" --rex-block "$2" --rex-session "$3"\' mux-split "$1" "$2" "$3" "${REX_RUNTIME_DIR+x}" "${REX_RUNTIME_DIR-}"',
+        "mux-split", verb, block, session,
+      }, {
+        env = { REX_SERVER = false, REX_HOME = false, REX_BLOCK = block },
       })
-      if err then error(err) end
-      return result.result
-    end
-    -- Keep the executing server's runtime (including profiles), not a client
-    -- shell's inherited home/server selection. Login startup supplies tool PATH.
-    local result, err = rex.exec({
-      "/bin/sh", "-c",
-      'unset REX_SERVER REX_HOME; exec "${SHELL:-/bin/sh}" -lc \'unset REX_SERVER REX_HOME; if [ "$3" = x ]; then export REX_RUNTIME_DIR="$4"; else unset REX_RUNTIME_DIR; fi; exec opencode-split --rex-block "$1" --rex-session "$2"\' opencode-fork "$1" "$2" "${REX_RUNTIME_DIR+x}" "${REX_RUNTIME_DIR-}"',
-      "opencode-fork", block, session,
-    }, {
-      env = { REX_SERVER = false, REX_HOME = false, REX_BLOCK = block },
-    })
-    if not result then error(err) end
-    if not result.ok then
-      -- stdout may already contain a fork ID if placement failed afterward.
-      error("Could not fork OpenCode:\n" .. result.stdout .. result.stderr)
-    end
-    return result.stdout
-  end,
-}
-rex.bind("shift+cmd+f", "opencode_fork")
-
-rex.action{
-  name = "opencode_new",
-  title = "New OpenCode Pane",
-  category = "Pane",
-  run = function(ctx)
-    local session, block = ctx.session_id, ctx.block_id
-    if not session or not block then
-      error("Focus a Rex pane.")
-    end
-    local process = rex.block.call("com.superlogical.terminal", "process", {
-      block_id = block,
-    }) or {}
-    local cwd = (process.foreground or {}).cwd or (process.child or {}).cwd
-    -- Session API calls go to the pane's owning server, including remote
-    -- profiles. Terminal commands use its login shell's tool PATH by default.
-    local _, err = rex.session.new_split{
-      session_id = session,
-      anchor_id = block,
-      direction = "horizontal",
-      side = "after",
-      focus = true,
-      layout = rex.layout.block{
-        flavor = "com.superlogical.terminal.shell",
-        options = { cwd = cwd, command = { "opencode" } },
-      },
-    }
-    if err then
-      error(err)
-    end
-  end,
-}
-rex.bind("shift+cmd+n", "opencode_new")
+      if not result then error(err) end
+      if not result.ok then
+        -- stdout may already contain a fork ID if placement failed afterward.
+        error(failure .. ":\n" .. result.stdout .. result.stderr)
+      end
+      return result.stdout
+    end,
+  }
+end
+mux_split_action("mux_split_new", "New Split", "new", "Could not split the pane")
+rex.bind("shift+cmd+n", "mux_split_new")
+mux_split_action("mux_split_fork", "Fork Session", "fork", "Could not fork the session")
+rex.bind("shift+cmd+f", "mux_split_fork")
 
 -- Right sidebar
 rex.bind("cmd+e", "nvim_toggle")

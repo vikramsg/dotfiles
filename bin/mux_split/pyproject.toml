@@ -1,12 +1,12 @@
 [project]
-name = "opencode-split"
+name = "mux-split"
 version = "0.1.0"
-description = "Fork the current OpenCode session into a Herdr or Rex pane to the right"
+description = "Split or fork what a Rex or Herdr pane shows into a pane to its right"
 requires-python = ">=3.14"
 dependencies = ["pydantic>=2.7", "pydantic-settings>=2.3"]
 
 [project.scripts]
-opencode-split = "opencode_split.split:main"
+mux-split = "mux_split.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]

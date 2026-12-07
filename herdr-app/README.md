@@ -57,7 +57,6 @@ Launchers:
 | Keys | Action | Replaces |
 | --- | --- | --- |
 | `Cmd+Shift+O` | New OpenCode tab in the current folder | `prefix+Shift+O` |
-| `Cmd+Shift+N` | New OpenCode session in a pane right of the focused pane | |
 
 Prefix keys are written as key sequences, such as `"ctrl-space %"`:
 
@@ -87,7 +86,8 @@ Mods' keys:
 | `Cmd+Shift+E` | Show or hide the Files panel |
 | `Ctrl+Cmd+F` | Enter or leave full screen |
 | `Cmd+Shift+R` | Reopen OpenCode sessions in terminals restored after a restart |
-| `Cmd+Shift+F` | Fork the focused pane's OpenCode session into a pane to its right |
+| `Cmd+Shift+N` | New copy of the focused pane's agent (OpenCode or agy, with its flags), or a shell, in a pane to its right ([mux-split-new](#mux-split-new-and-mux-split-fork)) |
+| `Cmd+Shift+F` | Fork the focused pane's OpenCode session into a pane to its right ([mux-split-fork](#mux-split-new-and-mux-split-fork)) |
 | `Cmd+Shift+G` / `Cmd+G` | gitview in the Changes panel / in a tab of its own |
 | `Cmd`-click a file path in a terminal | Open the file in an editor pane beside it ([File Editor](#file-editor)) |
 | `Cmd+O` | Go to a file of the project ([Go to File](#go-to-file)) |
@@ -116,9 +116,13 @@ The Files panel on a key, as the tab bar's Files button opens it.
 
 macOS full screen on a key. The app's own commands only maximize the window.
 
-### opencode-fork
+### mux-split-new and mux-split-fork
 
-`Cmd+Shift+F` forks the OpenCode session open in the focused pane, all of it, into a new pane to its right, on the pane's machine. It runs `opencode-split --terminal` there (see [`bin/opencode_split/README.md`](../bin/opencode_split/README.md)), so each machine needs `opencode-split` installed. When there is nothing to fork, a toast says why and no pane opens.
+`Cmd+Shift+N` opens a pane right of the focused one and focuses it, running what the pane shows, new: OpenCode or agy with the flags it runs with, or a shell for anything else. `Cmd+Shift+F` forks the OpenCode session the pane shows into a pane to its right, keeping the focus.
+
+- Both run [`mux-split`](../bin/mux_split/README.md) on the pane's machine, so each machine needs it installed (`just mux-split`).
+- The [mux-split README](../bin/mux_split/README.md#what-the-keys-do) lists what each key does for each kind of pane.
+- When the pane's state does not allow the action, a toast says why and no pane opens.
 
 ### opencode-resume
 
@@ -293,7 +297,7 @@ The editor's keys, under `mod:file-editor` in `keys.json`, apply only while the 
 
 [Project Search](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/project-search.md): search and replace across the focused terminal's repository, in the panel beside Files and Changes.
 
-- `Cmd+Shift+S` switches the panel between Search and Files. Upstream uses `Cmd+Shift+F`, which here forks an OpenCode session.
+- `Cmd+Shift+S` switches the panel between Search and Files. Upstream uses `Cmd+Shift+F`, which here forks the pane's session.
 - `F4` and `Shift+F4` go to the next and previous result. A click opens the match in File Editor.
 - Its keys work through a block of 0 px, `search-keys`, at the end of `main-copy`'s work area.
 

@@ -102,7 +102,7 @@ herdr-core:
         echo "herdr-core config symlinked at $TARGET -> $SOURCE"
 
 # Link the Herdr desktop app's settings and keys, then install its pinned mods
-herdr-app:
+herdr-app: mux-split
     @if [ "$(uname)" != "Darwin" ]; then \
         echo "Skipping Herdr app: it is only used on macOS."; \
         exit 0; \
@@ -155,7 +155,7 @@ herdr-app:
     fi
 
 # Set up Opencode symlink
-opencode: npm-global-bin
+opencode: npm-global-bin mux-split
     @echo "Setting up Opencode symlink..."
     NPM_CONFIG_PREFIX="$HOME/.local" npm i -g @opencode/cli
     mkdir -p ~/.config
@@ -166,7 +166,6 @@ opencode: npm-global-bin
     ln -sfn {{justfile_directory()}}/opencode/AGENTS.md ~/.config/opencode/AGENTS.md
     ln -sfn {{justfile_directory()}}/opencode/agents ~/.config/opencode/agents
     ln -sfn {{justfile_directory()}}/opencode/commands ~/.config/opencode/commands
-    just --justfile "{{justfile_directory()}}/bin/opencode_split/justfile" install
     just --justfile "{{justfile_directory()}}/bin/osc7577/justfile" install-opencode
     ln -sfn {{justfile_directory()}}/skills/show-me ~/.config/opencode/skills/show-me
     ln -sfn {{justfile_directory()}}/skills/herdr ~/.config/opencode/skills/herdr
@@ -215,6 +214,10 @@ herdr-profile:
 rex-profile:
     just --justfile "{{justfile_directory()}}/bin/rex_profile/justfile" install
 
+# Install mux-split, which Rex's and Herdr's split and fork keys and OpenCode's /split run on the pane's machine
+mux-split:
+    just --justfile "{{justfile_directory()}}/bin/mux_split/justfile" install
+
 # Install opencode-resume and its lch service, which saves each Herdr terminal's OpenCode session
 opencode-resume: lch
     just --justfile "{{justfile_directory()}}/bin/opencode_resume/justfile" install
@@ -227,7 +230,7 @@ ghostty:
     @echo "Ghostty symlink created at ~/.config/ghostty/config -> {{justfile_directory()}}/ghostty/config"
 
 # Link the Rex config, install rexdiff on macOS, and reload the local Rex server
-rex: mise
+rex: mise mux-split
     just --justfile "{{justfile_directory()}}/rex/justfile" link
 
 # Set up lch config symlink and install tool
@@ -288,7 +291,7 @@ pax: mise
     just --justfile "{{justfile_directory()}}/bin/pax/justfile" configure
 
 # Install Antigravity CLI with mise, link/merge its configuration, and install its resume wrapper.
-agy: mise
+agy: mise mux-split
     @SOURCE="{{justfile_directory()}}/agy/statusline.sh"; \
         TARGET="$HOME/.gemini/antigravity-cli/statusline.sh"; \
         mkdir -p "$(dirname "$TARGET")"; \
@@ -462,7 +465,7 @@ principles:
     echo "OpenCode principles skill symlinked at ~/.config/opencode/skills/principles -> {{justfile_directory()}}/skills/principles"
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax agy
+all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax agy mux-split
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests

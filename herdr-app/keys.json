@@ -96,15 +96,7 @@
         ]
       }
     },
-    "cmd-shift-n": {
-      "command": "pane.split",
-      "args": {
-        "direction": "right",
-        "argv": [
-          "opencode"
-        ]
-      }
-    },
+    "cmd-shift-n": "mod.open:mux-split-new",
     "ctrl-space \"": "pane.split:down",
     "ctrl-space %": "pane.split:right",
     "ctrl-space c": "tab.new",
@@ -170,7 +162,7 @@
     "cmd-shift-e": "mod.open:files-panel",
     "ctrl-space r": "app-sidebar.toggle:reviewr",
     "cmd-shift-r": "mod.open:opencode-resume",
-    "cmd-shift-f": "mod.open:opencode-fork",
+    "cmd-shift-f": "mod.open:mux-split-fork",
     "cmd-o": "mod.open:go-to-file",
     "cmd-z": "file-explorer.undo",
     "cmd-shift-s": "project-search.toggle",
