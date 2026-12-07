@@ -100,8 +100,10 @@ alias vi="nvim"
 
 [[ -f ~/.zsh_script ]] && source ~/.zsh_script
 
-# Replace standard ls with eza (icons + grid view)
-alias ls='eza --icons --grid'
+# Replace standard ls with eza (icons + grid view), newest first.
+# eza's `age` sort is newest first, unlike `modified`. It is a sort field rather than `-r`, so `ls -s name`
+# overrides it and `ls -r` gives oldest first.
+alias ls='eza --icons --grid --sort=age'
 # One entry per line, files and folders, by full path: a path with a folder in it can be
 # Cmd-clicked in Herdr to open it.
 alias lsf='eza --icons --oneline --absolute=on'

@@ -8,11 +8,12 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+from models import FrozenModel, HandoffFiles
 
 
 def test_check_refuses_when_both_backends_detected(world: World) -> None:
@@ -193,10 +194,13 @@ def test_open_rex_opens_one_tab_in_the_blocks_session(world: World) -> None:
 
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
 @pytest.mark.parametrize("model", [None, "claude-agent/sonnet", "claude-agent/sonnet#low"])
-def test_open_moves_and_selects_model_before_attaching_mini(world: World, backend: str, model: str | None) -> None:
+@pytest.mark.parametrize("coordinator", ["opencode", "agy"])
+def test_open_moves_and_selects_model_before_attaching(
+    world: World, backend: str, model: str | None, coordinator: str
+) -> None:
     # GIVEN
     model_args = ["--model", model] if model is not None else []
-    env = {"TERM_PROGRAM": "rex", "REX_BLOCK": "block:0"} if backend == "rex" else {}
+    env = world.agy_env(backend) if coordinator == "agy" else world.rex_env() if backend == "rex" else {}
 
     # WHEN
     opened = world.run_ok("open", "task", "--backend", backend, *model_args, env=env)
@@ -204,12 +208,14 @@ def test_open_moves_and_selects_model_before_attaching_mini(world: World, backen
     # THEN
     calls = world.calls()
     create = next(call for call in calls if call[:4] == ["opencode", "api", "post", "/api/session"])
-    assert json.loads(create[5]) == {"title": "task", "parentID": "ses_coordinator"}
+    expected_body = {"title": "task", **({"parentID": "ses_coordinator"} if coordinator == "opencode" else {})}
+    assert json.loads(create[5]) == expected_body
     move = next(call for call in calls if call[3:4] == [f"/api/session/{opened['worker_session_id']}/move"])
     attach = next(call for call in calls if call[:2] == ["hc", "run"] or call[:3] == ["rex", "window", "new"])
     assert calls.index(create) < calls.index(move) < calls.index(attach)
     assert json.loads(move[5]) == {"directory": opened["worktree"]}
     model_calls = [call for call in calls if call[3:4] == [f"/api/session/{opened['worker_session_id']}/model"]]
+    expected_model = None
     if model is None:
         assert model_calls == []
         assert "--model" not in attach
@@ -219,9 +225,19 @@ def test_open_moves_and_selects_model_before_attaching_mini(world: World, backen
         expected = {"providerID": "claude-agent", "id": "sonnet"}
         if "#" in model:
             expected["variant"] = "low"
+        expected_model = expected
         assert json.loads(model_call[5]) == {"model": expected}
-        assert attach[-2:] == ["--model", model]
-    assert attach[attach.index("--") + 2 :][:3] == ["mini", "--session", opened["worker_session_id"]]
+    worker_args = attach[attach.index("--") + 2 :]
+    expected_args = ["--session", opened["worker_session_id"]]
+    if coordinator == "opencode":
+        expected_args = ["mini", *expected_args, *model_args]
+    assert worker_args == expected_args
+    [attachment] = world.state("opencode")["attachments"]
+    assert attachment == {
+        "session_id": opened["worker_session_id"],
+        "interface": "mini" if coordinator == "opencode" else "full",
+        "model": expected_model,
+    }
 
 
 @pytest.mark.parametrize("model", ["claude-agent/sonet", "claude-agent/sonnet#lowest"])
@@ -670,8 +686,7 @@ def test_remove_copies_every_note_under_agents_but_not_skill_caches(world: World
     assert not (world.checkout / ".agents/skills").exists()
 
 
-@dataclass(frozen=True)
-class World:
+class World(FrozenModel):
     """A repository with a bare `origin`, a checkout of it, and the fakes' state directory."""
 
     root: Path
@@ -690,6 +705,13 @@ class World:
     def rex_env(self) -> dict[str, str]:
         """Variables of a coordinator in a Rex block."""
         return {"HC_TERMINAL_ID": "", "TERM_PROGRAM": "rex", "REX_BLOCK": "block:0"}
+
+    def agy_env(self, backend: str = "herdr") -> dict[str, str]:
+        return {
+            **(self.rex_env() if backend == "rex" else {}),
+            "OPENCODE_SESSION_ID": "",
+            "ANTIGRAVITY_CONVERSATION_ID": "conv-coordinator",
+        }
 
     def env(self, overrides: dict[str, str] | None = None) -> dict[str, str]:
         fakes = Path(__file__).parent / "fakes"
@@ -725,6 +747,7 @@ class World:
             capture_output=True,
             text=True,
             check=False,
+            timeout=30,
         )
 
     def run_ok(self, *args: str, stdin: str | None = None, env: dict[str, str] | None = None) -> Any:
@@ -752,6 +775,10 @@ class World:
     def state(self, name: str) -> Any:
         return json.loads((self.state_dir / f"{name}.json").read_text())
 
+    @property
+    def task_files(self) -> HandoffFiles:
+        return HandoffFiles(handle_path=self.common_dir / "handoff/task.json")
+
     def calls(self) -> list[list[str]]:
         """Read the fake executables' calls in order."""
         return [json.loads(line) for line in (self.state_dir / "calls.jsonl").read_text().splitlines()]
@@ -766,6 +793,13 @@ class World:
         opencode = self.state("opencode")
         opencode["sessions"][session_id].update(fields)
         self.write_state("opencode", opencode)
+
+    def update_agy(self, opened: dict[str, Any], fields: dict[str, Any]) -> None:
+        state = self.state("agy")
+        worker = state["workers"][opened["settings_path"]]
+        worker["payload"].update(fields)
+        self.write_state("agy", state)
+        Path(opened["state_path"]).write_text(json.dumps(worker["payload"]))
 
     def add_subagent(self, parent_id: str, session_id: str, fields: dict[str, Any]) -> None:
         opencode = self.state("opencode")
@@ -871,3 +905,1019 @@ def _terminals(node: dict[str, Any]) -> list[str]:
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
+
+
+def test_check_detects_agy_without_opencode_session(world: World) -> None:
+    checked = world.run_ok("check", env=world.agy_env())
+
+    assert checked["coordinator"] == "agy"
+    assert checked["conversation_id"] == "conv-coordinator"
+    assert not (world.state_dir / "calls.jsonl").exists()
+
+
+def test_check_prefers_opencode_when_both_ids_exist(world: World) -> None:
+    checked = world.run_ok("check", env={"ANTIGRAVITY_CONVERSATION_ID": "conv-coordinator"})
+
+    assert checked["session_id"] == "ses_coordinator"
+    assert "coordinator" not in checked
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_agy_coordinator_opens_top_level_opencode(world: World, backend: str) -> None:
+    opened = world.run_ok("open", "task", "--model", "claude-agent/sonnet#low", env=world.agy_env(backend))
+
+    session = world.state("opencode")["sessions"][opened["worker_session_id"]]
+    assert "parentID" not in session
+    assert session["location"]["directory"] == opened["worktree"]
+    assert session["model"]["variant"] == "low"
+    assert opened["coordinator_conversation_id"] == "conv-coordinator"
+    create = next(call for call in world.calls() if call[:4] == ["opencode", "api", "post", "/api/session"])
+    assert json.loads(create[5]) == {"title": "task"}
+    handle = json.loads((world.common_dir / "handoff/task.json").read_text())
+    assert handle["worker"] == {"kind": "opencode", "session_id": opened["worker_session_id"]}
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_agy_opencode_send_diagnose_stop_remove_use_api(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    opened = world.run_ok("open", "task", env=env)
+    world.run_ok("send", "task", stdin="brief", env=env)
+    assert world.run_ok("diagnose", "task", env=env)["status"] == "idle"
+    world.update_session(opened["worker_session_id"], {"running": True})
+    assert world.run_ok("stop", "task", env=env)["interrupted"] is True
+    assert world.run_ok("remove", "task", env=env)["session_deleted"] == opened["worker_session_id"]
+    assert not world.task_files.directory.exists()
+    assert not any(call[0] == "agy" or call[1:2] in (["send"], ["send-key"], ["keys"]) for call in world.calls())
+    assert not any("automation" in " ".join(call) for call in world.calls())
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("model", [None, "claude-sonnet-5-5-high", "gemini-4-hydrogen-high"])
+def test_agy_worker_opens_interactive_tui(world: World, backend: str, model: str | None) -> None:
+    args = ["--model", model] if model is not None else []
+    opened = world.run_ok("open", "feature/task", "--worker", "agy", *args, env=world.agy_env(backend))
+
+    state = world.state("agy")
+    [worker] = state["workers"].values()
+    argv = worker["argv"]
+    assert argv == [*args, "--mode", "auto", "--settings", opened["settings_path"]]
+    assert ("models" in [call[1] for call in world.calls() if call[0] == "agy"]) == (model is not None)
+    assert Path(opened["statusline_path"]).is_file()
+    assert json.loads(Path(opened["state_path"]).read_text())["conversation_id"] == ""
+    assert "worker_session_id" not in opened
+    if backend == "herdr":
+        [space] = world.state("hc")["document"]["value"]["spaces"]
+        assert _terminals(space["tabs"][0]["root"]) == [opened["terminal"]]
+    else:
+        assert world.state("rex")["windows"][opened["window_id"]]["blocks"] == [opened["block_id"]]
+
+
+@pytest.mark.parametrize("model", ["sonnet", "claude-sonnet-5-5", "claude-agent/sonnet", "Claude"])
+def test_agy_worker_requires_an_exact_available_model(world: World, model: str) -> None:
+    result = world.run("open", "task", "--worker", "agy", "--model", model, env=world.agy_env())
+
+    assert result.returncode == 1
+    assert "exact ID" in result.stderr
+    assert not world.worktree_parent.exists()
+    assert not (world.common_dir / "handoff").exists()
+    assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") != 0
+
+
+def test_opencode_coordinator_refuses_agy_worker_before_creation(world: World) -> None:
+    result = world.run("open", "task", "--worker", "agy")
+
+    assert result.returncode == 1
+    assert not world.worktree_parent.exists()
+
+
+def test_agy_settings_overlay_without_copying_user_settings(world: World) -> None:
+    path = world.root / ".gemini/antigravity-cli/settings.json"
+    original = json.dumps(
+        {
+            "privateAccount": {"token": "private"},
+            "trustedWorkspaces": ["/another"],
+            "statusLine": {"enabled": False, "command": "exit 9"},
+            "model": "user-default",
+        }
+    )
+    _write(path, original)
+
+    opened = world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+
+    overlay = json.loads(Path(opened["settings_path"]).read_text())
+    assert set(overlay) == {"trustedWorkspaces", "statusLine"}
+    assert overlay["trustedWorkspaces"] == [opened["worktree"]]
+    assert path.read_text() == original
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("settings", ["{", "[]", '{"statusLine":{"command":["sh"]}}'])
+def test_invalid_agy_settings_refuse_before_creating_resources(world: World, backend: str, settings: str) -> None:
+    path = world.root / ".gemini/antigravity-cli/settings.json"
+    _write(path, settings)
+
+    result = world.run("open", "task", "--worker", "agy", env=world.agy_env(backend))
+
+    assert result.returncode == 1
+    assert str(path) in json.loads(result.stderr)["error"]
+    assert result.stdout == ""
+    assert not world.worktree_parent.exists()
+    assert not (world.common_dir / "handoff").exists()
+    assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") != 0
+    assert path.read_text() == settings
+
+
+@pytest.mark.parametrize("enabled", [True, None])
+def test_agy_statusline_mirrors_before_delegating(world: World, enabled: bool | None) -> None:
+    state_path = world.task_files.directory / "task.agy-state.json"
+    script = world.root / "delegate with spaces.sh"
+    _write(script, f"#!/bin/sh\ntest -s '{state_path}' || exit 8\ncat\n")
+    statusline = {"command": f"/bin/sh '{script}'"}
+    if enabled is not None:
+        statusline["enabled"] = enabled
+    _write(
+        world.root / ".gemini/antigravity-cli/settings.json",
+        json.dumps({"statusLine": statusline}),
+    )
+    opened = world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+    payload = '{"conversation_id":"conv-test","arbitrary":"$value`code`"}\n\n'
+
+    result = subprocess.run(
+        ["/bin/sh", opened["statusline_path"]],
+        input=payload,
+        env={"PATH": "/usr/bin:/bin"},
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+    assert result.stdout == payload
+    assert state_path.read_text() == payload
+    assert not list(state_path.parent.glob("*.XXXXXX*"))
+    assert not any(p.name.startswith(state_path.name + ".") for p in state_path.parent.iterdir())
+
+
+def test_failing_statusline_delegate_does_not_fail_state_publication(world: World) -> None:
+    _write(
+        world.root / ".gemini/antigravity-cli/settings.json",
+        json.dumps({"statusLine": {"command": "printf rendered; exit 1"}}),
+    )
+    opened = world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+    for state in ("working", "reviewing"):
+        payload = json.dumps({"conversation_id": "conv-test", "agent_state": state})
+        result = subprocess.run(
+            ["/bin/sh", opened["statusline_path"]],
+            input=payload,
+            env={"PATH": "/usr/bin:/bin"},
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode == 0
+        assert result.stdout == "rendered"
+        assert Path(opened["state_path"]).read_text() == payload
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [{}, {"statusLine": {"enabled": False, "command": "exit 8"}}, {"statusLine": True}, {"statusLine": False}],
+)
+def test_agy_statusline_records_without_enabled_delegate(world: World, settings: dict[str, Any]) -> None:
+    _write(world.root / ".gemini/antigravity-cli/settings.json", json.dumps(settings))
+    opened = world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+
+    result = subprocess.run(
+        [opened["statusline_path"]],
+        input='{"agent_state":"idle"}\n',
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+    assert result.stdout == ""
+    assert json.loads(Path(opened["state_path"]).read_text()) == {"agent_state": "idle"}
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_agy_send_preserves_markdown_and_submits_one_line(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"records": [_planner(1, "First report")]}]})
+    world.run_ok("open", "task", "--worker", "agy", env=env)
+    text = "# Brief\n`code` $VAR\n\nRead the plan.\n"
+
+    first = world.run_ok("send", "task", stdin=text, env=env)
+    world.run_ok("wait", "task", env=env)
+    second = world.run_ok("send", "task", stdin="Follow up", env=env)
+
+    assert Path(first["message_path"]).read_text() == text
+    assert Path(second["message_path"]).name == "msg-2.md"
+    [worker] = world.state("agy")["workers"].values()
+    assert worker["sent_lines"] == [
+        f"Read and follow {first['message_path']}",
+        f"Read and follow {second['message_path']}",
+    ]
+    if backend == "rex":
+        submissions = [call for call in world.calls() if call[:2] == ["rex", "send-key"]]
+        assert [call[-1] for call in submissions] == ["enter", "enter"]
+    else:
+        assert len([call for call in world.calls() if call[:2] == ["hc", "send"]]) == 2
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("mode", ["NORMAL", "INSERT", "VISUAL", "VISUAL LINE"])
+def test_agy_vim_send_refuses_before_receipt_or_terminal_input(world: World, backend: str, mode: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"launch_payload": {"vim": {"mode": mode}}})
+    world.run_ok("open", "task", "--worker", "agy", env=env)
+
+    result = world.run("send", "task", stdin="A", env=env)
+
+    assert result.returncode == 1
+    assert "Vim mode" in result.stderr
+    assert not world.task_files.receipt_path.exists()
+    assert (world.task_files.directory / "task-messages/msg-1.md").read_text() == "A"
+    assert not any(call[:2] in (["hc", "send"], ["rex", "send"]) for call in world.calls())
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_agy_vim_followup_keeps_previous_receipt_without_typing(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"records": [_planner(1, "A report")]}]})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("send", "task", stdin="A", env=env)
+    world.run_ok("wait", "task", env=env)
+    previous = world.task_files.receipt_path.read_text()
+    world.update_agy(opened, {"vim": {"mode": "NORMAL"}})
+
+    result = world.run("send", "task", stdin="B", env=env)
+
+    assert result.returncode == 1
+    assert "Vim mode" in result.stderr
+    assert world.task_files.receipt_path.read_text() == previous
+    [worker] = world.state("agy")["workers"].values()
+    assert len(worker["sent_lines"]) == 1
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_agy_vim_stop_refuses_unverified_editor_cancellation(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"launch_payload": {"agent_state": "working", "vim": {"mode": "NORMAL"}}})
+    world.run_ok("open", "task", "--worker", "agy", env=env)
+
+    result = world.run("stop", "task", env=env)
+
+    assert result.returncode == 1
+    assert "Vim mode prevents verified interruption" in result.stderr
+    assert not any(call[-1] == "ctrl+c" for call in world.calls())
+
+
+def test_agy_send_refuses_known_confirmation(world: World) -> None:
+    world.write_state("agy", {"launch_payload": {"agent_state": "tool_use", "tool_confirmation_pending": True}})
+    world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+
+    result = world.run("send", "task", stdin="brief", env=world.agy_env())
+
+    assert result.returncode == 1
+    assert "blocked" in result.stderr
+    assert "kept message" in result.stderr
+    assert (world.task_files.directory / "task-messages/msg-1.md").read_text() == "brief"
+    assert not any(call[:2] == ["hc", "send"] for call in world.calls())
+
+
+@pytest.mark.parametrize(
+    ("payload", "status"),
+    [
+        ({}, "idle"),
+        ({"agent_state": "working"}, "running"),
+        ({"agent_state": "tool_use"}, "running"),
+        ({"agent_state": "reviewing"}, "blocked"),
+        ({"agent_state": "error"}, "failed"),
+        ({"agent_state": "working", "tool_confirmation_pending": True}, "blocked"),
+        ({"subagents": [{"conversation_id": "child", "tool_confirmation_pending": True}]}, "blocked"),
+    ],
+)
+def test_agy_diagnose_maps_live_state(world: World, payload: dict[str, Any], status: str) -> None:
+    world.write_state("agy", {"launch_payload": {"conversation_id": "conv-1", **payload}})
+    world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+
+    diagnosed = world.run_ok("diagnose", "task", env=world.agy_env())
+
+    assert diagnosed["status"] == status
+    assert diagnosed["conversation_id"] == "conv-1"
+    assert "agent_state" in diagnosed
+
+
+def _planner(step: int, text: str, tools: list[str] | None = None) -> dict[str, Any]:
+    return {
+        "step_index": step,
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "status": "DONE",
+        "content": text,
+        "tool_calls": tools or [],
+    }
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_wait_agy_returns_short_turn_report(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state(
+        "agy",
+        {
+            "launch_payload": {"conversation_id": "conv-1"},
+            "launch_records": [_planner(1, "Old report")],
+            "after_send": [
+                {"payload": {"agent_state": "idle"}},
+                {"records": [_planner(2, "Tool prose", ["read_file"])]},
+                {"records": [_planner(3, "Finished report")]},
+            ],
+        },
+    )
+    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("send", "task", stdin="new task", env=env)
+
+    result = world.run_ok("wait", "task", env=env)
+
+    assert result["kind"] == "completed"
+    assert result["report"] == "Finished report"
+    assert world.run_ok("wait", "task", env=env)["report"] == "Finished report"
+    receipt = json.loads(world.task_files.receipt_path.read_text())
+    assert receipt["step_index"] == 1
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_wait_agy_initial_turn_binds_conversation(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"records": [_planner(0, "First report")]}]})
+    world.run_ok("open", "task", "--worker", "agy", env=env)
+    sent = world.run_ok("send", "task", stdin="first brief", env=env)
+    assert "conversation_id" not in sent
+
+    result = world.run_ok("wait", "task", env=env)
+
+    assert result["kind"] == "completed"
+    assert result["report"] == "First report"
+    assert result["conversation_id"] == "conv-1"
+    resolved = json.loads(
+        Path(sent["message_path"]).with_name(f"msg-1.{sent['handoff_message_id']}.result.json").read_text()
+    )
+    assert resolved["turn"]["kind"] == "agy"
+    assert resolved["turn"]["conversation_id"] == "conv-1"
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("other_conversation", ["other", ""])
+def test_wait_agy_initial_block_keeps_conversation_identity_across_cli_calls(
+    world: World, backend: str, other_conversation: str
+) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"payload": {"agent_state": "reviewing"}}]})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    sent = world.run_ok("send", "task", stdin="first brief", env=env)
+    assert "conversation_id" not in sent
+
+    blocked = world.run_ok("wait", "task", env=env)
+
+    assert blocked["kind"] == "blocked"
+    assert blocked["conversation_id"] == "conv-1"
+    binding_path = Path(sent["message_path"]).with_name(f"msg-1.{sent['handoff_message_id']}.binding.json")
+    assert json.loads(binding_path.read_text())["conversation_id"] == "conv-1"
+    world.update_agy(opened, {"conversation_id": other_conversation, "agent_state": "idle"})
+    changed = world.run_ok("wait", "task", env=env)
+    assert changed["kind"] == "failed"
+    assert changed["error"] == "agy conversation changed since send"
+    stopped = world.run("stop", "task", env=env)
+    assert stopped.returncode == 1
+    assert "conversation changed since send" in stopped.stderr
+    assert not any(call[-1] == "ctrl+c" for call in world.calls())
+    assert Path(opened["worktree"]).is_dir()
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("initial_pending", [0, 1])
+def test_wait_agy_completes_after_observed_activity_and_queue_clear(
+    world: World, backend: str, initial_pending: int
+) -> None:
+    env = world.agy_env(backend)
+    world.write_state(
+        "agy",
+        {
+            "after_send": [
+                {"payload": {"agent_state": "working", "pending_input_count": initial_pending}},
+                {"payload": {"agent_state": "idle", "pending_input_count": 1}},
+                {"payload": {"agent_state": "idle", "pending_input_count": 0}},
+            ]
+        },
+    )
+    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("send", "task", stdin="A", env=env)
+
+    result = world.run_ok("wait", "task", env=env)
+
+    assert result["kind"] == "completed"
+    assert result["report"] is None
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("settle", ["wait", "stop", "remove"])
+def test_cancelled_agy_confirmation_settles_across_cli_calls(world: World, backend: str, settle: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"payload": {"agent_state": "reviewing"}}]})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("send", "task", stdin="A", env=env)
+    assert world.run_ok("wait", "task", env=env)["kind"] == "blocked"
+    world.update_agy(opened, {"agent_state": "idle"})
+
+    result = world.run_ok(settle, "task", env=env)
+
+    if settle == "remove":
+        assert not Path(opened["worktree"]).exists()
+    else:
+        completed = result if settle == "wait" else world.run_ok("wait", "task", env=env)
+        assert completed["kind"] == "completed"
+        assert completed["report"] is None
+        world.run_ok("send", "task", stdin="B", env=env)
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize(
+    ("other", "worker"),
+    [
+        ("task.agy-settings", "agy"),
+        ("task.agy-state", "agy"),
+        ("task.wait", "agy"),
+        ("task.wait", "opencode"),
+        ("task.wait.results/other", "opencode"),
+    ],
+)
+def test_worker_auxiliary_files_cannot_overwrite_another_handle(
+    world: World, backend: str, other: str, worker: str
+) -> None:
+    env = world.agy_env(backend)
+    world.run_ok("open", other, env=env)
+    other_handle = world.common_dir / "handoff" / f"{other}.json"
+    original = other_handle.read_text()
+
+    world.run_ok("open", "task", "--worker", worker, env=env)
+    world.run_ok("send", "task", stdin="A", env=env)
+
+    assert other_handle.read_text() == original
+    world.run_ok("diagnose", other, env=env)
+    world.run_ok("remove", other, env=env)
+    assert not other_handle.exists()
+    assert (world.common_dir / "handoff/task.json").is_file()
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize(
+    ("update", "kind"),
+    [
+        ({"payload": {"tool_confirmation_pending": True}}, "blocked"),
+        ({"payload": {"agent_state": "reviewing"}}, "blocked"),
+        ({"payload": {"subagents": [{"tool_confirmation_pending": True}]}}, "blocked"),
+        ({"payload": {"agent_state": "error"}}, "failed"),
+        ({"payload": {"agent_state": "working"}, "exit": {"code": 1}}, "exited"),
+    ],
+)
+def test_wait_agy_returns_blocked_failed_or_exited(
+    world: World, backend: str, update: dict[str, Any], kind: str
+) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [update]})
+    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("send", "task", stdin="brief", env=env)
+
+    assert world.run_ok("wait", "task", env=env)["kind"] == kind
+
+
+def test_wait_opencode_returns_completed_report(world: World) -> None:
+    opened = world.run_ok("open", "task", env=world.agy_env())
+    opencode = world.state("opencode")
+    opencode["after_send"] = [
+        {"running": False},
+        {"running": True, "inbox": []},
+        {
+            "running": False,
+            "outcome": "succeeded",
+            "time": {"idle": 10},
+            "messages": [
+                {
+                    "id": "assistant-new",
+                    "time": {"completed": 10},
+                    "content": [{"type": "text", "text": "Done"}],
+                }
+            ],
+        },
+    ]
+    world.write_state("opencode", opencode)
+    world.run_ok("send", "task", stdin="brief", env=world.agy_env())
+
+    result = world.run_ok("wait", "task", env=world.agy_env())
+
+    assert result["kind"] == "completed"
+    assert result["report"] == "Done"
+    assert result["worker"]["session_id"] == opened["worker_session_id"]
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_external_opencode_stop_preserves_unobserved_completed_report(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    opened = world.run_ok("open", "task", env=env)
+    world.run_ok("send", "task", stdin="A", env=env)
+    world.update_session(
+        opened["worker_session_id"],
+        {
+            "running": False,
+            "outcome": "succeeded",
+            "inbox": [],
+            "time": {"idle": 10},
+            "messages": [
+                {
+                    "id": "assistant-new",
+                    "time": {"completed": 10},
+                    "finish": "stop",
+                    "content": [{"type": "text", "text": "A report"}],
+                }
+            ],
+        },
+    )
+
+    assert world.run_ok("stop", "task", env=env)["interrupted"] is False
+    result = world.run_ok("wait", "task", env=env)
+
+    assert result["kind"] == "completed"
+    assert result["report"] == "A report"
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_opencode_wait_waits_for_background_review_and_parent_continuation(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    opened = world.run_ok("open", "task", env=env)
+    worker = opened["worker_session_id"]
+    world.run_ok("send", "task", stdin="A", env=env)
+    intermediate = {
+        "id": "intermediate",
+        "time": {"completed": 10},
+        "content": [{"type": "text", "text": "Intermediate"}],
+    }
+    final = {"id": "final", "time": {"completed": 20}, "content": [{"type": "text", "text": "Final after review"}]}
+    world.update_session(
+        worker,
+        {
+            "running": False,
+            "outcome": "succeeded",
+            "time": {"idle": 10},
+            "messages": [intermediate],
+            "observations": [
+                {"running": False},
+                {"running": False},
+                {"running": False},
+                {"running": False, "inbox": [{"id": "review-result"}]},
+                {"running": True, "inbox": [], "time": {"busy": 16, "idle": 10}},
+                {"running": False, "time": {"busy": 16, "idle": 20}, "messages": [final]},
+            ],
+        },
+    )
+    world.add_subagent(
+        worker,
+        "ses-reviewer",
+        {
+            "running": True,
+            "inbox": [],
+            "observations": [
+                {"running": True},
+                {"running": False, "inbox": [{"id": "queued-review"}]},
+                {"running": False, "inbox": [], "time": {"idle": 15}},
+            ],
+        },
+    )
+
+    result = world.run_ok("wait", "task", env=env)
+
+    assert result["kind"] == "completed"
+    assert result["report"] == "Final after review"
+
+
+def test_wait_opencode_does_not_complete_from_a_tool_step_after_stale_active_read(world: World) -> None:
+    opened = world.run_ok("open", "task", env=world.agy_env())
+    worker = opened["worker_session_id"]
+    world.update_session(worker, {"time": {"busy": 0, "idle": 1}, "outcome": "succeeded"})
+    state = world.state("opencode")
+    state["after_send"] = [
+        {
+            "running": True,
+            "inbox": [],
+            "time": {"busy": 5, "idle": 1},
+            "messages": [
+                {
+                    "id": "tool-step",
+                    "finish": "tool-calls",
+                    "time": {"completed": 6},
+                    "content": [{"type": "text", "text": "Calling a tool"}],
+                }
+            ],
+        },
+        {"running": True},
+        {
+            "running": False,
+            "time": {"busy": 5, "idle": 10},
+            "messages": [
+                {
+                    "id": "final-step",
+                    "finish": "stop",
+                    "time": {"completed": 9},
+                    "content": [{"type": "text", "text": "Final report"}],
+                }
+            ],
+        },
+    ]
+    world.write_state("opencode", state)
+    world.run_ok("send", "task", stdin="brief", env=world.agy_env())
+    state = world.state("opencode")
+    state["active_reads"] = [{}, {worker: {"type": "running"}}, {}]
+    world.write_state("opencode", state)
+
+    result = world.run_ok("wait", "task", env=world.agy_env())
+
+    assert result["kind"] == "completed"
+    assert result["report"] == "Final report"
+    assert result["time"] == {"busy": 5, "idle": 10}
+
+
+@pytest.mark.parametrize("request_kind", ["permission", "form"])
+@pytest.mark.parametrize("requester", ["worker", "subagent"])
+def test_wait_opencode_returns_worker_or_subagent_block(world: World, request_kind: str, requester: str) -> None:
+    opened = world.run_ok("open", "task", env=world.agy_env())
+    worker = opened["worker_session_id"]
+    fields = {"running": True, request_kind: [{"id": "request-1", "title": "Which?"}]}
+    if requester == "worker":
+        world.update_session(worker, fields)
+    else:
+        world.add_subagent(worker, "ses_reviewer", fields)
+
+    result = world.run_ok("wait", "task", env=world.agy_env())
+
+    assert result["kind"] == "blocked"
+    assert "request-1" in json.dumps(result)
+    assert not any(call[3:4] == [f"/api/experimental/session/{worker}/wait"] for call in world.calls())
+
+
+@pytest.mark.parametrize("outcome", ["failed", "interrupted", "missing"])
+def test_wait_opencode_returns_failure_or_missing_session(world: World, outcome: str) -> None:
+    opened = world.run_ok("open", "task", env=world.agy_env())
+    if outcome == "missing":
+        state = world.state("opencode")
+        del state["sessions"][opened["worker_session_id"]]
+        world.write_state("opencode", state)
+    else:
+        world.update_session(opened["worker_session_id"], {"outcome": outcome})
+
+    result = world.run_ok("wait", "task", env=world.agy_env())
+
+    assert result["kind"] == ("exited" if outcome == "missing" else "failed")
+
+
+def test_agy_watch_directs_coordinator_to_wait(world: World) -> None:
+    world.run_ok("open", "task", env=world.agy_env())
+
+    result = world.run("watch", "task", env=world.agy_env())
+
+    assert result.returncode == 1
+    assert "background command" in result.stderr
+    assert not any("automation" in " ".join(call) for call in world.calls())
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_agy_stop_interrupts_without_closing_or_resubmitting(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"launch_payload": {"agent_state": "working"}})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+
+    assert world.run_ok("stop", "task", env=env)["interrupted"] is True
+    assert world.run_ok("stop", "task", env=env)["interrupted"] is False
+    assert Path(opened["worktree"]).exists()
+    assert len([call for call in world.calls() if call[-1] == "ctrl+c"]) == 1
+    assert not any(call[:2] in (["rex", "send"], ["hc", "send"]) for call in world.calls())
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("command", [["stop"], ["remove"], ["remove", "--force"]])
+@pytest.mark.parametrize(
+    "background",
+    [
+        {"subagents": [{"name": "reviewer", "status": "running"}]},
+        {"subagents": [{"name": "reviewer"}]},
+        {"task_count": 1},
+    ],
+)
+def test_agy_cleanup_refuses_idle_parent_with_background_work(
+    world: World, backend: str, command: list[str], background: dict[str, Any]
+) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"launch_payload": {"agent_state": "idle", **background}})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+
+    refused = world.run(*command, "task", env=env)
+
+    assert refused.returncode == 1
+    assert "subagents/background tasks" in refused.stderr
+    assert not any(call[-1] == "ctrl+c" for call in world.calls())
+    assert not any(call[:3] == ["gh", "pr", "list"] for call in world.calls())
+    assert Path(opened["worktree"]).is_dir()
+    world.update_agy(opened, {"subagents": [{"status": "completed"}], "task_count": 0})
+    world.run_ok("remove", "task", env=env)
+    assert not Path(opened["worktree"]).exists()
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("command", ["stop", "remove"])
+def test_agy_subagent_appearing_during_interruption_prevents_cleanup(world: World, backend: str, command: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state(
+        "agy",
+        {
+            "launch_payload": {"agent_state": "working"},
+            "after_interrupt": {"subagents": [{"status": "running"}]},
+        },
+    )
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+
+    result = world.run(command, "task", env=env)
+
+    assert result.returncode == 1
+    assert "subagents/background tasks" in result.stderr
+    assert not any(call[:3] == ["gh", "pr", "list"] for call in world.calls())
+    assert Path(opened["worktree"]).is_dir()
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_agy_wait_observes_background_subagents_until_completed(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state(
+        "agy",
+        {
+            "after_send": [
+                {"payload": {"agent_state": "idle", "subagents": [{"status": "running"}]}},
+                {"payload": {"agent_state": "idle", "subagents": [{"status": "completed"}]}},
+            ]
+        },
+    )
+    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("send", "task", stdin="A", env=env)
+
+    result = world.run_ok("wait", "task", env=env)
+
+    assert result["kind"] == "completed"
+    assert result["subagents"] == [{"status": "completed"}]
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"agent_state": "working"},
+        {"agent_state": "tool_use"},
+        {"agent_state": "idle", "pending_input_count": 1},
+        {"agent_state": "working", "pending_input_count": 1},
+    ],
+)
+def test_agy_busy_followup_keeps_message_and_receipt_without_typing(
+    world: World, backend: str, fields: dict[str, Any]
+) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"records": [_planner(1, "First report")]}]})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("send", "task", stdin="first brief", env=env)
+    world.run_ok("wait", "task", env=env)
+    receipt_path = world.task_files.receipt_path
+    receipt = receipt_path.read_text()
+    world.update_agy(opened, fields)
+
+    result = world.run("send", "task", stdin="follow-up", env=env)
+
+    assert result.returncode == 1
+    assert "delivery requires idle" in result.stderr
+    assert receipt_path.read_text() == receipt
+    assert (world.task_files.directory / "task-messages/msg-2.md").read_text() == "follow-up"
+    [worker] = world.state("agy")["workers"].values()
+    assert len(worker["sent_lines"]) == 1
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("command", [["send"], ["stop"], ["remove"], ["remove", "--force"]])
+def test_agy_stale_idle_pending_turn_refuses_input_and_cleanup(world: World, backend: str, command: list[str]) -> None:
+    env = world.agy_env(backend)
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("send", "task", stdin="first", env=env)
+    receipt_path = world.task_files.receipt_path
+    receipt = receipt_path.read_text()
+
+    result = world.run(*command, "task", stdin="overlapping", env=env)
+
+    assert result.returncode == 1
+    assert "pending" in result.stderr
+    assert receipt_path.read_text() == receipt
+    [worker] = world.state("agy")["workers"].values()
+    assert len(worker["sent_lines"]) == 1
+    assert Path(opened["worktree"]).is_dir()
+    assert Path(opened["settings_path"]).is_file()
+    assert (world.common_dir / "handoff/task.json").is_file()
+    assert not any(call[-1] == "ctrl+c" for call in world.calls())
+    assert not any(call[:3] == ["gh", "pr", "list"] for call in world.calls())
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("command", [["stop"], ["remove"], ["remove", "--force"]])
+@pytest.mark.parametrize("agent_state", ["idle", "working"])
+def test_agy_stop_remove_refuse_queued_inputs_before_any_effect(
+    world: World, backend: str, command: list[str], agent_state: str
+) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"launch_payload": {"agent_state": agent_state, "pending_input_count": 1}})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+
+    result = world.run(*command, "task", env=env)
+
+    assert result.returncode == 1
+    assert "clear them in its pane" in result.stderr
+    assert Path(opened["worktree"]).is_dir()
+    assert Path(opened["settings_path"]).is_file()
+    assert (world.common_dir / "handoff/task.json").is_file()
+    assert not any(call[-1] == "ctrl+c" for call in world.calls())
+    assert not any(call[:3] == ["gh", "pr", "list"] for call in world.calls())
+    assert not any(
+        call[:2] in (["hc", "kill"], ["hc", "rm"]) or call[:3] == ["rex", "window", "close"] for call in world.calls()
+    )
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("command", ["stop", "remove"])
+def test_agy_queue_cleared_in_pane_allows_stop_or_remove(world: World, backend: str, command: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"launch_payload": {"agent_state": "working", "pending_input_count": 1}})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    assert world.run(command, "task", env=env).returncode == 1
+    world.update_agy(opened, {"pending_input_count": 0})
+
+    result = world.run_ok(command, "task", env=env)
+
+    assert result["interrupted"]
+    if command == "remove":
+        assert not Path(opened["worktree"]).exists()
+    else:
+        assert Path(opened["worktree"]).is_dir()
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("command", ["stop", "remove"])
+def test_agy_queue_after_interrupt_refuses_before_git_checks(world: World, backend: str, command: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state(
+        "agy",
+        {
+            "launch_payload": {"agent_state": "working"},
+            "after_interrupt": {"pending_input_count": 1},
+        },
+    )
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+
+    result = world.run(command, "task", env=env)
+
+    assert result.returncode == 1
+    assert "clear them in its pane" in result.stderr
+    assert len([call for call in world.calls() if call[-1] == "ctrl+c"]) == 1
+    assert not any(call[:3] == ["gh", "pr", "list"] for call in world.calls())
+    assert Path(opened["worktree"]).is_dir()
+    assert Path(opened["settings_path"]).is_file()
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+def test_agy_remove_preserves_git_safety_and_cleans_owned_files(world: World, backend: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"after_send": [{"records": [_planner(1, "First report")]}]})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    sent = world.run_ok("send", "task", stdin="brief", env=env)
+    world.run_ok("wait", "task", env=env)
+    _write(Path(opened["worktree"]) / ".agents/implementation-notes/task.md", "notes")
+    [worker] = world.state("agy")["workers"].values()
+    transcript = Path(worker["payload"]["transcript_path"])
+
+    removed = world.run_ok("remove", "task", env=env)
+
+    assert removed["copied_notes"] == [".agents/implementation-notes/task.md"]
+    assert (world.checkout / ".agents/implementation-notes/task.md").read_text() == "notes"
+    for path in [opened["settings_path"], opened["statusline_path"], opened["state_path"], sent["message_path"]]:
+        assert not Path(path).exists()
+    assert not world.task_files.directory.exists()
+    assert not Path(opened["worktree"]).exists()
+    assert transcript.is_file()
+    assert not any("automation" in " ".join(call) for call in world.calls())
+
+
+@pytest.mark.parametrize("backend", ["herdr", "rex"])
+@pytest.mark.parametrize("refusal", ["other_pane", "commits", "dirty"])
+def test_agy_remove_refuses_other_panes_or_lost_work(world: World, backend: str, refusal: str) -> None:
+    env = world.agy_env(backend)
+    world.write_state("agy", {"launch_payload": {"agent_state": "working"}})
+    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    if refusal == "commits":
+        world.commit_in(Path(opened["worktree"]))
+    elif refusal == "dirty":
+        _write(Path(opened["worktree"]) / "README.md", "dirty")
+    elif backend == "rex":
+        state = world.state("rex")
+        state["windows"][opened["window_id"]]["blocks"].append("block:other")
+        world.write_state("rex", state)
+    else:
+        state = world.state("hc")
+        [space] = state["document"]["value"]["spaces"]
+        space["tabs"][0]["root"]["children"][0]["children"].append(
+            {
+                "type": "block",
+                "content": {"terminal": "t1"},
+            }
+        )
+        world.write_state("hc", state)
+
+    result = world.run("remove", "task", env=env)
+
+    assert result.returncode == 1
+    assert Path(opened["worktree"]).exists()
+    assert Path(opened["settings_path"]).exists()
+    interrupted = [call for call in world.calls() if call[-1] == "ctrl+c"]
+    assert len(interrupted) == (0 if refusal == "other_pane" else 1)
+
+
+def test_partial_agy_open_or_send_reports_kept_resources(world: World) -> None:
+    world.write_state("hc", {**world.state("hc"), "document": {"value": {"unknown": []}, "version": 1}})
+    failed = world.run("open", "task", "--worker", "agy", env=world.agy_env())
+    assert failed.returncode == 1
+    assert "agy settings" in failed.stderr and "Herdr terminal" in failed.stderr
+    assert not (world.common_dir / "handoff/task.json").exists()
+
+
+def test_partial_rex_send_does_not_retry_enter(world: World) -> None:
+    world.run_ok("open", "task", "--worker", "agy", env=world.agy_env("rex"))
+    world.write_state("rex", {**world.state("rex"), "enter_error": "Enter refused"})
+
+    result = world.run("send", "task", stdin="brief", env=world.agy_env("rex"))
+
+    assert result.returncode == 1
+    assert "text was typed" in result.stderr
+    assert (world.task_files.directory / "task-messages/msg-1.md").is_file()
+    assert len([call for call in world.calls() if call[-1] == "enter"]) == 1
+
+
+def test_uv_script_entrypoint(world: World) -> None:
+    script = Path(__file__).parents[1] / "handoff.py"
+
+    result = subprocess.run(
+        ["uv", "run", "--no-project", "--script", str(script), "check"],
+        cwd=world.checkout,
+        env=world.env(world.agy_env()),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert json.loads(result.stdout)["coordinator"] == "agy"
+
+
+@pytest.mark.parametrize(
+    ("argv", "parent_id", "success"),
+    [
+        (["--session", "ses-test"], None, True),
+        (["--session", "ses-test", "--model", "claude-agent/sonnet"], None, False),
+        (["--session", "ses-test"], "ses_coordinator", False),
+        (["mini", "--session", "ses-test", "--model", "claude-agent/sonnet#low"], "ses_coordinator", True),
+        (["--session", "ses-missing"], None, False),
+    ],
+)
+def test_fake_opencode_attachment_contract(world: World, argv: list[str], parent_id: str | None, success: bool) -> None:
+    world.write_state(
+        "opencode",
+        {"sessions": {"ses-test": {"parentID": parent_id, "model": {"providerID": "claude-agent", "id": "sonnet"}}}},
+    )
+    fake = Path(__file__).parent / "fakes/opencode"
+
+    result = subprocess.run([str(fake), *argv], env=world.env(), capture_output=True, text=True, check=False)
+
+    assert (result.returncode == 0) == success
+    assert len(world.state("opencode").get("attachments", [])) == int(success)
+
+
+@pytest.mark.parametrize("coordinator", ["opencode", "agy"])
+def test_model_selection_failure_keeps_session_without_attaching(world: World, coordinator: str) -> None:
+    world.write_state("opencode", {**world.state("opencode"), "model_error": "model selection refused"})
+
+    result = world.run(
+        "open", "task", "--model", "claude-agent/sonnet#low", env=world.agy_env() if coordinator == "agy" else {}
+    )
+
+    assert result.returncode == 1
+    assert "model selection refused" in result.stderr
+    assert "OpenCode session" in result.stderr
+    assert len(world.state("opencode")["sessions"]) == 2
+    assert world.state("opencode").get("attachments", []) == []
+    assert list(world.state("hc")["terminals"]) == ["t1"]
+    assert not (world.common_dir / "handoff/task.json").exists()

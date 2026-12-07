@@ -3,31 +3,53 @@
 # requires-python = ">=3.14"
 # dependencies = []
 # ///
-"""Fake `opencode api`: the endpoints the handoff script calls, answered from `opencode.json` in `$FAKE_STATE`.
+"""Fake OpenCode API and full/mini attachment, using `opencode.json` in `$FAKE_STATE`.
 
 Like the real CLI, a failed request prints the error body on stdout and the HTTP status on stderr, and exits 1.
 """
 
+import argparse
 import json
 import re
 import sys
 import urllib.parse
-from typing import Any
+from pathlib import Path
+from typing import Any, NoReturn
 
 import fake_state
 
 
 def main() -> None:
-    fake_state.record(["opencode", *sys.argv[1:]])
-    if sys.argv[1] != "api":
-        fake_state.fail(f"fake opencode only knows `api`, not {sys.argv[1]}")
+    args = sys.argv[1:]
+    fake_state.record(["opencode", *args])
+    state = fake_state.load("opencode")
+    if args[:1] != ["api"]:
+        _attach(state, args)
+        fake_state.save("opencode", state)
+        return
     method, path = sys.argv[2], sys.argv[3]
     body = json.loads(sys.argv[sys.argv.index("--data") + 1]) if "--data" in sys.argv else None
-    state = fake_state.load("opencode")
     result = _answer(state, method, path, body)
     fake_state.save("opencode", state)
     if result is not None:
         print(json.dumps(result))
+
+
+def _attach(state: dict[str, Any], argv: list[str]) -> None:
+    mini = argv[:1] == ["mini"]
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--session", "-s", required=True)
+    if mini:
+        parser.add_argument("--model", "-m")
+    args = parser.parse_args(argv[1:] if mini else argv)
+    session = state.get("sessions", {}).get(args.session)
+    if session is None:
+        fake_state.fail(f"attachment requires an existing session: {args.session}")
+    if not mini and session.get("parentID") is not None:
+        fake_state.fail("full TUI cannot attach to a child session")
+    state.setdefault("attachments", []).append(
+        {"session_id": args.session, "interface": "mini" if mini else "full", "model": session.get("model")}
+    )
 
 
 def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
@@ -40,19 +62,25 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
         return {"data": state.get("models", [])}
     if method == "post" and route == "/api/session":
         session_id = f"ses_{len(sessions) + 1}"
-        parent_id = body["parentID"]
+        parent_id = body.get("parentID")
         # A child starts in its parent's folder.
         sessions[session_id] = {
             "title": body["title"],
-            "location": sessions[parent_id]["location"],
+            "location": sessions[parent_id]["location"] if parent_id is not None else {"directory": str(Path.cwd())},
             "time": {"created": 1},
-            "parentID": parent_id,
         }
+        if parent_id is not None:
+            sessions[session_id]["parentID"] = parent_id
         return {"data": {"id": session_id, **sessions[session_id]}}
     if method == "get" and route == "/api/session":
         parent_id = urllib.parse.parse_qs(query)["parentID"][0]
         return {"data": [{"id": sid, **s} for sid, s in sessions.items() if s.get("parentID") == parent_id]}
     if method == "get" and route == "/api/session/active":
+        for session in sessions.values():
+            if session.get("observations"):
+                session.update(session["observations"].pop(0))
+        if state.get("active_reads"):
+            return {"data": state["active_reads"].pop(0)}
         return {"data": {sid: {"type": "running"} for sid, session in sessions.items() if session.get("running")}}
     automations = state.setdefault("automations", {})
     if method == "post" and route == "/api/experimental/automation":
@@ -66,6 +94,13 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
             _not_found("AutomationNotFoundError")
         return None
     # An interrupt in this fake stops the run at once, so there is never anything to wait for.
+    cancel = re.fullmatch(r"/api/session/([^/]+)/inbox/([^/]+)", route)
+    if method == "delete" and cancel is not None:
+        if cancel.group(1) not in sessions:
+            _not_found("SessionNotFoundError")
+        session = sessions[cancel.group(1)]
+        session["inbox"] = [item for item in session.get("inbox", []) if item["id"] != cancel.group(2)]
+        return None
     wait = re.fullmatch(r"/api/experimental/session/([^/]+)/wait", route)
     if method == "post" and wait is not None:
         if wait.group(1) not in sessions:
@@ -92,13 +127,21 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
             return None
         case "post", "/prompt":
             state.setdefault("prompts", []).append({"session": match.group(1), "body": body})
-            return {"data": {"id": f"msg_{len(state['prompts'])}"}}
+            message_id = f"msg_{len(state['prompts'])}"
+            if "after_send" in state:
+                session["inbox"] = [{"id": message_id}]
+                session["observations"] = state["after_send"]
+            return {"data": {"id": message_id}}
+        case "get", "/message":
+            return {"data": session.get("messages", [])}
         case "post", "/move":
             if state.get("move_error"):
                 fake_state.fail(state["move_error"])
             session["location"] = {"directory": body["directory"]}
             return None
         case "post", "/model":
+            if state.get("model_error"):
+                fake_state.fail(state["model_error"])
             session["model"] = body["model"]
             return None
         case "post", "/interrupt":
@@ -113,7 +156,7 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
     fake_state.fail(f"fake opencode has no {method} {path}")
 
 
-def _not_found(tag: str) -> None:
+def _not_found(tag: str) -> NoReturn:
     print(json.dumps({"_tag": tag}))
     fake_state.fail("HTTP 404 Not Found")
 

@@ -1,6 +1,8 @@
 # Rex
 
-`just rex` links this directory to `~/.config/rex`. The main key bindings are listed at the top of [keys.lua](keys.lua).
+`just rex` links this directory to `~/.config/rex`. The key bindings are listed at the top of [keys.lua](keys.lua).
+
+On the Mac, safely relaunch each running Rex.app instance to apply native app preferences set by `just rex`.
 
 ## Terminal resume
 
@@ -21,32 +23,6 @@ rex block call -b <existing-block-id> program_resume_records
 ```
 
 A valid signature does not establish trust. An untrusted record has `untrusted_reason`; `no_rule` means no loaded rule matches its command, and `program_differs` means the reporting process does not match the program. Config checking alone does not verify live acceptance. The [disposable runtime tests](../bin/osc7577/README.md#tests) exercise actual wrapper trust and restoration without touching existing sessions or installs. See Rex's [resume rules and diagnostics](https://www.superlogical.com/rex/docs/customize/resume-rules).
-
-## Tab navigation
-
-### Tab picker
-
-Press `Option+Cmd+P`, or choose **Find Tab…** in the command palette (`Cmd+Shift+P`), to search the open tabs in the current session. Rows follow sidebar order, including never-visited tabs. Each row shows its tab number; the current tab is marked. Unnamed tabs use their focused terminal's title, or `Tab N` when no title is available.
-
-Type to filter, use the arrow keys to choose a row, and press Return to switch. Escape leaves navigation and focus history unchanged. Confirmation selects the tab by ID, so renaming or reordering it cannot select another tab. A tab closed or moved to another session while the picker is open produces a native error without selecting a replacement. `Option+Tab` returns to the tab just left; `Cmd+P` opens **Go to Anything…**.
-
-Rex's native prompts can appear on every compatible, nonbusy app connected to the action's server. The first answer wins; cancellation on one app cancels everywhere. Confirmation navigates the invoking app, not whichever app answered. See [native prompt scope](https://www.superlogical.com/rex/docs/customize/custom-ui.md#which-apps-are-asked).
-
-### Last used tab
-
-Press `Option+Tab`, or choose **Last Used Tab** in the command palette, to switch to the most recent different tab in Rex's live pane-focus history for the current session. Only open tabs with a live focused-pane history entry are selectable. Repeated presses switch between two eligible tabs, not backward through older tabs. Previous/next tab navigation remains on `Ctrl+Cmd+Shift+Up` / `Down`.
-
-| State | Option+Tab result |
-| --- | --- |
-| Visited A → C → B; C's tracked pane is still open | Switch B → C |
-| Immediately press again | Switch C → B; further presses alternate B and C |
-| Manually select A from B, by click or ordinary tab navigation | Switch A → B; opening a focused tab also makes the tab just left its predecessor |
-| Change panes inside the current tab | Switch to the same last used different tab; pane changes do not count as tab navigation |
-| The prior tab closed | Skip it and switch to the most recent eligible open tab |
-| The prior tab stays open, but its last tracked pane closes | Its latest visit may be lost: skip it for an older eligible tab, or leave focus unchanged if none remains |
-| No other tab with a live focused-pane history entry in this session | Leave focus unchanged; never switch sessions |
-
-History belongs to Rex's invoking principal, scoped to the current session, not a separate list in this config.
 
 ## Fork OpenCode
 

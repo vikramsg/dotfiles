@@ -1,7 +1,9 @@
+import copy
 import json
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import merge_settings
@@ -125,6 +127,257 @@ def test_rejects_invalid_target_without_overwriting(tmp_path: Path, bad_content:
     assert merge_settings.main(["--source", str(source), "--target", str(target)]) == 1
     assert target.read_text(encoding="utf-8") == bad_content
     assert list(tmp_path.glob(".settings.*.tmp")) == []
+
+
+def merge_cli(source: Path, target: Path, home: Path) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "HOME": str(home)}
+    return subprocess.run(
+        [sys.executable, str(Path(merge_settings.__file__)), "--source", str(source), "--target", str(target)],
+        text=True,
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize("home", [Path("/Users/vikramsingh"), Path("/home/vikram_orbio_earth")])
+def test_creates_target_with_expanded_permissions(tmp_path: Path, home: Path) -> None:
+    source = write_json(
+        tmp_path / "source.json",
+        {"permissions": {"allow": ["read_file(~/.config)", "write_file(~/.herdr/worktrees)", "command(git)"]}},
+    )
+    original = source.read_bytes()
+    target = tmp_path / "nested" / "settings.json"
+
+    result = merge_cli(source, target, home)
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(target.read_text()) == {
+        "permissions": {
+            "allow": [f"read_file({home}/.config)", f"write_file({home}/.herdr/worktrees)", "command(git)"]
+        }
+    }
+    assert source.read_bytes() == original
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize("category", ["allow", "deny", "ask"])
+def test_expands_managed_paths_in_each_permission_category(category: str) -> None:
+    assert merge_settings.merge_permissions(
+        {}, {category: ["read_file(~/.config)", "write_file(~/output)"]}, Path("/home/test")
+    ) == {category: ["read_file(/home/test/.config)", "write_file(/home/test/output)"]}
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "read_file(/absolute/path)",
+        "write_file(/absolute/path)",
+        "read_file(*)",
+        "write_file(*)",
+        "read_file(relative/path)",
+        "read_file(~)",
+        "write_file(~otheruser/path)",
+        "read_file(path/~/file)",
+        "read_file($HOME/.config)",
+        "command(~/bin/git)",
+        "read_url(~/host)",
+        "execute_url(~/host)",
+        "mcp(~/tool)",
+        "read_file(~/.config",
+        "write_file ~/.config)",
+        "read_file (~/.config)",
+        "prefix read_file(~/.config)",
+        "read_file(~/.config) trailing",
+        "read_file(~/.config)\n",
+        "",
+    ],
+)
+def test_path_expansion_leaves_other_rules_verbatim(rule: str) -> None:
+    assert merge_settings.expand_path_rule(rule, Path("/home/test")) == rule
+
+
+@pytest.mark.parametrize(
+    ("rule", "expected"),
+    [
+        ("read_file(~/folder with spaces)", "read_file(/home/test/folder with spaces)"),
+        ("write_file(~/folder (copy))", "write_file(/home/test/folder (copy))"),
+        ("read_file(~/)", "read_file(/home/test/)"),
+        ("write_file(~//output)", "write_file(/home/test//output)"),
+    ],
+)
+def test_path_expansion_preserves_literal_path_characters(rule: str, expected: str) -> None:
+    assert merge_settings.expand_path_rule(rule, Path("/home/test")) == expected
+
+
+@pytest.mark.parametrize("category", ["allow", "deny", "ask"])
+def test_permission_union_deduplicates_after_expansion_without_mutation(category: str) -> None:
+    base = {category: ["command(local)", "read_file(/home/test/.config)", "command(local)"]}
+    managed = {category: ["read_file(~/.config)", "command(git)", "command(git)", "command(local)"]}
+    original_base, original_managed = copy.deepcopy(base), copy.deepcopy(managed)
+
+    result = merge_settings.merge_permissions(base, managed, Path("/home/test"))
+
+    assert result == {category: ["command(local)", "read_file(/home/test/.config)", "command(git)"]}
+    assert merge_settings.merge_permissions(result, managed, Path("/home/test")) == result
+    assert base == original_base
+    assert managed == original_managed
+
+
+@pytest.mark.parametrize("managed", [{}, {"allow": [], "deny": [], "ask": []}])
+def test_permission_union_preserves_host_only_categories_and_empty_overrides(managed: dict) -> None:
+    base = {
+        "allow": ["command(local)", "command(local)"],
+        "deny": ["command(sudo)", "command(sudo)"],
+        "ask": ["command(rm)", "command(rm)"],
+    }
+    assert merge_settings.merge_permissions(base, managed, Path("/home/test")) == {
+        "allow": ["command(local)"], "deny": ["command(sudo)"], "ask": ["command(rm)"]
+    }
+    assert merge_settings.merge_permissions({}, {}, Path("/home/test")) == {}
+
+
+def test_permission_union_preserves_conflicting_local_rules() -> None:
+    assert merge_settings.merge_permissions(
+        {"deny": ["command(git)"], "ask": ["command(gh)"]},
+        {"allow": ["command(git)", "command(gh)"]},
+        Path("/home/test"),
+    ) == {"deny": ["command(git)"], "ask": ["command(gh)"], "allow": ["command(git)", "command(gh)"]}
+
+
+def test_permission_union_keeps_local_spelling_and_malformed_strings() -> None:
+    assert merge_settings.merge_permissions(
+        {"allow": ["read_file(~/.config)", "not a rule", "not a rule"]},
+        {"allow": ["read_file(~/.config)", "read_file(~/.config", "not a rule"]},
+        Path("/home/test"),
+    ) == {
+        "allow": ["read_file(~/.config)", "not a rule", "read_file(/home/test/.config)", "read_file(~/.config"]
+    }
+
+
+def test_merge_settings_keeps_generic_merge_behavior(tmp_path: Path) -> None:
+    base = {
+        "trustedWorkspaces": ["/local"],
+        "statusLine": {"command": "~/statusline.sh", "padding": 1},
+        "custom": {"permissions": {"allow": ["command(local)"]}},
+        "permissions": {"future": {"local": True}, "allow": ["command(local)"]},
+    }
+    managed = {
+        "trustedWorkspaces": ["/managed"],
+        "statusLine": {"enabled": True},
+        "custom": {"permissions": {"allow": ["command(managed)"]}},
+        "permissions": {"future": {"managed": True}, "allow": ["command(managed)"]},
+    }
+    source = write_json(tmp_path / "source.json", managed)
+    target = write_json(tmp_path / "settings.json", base)
+    original_base, original_managed = copy.deepcopy(base), copy.deepcopy(managed)
+
+    assert merge_settings.merge_settings(source, target, Path("/home/test"))
+    assert json.loads(target.read_text()) == {
+        "trustedWorkspaces": ["/managed"],
+        "statusLine": {"command": "~/statusline.sh", "padding": 1, "enabled": True},
+        "custom": {"permissions": {"allow": ["command(managed)"]}},
+        "permissions": {"future": {"local": True, "managed": True}, "allow": ["command(local)", "command(managed)"]},
+    }
+    merge_settings.deep_merge(base, managed)
+    assert base == original_base
+    assert managed == original_managed
+
+
+@pytest.mark.parametrize("permissions", [None, [], "opaque", {"allow": None}, {"allow": ["command(local)"] * 2}])
+def test_source_without_permissions_leaves_local_permissions_untouched(tmp_path: Path, permissions: object) -> None:
+    source = write_json(tmp_path / "source.json", {"notifications": True})
+    target = write_json(tmp_path / "settings.json", {"permissions": permissions})
+
+    assert merge_settings.merge_settings(source, target, Path("/home/test"))
+    assert json.loads(target.read_text()) == {"permissions": permissions, "notifications": True}
+    assert not merge_settings.merge_settings(source, target, Path("/home/test"))
+
+
+@pytest.mark.parametrize("current", [{}, {"permissions": {}}, {"permissions": {"deny": ["command(sudo)"]}}])
+def test_absent_permission_keys_are_empty_not_errors(tmp_path: Path, current: dict) -> None:
+    source = write_json(tmp_path / "source.json", {"permissions": {"allow": ["command(git)"]}})
+    target = write_json(tmp_path / "settings.json", current)
+
+    assert merge_settings.merge_settings(source, target, Path("/home/test"))
+    assert json.loads(target.read_text())["permissions"] == {
+        **current.get("permissions", {}), "allow": ["command(git)"]
+    }
+
+
+@pytest.mark.parametrize("origin", ["managed", "host-local"])
+@pytest.mark.parametrize(
+    "permissions",
+    [None, [], "invalid"]
+    + [{category: value} for category in ("allow", "deny", "ask") for value in (None, {}, "command(git)", [1], [None])],
+)
+def test_rejects_invalid_permission_shapes_before_writing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], origin: str, permissions: object
+) -> None:
+    source = write_json(
+        tmp_path / "source.json",
+        {"permissions": permissions if origin == "managed" else {"allow": ["command(git)"]}},
+    )
+    target = write_json(
+        tmp_path / "settings.json",
+        {"permissions": permissions if origin == "host-local" else {}, "trustedWorkspaces": ["/local"]},
+    )
+    original = target.read_bytes()
+    original_stat = target.stat()
+
+    assert merge_settings.main(["--source", str(source), "--target", str(target)]) == 1
+    assert f"{origin} permissions" in capsys.readouterr().err
+    assert target.read_bytes() == original
+    assert target.stat().st_mode == original_stat.st_mode
+    assert target.stat().st_ino == original_stat.st_ino
+    assert list(tmp_path.glob(".settings.*.tmp")) == []
+    if origin == "managed":
+        missing_target = tmp_path / "missing" / "settings.json"
+        assert merge_settings.main(["--source", str(source), "--target", str(missing_target)]) == 1
+        assert not missing_target.parent.exists()
+
+
+@pytest.mark.parametrize("home", [Path("/Users/vikramsingh"), Path("/home/vikram_orbio_earth")])
+def test_repository_permissions_install_and_repeat_without_clobbering_local_state(tmp_path: Path, home: Path) -> None:
+    source = Path(__file__).resolve().parents[3] / "agy" / "settings.json"
+    original = source.read_bytes()
+    current = {
+        "trustedWorkspaces": ["/local/work"],
+        "permissions": {
+            "allow": ["command(local)", f"read_file({home}/.config)", "command(local)"],
+            "deny": ["command(local-denied)", "command(local-denied)"],
+            "ask": ["command(git push)"],
+        },
+    }
+    target = write_json(tmp_path / "settings.json", current)
+
+    first = merge_cli(source, target, home)
+
+    assert first.returncode == 0, first.stderr
+    result = json.loads(target.read_text())
+    assert result["permissions"] == {
+        "allow": [
+            "command(local)",
+            f"read_file({home}/.config)",
+            f"write_file({home}/.herdr/worktrees)",
+            f"read_file({home}/.local)",
+            "command(*)",
+        ],
+        "deny": ["command(local-denied)", "command(rm -rf)", "command(sudo)"],
+        "ask": current["permissions"]["ask"],
+    }
+    assert result["trustedWorkspaces"] == current["trustedWorkspaces"]
+    assert result["statusLine"]["command"] == "~/.gemini/antigravity-cli/statusline.sh"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    first_stat = target.stat()
+
+    second = merge_cli(source, target, home)
+
+    assert second.returncode == 0, second.stderr
+    assert "already up to date" in second.stdout
+    assert target.stat().st_ino == first_stat.st_ino
+    assert target.stat().st_mtime_ns == first_stat.st_mtime_ns
+    assert source.read_bytes() == original
 
 
 @pytest.mark.parametrize("width", [60, 100, 140])
