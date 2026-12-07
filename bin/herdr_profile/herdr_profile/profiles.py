@@ -66,10 +66,11 @@ def sync_profile_files(profile: Profile, sources: ProfileSources) -> None:
 
     link_config(sources.repo_config / "settings.json", home / "settings.json")
     link_config(sources.repo_config / "keys.json", home / "keys.json")
-    for theme in sorted((sources.repo_config / "themes").glob("*.json")):
-        link_config(theme, home / "themes" / theme.name)
-    for mod in sorted(path for path in (sources.repo_config / "mods").iterdir() if path.is_dir()):
-        link_config(mod, home / "mods" / mod.name)
+    themes = sources.repo_config / "themes"
+    link_repo_entries(themes, sorted(themes.glob("*.json")), home / "themes")
+    # A folder without mod.json is left behind by a deleted mod: Herdr writes gitignored files into linked mods.
+    mods = sources.repo_config / "mods"
+    link_repo_entries(mods, sorted(path for path in mods.iterdir() if (path / "mod.json").is_file()), home / "mods")
 
     # Third-party mods are copied: a linked mod loses its icons. In the main home they are the
     # mods that are neither our links nor Herdr's shipped mods (installed.json).
@@ -84,6 +85,20 @@ def sync_profile_files(profile: Profile, sources: ProfileSources) -> None:
     shared = home / "shared.json"
     if not shared.exists():
         shared.write_text('{"layout": "main-copy"}\n')
+
+
+def link_repo_entries(repo_folder: Path, sources: list[Path], folder: Path) -> None:
+    """Link each source, an entry of repo_folder, into folder, and remove folder's other links into repo_folder.
+
+    The removed links are the ones to entries deleted from the repository, whether or not their target still exists.
+    Entries that are not links, and links elsewhere, are kept.
+    """
+    for source in sources:
+        link_config(source, folder / source.name)
+    names = {source.name for source in sources}
+    for entry in folder.iterdir():
+        if entry.is_symlink() and entry.name not in names and Path(os.readlink(entry)).parent == repo_folder:
+            entry.unlink()
 
 
 def link_config(source: Path, link: Path) -> None:

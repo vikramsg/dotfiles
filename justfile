@@ -115,7 +115,7 @@ herdr-app: mux-split
     mkdir -p "$APP_HOME/mods"; \
     NAMES="settings.json keys.json"; \
     for MOD in "{{justfile_directory()}}"/herdr-app/mods/*/; do \
-        [ -d "$MOD" ] && NAMES="$NAMES mods/$(basename "$MOD")"; \
+        [ -f "$MOD/mod.json" ] && NAMES="$NAMES mods/$(basename "$MOD")"; \
     done; \
     mkdir -p "$APP_HOME/themes"; \
     for THEME in "{{justfile_directory()}}"/herdr-app/themes/*.json; do \
