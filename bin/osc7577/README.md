@@ -22,19 +22,15 @@ Reports wait for OpenTUI's current frame to finish. Plugin reloads, including mi
 
 ## Antigravity
 
-The [shell executable](plugins/agy/bin/agy) finds real `agy` on PATH, skipping wrapper symlinks. Without a token, or for headless/help/version/subcommand invocations, it directly executes the real tool without starting Node. All original arguments reach the real tool unchanged.
+The [shell executable](plugins/agy/bin/agy) finds real `agy` on PATH, skipping wrapper symlinks. Without a token, or for headless/help/version/subcommand invocations, it directly executes the real tool without starting Node.
 
-For interactive invocations, the [Node runtime](plugins/agy/runtime/agy) runs under the script name `agy`, which Rex uses to recognize the reporting process. It removes the token before starting real `agy` with inherited terminal descriptors. There is no PTY proxy or output parser. A private per-process state file is passed as `AGY_OSC7577_STATE`; the [statusline script](../../agy/statusline.sh) atomically publishes only `conversation_id` and `cwd`. The wrapper watches the directory so file replacement remains observable.
+Interactive launches use the [runtime](plugins/agy/runtime/agy) (Node 22.15+) so Rex recognizes `agy`; initial child arguments stay unchanged.
 
-Reports name `agy --conversation <id> ...`, with the selector before persistent flags. Persistent launch flags use canonical double-dash names, separate values, and inline boolean values such as `--sandbox=false`. A bare boolean consumes no separate value: `--sandbox false` means sandbox true followed by positional `false`. The reporting process frames Go's first positional tail with `--`, preventing Rex from treating later flag-shaped data as launch options. An existing separator is preserved; no separator is added without a positional tail. Temporary `--settings`, initial prompts, continue/resume selectors, and `--new-project` do not survive resume.
+Reports emit `agy --conversation <id> ...` with canonical persistent flags, including `--sandbox=false`. They omit `--settings`, initial prompts, continue/resume selectors and `--new-project`. Rex requires the [resume rule](../../rex/README.md#terminal-resume).
 
-Initial child arguments remain exactly as supplied. When the reporting process needs canonical argv, it uses POSIX `process.execve` to replace itself without changing its PID or parent. Private `AGY_OSC7577_REAL` and PID-qualified `AGY_OSC7577_ORIGINAL_ARGV` metadata retain the executable and original arguments across that transition. Both variables and the token are removed before spawning the child; no original-argv file or shell evaluation is used. This requires the experimental Node API introduced in 22.15 and adds one Node startup for a noncanonical interactive launch. The handoff increases the native argv/environment budget; an OS exec-limit error fails explicitly rather than reporting an incorrectly trusted command.
+The [managed statusline](../../agy/statusline.sh) must stay selected and enabled, including with temporary settings, for conversation changes to be reported.
 
-`--settings` does not disable reporting. The managed statusline must remain selected and enabled, including in temporary settings, for conversation changes to be reported.
-
-Rex also requires the custom [Antigravity resume rule](../../rex/README.md#terminal-resume) to trust these reports. Signing a report and loading a valid config do not verify live acceptance or restoration.
-
-Empty conversation ID clears the record. Clean exit clears; SIGHUP, SIGTERM, and non-zero exit preserve. SIGCONT rereads state and refreshes the report. The wrapper owns the record and removes its transient state directory on completion; SIGKILL cannot run cleanup. State files contain no token and are not referenced by resume commands.
+Empty conversation ID and clean exit clear the record; SIGHUP, SIGTERM and non-zero exit preserve it. SIGCONT refreshes the report.
 
 ## Migration and cleanup
 
@@ -103,10 +99,10 @@ just --justfile bin/agy/justfile test
 
 The Node suite checks protocol fixtures/limits, reporter lifecycle and frame scheduling, launch parsing, token isolation, directory watching, and preflighted migration/verification. Stand-in children and explicit report sinks avoid the live tools and tty. Installer tests use disposable homes and exercise the managed Zsh startup files with PATH-prepending prompt/directory hooks. The Python suite covers settings merging and statusline rendering/publication.
 
-With Rex installed, explicitly run real terminal trust/restoration tests:
+With Rex installed:
 
 ```sh
 just --justfile bin/osc7577/justfile test-rex
 ```
 
-This creates and removes isolated Rex servers, sessions and fixtures under a disposable home. It uses dedicated endpoints and state, the actual wrapper, and a stand-in agy; it does not touch existing servers/sessions or live installs. The runtime gate verifies that inline boolean false remains one token through trust and restoration. The suite also checks exact initial child argv, canonical OS argv, private metadata isolation, idle switching, home/clean clearing, refusal of unlisted flags/non-UUID reports, and restoration without one-shot launch options.
+This runs end-to-end wrapper trust and restoration checks with a stand-in agy against isolated disposable Rex servers. Existing sessions and live installs are untouched.

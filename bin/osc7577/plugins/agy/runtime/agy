@@ -7,7 +7,15 @@ import { ProgramResume } from "../../../core/protocol.js";
 import { Reporter } from "../../../core/tty.js";
 import { AgyLaunch, AgyState } from "../models.js";
 
-/** Canonicalize OS-visible argv before acquiring resources; preserve exact child argv across exec. */
+/**
+ * Canonicalize OS-visible argv before acquiring resources; preserve exact child argv across exec.
+ *
+ * Experimental process.execve (Node 22.15+) retains the PID, parent and standard streams, not JS resources.
+ * AGY_OSC7577_REAL and PID-qualified AGY_OSC7577_ORIGINAL_ARGV carry the executable/original argv through
+ * re-entry; runAgy strips both and the token before spawning children. No argument file or shell eval is used.
+ * The extra environment data consumes native exec budget; OS size-limit errors propagate without falling
+ * back to an incorrectly trusted raw-argv report.
+ */
 export async function startAgy({ args, env, owner, cwd, execPath, entry, execve, ...workflow }) {
   const real = env.AGY_OSC7577_REAL;
   if (typeof real !== "string" || real.length === 0) throw new TypeError("AGY_OSC7577_REAL must name the real executable");
