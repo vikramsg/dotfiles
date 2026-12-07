@@ -30,7 +30,6 @@ class AppRuntime(Protocol):
     def capture(self) -> str: ...
     def process_state(self) -> PaneState: ...
     def diagnostic_fields(self) -> dict[str, Any]: ...
-    def other_panes(self) -> list[str]: ...
     def close(self) -> None: ...
 
 
@@ -109,28 +108,26 @@ class HerdrRuntime(FrozenModel):
     def diagnostic_fields(self) -> dict[str, Any]:
         return {"terminal_live": isinstance(self.process_state(), LivePane)}
 
-    def other_panes(self) -> list[str]:
-        reply = hc_rpc(self.commands, "doc.get", {"name": "herdr-app"})
-        if "error" in reply:
-            raise HandoffError(f"doc.get herdr-app: {reply['error']}")
-        value = reply["result"]["value"]
-        spaces = value.get("spaces") if isinstance(value, dict) else None
-        if not isinstance(spaces, list):
-            raise HandoffError(f"the herdr-app document has a shape this CLI does not know: {value!r}")
-        shown = [
-            terminal
-            for space in spaces
-            if isinstance(space, dict) and space.get("id") == self.placement.space_id
-            for terminal in space_terminals(space)
-        ]
-        return [terminal for terminal in shown if terminal != self.placement.terminal]
-
     def close(self) -> None:
-        update_spaces(self.commands, lambda spaces: [s for s in spaces if s["id"] != self.placement.space_id])
-        for command in ("kill", "rm"):
-            result = self.commands.capture(["hc", command, self.placement.terminal])
-            if result.returncode != 0 and not hc_not_found(result.stderr):
-                raise HandoffError(f"hc {command} {self.placement.terminal}: {result.stderr.strip()}")
+        closing: list[str] = []
+
+        def without_space(spaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            nonlocal closing
+            closing = [
+                terminal
+                for space in spaces
+                if space["id"] == self.placement.space_id
+                for terminal in space_terminals(space)
+            ]
+            closing.append(self.placement.terminal)
+            return [space for space in spaces if space["id"] != self.placement.space_id]
+
+        update_spaces(self.commands, without_space)
+        for terminal in dict.fromkeys(closing):
+            for command in ("kill", "rm"):
+                result = self.commands.capture(["hc", command, terminal])
+                if result.returncode != 0 and not hc_not_found(result.stderr):
+                    raise HandoffError(f"hc {command} {terminal}: {result.stderr.strip()}")
 
 
 class RexRuntime(FrozenModel):
@@ -197,11 +194,6 @@ class RexRuntime(FrozenModel):
     def diagnostic_fields(self) -> dict[str, Any]:
         # Either OpenCode TUI can exit while its service session keeps running.
         return {}
-
-    def other_panes(self) -> list[str]:
-        window = json.loads(self.commands.run(["rex", "window", "inspect", self.placement.window_id, "--json"]))
-        blocks = [block["block_id"] for layer in window["layers"] for block in layer["blocks"]]
-        return [block for block in blocks if block != self.placement.block_id]
 
     def close(self) -> None:
         self.commands.run(["rex", "window", "close", self.placement.window_id])

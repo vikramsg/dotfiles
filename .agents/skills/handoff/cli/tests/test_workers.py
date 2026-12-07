@@ -84,9 +84,6 @@ class FakePane(BaseModel):
     def diagnostic_fields(self) -> dict[str, Any]:
         return {}
 
-    def other_panes(self) -> list[str]:
-        return []
-
     def close(self) -> None:
         self.state = ExitedPane(evidence={})
 

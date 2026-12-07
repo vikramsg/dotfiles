@@ -582,33 +582,122 @@ def test_remove_refused_after_the_interrupt_leaves_the_worker_as_stop_does(world
     assert opened["worker_session_id"] in world.state("opencode")["sessions"]
 
 
-def test_remove_refuses_a_rex_tab_with_another_block(world: World) -> None:
-    opened = world.run_ok("open", "task", env=world.rex_env())
+@pytest.mark.parametrize("worker", ["opencode", "agy"])
+def test_remove_closes_a_rex_tab_with_extra_panes(world: World, worker: str) -> None:
+    env = world.agy_env("rex") if worker == "agy" else world.rex_env()
+    opened = world.run_ok("open", "task", "--worker", worker, env=env)
+    world.add_extra_panes(opened)
     rex = world.state("rex")
-    rex["windows"][opened["window_id"]]["blocks"].append("block:shell")
+    other_window = {"blocks": ["block:0"], "argv": ["opencode"]}
+    rex["windows"]["window:coordinator"] = other_window
     world.write_state("rex", rex)
 
-    result = world.run("remove", "task", env=world.rex_env())
+    removed = world.run_ok("remove", "task", env=env)
 
-    assert result.returncode == 1
-    assert "block:shell" in result.stderr
-    assert opened["window_id"] in world.state("rex")["windows"]
-    assert Path(opened["worktree"]).exists()
+    assert world.state("rex")["windows"] == {"window:coordinator": other_window}
+    assert [call for call in world.calls() if call[:3] == ["rex", "window", "close"]] == [
+        ["rex", "window", "close", opened["window_id"]]
+    ]
+    assert not Path(opened["worktree"]).exists()
+    assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") != 0
+    assert not (world.common_dir / "handoff/task.json").exists()
+    if worker == "opencode":
+        assert removed["session_deleted"] == opened["worker_session_id"]
+        assert list(world.state("opencode")["sessions"]) == ["ses_coordinator"]
+    else:
+        assert not world.task_files.directory.exists()
 
 
-def test_remove_refuses_a_herdr_space_with_another_terminal(world: World) -> None:
+@pytest.mark.parametrize("worker", ["opencode", "agy"])
+def test_remove_closes_a_herdr_space_and_all_its_terminals(world: World, worker: str) -> None:
+    env = world.agy_env() if worker == "agy" else {}
+    opened = world.run_ok("open", "task", "--worker", worker, env=env)
+    extra = world.add_extra_panes(opened)
+    hc = world.state("hc")
+    other_space = {"id": "coordinator-space", "tabs": [{"root": {"type": "block", "content": {"terminal": "t1"}}}]}
+    hc["document"]["value"]["spaces"].append(other_space)
+    coordinator = hc["terminals"]["t1"]
+    world.write_state("hc", hc)
+
+    removed = world.run_ok("remove", "task", env=env)
+
+    assert world.state("hc")["document"]["value"]["spaces"] == [other_space]
+    assert world.state("hc")["terminals"] == {"t1": coordinator}
+    calls = world.calls()
+    teardown = [call for call in calls if call[:2] in (["hc", "kill"], ["hc", "rm"])]
+    assert teardown == [
+        ["hc", command, terminal] for terminal in [opened["terminal"], *extra] for command in ("kill", "rm")
+    ]
+    last_write = max(i for i, call in enumerate(calls) if call == ["hc", "connect"])
+    first_kill = next(i for i, call in enumerate(calls) if call[:2] == ["hc", "kill"])
+    assert last_write < first_kill
+    assert not Path(opened["worktree"]).exists()
+    assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") != 0
+    assert not (world.common_dir / "handoff/task.json").exists()
+    if worker == "opencode":
+        assert removed["session_deleted"] == opened["worker_session_id"]
+        assert list(world.state("opencode")["sessions"]) == ["ses_coordinator"]
+    else:
+        assert not world.task_files.directory.exists()
+
+
+@pytest.mark.parametrize("layout", ["worker_absent", "space_absent", "extra_missing"])
+def test_remove_cleans_herdr_terminals_missing_from_the_layout_or_core(world: World, layout: str) -> None:
+    opened = world.run_ok("open", "task")
+    hc = world.state("hc")
+    [space] = hc["document"]["value"]["spaces"]
+    if layout == "space_absent":
+        hc["document"]["value"]["spaces"] = []
+    else:
+        space["tabs"][0]["root"] = {"type": "block", "content": {"terminal": "t-extra"}}
+        if layout == "worker_absent":
+            hc["terminals"]["t-extra"] = {"argv": ["sh"], "state": "live"}
+    world.write_state("hc", hc)
+
+    world.run_ok("remove", "task")
+
+    assert list(world.state("hc")["terminals"]) == ["t1"]
+    assert world.state("hc")["document"]["value"]["spaces"] == []
+    assert not Path(opened["worktree"]).exists()
+
+
+def test_remove_herdr_terminals_come_only_from_the_winning_document_snapshot(world: World) -> None:
     opened = world.run_ok("open", "task")
     hc = world.state("hc")
     [space] = hc["document"]["value"]["spaces"]
     column = space["tabs"][0]["root"]["children"][0]
-    column["children"].append({"id": "p2", "type": "block", "content": {"terminal": "t1"}, "size": {"weight": 1.0}})
+    column["children"].append({"type": "block", "content": {"terminal": "t-old"}})
+    winning = json.loads(json.dumps(hc["document"]["value"]))
+    winning["spaces"][0]["tabs"][0]["root"]["children"][0]["children"][-1]["content"]["terminal"] = "t-new"
+    old = {"argv": ["sh"], "state": "live"}
+    hc["terminals"].update({"t-old": old, "t-new": {"argv": ["sh"], "state": "live"}})
+    hc.update({"doc_set_conflicts": 1, "doc_set_values": [winning]})
     world.write_state("hc", hc)
+
+    world.run_ok("remove", "task")
+
+    assert world.state("hc")["document"]["value"]["spaces"] == []
+    assert world.state("hc")["terminals"] == {"t1": hc["terminals"]["t1"], "t-old": old}
+    assert [call for call in world.calls() if call[:2] in (["hc", "kill"], ["hc", "rm"])] == [
+        ["hc", command, terminal] for terminal in [opened["terminal"], "t-new"] for command in ("kill", "rm")
+    ]
+
+
+def test_remove_failed_herdr_document_write_leaves_terminals_running(world: World) -> None:
+    opened = world.run_ok("open", "task")
+    world.add_extra_panes(opened)
+    hc = world.state("hc")
+    world.write_state("hc", {**hc, "doc_set_conflicts": 5})
 
     result = world.run("remove", "task")
 
     assert result.returncode == 1
-    assert "t1" in result.stderr
-    assert world.state("hc")["terminals"][opened["terminal"]]["state"] == "live"
+    assert "doc.set herdr-app kept losing" in result.stderr
+    assert world.state("hc")["terminals"] == hc["terminals"]
+    assert world.state("hc")["document"]["value"] == hc["document"]["value"]
+    assert not any(call[:2] in (["hc", "kill"], ["hc", "rm"]) for call in world.calls())
+    assert Path(opened["worktree"]).is_dir()
+    assert (world.common_dir / "handoff/task.json").is_file()
 
 
 def test_remove_refuses_a_herdr_space_with_a_layout_node_it_does_not_know(world: World) -> None:
@@ -624,6 +713,9 @@ def test_remove_refuses_a_herdr_space_with_a_layout_node_it_does_not_know(world:
     assert result.returncode == 1
     assert "shape this CLI does not know" in json.loads(result.stderr)["error"]
     assert Path(opened["worktree"]).exists()
+    assert world.state("hc")["terminals"] == hc["terminals"]
+    assert world.state("hc")["document"]["value"] == hc["document"]["value"]
+    assert not any(call[:2] in (["hc", "kill"], ["hc", "rm"]) for call in world.calls())
 
 
 def test_remove_accepts_merged_pr_at_branch_head(world: World) -> None:
@@ -800,6 +892,40 @@ class World(FrozenModel):
         worker["payload"].update(fields)
         self.write_state("agy", state)
         Path(opened["state_path"]).write_text(json.dumps(worker["payload"]))
+
+    def add_extra_panes(self, opened: dict[str, Any]) -> list[str]:
+        if "window_id" in opened:
+            state = self.state("rex")
+            blocks = ["block:shell", "block:diff"]
+            state["windows"][opened["window_id"]]["blocks"].extend(blocks)
+            self.write_state("rex", state)
+            return blocks
+        state = self.state("hc")
+        space = next(space for space in state["document"]["value"]["spaces"] if space["id"] == opened["space_id"])
+        addresses = ["t-extra", "vm-us/t-extra"]
+        state["terminals"].update({address: {"argv": ["sh"], "state": "live"} for address in addresses})
+        space["tabs"][0]["root"]["children"][0]["children"].append(
+            {"type": "block", "content": {"terminal": addresses[0]}}
+        )
+        space["tabs"].append(
+            {
+                "id": "extra-tab",
+                "root": {
+                    "type": "row",
+                    "children": [
+                        {
+                            "type": "column",
+                            "children": [
+                                {"type": "block", "content": {"terminal": address}}
+                                for address in [addresses[1], opened["terminal"], addresses[0]]
+                            ],
+                        }
+                    ],
+                },
+            }
+        )
+        self.write_state("hc", state)
+        return addresses
 
     def add_subagent(self, parent_id: str, session_id: str, fields: dict[str, Any]) -> None:
         opencode = self.state("opencode")
@@ -1735,6 +1861,7 @@ def test_agy_stop_remove_refuse_queued_inputs_before_any_effect(
     env = world.agy_env(backend)
     world.write_state("agy", {"launch_payload": {"agent_state": agent_state, "pending_input_count": 1}})
     opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.add_extra_panes(opened)
 
     result = world.run(*command, "task", env=env)
 
@@ -1815,37 +1942,46 @@ def test_agy_remove_preserves_git_safety_and_cleans_owned_files(world: World, ba
 
 
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
-@pytest.mark.parametrize("refusal", ["other_pane", "commits", "dirty"])
-def test_agy_remove_refuses_other_panes_or_lost_work(world: World, backend: str, refusal: str) -> None:
-    env = world.agy_env(backend)
+@pytest.mark.parametrize("worker", ["opencode", "agy"])
+@pytest.mark.parametrize("refusal", ["commits", "dirty", "untracked"])
+def test_remove_with_extra_panes_refuses_lost_work(world: World, backend: str, worker: str, refusal: str) -> None:
+    env = world.agy_env(backend) if worker == "agy" else world.rex_env() if backend == "rex" else {}
     world.write_state("agy", {"launch_payload": {"agent_state": "working"}})
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "task", "--worker", worker, env=env)
+    world.add_extra_panes(opened)
     if refusal == "commits":
         world.commit_in(Path(opened["worktree"]))
     elif refusal == "dirty":
         _write(Path(opened["worktree"]) / "README.md", "dirty")
-    elif backend == "rex":
-        state = world.state("rex")
-        state["windows"][opened["window_id"]]["blocks"].append("block:other")
-        world.write_state("rex", state)
     else:
-        state = world.state("hc")
-        [space] = state["document"]["value"]["spaces"]
-        space["tabs"][0]["root"]["children"][0]["children"].append(
-            {
-                "type": "block",
-                "content": {"terminal": "t1"},
-            }
-        )
-        world.write_state("hc", state)
+        _write(Path(opened["worktree"]) / "untracked.txt", "untracked")
+    before = world.state("rex")["windows"] if backend == "rex" else world.state("hc")
 
     result = world.run("remove", "task", env=env)
 
     assert result.returncode == 1
     assert Path(opened["worktree"]).exists()
-    assert Path(opened["settings_path"]).exists()
-    interrupted = [call for call in world.calls() if call[-1] == "ctrl+c"]
-    assert len(interrupted) == (0 if refusal == "other_pane" else 1)
+    assert (world.common_dir / "handoff/task.json").is_file()
+    assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") == 0
+    assert not any(
+        call[:2] in (["hc", "kill"], ["hc", "rm"]) or call[:3] == ["rex", "window", "close"] for call in world.calls()
+    )
+    if backend == "rex":
+        assert set(world.state("rex")["windows"]) == set(before)
+        assert world.state("rex")["windows"][opened["window_id"]]["blocks"] == before[opened["window_id"]]["blocks"]
+    else:
+        assert world.state("hc")["document"] == before["document"]
+        assert set(world.state("hc")["terminals"]) == set(before["terminals"])
+    if worker == "agy":
+        assert Path(opened["settings_path"]).exists()
+        assert len([call for call in world.calls() if call[-1] == "ctrl+c"]) == 1
+    else:
+        assert opened["worker_session_id"] in world.state("opencode")["sessions"]
+    if refusal != "commits":
+        world.run_ok("remove", "task", "--force", env=env)
+        assert not Path(opened["worktree"]).exists()
+    else:
+        assert world.run("remove", "task", "--force", env=env).returncode == 1
 
 
 def test_partial_agy_open_or_send_reports_kept_resources(world: World) -> None:
