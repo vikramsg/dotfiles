@@ -37,8 +37,6 @@
 --
 -- Go to anything
 --   Cmd+P                              open Go to Anything…
---   Ctrl+Cmd+P                         turn the experimental New Quick Switcher on or off; while
---                                      it's on, Go to Anything lists every session, pane and process
 --
 -- Other
 --   Shift+Cmd+C                        enter copy mode
@@ -293,7 +291,6 @@ rex.bind("alt+cmd+r", "session.rename")
 
 -- Go to anything
 rex.bind("cmd+p", "pane.go_to")
-rex.bind("ctrl+cmd+p", "client.setting.developer.experimental.new_quick_switcher")
 
 -- Other
 rex.bind("shift+cmd+c", "pane.copy_mode.enter")

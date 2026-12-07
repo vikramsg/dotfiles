@@ -4,6 +4,12 @@
 
 ## Tab navigation
 
+### Go to Anything
+
+Press `Cmd+P`, or choose **Go to Anything…** in the command palette (`Cmd+Shift+P`), to search sessions, panes and processes with Rex's native New Quick Switcher.
+
+On the Mac, run `just --justfile rex/justfile app-settings` from the repository root to enable New Quick Switcher, then safely quit and relaunch each running Rex app instance. `just rex` also applies these preferences. Reloading the server config alone does not apply native app preferences.
+
 ### Tab picker
 
 Press `Option+Cmd+P`, or choose **Find Tab…** in the command palette (`Cmd+Shift+P`), to search the open tabs in the current session. Rows follow sidebar order, including never-visited tabs. Each row shows its tab number; the current tab is marked. Unnamed tabs use their focused terminal's title, or `Tab N` when no title is available.
