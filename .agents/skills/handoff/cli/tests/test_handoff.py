@@ -8,12 +8,15 @@ import json
 import os
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from models import FrozenModel, HandoffFiles
+import actions
+from models import Environment, FrozenModel, HandoffFiles, TrackerBoard
+from processes import Commands
 
 
 def test_check_refuses_when_both_backends_detected(world: World) -> None:
@@ -53,14 +56,14 @@ def test_check_refuses_a_coordinator_session_the_service_does_not_have(world: Wo
 def test_open_new_branch_starts_from_fetched_origin_default_without_upstream(world: World) -> None:
     newer = world.push_commit_to_origin_main()
 
-    world.run_ok("open", "task")
+    world.run_ok("open", "--recipe", "new-change", "task")
 
     assert world.git("rev-parse", "refs/heads/task") == newer
     assert world.git_status("rev-parse", "--abbrev-ref", "task@{upstream}") != 0
 
 
 def test_open_puts_worktree_in_herdr_folder_on_branch_and_shows_one_terminal_space(world: World) -> None:
-    opened = world.run_ok("open", "feature/task")
+    opened = world.run_ok("open", "--recipe", "new-change", "feature/task")
 
     worktree = Path(opened["worktree"])
     assert worktree == world.root / ".herdr/worktrees/checkout/feature-task"
@@ -80,7 +83,7 @@ def test_open_puts_worktree_in_herdr_folder_on_branch_and_shows_one_terminal_spa
 def test_open_refuses_an_existing_worktree_folder_before_creating_anything(world: World) -> None:
     (world.worktree_parent / "task").mkdir(parents=True)
 
-    result = world.run("open", "task")
+    result = world.run("open", "--recipe", "new-change", "task")
 
     assert result.returncode == 1
     assert f"{world.worktree_parent / 'task'} already exists" in result.stderr
@@ -90,7 +93,7 @@ def test_open_refuses_an_existing_worktree_folder_before_creating_anything(world
 def test_open_retries_a_herdr_document_write_that_lost_to_the_app(world: World) -> None:
     world.write_state("hc", {**world.state("hc"), "doc_set_conflicts": 1})
 
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
 
     [space] = world.state("hc")["document"]["value"]["spaces"]
     assert space["id"] == opened["space_id"]
@@ -100,7 +103,7 @@ def test_open_refuses_fork_pr(world: World) -> None:
     world.push_branch_to_origin("task")
     world.write_state("gh", {"prs": {"7": world.pr("task", cross_repository=True)}})
 
-    result = world.run("open", "--pr", "7")
+    result = world.run("open", "--pr", "7", "--recipe", "continue-pr")
 
     assert result.returncode == 1
     assert "fork" in result.stderr
@@ -113,7 +116,7 @@ def test_open_refuses_local_branch_that_drifted_from_pr_head(world: World) -> No
     world.git("branch", "task", head)
     world.commit_on("task")
 
-    result = world.run("open", "--pr", "7")
+    result = world.run("open", "--pr", "7", "--recipe", "continue-pr")
 
     assert result.returncode == 1
     assert "ask which to use" in result.stderr
@@ -125,7 +128,7 @@ def test_open_refuses_when_origin_differs_from_pr_head(world: World) -> None:
     world.push_branch_to_origin("task")
     world.write_state("gh", {"prs": {"7": {**world.pr("task"), "headRefOid": "0" * 40}}})
 
-    result = world.run("open", "--pr", "7")
+    result = world.run("open", "--pr", "7", "--recipe", "continue-pr")
 
     assert result.returncode == 1
     assert "the PR's head is" in result.stderr
@@ -135,7 +138,7 @@ def test_open_pr_tracks_the_pr_head(world: World) -> None:
     head = world.push_branch_to_origin("task")
     world.write_state("gh", {"prs": {"7": world.pr("task")}})
 
-    opened = world.run_ok("open", "--pr", "7")
+    opened = world.run_ok("open", "--pr", "7", "--recipe", "continue-pr")
 
     assert opened["branch"] == "task"
     assert world.git("-C", opened["worktree"], "rev-parse", "HEAD") == head
@@ -147,7 +150,7 @@ def test_failed_move_keeps_child_but_starts_no_terminal_and_saves_no_handle(worl
     world.write_state("opencode", {**world.state("opencode"), "move_error": "move refused"})
 
     # WHEN
-    result = world.run("open", "task")
+    result = world.run("open", "--recipe", "new-change", "task")
 
     # THEN
     assert result.returncode == 1
@@ -165,7 +168,7 @@ def test_failed_move_keeps_child_but_starts_no_terminal_and_saves_no_handle(worl
 def test_open_creates_a_missing_herdr_app_document_with_the_workers_space(world: World) -> None:
     world.write_state("hc", {**world.state("hc"), "document": {"value": None, "version": 0}})
 
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
 
     [space] = world.state("hc")["document"]["value"]["spaces"]
     assert space["id"] == opened["space_id"]
@@ -174,7 +177,7 @@ def test_open_creates_a_missing_herdr_app_document_with_the_workers_space(world:
 def test_open_fails_on_a_herdr_app_document_it_does_not_know_and_lists_the_terminal(world: World) -> None:
     world.write_state("hc", {**world.state("hc"), "document": {"value": {"panes": []}, "version": 1}})
 
-    result = world.run("open", "task")
+    result = world.run("open", "--recipe", "new-change", "task")
 
     assert result.returncode == 1
     assert "shape this CLI does not know" in result.stderr
@@ -184,7 +187,7 @@ def test_open_fails_on_a_herdr_app_document_it_does_not_know_and_lists_the_termi
 
 
 def test_open_rex_opens_one_tab_in_the_blocks_session(world: World) -> None:
-    opened = world.run_ok("open", "task", env=world.rex_env())
+    opened = world.run_ok("open", "--recipe", "new-change", "task", env=world.rex_env())
 
     [window] = world.state("rex")["windows"].values()
     assert window["blocks"] == [opened["block_id"]]
@@ -203,7 +206,7 @@ def test_open_moves_and_selects_model_before_attaching(
     env = world.agy_env(backend) if coordinator == "agy" else world.rex_env() if backend == "rex" else {}
 
     # WHEN
-    opened = world.run_ok("open", "task", "--backend", backend, *model_args, env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--backend", backend, *model_args, env=env)
 
     # THEN
     calls = world.calls()
@@ -242,7 +245,7 @@ def test_open_moves_and_selects_model_before_attaching(
 
 @pytest.mark.parametrize("model", ["claude-agent/sonet", "claude-agent/sonnet#lowest"])
 def test_open_refuses_a_model_opencode_does_not_offer_before_creating_anything(world: World, model: str) -> None:
-    result = world.run("open", "task", "--model", model)
+    result = world.run("open", "--recipe", "new-change", "task", "--model", model)
 
     assert result.returncode == 1
     assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") != 0
@@ -253,7 +256,7 @@ def test_open_refuses_a_model_opencode_does_not_offer_before_creating_anything(w
 def test_open_reads_the_models_again_when_the_first_read_lacks_the_model(world: World) -> None:
     world.write_state("opencode", {**world.state("opencode"), "model_reads": [[]]})
 
-    opened = world.run_ok("open", "task", "--model", "claude-agent/sonnet#low")
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--model", "claude-agent/sonnet#low")
 
     reads = [call for call in world.calls() if call[2:4] == ["get", "/api/model"]]
     assert len(reads) == 2
@@ -261,13 +264,13 @@ def test_open_reads_the_models_again_when_the_first_read_lacks_the_model(world: 
 
 
 def test_open_names_the_variants_of_a_model_with_an_unknown_variant(world: World) -> None:
-    result = world.run("open", "task", "--model", "claude-agent/sonnet#lowest")
+    result = world.run("open", "--recipe", "new-change", "task", "--model", "claude-agent/sonnet#lowest")
 
     assert "['low', 'high']" in result.stderr
 
 
 def test_send_posts_stdin_as_steer_prompt(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
 
     world.run_ok("send", "task", stdin="Brief with `code` and $VAR\n")
 
@@ -286,7 +289,7 @@ def test_send_posts_stdin_as_steer_prompt(world: World) -> None:
     ],
 )
 def test_diagnose_reports_status(world: World, session: dict[str, Any], status: str) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     world.update_session(opened["worker_session_id"], session)
 
     diagnosed = world.run_ok("diagnose", "task")
@@ -296,7 +299,7 @@ def test_diagnose_reports_status(world: World, session: dict[str, Any], status: 
 
 
 def test_diagnose_shows_a_subagents_pending_question(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     world.add_subagent(opened["worker_session_id"], "ses_reviewer", {"form": [{"id": "frm_1", "title": "Which?"}]})
 
     diagnosed = world.run_ok("diagnose", "task")
@@ -309,7 +312,7 @@ def test_diagnose_shows_a_subagents_pending_question(world: World) -> None:
 
 def test_watch_reports_only_blocked_changes_and_queued_that_held(world: World) -> None:
     # GIVEN
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     world.run_ok("watch", "task")
 
     # WHEN
@@ -357,7 +360,7 @@ def test_watch_reports_only_blocked_changes_and_queued_that_held(world: World) -
 def test_watch_reports_queued_only_when_the_same_inbox_was_queued_at_the_last_run(
     world: World, inboxes: list[list[str]], reports: int
 ) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     world.run_ok("watch", "task")
 
     for inbox in inboxes:
@@ -368,7 +371,7 @@ def test_watch_reports_queued_only_when_the_same_inbox_was_queued_at_the_last_ru
 
 
 def test_watch_reports_a_blocked_subagent_of_an_idle_worker(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     world.run_ok("watch", "task")
     world.add_subagent(opened["worker_session_id"], "ses_reviewer", {"permission": [{"id": "per_1"}]})
 
@@ -380,7 +383,7 @@ def test_watch_reports_a_blocked_subagent_of_an_idle_worker(world: World) -> Non
 
 
 def test_watch_skips_a_subagent_deleted_between_list_and_read(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     world.run_ok("watch", "task")
     world.add_subagent(opened["worker_session_id"], "ses_reviewer", {"vanish_on_read": True})
 
@@ -391,7 +394,7 @@ def test_watch_skips_a_subagent_deleted_between_list_and_read(world: World) -> N
 
 
 def test_watch_retries_a_message_that_failed_to_post(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     world.update_session(opened["worker_session_id"], {"inbox": [{"id": "msg_1"}]})
     world.run_ok("watch", "task")
     world.run_watch()
@@ -411,7 +414,7 @@ def test_watch_retries_a_message_that_failed_to_post(world: World) -> None:
 
 
 def test_watch_twice_keeps_one_automation(world: World) -> None:
-    world.run_ok("open", "task")
+    world.run_ok("open", "--recipe", "new-change", "task")
 
     first = world.run_ok("watch", "task")
     second = world.run_ok("watch", "task")
@@ -425,7 +428,7 @@ def test_watch_twice_keeps_one_automation(world: World) -> None:
 
 @pytest.mark.parametrize("command", ["unwatch", "stop", "remove"])
 def test_unwatch_stop_and_remove_delete_the_watch(world: World, command: str) -> None:
-    world.run_ok("open", "task")
+    world.run_ok("open", "--recipe", "new-change", "task")
     world.run_ok("watch", "task")
 
     world.run_ok(command, "task")
@@ -434,7 +437,7 @@ def test_unwatch_stop_and_remove_delete_the_watch(world: World, command: str) ->
 
 
 def test_unwatch_twice_is_harmless(world: World) -> None:
-    world.run_ok("open", "task")
+    world.run_ok("open", "--recipe", "new-change", "task")
     world.run_ok("watch", "task")
 
     world.run_ok("unwatch", "task")
@@ -444,7 +447,7 @@ def test_unwatch_twice_is_harmless(world: World) -> None:
 
 
 def test_watch_deletes_itself_when_the_handle_is_gone(world: World) -> None:
-    world.run_ok("open", "task")
+    world.run_ok("open", "--recipe", "new-change", "task")
     world.run_ok("watch", "task")
     (world.common_dir / "handoff" / "task.json").unlink()
 
@@ -455,7 +458,7 @@ def test_watch_deletes_itself_when_the_handle_is_gone(world: World) -> None:
 
 
 def test_stop_interrupts_and_tells_the_worker_to_stay_idle(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     world.update_session(opened["worker_session_id"], {"running": True})
 
     stopped = world.run_ok("stop", "task")
@@ -467,7 +470,7 @@ def test_stop_interrupts_and_tells_the_worker_to_stay_idle(world: World) -> None
 
 
 def test_diagnose_fails_on_an_unknown_session_outcome(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     world.update_session(opened["worker_session_id"], {"outcome": "exploded"})
 
     result = world.run("diagnose", "task")
@@ -477,7 +480,7 @@ def test_diagnose_fails_on_an_unknown_session_outcome(world: World) -> None:
 
 
 def test_diagnose_reports_a_removed_herdr_terminal(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     hc = world.state("hc")
     del hc["terminals"][opened["terminal"]]
     world.write_state("hc", hc)
@@ -491,7 +494,7 @@ def test_diagnose_reports_a_removed_herdr_terminal(world: World) -> None:
 
 def test_remove_ignores_an_origin_branch_whose_name_only_ends_with_the_branch(world: World) -> None:
     world.push_branch_to_origin("team/task")
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
 
     removed = world.run_ok("remove", "task")
 
@@ -500,7 +503,7 @@ def test_remove_ignores_an_origin_branch_whose_name_only_ends_with_the_branch(wo
 
 
 def test_remove_copies_notes_and_removes_everything(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     worktree = Path(opened["worktree"])
     world.git("-C", str(worktree), "push", "--quiet", "origin", "task")
     world.git("-C", str(world.origin), "branch", "-D", "task")
@@ -525,7 +528,7 @@ def test_remove_copies_notes_and_removes_everything(world: World) -> None:
 
 
 def test_remove_closes_the_rex_tab(world: World) -> None:
-    world.run_ok("open", "task", env=world.rex_env())
+    world.run_ok("open", "--recipe", "new-change", "task", env=world.rex_env())
 
     world.run_ok("remove", "task", env=world.rex_env())
 
@@ -534,7 +537,7 @@ def test_remove_closes_the_rex_tab(world: World) -> None:
 
 def test_remove_interrupts_a_running_worker_and_its_running_subagents_before_the_checks(world: World) -> None:
     # GIVEN
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     worker = opened["worker_session_id"]
     world.update_session(worker, {"running": True})
     world.add_subagent(worker, "ses_reviewer", {"running": True})
@@ -561,7 +564,7 @@ def test_remove_interrupts_a_running_worker_and_its_running_subagents_before_the
 
 def test_remove_refused_after_the_interrupt_leaves_the_worker_as_stop_does(world: World) -> None:
     # GIVEN
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     world.run_ok("watch", "task")
     # An idle worker whose subagent's cancellation report wakes it.
     world.add_subagent(opened["worker_session_id"], "ses_reviewer", {"running": True})
@@ -585,7 +588,7 @@ def test_remove_refused_after_the_interrupt_leaves_the_worker_as_stop_does(world
 @pytest.mark.parametrize("worker", ["opencode", "agy"])
 def test_remove_closes_a_rex_tab_with_extra_panes(world: World, worker: str) -> None:
     env = world.agy_env("rex") if worker == "agy" else world.rex_env()
-    opened = world.run_ok("open", "task", "--worker", worker, env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", worker, env=env)
     world.add_extra_panes(opened)
     rex = world.state("rex")
     other_window = {"blocks": ["block:0"], "argv": ["opencode"]}
@@ -611,7 +614,7 @@ def test_remove_closes_a_rex_tab_with_extra_panes(world: World, worker: str) -> 
 @pytest.mark.parametrize("worker", ["opencode", "agy"])
 def test_remove_closes_a_herdr_space_and_all_its_terminals(world: World, worker: str) -> None:
     env = world.agy_env() if worker == "agy" else {}
-    opened = world.run_ok("open", "task", "--worker", worker, env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", worker, env=env)
     extra = world.add_extra_panes(opened)
     hc = world.state("hc")
     other_space = {"id": "coordinator-space", "tabs": [{"root": {"type": "block", "content": {"terminal": "t1"}}}]}
@@ -643,7 +646,7 @@ def test_remove_closes_a_herdr_space_and_all_its_terminals(world: World, worker:
 
 @pytest.mark.parametrize("layout", ["worker_absent", "space_absent", "extra_missing"])
 def test_remove_cleans_herdr_terminals_missing_from_the_layout_or_core(world: World, layout: str) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     hc = world.state("hc")
     [space] = hc["document"]["value"]["spaces"]
     if layout == "space_absent":
@@ -662,7 +665,7 @@ def test_remove_cleans_herdr_terminals_missing_from_the_layout_or_core(world: Wo
 
 
 def test_remove_herdr_terminals_come_only_from_the_winning_document_snapshot(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     hc = world.state("hc")
     [space] = hc["document"]["value"]["spaces"]
     column = space["tabs"][0]["root"]["children"][0]
@@ -684,7 +687,7 @@ def test_remove_herdr_terminals_come_only_from_the_winning_document_snapshot(wor
 
 
 def test_remove_failed_herdr_document_write_leaves_terminals_running(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     world.add_extra_panes(opened)
     hc = world.state("hc")
     world.write_state("hc", {**hc, "doc_set_conflicts": 5})
@@ -701,7 +704,7 @@ def test_remove_failed_herdr_document_write_leaves_terminals_running(world: Worl
 
 
 def test_remove_refuses_a_herdr_space_with_a_layout_node_it_does_not_know(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     hc = world.state("hc")
     [space] = hc["document"]["value"]["spaces"]
     column = space["tabs"][0]["root"]["children"][0]
@@ -719,7 +722,7 @@ def test_remove_refuses_a_herdr_space_with_a_layout_node_it_does_not_know(world:
 
 
 def test_remove_accepts_merged_pr_at_branch_head(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     tip = world.commit_in(Path(opened["worktree"]))
     world.write_state("gh", {"prs": {"7": {"headRefName": "task", "state": "MERGED", "headRefOid": tip}}})
 
@@ -729,7 +732,7 @@ def test_remove_accepts_merged_pr_at_branch_head(world: World) -> None:
 
 
 def test_remove_copies_a_differing_note_under_the_first_free_name_with_the_branch(world: World) -> None:
-    opened = world.run_ok("open", "feature/task")
+    opened = world.run_ok("open", "--recipe", "new-change", "feature/task")
     _write(Path(opened["worktree"]) / ".agents/plans/task.md", "worker's plan")
     _write(world.checkout / ".agents/plans/task.md", "another plan")
     _write(world.checkout / ".agents/plans/task.feature-task.md", "a third plan")
@@ -743,7 +746,7 @@ def test_remove_copies_a_differing_note_under_the_first_free_name_with_the_branc
 
 
 def test_remove_refuses_unpushed_commits(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     world.commit_in(Path(opened["worktree"]))
 
     result = world.run("remove", "task")
@@ -754,7 +757,7 @@ def test_remove_refuses_unpushed_commits(world: World) -> None:
 
 
 def test_remove_refuses_uncommitted_changes_without_force(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     _write(Path(opened["worktree"]) / "README.md", "edited")
 
     refused = world.run("remove", "task")
@@ -766,7 +769,7 @@ def test_remove_refuses_uncommitted_changes_without_force(world: World) -> None:
 
 
 def test_remove_copies_every_note_under_agents_but_not_skill_caches(world: World) -> None:
-    opened = world.run_ok("open", "task")
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
     worktree = Path(opened["worktree"])
     _write(worktree / ".agents/research/topic.md", "findings")
     _write(worktree / ".agents/skills/tool/__pycache__/tool.pyc", "cache")
@@ -937,6 +940,23 @@ class World(FrozenModel):
         }
         self.write_state("opencode", opencode)
 
+    def configure_tracker(self, issues: dict[str, str], issue: int = 5) -> None:
+        """Name `issue` in the checkout's tracker.json and give the fake gh `issues`, number to body."""
+        _write(self.checkout / ".agents/skills/handoff/tracker.json", json.dumps({"issue": issue}))
+        self.set_issues(issues)
+
+    def set_issues(self, issues: dict[str, str]) -> None:
+        gh = self.state("gh") if (self.state_dir / "gh.json").exists() else {}
+        self.write_state("gh", {**gh, "issues": {number: {"body": body} for number, body in issues.items()}})
+
+    def issue_body(self, issue: int = 5) -> str:
+        return str(self.state("gh")["issues"][str(issue)]["body"])
+
+    def tracked(self, issue: int = 5) -> list[tuple[Any, ...]]:
+        """The tracking issue's rows without their dates."""
+        board = TrackerBoard.from_issue_body(self.issue_body(issue))
+        return [(entry.branch, entry.recipe, entry.pr, entry.issue, entry.stage) for entry in board.entries]
+
     def pr(self, branch: str, cross_repository: bool = False) -> dict[str, Any]:
         return {
             "headRefName": branch,
@@ -1050,7 +1070,9 @@ def test_check_prefers_opencode_when_both_ids_exist(world: World) -> None:
 
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
 def test_agy_coordinator_opens_top_level_opencode(world: World, backend: str) -> None:
-    opened = world.run_ok("open", "task", "--model", "claude-agent/sonnet#low", env=world.agy_env(backend))
+    opened = world.run_ok(
+        "open", "--recipe", "new-change", "task", "--model", "claude-agent/sonnet#low", env=world.agy_env(backend)
+    )
 
     session = world.state("opencode")["sessions"][opened["worker_session_id"]]
     assert "parentID" not in session
@@ -1066,7 +1088,7 @@ def test_agy_coordinator_opens_top_level_opencode(world: World, backend: str) ->
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
 def test_agy_opencode_send_diagnose_stop_remove_use_api(world: World, backend: str) -> None:
     env = world.agy_env(backend)
-    opened = world.run_ok("open", "task", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", env=env)
     world.run_ok("send", "task", stdin="brief", env=env)
     assert world.run_ok("diagnose", "task", env=env)["status"] == "idle"
     world.update_session(opened["worker_session_id"], {"running": True})
@@ -1081,7 +1103,9 @@ def test_agy_opencode_send_diagnose_stop_remove_use_api(world: World, backend: s
 @pytest.mark.parametrize("model", [None, "claude-sonnet-5-5-high", "gemini-4-hydrogen-high"])
 def test_agy_worker_opens_interactive_tui(world: World, backend: str, model: str | None) -> None:
     args = ["--model", model] if model is not None else []
-    opened = world.run_ok("open", "feature/task", "--worker", "agy", *args, env=world.agy_env(backend))
+    opened = world.run_ok(
+        "open", "--recipe", "new-change", "feature/task", "--worker", "agy", *args, env=world.agy_env(backend)
+    )
 
     state = world.state("agy")
     [worker] = state["workers"].values()
@@ -1100,7 +1124,9 @@ def test_agy_worker_opens_interactive_tui(world: World, backend: str, model: str
 
 @pytest.mark.parametrize("model", ["sonnet", "claude-sonnet-5-5", "claude-agent/sonnet", "Claude"])
 def test_agy_worker_requires_an_exact_available_model(world: World, model: str) -> None:
-    result = world.run("open", "task", "--worker", "agy", "--model", model, env=world.agy_env())
+    result = world.run(
+        "open", "--recipe", "new-change", "task", "--worker", "agy", "--model", model, env=world.agy_env()
+    )
 
     assert result.returncode == 1
     assert "exact ID" in result.stderr
@@ -1110,7 +1136,7 @@ def test_agy_worker_requires_an_exact_available_model(world: World, model: str) 
 
 
 def test_opencode_coordinator_refuses_agy_worker_before_creation(world: World) -> None:
-    result = world.run("open", "task", "--worker", "agy")
+    result = world.run("open", "--recipe", "new-change", "task", "--worker", "agy")
 
     assert result.returncode == 1
     assert not world.worktree_parent.exists()
@@ -1128,7 +1154,7 @@ def test_agy_settings_overlay_without_copying_user_settings(world: World) -> Non
     )
     _write(path, original)
 
-    opened = world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=world.agy_env())
 
     overlay = json.loads(Path(opened["settings_path"]).read_text())
     assert set(overlay) == {"trustedWorkspaces", "statusLine"}
@@ -1142,7 +1168,7 @@ def test_invalid_agy_settings_refuse_before_creating_resources(world: World, bac
     path = world.root / ".gemini/antigravity-cli/settings.json"
     _write(path, settings)
 
-    result = world.run("open", "task", "--worker", "agy", env=world.agy_env(backend))
+    result = world.run("open", "--recipe", "new-change", "task", "--worker", "agy", env=world.agy_env(backend))
 
     assert result.returncode == 1
     assert str(path) in json.loads(result.stderr)["error"]
@@ -1165,7 +1191,7 @@ def test_agy_statusline_mirrors_before_delegating(world: World, enabled: bool | 
         world.root / ".gemini/antigravity-cli/settings.json",
         json.dumps({"statusLine": statusline}),
     )
-    opened = world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=world.agy_env())
     payload = '{"conversation_id":"conv-test","arbitrary":"$value`code`"}\n\n'
 
     result = subprocess.run(
@@ -1188,7 +1214,7 @@ def test_failing_statusline_delegate_does_not_fail_state_publication(world: Worl
         world.root / ".gemini/antigravity-cli/settings.json",
         json.dumps({"statusLine": {"command": "printf rendered; exit 1"}}),
     )
-    opened = world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=world.agy_env())
     for state in ("working", "reviewing"):
         payload = json.dumps({"conversation_id": "conv-test", "agent_state": state})
         result = subprocess.run(
@@ -1210,7 +1236,7 @@ def test_failing_statusline_delegate_does_not_fail_state_publication(world: Worl
 )
 def test_agy_statusline_records_without_enabled_delegate(world: World, settings: dict[str, Any]) -> None:
     _write(world.root / ".gemini/antigravity-cli/settings.json", json.dumps(settings))
-    opened = world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=world.agy_env())
 
     result = subprocess.run(
         [opened["statusline_path"]],
@@ -1228,7 +1254,7 @@ def test_agy_statusline_records_without_enabled_delegate(world: World, settings:
 def test_agy_send_preserves_markdown_and_submits_one_line(world: World, backend: str) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"after_send": [{"records": [_planner(1, "First report")]}]})
-    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     text = "# Brief\n`code` $VAR\n\nRead the plan.\n"
 
     first = world.run_ok("send", "task", stdin=text, env=env)
@@ -1254,7 +1280,7 @@ def test_agy_send_preserves_markdown_and_submits_one_line(world: World, backend:
 def test_agy_vim_send_refuses_before_receipt_or_terminal_input(world: World, backend: str, mode: str) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"launch_payload": {"vim": {"mode": mode}}})
-    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
 
     result = world.run("send", "task", stdin="A", env=env)
 
@@ -1269,7 +1295,7 @@ def test_agy_vim_send_refuses_before_receipt_or_terminal_input(world: World, bac
 def test_agy_vim_followup_keeps_previous_receipt_without_typing(world: World, backend: str) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"after_send": [{"records": [_planner(1, "A report")]}]})
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     world.run_ok("send", "task", stdin="A", env=env)
     world.run_ok("wait", "task", env=env)
     previous = world.task_files.receipt_path.read_text()
@@ -1288,7 +1314,7 @@ def test_agy_vim_followup_keeps_previous_receipt_without_typing(world: World, ba
 def test_agy_vim_stop_refuses_unverified_editor_cancellation(world: World, backend: str) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"launch_payload": {"agent_state": "working", "vim": {"mode": "NORMAL"}}})
-    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
 
     result = world.run("stop", "task", env=env)
 
@@ -1299,7 +1325,7 @@ def test_agy_vim_stop_refuses_unverified_editor_cancellation(world: World, backe
 
 def test_agy_send_refuses_known_confirmation(world: World) -> None:
     world.write_state("agy", {"launch_payload": {"agent_state": "tool_use", "tool_confirmation_pending": True}})
-    world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+    world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=world.agy_env())
 
     result = world.run("send", "task", stdin="brief", env=world.agy_env())
 
@@ -1324,7 +1350,7 @@ def test_agy_send_refuses_known_confirmation(world: World) -> None:
 )
 def test_agy_diagnose_maps_live_state(world: World, payload: dict[str, Any], status: str) -> None:
     world.write_state("agy", {"launch_payload": {"conversation_id": "conv-1", **payload}})
-    world.run_ok("open", "task", "--worker", "agy", env=world.agy_env())
+    world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=world.agy_env())
 
     diagnosed = world.run_ok("diagnose", "task", env=world.agy_env())
 
@@ -1359,7 +1385,7 @@ def test_wait_agy_returns_short_turn_report(world: World, backend: str) -> None:
             ],
         },
     )
-    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     world.run_ok("send", "task", stdin="new task", env=env)
 
     result = world.run_ok("wait", "task", env=env)
@@ -1375,7 +1401,7 @@ def test_wait_agy_returns_short_turn_report(world: World, backend: str) -> None:
 def test_wait_agy_initial_turn_binds_conversation(world: World, backend: str) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"after_send": [{"records": [_planner(0, "First report")]}]})
-    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     sent = world.run_ok("send", "task", stdin="first brief", env=env)
     assert "conversation_id" not in sent
 
@@ -1398,7 +1424,7 @@ def test_wait_agy_initial_block_keeps_conversation_identity_across_cli_calls(
 ) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"after_send": [{"payload": {"agent_state": "reviewing"}}]})
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     sent = world.run_ok("send", "task", stdin="first brief", env=env)
     assert "conversation_id" not in sent
 
@@ -1435,7 +1461,7 @@ def test_wait_agy_completes_after_observed_activity_and_queue_clear(
             ]
         },
     )
-    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     world.run_ok("send", "task", stdin="A", env=env)
 
     result = world.run_ok("wait", "task", env=env)
@@ -1449,7 +1475,7 @@ def test_wait_agy_completes_after_observed_activity_and_queue_clear(
 def test_cancelled_agy_confirmation_settles_across_cli_calls(world: World, backend: str, settle: str) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"after_send": [{"payload": {"agent_state": "reviewing"}}]})
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     world.run_ok("send", "task", stdin="A", env=env)
     assert world.run_ok("wait", "task", env=env)["kind"] == "blocked"
     world.update_agy(opened, {"agent_state": "idle"})
@@ -1480,11 +1506,11 @@ def test_worker_auxiliary_files_cannot_overwrite_another_handle(
     world: World, backend: str, other: str, worker: str
 ) -> None:
     env = world.agy_env(backend)
-    world.run_ok("open", other, env=env)
+    world.run_ok("open", "--recipe", "new-change", other, env=env)
     other_handle = world.common_dir / "handoff" / f"{other}.json"
     original = other_handle.read_text()
 
-    world.run_ok("open", "task", "--worker", worker, env=env)
+    world.run_ok("open", "--recipe", "new-change", "task", "--worker", worker, env=env)
     world.run_ok("send", "task", stdin="A", env=env)
 
     assert other_handle.read_text() == original
@@ -1510,14 +1536,14 @@ def test_wait_agy_returns_blocked_failed_or_exited(
 ) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"after_send": [update]})
-    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     world.run_ok("send", "task", stdin="brief", env=env)
 
     assert world.run_ok("wait", "task", env=env)["kind"] == kind
 
 
 def test_wait_opencode_returns_completed_report(world: World) -> None:
-    opened = world.run_ok("open", "task", env=world.agy_env())
+    opened = world.run_ok("open", "--recipe", "new-change", "task", env=world.agy_env())
     opencode = world.state("opencode")
     opencode["after_send"] = [
         {"running": False},
@@ -1548,7 +1574,7 @@ def test_wait_opencode_returns_completed_report(world: World) -> None:
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
 def test_external_opencode_stop_preserves_unobserved_completed_report(world: World, backend: str) -> None:
     env = world.agy_env(backend)
-    opened = world.run_ok("open", "task", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", env=env)
     world.run_ok("send", "task", stdin="A", env=env)
     world.update_session(
         opened["worker_session_id"],
@@ -1578,7 +1604,7 @@ def test_external_opencode_stop_preserves_unobserved_completed_report(world: Wor
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
 def test_opencode_wait_waits_for_background_review_and_parent_continuation(world: World, backend: str) -> None:
     env = world.agy_env(backend)
-    opened = world.run_ok("open", "task", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", env=env)
     worker = opened["worker_session_id"]
     world.run_ok("send", "task", stdin="A", env=env)
     intermediate = {
@@ -1625,7 +1651,7 @@ def test_opencode_wait_waits_for_background_review_and_parent_continuation(world
 
 
 def test_wait_opencode_does_not_complete_from_a_tool_step_after_stale_active_read(world: World) -> None:
-    opened = world.run_ok("open", "task", env=world.agy_env())
+    opened = world.run_ok("open", "--recipe", "new-change", "task", env=world.agy_env())
     worker = opened["worker_session_id"]
     world.update_session(worker, {"time": {"busy": 0, "idle": 1}, "outcome": "succeeded"})
     state = world.state("opencode")
@@ -1673,7 +1699,7 @@ def test_wait_opencode_does_not_complete_from_a_tool_step_after_stale_active_rea
 @pytest.mark.parametrize("request_kind", ["permission", "form"])
 @pytest.mark.parametrize("requester", ["worker", "subagent"])
 def test_wait_opencode_returns_worker_or_subagent_block(world: World, request_kind: str, requester: str) -> None:
-    opened = world.run_ok("open", "task", env=world.agy_env())
+    opened = world.run_ok("open", "--recipe", "new-change", "task", env=world.agy_env())
     worker = opened["worker_session_id"]
     fields = {"running": True, request_kind: [{"id": "request-1", "title": "Which?"}]}
     if requester == "worker":
@@ -1690,7 +1716,7 @@ def test_wait_opencode_returns_worker_or_subagent_block(world: World, request_ki
 
 @pytest.mark.parametrize("outcome", ["failed", "interrupted", "missing"])
 def test_wait_opencode_returns_failure_or_missing_session(world: World, outcome: str) -> None:
-    opened = world.run_ok("open", "task", env=world.agy_env())
+    opened = world.run_ok("open", "--recipe", "new-change", "task", env=world.agy_env())
     if outcome == "missing":
         state = world.state("opencode")
         del state["sessions"][opened["worker_session_id"]]
@@ -1704,7 +1730,7 @@ def test_wait_opencode_returns_failure_or_missing_session(world: World, outcome:
 
 
 def test_agy_watch_directs_coordinator_to_wait(world: World) -> None:
-    world.run_ok("open", "task", env=world.agy_env())
+    world.run_ok("open", "--recipe", "new-change", "task", env=world.agy_env())
 
     result = world.run("watch", "task", env=world.agy_env())
 
@@ -1717,7 +1743,7 @@ def test_agy_watch_directs_coordinator_to_wait(world: World) -> None:
 def test_agy_stop_interrupts_without_closing_or_resubmitting(world: World, backend: str) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"launch_payload": {"agent_state": "working"}})
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
 
     assert world.run_ok("stop", "task", env=env)["interrupted"] is True
     assert world.run_ok("stop", "task", env=env)["interrupted"] is False
@@ -1741,7 +1767,7 @@ def test_agy_cleanup_refuses_idle_parent_with_background_work(
 ) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"launch_payload": {"agent_state": "idle", **background}})
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
 
     refused = world.run(*command, "task", env=env)
 
@@ -1766,7 +1792,7 @@ def test_agy_subagent_appearing_during_interruption_prevents_cleanup(world: Worl
             "after_interrupt": {"subagents": [{"status": "running"}]},
         },
     )
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
 
     result = world.run(command, "task", env=env)
 
@@ -1788,7 +1814,7 @@ def test_agy_wait_observes_background_subagents_until_completed(world: World, ba
             ]
         },
     )
-    world.run_ok("open", "task", "--worker", "agy", env=env)
+    world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     world.run_ok("send", "task", stdin="A", env=env)
 
     result = world.run_ok("wait", "task", env=env)
@@ -1812,7 +1838,7 @@ def test_agy_busy_followup_keeps_message_and_receipt_without_typing(
 ) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"after_send": [{"records": [_planner(1, "First report")]}]})
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     world.run_ok("send", "task", stdin="first brief", env=env)
     world.run_ok("wait", "task", env=env)
     receipt_path = world.task_files.receipt_path
@@ -1833,7 +1859,7 @@ def test_agy_busy_followup_keeps_message_and_receipt_without_typing(
 @pytest.mark.parametrize("command", [["send"], ["stop"], ["remove"], ["remove", "--force"]])
 def test_agy_stale_idle_pending_turn_refuses_input_and_cleanup(world: World, backend: str, command: list[str]) -> None:
     env = world.agy_env(backend)
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     world.run_ok("send", "task", stdin="first", env=env)
     receipt_path = world.task_files.receipt_path
     receipt = receipt_path.read_text()
@@ -1860,7 +1886,7 @@ def test_agy_stop_remove_refuse_queued_inputs_before_any_effect(
 ) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"launch_payload": {"agent_state": agent_state, "pending_input_count": 1}})
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     world.add_extra_panes(opened)
 
     result = world.run(*command, "task", env=env)
@@ -1882,7 +1908,7 @@ def test_agy_stop_remove_refuse_queued_inputs_before_any_effect(
 def test_agy_queue_cleared_in_pane_allows_stop_or_remove(world: World, backend: str, command: str) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"launch_payload": {"agent_state": "working", "pending_input_count": 1}})
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     assert world.run(command, "task", env=env).returncode == 1
     world.update_agy(opened, {"pending_input_count": 0})
 
@@ -1906,7 +1932,7 @@ def test_agy_queue_after_interrupt_refuses_before_git_checks(world: World, backe
             "after_interrupt": {"pending_input_count": 1},
         },
     )
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
 
     result = world.run(command, "task", env=env)
 
@@ -1922,7 +1948,7 @@ def test_agy_queue_after_interrupt_refuses_before_git_checks(world: World, backe
 def test_agy_remove_preserves_git_safety_and_cleans_owned_files(world: World, backend: str) -> None:
     env = world.agy_env(backend)
     world.write_state("agy", {"after_send": [{"records": [_planner(1, "First report")]}]})
-    opened = world.run_ok("open", "task", "--worker", "agy", env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=env)
     sent = world.run_ok("send", "task", stdin="brief", env=env)
     world.run_ok("wait", "task", env=env)
     _write(Path(opened["worktree"]) / ".agents/implementation-notes/task.md", "notes")
@@ -1947,7 +1973,7 @@ def test_agy_remove_preserves_git_safety_and_cleans_owned_files(world: World, ba
 def test_remove_with_extra_panes_refuses_lost_work(world: World, backend: str, worker: str, refusal: str) -> None:
     env = world.agy_env(backend) if worker == "agy" else world.rex_env() if backend == "rex" else {}
     world.write_state("agy", {"launch_payload": {"agent_state": "working"}})
-    opened = world.run_ok("open", "task", "--worker", worker, env=env)
+    opened = world.run_ok("open", "--recipe", "new-change", "task", "--worker", worker, env=env)
     world.add_extra_panes(opened)
     if refusal == "commits":
         world.commit_in(Path(opened["worktree"]))
@@ -1986,14 +2012,14 @@ def test_remove_with_extra_panes_refuses_lost_work(world: World, backend: str, w
 
 def test_partial_agy_open_or_send_reports_kept_resources(world: World) -> None:
     world.write_state("hc", {**world.state("hc"), "document": {"value": {"unknown": []}, "version": 1}})
-    failed = world.run("open", "task", "--worker", "agy", env=world.agy_env())
+    failed = world.run("open", "--recipe", "new-change", "task", "--worker", "agy", env=world.agy_env())
     assert failed.returncode == 1
     assert "agy settings" in failed.stderr and "Herdr terminal" in failed.stderr
     assert not (world.common_dir / "handoff/task.json").exists()
 
 
 def test_partial_rex_send_does_not_retry_enter(world: World) -> None:
-    world.run_ok("open", "task", "--worker", "agy", env=world.agy_env("rex"))
+    world.run_ok("open", "--recipe", "new-change", "task", "--worker", "agy", env=world.agy_env("rex"))
     world.write_state("rex", {**world.state("rex"), "enter_error": "Enter refused"})
 
     result = world.run("send", "task", stdin="brief", env=world.agy_env("rex"))
@@ -2047,7 +2073,13 @@ def test_model_selection_failure_keeps_session_without_attaching(world: World, c
     world.write_state("opencode", {**world.state("opencode"), "model_error": "model selection refused"})
 
     result = world.run(
-        "open", "task", "--model", "claude-agent/sonnet#low", env=world.agy_env() if coordinator == "agy" else {}
+        "open",
+        "--recipe",
+        "new-change",
+        "task",
+        "--model",
+        "claude-agent/sonnet#low",
+        env=world.agy_env() if coordinator == "agy" else {},
     )
 
     assert result.returncode == 1
@@ -2057,3 +2089,180 @@ def test_model_selection_failure_keeps_session_without_attaching(world: World, c
     assert world.state("opencode").get("attachments", []) == []
     assert list(world.state("hc")["terminals"]) == ["t1"]
     assert not (world.common_dir / "handoff/task.json").exists()
+
+
+def test_open_adds_a_row_with_only_repository_metadata_and_keeps_the_issue_text(world: World) -> None:
+    world.configure_tracker({"5": "Active handoffs.\n\n## Done\n- older work\n"})
+
+    opened = world.run_ok("open", "--recipe", "new-change", "--issue", "3", "feature/task")
+
+    assert opened["tracker"] == {"issue": 5, "kind": "synced"}
+    assert world.tracked() == [("feature/task", "new-change", None, 3, "design")]
+    body = world.issue_body()
+    assert body.startswith("Active handoffs.\n\n## Done\n- older work\n\n")
+    private = [opened["worktree"], str(world.root), opened["worker_session_id"], opened["coordinator_session_id"]]
+    private += [f"`{opened['terminal']}`", opened["space_id"], "ses_", "herdr"]
+    assert [value for value in private if value in body] == []
+
+
+def test_tracker_issue_variable_overrides_tracker_json(world: World) -> None:
+    world.configure_tracker({"5": "", "9": ""})
+
+    opened = world.run_ok("open", "--recipe", "research-issue", "task", env={"HANDOFF_TRACKER_ISSUE": "9"})
+
+    assert opened["tracker"] == {"issue": 9, "kind": "synced"}
+    assert world.tracked(9) == [("task", "research-issue", None, None, "research")]
+    assert world.issue_body(5) == ""
+
+
+def test_without_a_tracking_issue_open_and_remove_touch_no_issue(world: World) -> None:
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
+    removed = world.run_ok("remove", "task")
+
+    assert opened["tracker"] == removed["tracker"] == {"kind": "disabled"}
+    assert [call for call in world.calls() if call[:2] == ["gh", "issue"]] == []
+
+
+def test_open_keeps_its_worker_when_the_tracking_issue_cannot_be_read(world: World) -> None:
+    world.configure_tracker({})
+
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
+
+    assert opened["tracker"]["kind"] == "failed"
+    assert "Could not resolve to an issue" in opened["tracker"]["error"]
+    assert (world.common_dir / "handoff/task.json").exists()
+    assert Path(opened["worktree"]).is_dir()
+
+
+def test_open_pr_tracks_the_pr_and_issue(world: World) -> None:
+    world.push_branch_to_origin("task")
+    world.write_state("gh", {"prs": {"7": world.pr("task")}})
+    world.configure_tracker({"5": ""})
+
+    world.run_ok("open", "--pr", "7", "--recipe", "continue-pr", "--issue", "3")
+
+    assert world.tracked() == [("task", "continue-pr", 7, 3, "design")]
+
+
+@pytest.mark.parametrize(
+    ("args", "refusal"),
+    [
+        (["--pr", "7", "--recipe", "new-change"], "new-change starts a new branch"),
+        (["--pr", "7", "--recipe", "research-issue"], "research-issue has no PR"),
+        (["task", "--recipe", "continue-pr"], "continue-pr needs a PR"),
+        (["task", "--recipe", "research-pr"], "research-pr needs a PR"),
+    ],
+)
+def test_open_refuses_a_recipe_that_does_not_fit_its_target_before_creating_anything(
+    world: World, args: list[str], refusal: str
+) -> None:
+    world.push_branch_to_origin("task")
+    world.write_state("gh", {"prs": {"7": world.pr("task")}})
+    world.configure_tracker({"5": ""})
+
+    result = world.run("open", *args)
+
+    assert result.returncode == 1
+    assert refusal in json.loads(result.stderr)["error"]
+    assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") != 0
+    assert not world.worktree_parent.exists()
+    assert world.issue_body() == ""
+
+
+def test_track_updates_the_row_and_keeps_other_rows(world: World) -> None:
+    world.configure_tracker({"5": ""})
+    world.run_ok("open", "--recipe", "new-change", "task")
+    world.run_ok("open", "--recipe", "research-issue", "--issue", "8", "other")
+
+    tracked = world.run_ok("track", "task", "--pr", "42", "--stage", "in-review")
+
+    assert tracked["tracker"] == {"issue": 5, "kind": "synced"}
+    assert tracked["entry"]["pr"] == 42
+    assert world.tracked() == [
+        ("task", "new-change", 42, None, "in-review"),
+        ("other", "research-issue", None, 8, "research"),
+    ]
+
+
+def test_track_adds_a_missing_row_only_with_a_recipe(world: World) -> None:
+    world.configure_tracker({})
+    world.run_ok("open", "--recipe", "new-change", "task")
+    world.set_issues({"5": "Active handoffs.\n"})
+
+    refused = world.run("track", "task", "--stage", "implementing")
+    world.run_ok("track", "task", "--recipe", "new-change", "--pr", "42", "--stage", "in-review")
+
+    assert refused.returncode == 1
+    assert "pass --recipe" in refused.stderr
+    assert world.tracked() == [("task", "new-change", 42, None, "in-review")]
+
+
+@pytest.mark.parametrize(
+    ("args", "configured", "refusal"),
+    [
+        (["other", "--stage", "blocked"], True, "no handoff for other"),
+        (["task"], True, "changes nothing"),
+        (["task", "--stage", "blocked"], False, "no tracking issue"),
+        (["task", "--recipe", "research-issue", "--pr", "4"], True, "research-issue has no PR"),
+    ],
+)
+def test_track_refuses_without_effect(world: World, args: list[str], configured: bool, refusal: str) -> None:
+    if configured:
+        world.configure_tracker({"5": ""})
+    world.run_ok("open", "--recipe", "new-change", "task")
+    before = world.state("gh") if configured else None
+
+    result = world.run("track", *args)
+
+    assert result.returncode == 1
+    assert refusal in json.loads(result.stderr)["error"]
+    assert (world.state("gh") if configured else None) == before
+
+
+def test_track_fails_when_the_issue_cannot_be_written(world: World) -> None:
+    world.configure_tracker({"5": ""})
+    world.run_ok("open", "--recipe", "new-change", "task")
+    world.write_state("gh", {**world.state("gh"), "issue_edit_error": "HTTP 403: Resource not accessible"})
+
+    result = world.run("track", "task", "--stage", "blocked")
+
+    assert result.returncode == 1
+    assert "HTTP 403" in result.stderr
+    assert world.tracked() == [("task", "new-change", None, None, "design")]
+
+
+def test_remove_deletes_only_its_row(world: World) -> None:
+    world.configure_tracker({"5": ""})
+    world.run_ok("open", "--recipe", "new-change", "task")
+    world.run_ok("open", "--recipe", "new-change", "other")
+
+    removed = world.run_ok("remove", "task")
+    world.run_ok("remove", "other")
+
+    assert removed["tracker"] == {"issue": 5, "kind": "synced"}
+    assert world.tracked() == []
+    assert TrackerBoard.START in world.issue_body()
+
+
+def test_remove_finishes_locally_when_the_tracking_issue_cannot_be_read(world: World) -> None:
+    world.configure_tracker({"5": ""})
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
+    world.set_issues({})
+
+    removed = world.run_ok("remove", "task")
+
+    assert removed["tracker"]["kind"] == "failed"
+    assert not Path(opened["worktree"]).exists()
+    assert not (world.common_dir / "handoff/task.json").exists()
+
+
+def test_track_writes_the_date_it_is_given(world: World) -> None:
+    world.configure_tracker({"5": ""})
+    world.run_ok("open", "--recipe", "new-change", "task")
+    script = Path(__file__).parents[1] / "handoff.py"
+    env = Environment.from_values(world.checkout, world.common_dir, world.root, script, world.env(), '{"issue": 5}')
+
+    actions.track(env, Commands(environment=world.env()), date(2030, 1, 2), "task", None, None, None, "blocked")
+
+    [entry] = TrackerBoard.from_issue_body(world.issue_body()).entries
+    assert (entry.stage, entry.updated) == ("blocked", date(2030, 1, 2))

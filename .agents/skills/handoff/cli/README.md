@@ -6,8 +6,8 @@
 
 ```sh
 ./handoff.py check
-./handoff.py open task
-./handoff.py open task --worker agy --model claude-sonnet-5-5-high
+./handoff.py open task --recipe new-change
+./handoff.py open task --recipe new-change --worker agy --model claude-sonnet-5-5-high
 ./handoff.py send task < brief.md
 ```
 
@@ -23,6 +23,40 @@ An explicit OpenCode model uses `provider/model[#variant]`. An explicit agy mode
 OpenCode sessions are created and moved into their worktree before attachment. An explicit model and variant are set with `POST /api/session/<id>/model` before the TUI starts. Full attachment uses `opencode --session <id>`: OpenCode v2.4.5 has no full-TUI `--model` flag and reads the session's model, unless an in-pane model draft takes precedence. Child attachment uses `opencode mini --session <id>` with `--model` when specified. Mini retains its selected model; ordinary typed input in its pane can undo a later API model change.
 
 `open --pr <n>` uses the PR's head branch on origin. Fork heads and a local branch that differs from the PR head are refused. New branches start from origin's fetched default branch with no upstream.
+
+`--recipe new-change|continue-pr|research-issue|research-pr` is required. `continue-pr` and `research-pr` need `--pr`, `research-issue` refuses it, and `new-change` refuses `--pr` on `open`; each refusal happens before anything is created. `--issue <n>` records the GitHub issue the task works on.
+
+## Tracking issue
+
+`open`, `track` and `remove` keep one row per active handoff in the body of one GitHub issue of the checkout's `origin` repository, read with `gh issue view <n> --json body` and written with `gh issue edit <n> --body-file -`:
+
+```markdown
+<!-- handoff-tracker:start -->
+| Branch | Recipe | PR | Issue | Stage | Updated |
+| --- | --- | --- | --- | --- | --- |
+| `task` | new-change | #42 | #12 | in-review | 2026-12-07 |
+<!-- handoff-tracker:end -->
+```
+
+The markers and table are appended to a body that has none; text outside the markers is kept. A body with a missing, repeated or misordered marker, a different header, an unreadable row or two rows for one branch is refused, not overwritten. A row holds only public repository metadata: the date is UTC, and nothing local to the machine, user or session is written. Branch names with whitespace, control characters, `|`, `` ` ``, `<` or `>` are refused because they would break the table.
+
+| Stage | Means |
+| --- | --- |
+| `design` | A change recipe's start: the worker writes its design |
+| `implementing` | The design is approved or skipped |
+| `in-review` | The work is in a PR |
+| `blocked` | A decision or permission is pending |
+| `research` | A research recipe's start and usual stage |
+
+The issue number comes from `HANDOFF_TRACKER_ISSUE`, or else from `.agents/skills/handoff/tracker.json` in the coordinator's checkout, as `{"issue": <n>}`. An invalid value refuses every command. With neither, tracking is disabled.
+
+| Command | Tracking |
+| --- | --- |
+| `open` | Adds or replaces the branch's row after the handle is saved. Prints `"tracker"`: `{"kind": "synced", "issue": <n>}`, `{"kind": "disabled"}` or `{"kind": "failed", "issue": <n>, "error": …}`. A failure keeps the worker and every created resource |
+| `track <branch> [--recipe r] [--pr n] [--issue n] [--stage s]` | Replaces the given fields and the date. Requires the branch's handle, a configured issue and at least one option. A branch without a row needs `--recipe` to add one. A GitHub failure exits one |
+| `remove` | Deletes the branch's row after every local step succeeded, reporting `"tracker"` as `open` does |
+
+Concurrent writers are not coordinated: the last `gh issue edit` wins.
 
 ## Messages and results
 
@@ -101,9 +135,9 @@ It runs `ruff format --check`, `ruff check`, `ty check` and `pytest` across the 
 
 ## Tests
 
-`tests/test_handoff.py` runs `handoff.py` as a subprocess in a real git repository with a bare `origin`, with `HOME` in pytest's temporary folder. The fakes in `tests/fakes/` (`hc`, `opencode`, `gh`, `rex`, `agy`) come first on `PATH`. Each keeps its state as JSON in `$FAKE_STATE` and appends every call it receives to `calls.jsonl` there. Tests set scenarios by writing JSON and verify effects by reading it back. Worker launches invoke only local fakes and agy's generated POSIX mirror, never a live TUI or app pane. The OpenCode fake checks full/mini attachment arguments and records the model set before attachment.
+`tests/test_handoff.py` runs `handoff.py` as a subprocess in a real git repository with a bare `origin`, with `HOME` in pytest's temporary folder. The fakes in `tests/fakes/` (`hc`, `opencode`, `gh`, `rex`, `agy`) come first on `PATH`. Each keeps its state as JSON in `$FAKE_STATE` and appends every call it receives to `calls.jsonl` there. Tests set scenarios by writing JSON and verify effects by reading it back. Worker launches invoke only local fakes and agy's generated POSIX mirror, never a live TUI or app pane. The OpenCode fake checks full/mini attachment arguments and records the model set before attachment. The `gh` fake keeps issue bodies in `gh.json`, so tracking tests read the table back. Tests configure tracking by writing `tracker.json` into the temporary checkout, never this repository's file.
 
-`tests/test_models.py` checks handle/receipt compatibility, transcript watermarks, frozen identities and session-target validation. `tests/test_workers.py` passes fake commands, app and clock explicitly to check launch ordering, boot deadlines, completion correlation and transcript fallback without real sleeps or monkeypatching.
+`tests/test_models.py` checks handle/receipt compatibility, transcript watermarks, frozen identities, session-target validation and tracking-issue parsing and rendering. `tests/test_workers.py` passes fake commands, app and clock explicitly to check launch ordering, boot deadlines, completion correlation and transcript fallback without real sleeps or monkeypatching.
 
 The implementation separates pure Pydantic models (`models.py`), git operations (`git_ops.py`), app runtimes (`apps.py`), worker runtimes (`workers.py`) and effect ordering (`actions.py`). Each OpenCode session target owns both its parentage payload and TUI attachment arguments. `processes.py` owns subprocess execution with the entrypoint-supplied environment; `handoff.py` owns argparse and dependency construction.
 

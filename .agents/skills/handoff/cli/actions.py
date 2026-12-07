@@ -1,6 +1,8 @@
 """Order handoff effects and preserve resources when a later step fails."""
 
 import shlex
+from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
@@ -16,11 +18,19 @@ from models import (
     Handle,
     HandoffError,
     HandoffFiles,
+    HandoffRecipe,
+    HandoffStage,
     NativeWorker,
     OpenCodeCoordinator,
     OpenCodeSnapshot,
     OpenCodeWorkerRef,
     SessionNotFoundError,
+    TrackerBoard,
+    TrackerDisabled,
+    TrackerEntry,
+    TrackerFailed,
+    TrackerSync,
+    TrackerSynced,
 )
 from processes import Commands
 from workers import WaitTiming
@@ -49,6 +59,9 @@ def open_worker(
     title: str,
     worker_kind: Literal["opencode", "agy"],
     raw_model: str | None,
+    recipe: HandoffRecipe,
+    issue: int | None,
+    today: date,
 ) -> dict[str, Any]:
     coordinator = check(env, commands, backend_flag)
     match worker_kind:
@@ -64,6 +77,9 @@ def open_worker(
             launch = workers.AgyLaunch.validated(commands, env.home, raw_model)
     head = git_ops.pr_head(commands, env.checkout, target) if isinstance(target, int) else None
     branch = head.branch if head else str(target)
+    if head is not None and recipe == "new-change":
+        raise HandoffError("new-change starts a new branch; open --pr takes continue-pr or research-pr")
+    entry = TrackerEntry.started(branch, recipe, target if isinstance(target, int) else None, issue, None, today)
     path = env.handle_path(branch)
     if path.exists():
         raise HandoffError(f"a handoff for {branch} already exists: {path}")
@@ -95,12 +111,15 @@ def open_worker(
         git_ops.save_handle(env, handle)
     except (HandoffError, OSError) as error:
         raise HandoffError(f"{error}. Already created and kept: {'; '.join(created) or 'nothing'}") from error
+    # A tracking-issue failure is reported, not raised: the worker and its resources are already running.
+    tracker = sync_tracker(env, commands, lambda board: board.upsert(entry))
     result: dict[str, Any] = {
         "backend": coordinator.backend,
         "branch": branch,
         "from": start,
         "worktree": str(worktree),
         **app.placement.model_dump(mode="json"),
+        "tracker": tracker.model_dump(mode="json"),
     }
     match ownership:
         case NativeWorker(coordinator=parent, worker=ref):
@@ -258,6 +277,7 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
     files = HandoffFiles(handle_path=path)
     if files.directory.is_dir():
         files.directory.rmdir()
+    tracker = sync_tracker(env, commands, lambda board: board.remove(branch))
     return {
         "worktree": str(handle.worktree),
         "interrupted": interrupted,
@@ -268,7 +288,55 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
         "remote_ref_dropped": drop_remote,
         "deleted_watches": deleted,
         **cleanup,
+        "tracker": tracker.model_dump(mode="json"),
     }
+
+
+def track(
+    env: Environment,
+    commands: Commands,
+    today: date,
+    branch: str,
+    recipe: HandoffRecipe | None,
+    pr: int | None,
+    issue: int | None,
+    stage: HandoffStage | None,
+) -> dict[str, Any]:
+    """Update the branch's row in the tracking issue, adding it when `recipe` is given and the row is missing."""
+    if recipe is None and pr is None and issue is None and stage is None:
+        raise HandoffError("track changes nothing without --recipe, --pr, --issue or --stage")
+    git_ops.load_handle(env, branch)
+    if env.tracker_issue is None:
+        raise HandoffError(
+            "no tracking issue: set HANDOFF_TRACKER_ISSUE or write "
+            '{"issue": <n>} to .agents/skills/handoff/tracker.json'
+        )
+    board = git_ops.load_tracker_board(commands, env.checkout, env.tracker_issue)
+    current = board.entry_for(branch)
+    if current is not None:
+        entry = current.updated_with(recipe, pr, issue, stage, today)
+    elif recipe is None:
+        raise HandoffError(f"issue #{env.tracker_issue} has no row for {branch}; pass --recipe to add it")
+    else:
+        entry = TrackerEntry.started(branch, recipe, pr, issue, stage, today)
+    git_ops.save_tracker_board(commands, env.checkout, env.tracker_issue, board.upsert(entry))
+    return {
+        "branch": branch,
+        "tracker": TrackerSynced(issue=env.tracker_issue).model_dump(mode="json"),
+        "entry": entry.model_dump(mode="json"),
+    }
+
+
+def sync_tracker(env: Environment, commands: Commands, change: Callable[[TrackerBoard], TrackerBoard]) -> TrackerSync:
+    """Apply `change` to the tracking issue, reporting a GitHub failure instead of raising it."""
+    if env.tracker_issue is None:
+        return TrackerDisabled()
+    try:
+        board = git_ops.load_tracker_board(commands, env.checkout, env.tracker_issue)
+        git_ops.save_tracker_board(commands, env.checkout, env.tracker_issue, change(board))
+    except HandoffError as error:
+        return TrackerFailed(issue=env.tracker_issue, error=str(error))
+    return TrackerSynced(issue=env.tracker_issue)
 
 
 def watches(commands: Commands, name: str) -> list[str]:

@@ -4,13 +4,16 @@ import argparse
 import json
 import re
 from collections.abc import Mapping
+from datetime import date
 from pathlib import Path
-from typing import Annotated, Any, Literal, final, override
+from typing import Annotated, Any, ClassVar, Literal, final, override
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError, field_validator, model_validator
 
 type Backend = Literal["herdr", "rex"]
+type HandoffRecipe = Literal["new-change", "continue-pr", "research-issue", "research-pr"]
+type HandoffStage = Literal["design", "implementing", "in-review", "blocked", "research"]
 type Outcome = Literal["succeeded", "failed", "interrupted"]
 type WorkerStatus = Literal["idle", "running", "queued", "failed", "interrupted", "blocked", "booting", "exited"]
 type AgyState = Literal["idle", "working", "tool_use", "reviewing", "error", "initializing", "authenticating"]
@@ -19,6 +22,14 @@ type AgyEditorMode = Literal["default", "NORMAL", "INSERT", "VISUAL", "VISUAL LI
 
 class HandoffError(Exception):
     """A refusal or failed command; the message identifies its cause and partial effects."""
+
+    @classmethod
+    def from_validation(cls, subject: str, error: ValidationError) -> HandoffError:
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in problem['loc']) or 'value'}: {problem['msg']}"
+            for problem in error.errors()
+        )
+        return cls(f"invalid {subject}: {problems}")
 
 
 class SessionNotFoundError(HandoffError):
@@ -42,6 +53,12 @@ class ExitedPane(FrozenModel):
 type PaneState = Annotated[LivePane | ExitedPane, Field(discriminator="kind")]
 
 
+class TrackerConfig(FrozenModel):
+    """`.agents/skills/handoff/tracker.json` in the coordinator's checkout: `{"issue": <n>}`."""
+
+    issue: PositiveInt
+
+
 class Environment(FrozenModel):
     checkout: Path
     common_dir: Path
@@ -52,12 +69,32 @@ class Environment(FrozenModel):
     rex_block: str | None
     opencode_session_id: str | None
     agy_conversation_id: str | None
+    tracker_issue: PositiveInt | None = None
 
     @classmethod
     def from_values(
-        cls, checkout: Path, common_dir: Path, home: Path, cli_path: Path, variables: Mapping[str, str]
+        cls,
+        checkout: Path,
+        common_dir: Path,
+        home: Path,
+        cli_path: Path,
+        variables: Mapping[str, str],
+        tracker_json: str | None = None,
     ) -> Environment:
+        """`HANDOFF_TRACKER_ISSUE` overrides `tracker_json`; with neither, tracking is disabled."""
+        override = variables.get("HANDOFF_TRACKER_ISSUE") or None
+        try:
+            if override is not None:
+                tracker: TrackerConfig | None = TrackerConfig.model_validate({"issue": override})
+            elif tracker_json is not None:
+                tracker = TrackerConfig.model_validate_json(tracker_json)
+            else:
+                tracker = None
+        except ValidationError as error:
+            source = "HANDOFF_TRACKER_ISSUE" if override is not None else "tracker.json"
+            raise HandoffError.from_validation(source, error) from None
         return cls(
+            tracker_issue=tracker.issue if tracker is not None else None,
             checkout=checkout,
             common_dir=common_dir,
             home=home,
@@ -292,6 +329,180 @@ class Handle(FrozenModel):
 class PrHead(FrozenModel):
     branch: str
     oid: str
+
+
+class TrackerEntry(FrozenModel):
+    """One active handoff's row in the tracking issue; it holds only public repository metadata."""
+
+    branch: str
+    recipe: HandoffRecipe
+    pr: PositiveInt | None
+    issue: PositiveInt | None
+    stage: HandoffStage
+    updated: date
+
+    @field_validator("branch")
+    @classmethod
+    def _renders_as_code(cls, branch: str) -> str:
+        # Git allows these characters in branch names, but they would end the code span, the table cell or the row.
+        if not re.fullmatch(r"[^\s|`<>\x00-\x1f\x7f-\x9f]+", branch):
+            raise ValueError("must not be empty or contain whitespace, control characters, |, `, < or >")
+        return branch
+
+    @model_validator(mode="after")
+    def _pr_matches_recipe(self) -> TrackerEntry:
+        if self.recipe in ("continue-pr", "research-pr") and self.pr is None:
+            raise ValueError(f"{self.recipe} needs a PR")
+        if self.recipe == "research-issue" and self.pr is not None:
+            raise ValueError("research-issue has no PR")
+        return self
+
+    @classmethod
+    def started(
+        cls,
+        branch: str,
+        recipe: HandoffRecipe,
+        pr: int | None,
+        issue: int | None,
+        stage: HandoffStage | None,
+        today: date,
+    ) -> TrackerEntry:
+        """A new row; without a stage, research recipes start in `research` and change recipes in `design`."""
+        initial: HandoffStage = "research" if recipe in ("research-issue", "research-pr") else "design"
+        return cls._validated(
+            {"branch": branch, "recipe": recipe, "pr": pr, "issue": issue, "stage": stage or initial, "updated": today}
+        )
+
+    @classmethod
+    def from_row(cls, line: str) -> TrackerEntry:
+        cells = [cell.strip() for cell in line.strip().split("|")]
+        if len(cells) != 8 or cells[0] or cells[-1]:
+            raise HandoffError(f"unreadable tracker row: {line.strip()}")
+        branch, recipe, pr, issue, stage, updated = cells[1:-1]
+        if not re.fullmatch(r"`[^`]+`", branch) or any(ref and not re.fullmatch(r"#\d+", ref) for ref in (pr, issue)):
+            raise HandoffError(f"unreadable tracker row: {line.strip()}")
+        return cls._validated(
+            {
+                "branch": branch[1:-1],
+                "recipe": recipe,
+                "pr": pr[1:] or None,
+                "issue": issue[1:] or None,
+                "stage": stage,
+                "updated": updated,
+            }
+        )
+
+    @classmethod
+    def _validated(cls, fields: dict[str, object]) -> TrackerEntry:
+        try:
+            return cls.model_validate(fields)
+        except ValidationError as error:
+            raise HandoffError.from_validation(f"tracker row for {fields['branch']}", error) from None
+
+    def updated_with(
+        self,
+        recipe: HandoffRecipe | None,
+        pr: int | None,
+        issue: int | None,
+        stage: HandoffStage | None,
+        today: date,
+    ) -> TrackerEntry:
+        """This row with each given field replaced, the others kept, and `updated` set to `today`."""
+        return self._validated(
+            {
+                "branch": self.branch,
+                "recipe": recipe if recipe is not None else self.recipe,
+                "pr": pr if pr is not None else self.pr,
+                "issue": issue if issue is not None else self.issue,
+                "stage": stage if stage is not None else self.stage,
+                "updated": today,
+            }
+        )
+
+    def to_row(self) -> str:
+        pr = f"#{self.pr}" if self.pr is not None else ""
+        issue = f"#{self.issue}" if self.issue is not None else ""
+        cells = [f"`{self.branch}`", self.recipe, pr, issue, self.stage, self.updated.isoformat()]
+        return f"| {' | '.join(cells)} |"
+
+
+class TrackerBoard(FrozenModel):
+    """The tracking issue's body: the active-handoff table between the markers and the text around it, verbatim."""
+
+    START: ClassVar[str] = "<!-- handoff-tracker:start -->"
+    END: ClassVar[str] = "<!-- handoff-tracker:end -->"
+    HEADER: ClassVar[str] = "| Branch | Recipe | PR | Issue | Stage | Updated |"
+    SEPARATOR: ClassVar[str] = "| --- | --- | --- | --- | --- | --- |"
+
+    before: str
+    entries: tuple[TrackerEntry, ...]
+    after: str
+
+    @model_validator(mode="after")
+    def _one_row_per_branch(self) -> TrackerBoard:
+        branches = [entry.branch for entry in self.entries]
+        if len(branches) != len(set(branches)):
+            raise ValueError("a branch has more than one row")
+        return self
+
+    @classmethod
+    def from_issue_body(cls, body: str) -> TrackerBoard:
+        """Parse the table; a body without markers gets the table appended. Refuse anything else unchanged."""
+        starts, ends = body.count(cls.START), body.count(cls.END)
+        if starts == ends == 0:
+            text = body.rstrip()
+            return cls(before=f"{text}\n\n" if text else "", entries=(), after="\n")
+        start, end = body.find(cls.START), body.find(cls.END)
+        if starts != 1 or ends != 1 or end < start:
+            raise HandoffError(f"the tracking issue needs one {cls.START} before one {cls.END}; fix its body by hand")
+        lines = [line.strip() for line in body[start + len(cls.START) : end].splitlines() if line.strip()]
+        if lines and lines[:2] != [cls.HEADER, cls.SEPARATOR]:
+            raise HandoffError(f"the tracking issue's table does not start with {cls.HEADER}; fix its body by hand")
+        entries = tuple(TrackerEntry.from_row(line) for line in lines[2:])
+        try:
+            return cls(before=body[:start], entries=entries, after=body[end + len(cls.END) :])
+        except ValidationError as error:
+            raise HandoffError.from_validation("tracking issue table", error) from None
+
+    def entry_for(self, branch: str) -> TrackerEntry | None:
+        return next((entry for entry in self.entries if entry.branch == branch), None)
+
+    def upsert(self, entry: TrackerEntry) -> TrackerBoard:
+        """Replace the branch's row in place, or append it."""
+        if self.entry_for(entry.branch) is None:
+            entries = (*self.entries, entry)
+        else:
+            entries = tuple(entry if row.branch == entry.branch else row for row in self.entries)
+        return self.model_copy(update={"entries": entries})
+
+    def remove(self, branch: str) -> TrackerBoard:
+        return self.model_copy(update={"entries": tuple(row for row in self.entries if row.branch != branch)})
+
+    def render(self) -> str:
+        rows = "\n".join([self.HEADER, self.SEPARATOR, *(entry.to_row() for entry in self.entries)])
+        return f"{self.before}{self.START}\n{rows}\n{self.END}{self.after}"
+
+
+class TrackerSynced(FrozenModel):
+    issue: int
+    kind: Literal["synced"] = "synced"
+
+
+class TrackerDisabled(FrozenModel):
+    """No tracking issue is configured."""
+
+    kind: Literal["disabled"] = "disabled"
+
+
+class TrackerFailed(FrozenModel):
+    """Reading or writing the tracking issue failed; the command's other effects stand."""
+
+    issue: int
+    error: str
+    kind: Literal["failed"] = "failed"
+
+
+type TrackerSync = Annotated[TrackerSynced | TrackerDisabled | TrackerFailed, Field(discriminator="kind")]
 
 
 class OpenCodeModel(FrozenModel):

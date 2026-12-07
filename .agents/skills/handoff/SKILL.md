@@ -25,14 +25,15 @@ Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it fr
 | Command | Does |
 | --- | --- |
 | `check [--backend herdr\|rex]` | Detects the app and coordinator; changes nothing |
-| `open <b> \| --pr <n> [--backend herdr\|rex] [--title <t>] [--worker opencode\|agy] [--model <id>]` | Prepares the branch/worktree and opens the selected worker; default worker is OpenCode |
+| `open <b> \| --pr <n> --recipe <r> [--issue <n>] [--backend herdr\|rex] [--title <t>] [--worker opencode\|agy] [--model <id>]` | Prepares the branch/worktree, opens the selected worker and adds its row to the tracking issue; default worker is OpenCode |
+| `track <b> [--recipe <r>] [--pr <n>] [--issue <n>] [--stage <s>]` | Updates the handoff's row in the tracking issue |
 | `send <b>` | Sends the message on stdin to the worker |
 | `watch <b>` | Every 5 minutes, messages you when the worker or one of its subagents becomes blocked, or the worker's inbox waits with no run for a whole interval |
 | `unwatch <b>` | Stops the watch |
 | `wait <b>` | For agy coordinators: blocks until completion, a pending answer/confirmation, failure or exit; run as a background command |
 | `diagnose <b>` | Prints the status, session state and subagents of the worker, and its screen |
 | `stop <b>` | Stops an OpenCode watch and interrupts work; closes nothing |
-| `remove <b> [--force]` | Interrupts work, preserves notes, closes the space or tab and deletes handoff resources; agy conversation archives remain |
+| `remove <b> [--force]` | Interrupts work, preserves notes, closes the space or tab, deletes handoff resources and the handoff's row in the tracking issue; agy conversation archives remain |
 
 You are the only coordinator and the task gets one worker.
 
@@ -56,12 +57,12 @@ Never commit or push to `main`.
 1. Run `check`. It picks Herdr when `HC_TERMINAL_ID` is set and Rex when `TERM_PROGRAM` is `rex` and `REX_BLOCK` is set. It validates `OPENCODE_SESSION_ID` when set; otherwise `ANTIGRAVITY_CONVERSATION_ID` identifies an agy coordinator. When it reports both or neither app, ask the user which to use and pass `--backend`. When it fails otherwise, say what is missing and stop.
 2. Pick the recipe that fits the task. If none fits, or you cannot tell whether the user wants research or a change, ask.
 
-   | Recipe | Use when | Branch |
-   | --- | --- | --- |
-   | [Research an existing PR](references/research-pr.md) | Read, review or investigate PR `<n>` without changing it | The PR's head |
-   | [Research an issue or question](references/research-issue.md) | Investigate a GitHub issue or a question about the repository without changing anything | New |
-   | [New change](references/new-change.md) | Implement a change that has no PR yet, from scratch or from an issue | New |
-   | [Continue an existing PR](references/continue-pr.md) | More work on PR `<n>`: follow-ups, review comments, conflicts or a rebase | The PR's head |
+   | Recipe | Use when | Branch | `--recipe` |
+   | --- | --- | --- | --- |
+   | [Research an existing PR](references/research-pr.md) | Read, review or investigate PR `<n>` without changing it | The PR's head | `research-pr` |
+   | [Research an issue or question](references/research-issue.md) | Investigate a GitHub issue or a question about the repository without changing anything | New | `research-issue` |
+   | [New change](references/new-change.md) | Implement a change that has no PR yet, from scratch or from an issue | New | `new-change` |
+   | [Continue an existing PR](references/continue-pr.md) | More work on PR `<n>`: follow-ups, review comments, conflicts or a rebase | The PR's head | `continue-pr` |
 
 3. [Open the worker](#open-the-worker).
 4. [Send the brief](#send-the-brief), with what the recipe adds, then [observe the worker](#observe-the-worker).
@@ -70,8 +71,10 @@ Never commit or push to `main`.
 
 ## Open the worker
 
-- **New branch:** pick a short kebab-case name `<b>` and run `open <b>`. The branch starts from origin's default branch, fetched now, with no upstream.
-- **The PR's head:** run `open --pr <n>`. The branch `<b>` is the PR's head branch, printed as `branch`.
+- **New branch:** pick a short kebab-case name `<b>` and run `open <b> --recipe <r>`. The branch starts from origin's default branch, fetched now, with no upstream.
+- **The PR's head:** run `open --pr <n> --recipe <r>`. The branch `<b>` is the PR's head branch, printed as `branch`.
+
+`<r>` is the recipe's `--recipe` value. Add `--issue <n>` when the task comes from GitHub issue `<n>`. `open` refuses a recipe that does not fit its target, such as `new-change` with `--pr`, before creating anything.
 
 The worktree is `~/.herdr/worktrees/<repo>/<b with / as ->`, where the Herdr app puts worktrees.
 
@@ -148,7 +151,7 @@ Do not use `watch` for agy coordinators, or LLM polling to track either worker t
 
 ## Report
 
-Report the app, recipe, worktree path, branch, selected worker and terminal/tab from `open`'s output. Include an OpenCode session ID when present; agy's conversation ID can remain empty until its first input starts a conversation. `wait` binds the first receipt to that conversation. Say whether replies arrive natively or through background `wait`.
+Report the app, recipe, worktree path, branch, selected worker and terminal/tab from `open`'s output, and its `tracker` result when its `kind` is `failed`. Include an OpenCode session ID when present; agy's conversation ID can remain empty until its first input starts a conversation. `wait` binds the first receipt to that conversation. Say whether replies arrive natively or through background `wait`.
 
 ## Coordinate
 
@@ -172,14 +175,34 @@ You are the user's single point of contact: the user talks to you, not to the wo
   | `exited` | The agy process or worker session is gone | Read the exit evidence and screen; report the failure |
 
   `terminal_live: false` (Herdr only) means the pane is gone. OpenCode workers can still work in the service; agy runs in its pane, so a missing/finished process means exited. Do not repeatedly run `diagnose`: native results/watch or background `wait` supply updates.
+- **Tracking issue.** Keep the handoff's row current, as [Track the handoff](#track-the-handoff) describes.
 - **Stop.** When the user says the work is done or merged, run `stop <b>`. It stops an OpenCode watch and interrupts work without closing resources. For agy, it refuses queued inputs and running/unverified subagents or background tasks, including work appearing while interruption settles. Stop background work and clear queued inputs in the pane before retrying. A pending turn with only a stale idle snapshot also refuses: wait for its result or active state before stopping. Confirmed interruption records a result for any outstanding wait. After sending more work, resume the appropriate observation method.
 - **Trouble.** When the worker stops replying, a watch message reports trouble, or its screen shows an error: run `diagnose <b>` and read it as [session diagnostics](references/session-diagnostics.md) describes. Report the cause and its evidence to the user.
+
+### Track the handoff
+
+When a tracking issue is configured, each active handoff has one row in a table in that issue's body, between `<!-- handoff-tracker:start -->` and `<!-- handoff-tracker:end -->`. Text outside the markers is kept. A row holds only the branch, recipe, PR, issue, stage and the UTC date of its last update: never paths, machine or user names, session or terminal IDs, or prompt text.
+
+`open` adds the row and `remove` deletes it. When a tracking issue is configured, run `track <b>` when the stage changes or the worker opens a PR:
+
+| When | Run |
+| --- | --- |
+| `open` for a change recipe | Nothing: the row starts at `design` |
+| `open` for a research recipe | Nothing: the row starts at `research` |
+| You approve the design, or the change skips the checkpoint | `track <b> --stage implementing` |
+| The worker opens a PR for a new change | `track <b> --pr <n> --stage in-review` |
+| The worker pushes its work for review on an existing PR | `track <b> --stage in-review` |
+| The worker or you wait for the user's decision or permission | `track <b> --stage blocked`, and the previous stage once it is answered |
+
+`open` and `remove` report a GitHub failure as `"tracker": {"kind": "failed", …}` and keep everything else they did. After a failed `open`, `track <b> --recipe <r> --stage <s>`, with the `--pr` and `--issue` that `open` had, adds the missing row. After a failed `remove`, tell the user that the issue keeps the branch's row. `track` itself exits with an error when GitHub fails or no tracking issue is configured.
+
+To configure the tracking issue, write its number to `.agents/skills/handoff/tracker.json` in your checkout, as `{"issue": <n>}`. `HANDOFF_TRACKER_ISSUE=<n>` in the environment overrides the file. With neither, `open` and `remove` report `"tracker": {"kind": "disabled"}`.
 
 ### Clean up
 
 `remove <b>` closes the worker's Herdr space or Rex tab and deletes its worktree, branch, and session.
 
-1. Run `remove <b>` from your checkout. It interrupts the worker and copies its notes under `.agents/` into your checkout; a note that differs from the one already there is copied as `<name>.<b>.md`.
+1. Run `remove <b>` from your checkout. It interrupts the worker, copies its notes under `.agents/` into your checkout and deletes its row in the tracking issue; a note that differs from the one already there is copied as `<name>.<b>.md`.
 2. When it refuses, nothing was removed. Tell the user what it says and ask:
    - **Commits would be lost:** `<b>` has commits that are neither on origin nor the head of a merged PR.
    - **Changes or untracked files** in the worktree: rerun with `--force` only when the user confirms discarding them.
