@@ -29,6 +29,7 @@ The list names symptoms that keep recurring; it is not the whole rule. Code that
 | AP-11 | A new file for one function without first checking whether an existing module or model should own it | P1 | Which existing modules or model methods could own this responsibility, and why are they unsuitable? Inspect those owners and prefer refactoring them before creating a file. A new file and import boundary count as an abstraction; multiple callers justify sharing a function, not necessarily a new module. |
 | AP-12 | Boolean state flags (`checked: bool`, `is_valid: bool`) or repeated multi-field `if` predicates that re-check a state or identity downstream instead of encoding it in a type | P2, P1 | Which state has already been established at the boundary, and which domain type or frozen key encodes it so inner code cannot receive or re-filter invalid values? |
 | AP-13 | Tests that monkeypatch: `monkeypatch.setattr`, `setenv`/`delenv` or `mock.patch` to swap a module's functions, globals, environment or `PATH` lookups | P3 | Which entry point should read this dependency and pass it in, so a test passes a fake as an argument? |
+| AP-14 | A parameterized test branches on its input to choose which assertions to run. | P3 | Are these cases checking the same behavior with different values, or do they share only setup and deserve separately named tests? |
 
 ## Examples
 
