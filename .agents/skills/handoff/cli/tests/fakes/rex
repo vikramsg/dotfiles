@@ -20,10 +20,43 @@ def main() -> None:
             print(state.get("screens", {}).get(sys.argv[3], ""))
         case ["block", "inspect"]:
             print(json.dumps({"session_id": "session:1"}))
+        case ["block", "call"]:
+            if sys.argv[3:4] != ["-b"] or sys.argv[5:] != ["process"]:
+                fake_state.fail("expected rex block call -b <id> process, without --json")
+            block = sys.argv[4]
+            found = [window for window in windows.values() if block in window["blocks"]]
+            if not found:
+                fake_state.fail_not_found()
+            [window] = found
+            update = fake_state.observe_program(window["argv"])
+            if "exit" in update:
+                window["last_exit"] = update["exit"]
+            print(json.dumps({"last_exit": window.get("last_exit")}))
         case ["window", "new"]:
             window_id, block_id = f"window:{len(windows) + 1}", f"block:{len(windows) + 1}"
-            windows[window_id] = {"args": sys.argv[3:], "blocks": [block_id]}
+            args = sys.argv[3:]
+            argv = args[args.index("--") + 1 :]
+            windows[window_id] = {"args": args, "blocks": [block_id], "argv": argv}
+            fake_state.start_program(argv, args[args.index("--cwd") + 1])
             print(json.dumps({"window_id": window_id, "block_ids": [block_id]}))
+        case ["send", "-b"]:
+            block, text = sys.argv[3:5]
+            [window] = [window for window in windows.values() if block in window["blocks"]]
+            if state.get("send_error"):
+                fake_state.fail(state["send_error"])
+            window["typed"] = text
+        case ["send-key", "-b"]:
+            block, key = sys.argv[3:5]
+            [window] = [window for window in windows.values() if block in window["blocks"]]
+            window.setdefault("keys", []).append(key)
+            if key == "enter":
+                if state.get("enter_error"):
+                    fake_state.fail(state["enter_error"])
+                fake_state.submit_program(window["argv"], window.pop("typed"))
+            elif key == "ctrl+c":
+                fake_state.interrupt_program(window["argv"])
+            else:
+                fake_state.fail(f"unknown key {key}")
         case ["window", "inspect"]:
             blocks = [{"block_id": block_id} for block_id in windows[sys.argv[3]]["blocks"]]
             print(json.dumps({"window_id": sys.argv[3], "layers": [{"blocks": blocks}]}))

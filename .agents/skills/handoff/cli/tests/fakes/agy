@@ -1,0 +1,58 @@
+#!/usr/bin/env -S uv run --no-project --script
+# /// script
+# requires-python = ">=3.14"
+# dependencies = []
+# ///
+"""Fake agy inventory and interactive launch, using the generated POSIX statusline."""
+
+import json
+import sys
+from pathlib import Path
+
+import fake_state
+
+
+def main() -> None:
+    argv = sys.argv[1:]
+    fake_state.record(["agy", *argv])
+    state = fake_state.load("agy")
+    if argv == ["models"]:
+        print(
+            state.get(
+                "models",
+                "claude-sonnet-5-5-high  Claude Sonnet\n"
+                "claude-opus-5-5-high  Claude Opus\n"
+                "gemini-4-hydrogen-high  Gemini Hydrogen",
+            )
+        )
+        return
+    if "--settings" not in argv or argv[argv.index("--mode") + 1] != "auto":
+        fake_state.fail(f"fake agy needs interactive auto mode and settings: {argv}")
+    if "--print" in argv or "-p" in argv or "--prompt-interactive" in argv:
+        fake_state.fail("expected an unmodified interactive launch")
+    settings = argv[argv.index("--settings") + 1]
+    overlay = json.loads(Path(settings).read_text())
+    if set(overlay) != {"trustedWorkspaces", "statusLine"} or overlay["trustedWorkspaces"] != [str(Path.cwd())]:
+        fake_state.fail("expected a trust/statusline overlay for the current worktree")
+    conversation = f"conv-{len(state.get('workers', {})) + 1}"
+    transcript = (
+        Path.home() / ".gemini/antigravity-cli/brain" / conversation / ".system_generated/logs/transcript.jsonl"
+    )
+    state.setdefault("workers", {})[settings] = {
+        "argv": argv,
+        "conversation_id": conversation,
+        "payload": {
+            "conversation_id": "",
+            "transcript_path": str(transcript),
+            "agent_state": "idle",
+            "tool_confirmation_pending": False,
+            "subagents": [],
+            **state.get("launch_payload", {}),
+        },
+        "observations": list(state.get("boot_observations", [])),
+    }
+    fake_state.save("agy", state)
+    fake_state.mirror(settings, {"records": state.get("launch_records", [])})
+
+
+main()
