@@ -8,13 +8,12 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from models import HandoffFiles
+from models import FrozenModel, HandoffFiles
 
 
 def test_check_refuses_when_both_backends_detected(world: World) -> None:
@@ -195,10 +194,13 @@ def test_open_rex_opens_one_tab_in_the_blocks_session(world: World) -> None:
 
 @pytest.mark.parametrize("backend", ["herdr", "rex"])
 @pytest.mark.parametrize("model", [None, "claude-agent/sonnet", "claude-agent/sonnet#low"])
-def test_open_moves_and_selects_model_before_attaching_mini(world: World, backend: str, model: str | None) -> None:
+@pytest.mark.parametrize("coordinator", ["opencode", "agy"])
+def test_open_moves_and_selects_model_before_attaching(
+    world: World, backend: str, model: str | None, coordinator: str
+) -> None:
     # GIVEN
     model_args = ["--model", model] if model is not None else []
-    env = {"TERM_PROGRAM": "rex", "REX_BLOCK": "block:0"} if backend == "rex" else {}
+    env = world.agy_env(backend) if coordinator == "agy" else world.rex_env() if backend == "rex" else {}
 
     # WHEN
     opened = world.run_ok("open", "task", "--backend", backend, *model_args, env=env)
@@ -206,12 +208,14 @@ def test_open_moves_and_selects_model_before_attaching_mini(world: World, backen
     # THEN
     calls = world.calls()
     create = next(call for call in calls if call[:4] == ["opencode", "api", "post", "/api/session"])
-    assert json.loads(create[5]) == {"title": "task", "parentID": "ses_coordinator"}
+    expected_body = {"title": "task", **({"parentID": "ses_coordinator"} if coordinator == "opencode" else {})}
+    assert json.loads(create[5]) == expected_body
     move = next(call for call in calls if call[3:4] == [f"/api/session/{opened['worker_session_id']}/move"])
     attach = next(call for call in calls if call[:2] == ["hc", "run"] or call[:3] == ["rex", "window", "new"])
     assert calls.index(create) < calls.index(move) < calls.index(attach)
     assert json.loads(move[5]) == {"directory": opened["worktree"]}
     model_calls = [call for call in calls if call[3:4] == [f"/api/session/{opened['worker_session_id']}/model"]]
+    expected_model = None
     if model is None:
         assert model_calls == []
         assert "--model" not in attach
@@ -221,9 +225,19 @@ def test_open_moves_and_selects_model_before_attaching_mini(world: World, backen
         expected = {"providerID": "claude-agent", "id": "sonnet"}
         if "#" in model:
             expected["variant"] = "low"
+        expected_model = expected
         assert json.loads(model_call[5]) == {"model": expected}
-        assert attach[-2:] == ["--model", model]
-    assert attach[attach.index("--") + 2 :][:3] == ["mini", "--session", opened["worker_session_id"]]
+    worker_args = attach[attach.index("--") + 2 :]
+    expected_args = ["--session", opened["worker_session_id"]]
+    if coordinator == "opencode":
+        expected_args = ["mini", *expected_args, *model_args]
+    assert worker_args == expected_args
+    [attachment] = world.state("opencode")["attachments"]
+    assert attachment == {
+        "session_id": opened["worker_session_id"],
+        "interface": "mini" if coordinator == "opencode" else "full",
+        "model": expected_model,
+    }
 
 
 @pytest.mark.parametrize("model", ["claude-agent/sonet", "claude-agent/sonnet#lowest"])
@@ -672,8 +686,7 @@ def test_remove_copies_every_note_under_agents_but_not_skill_caches(world: World
     assert not (world.checkout / ".agents/skills").exists()
 
 
-@dataclass(frozen=True)
-class World:
+class World(FrozenModel):
     """A repository with a bare `origin`, a checkout of it, and the fakes' state directory."""
 
     root: Path
@@ -764,7 +777,7 @@ class World:
 
     @property
     def task_files(self) -> HandoffFiles:
-        return HandoffFiles(self.common_dir / "handoff/task.json")
+        return HandoffFiles(handle_path=self.common_dir / "handoff/task.json")
 
     def calls(self) -> list[list[str]]:
         """Read the fake executables' calls in order."""
@@ -1868,3 +1881,43 @@ def test_uv_script_entrypoint(world: World) -> None:
     )
 
     assert json.loads(result.stdout)["coordinator"] == "agy"
+
+
+@pytest.mark.parametrize(
+    ("argv", "parent_id", "success"),
+    [
+        (["--session", "ses-test"], None, True),
+        (["--session", "ses-test", "--model", "claude-agent/sonnet"], None, False),
+        (["--session", "ses-test"], "ses_coordinator", False),
+        (["mini", "--session", "ses-test", "--model", "claude-agent/sonnet#low"], "ses_coordinator", True),
+        (["--session", "ses-missing"], None, False),
+    ],
+)
+def test_fake_opencode_attachment_contract(world: World, argv: list[str], parent_id: str | None, success: bool) -> None:
+    world.write_state(
+        "opencode",
+        {"sessions": {"ses-test": {"parentID": parent_id, "model": {"providerID": "claude-agent", "id": "sonnet"}}}},
+    )
+    fake = Path(__file__).parent / "fakes/opencode"
+
+    result = subprocess.run([str(fake), *argv], env=world.env(), capture_output=True, text=True, check=False)
+
+    assert (result.returncode == 0) == success
+    assert len(world.state("opencode").get("attachments", [])) == int(success)
+
+
+@pytest.mark.parametrize("coordinator", ["opencode", "agy"])
+def test_model_selection_failure_keeps_session_without_attaching(world: World, coordinator: str) -> None:
+    world.write_state("opencode", {**world.state("opencode"), "model_error": "model selection refused"})
+
+    result = world.run(
+        "open", "task", "--model", "claude-agent/sonnet#low", env=world.agy_env() if coordinator == "agy" else {}
+    )
+
+    assert result.returncode == 1
+    assert "model selection refused" in result.stderr
+    assert "OpenCode session" in result.stderr
+    assert len(world.state("opencode")["sessions"]) == 2
+    assert world.state("opencode").get("attachments", []) == []
+    assert list(world.state("hc")["terminals"]) == ["t1"]
+    assert not (world.common_dir / "handoff/task.json").exists()

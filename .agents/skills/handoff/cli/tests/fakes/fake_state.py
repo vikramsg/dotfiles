@@ -41,10 +41,11 @@ def fail_not_found() -> NoReturn:
 
 
 def start_program(argv: list[str], cwd: str) -> None:
-    """Run only the agy fake; mini launches stay a recorded app effect."""
-    if Path(argv[0]).name != "agy":
+    """Run only local fake worker executables, never the installed CLIs."""
+    name = Path(argv[0]).name
+    if name not in ("agy", "opencode"):
         return
-    result = subprocess.run([str(Path(__file__).with_name("agy")), *argv[1:]], cwd=cwd, capture_output=True, text=True)
+    result = subprocess.run([str(Path(__file__).with_name(name)), *argv[1:]], cwd=cwd, capture_output=True, text=True)
     if result.returncode != 0:
         fail(result.stderr)
 

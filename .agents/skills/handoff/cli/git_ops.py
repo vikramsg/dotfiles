@@ -41,7 +41,7 @@ def pr_head(commands: Commands, checkout: Path, pr: int) -> PrHead:
     # A fork's branch is not origin's branch with the same name.
     if head["isCrossRepository"]:
         raise HandoffError(f"PR {pr}'s head is in a fork; this skill does not check out fork heads")
-    return PrHead(head["headRefName"], head["headRefOid"])
+    return PrHead(branch=head["headRefName"], oid=head["headRefOid"])
 
 
 def prepare_pr_branch(commands: Commands, checkout: Path, head: PrHead) -> str:
@@ -111,7 +111,7 @@ def copy_notes(commands: Commands, worktree: Path, checkout: Path, branch: str) 
             copied.append(note)
         else:
             renamed[note] = target
-    return CopiedNotes(copied, identical, renamed)
+    return CopiedNotes(copied=copied, identical=identical, renamed=renamed)
 
 
 def default_branch(commands: Commands, checkout: Path) -> str:

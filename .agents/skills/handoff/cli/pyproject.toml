@@ -1,10 +1,10 @@
 # Lint, type and test configuration for the handoff skill's CLI. The CLI itself runs with its inline script metadata;
-# this project only holds the development tools, and is not a member of the repository's uv workspace.
+# this project holds the runtime dependency and development tools, outside the repository's uv workspace.
 [project]
 name = "handoff-skill-cli"
 version = "0"
 requires-python = ">=3.14"
-dependencies = []
+dependencies = ["pydantic"]
 
 [dependency-groups]
 dev = ["pytest", "ruff", "ty"]

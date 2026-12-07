@@ -1,13 +1,14 @@
 """Immutable handoff identities, external-data parsing and snapshot decisions."""
 
 import argparse
-import dataclasses
 import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal, final, override
+from typing import Annotated, Any, Literal, final, override
 from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
 
 type Backend = Literal["herdr", "rex"]
 type Outcome = Literal["succeeded", "failed", "interrupted"]
@@ -24,23 +25,24 @@ class SessionNotFoundError(HandoffError):
     """The OpenCode API has no session with the requested identity."""
 
 
-@dataclasses.dataclass(frozen=True)
-class LivePane:
+class FrozenModel(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class LivePane(FrozenModel):
     evidence: dict[str, Any]
-    kind: Literal["live"] = dataclasses.field(default="live", init=False)
+    kind: Literal["live"] = "live"
 
 
-@dataclasses.dataclass(frozen=True)
-class ExitedPane:
+class ExitedPane(FrozenModel):
     evidence: dict[str, Any]
-    kind: Literal["exited"] = dataclasses.field(default="exited", init=False)
+    kind: Literal["exited"] = "exited"
 
 
-type PaneState = LivePane | ExitedPane
+type PaneState = Annotated[LivePane | ExitedPane, Field(discriminator="kind")]
 
 
-@dataclasses.dataclass(frozen=True)
-class Environment:
+class Environment(FrozenModel):
     checkout: Path
     common_dir: Path
     home: Path
@@ -56,15 +58,15 @@ class Environment:
         cls, checkout: Path, common_dir: Path, home: Path, cli_path: Path, variables: Mapping[str, str]
     ) -> Environment:
         return cls(
-            checkout,
-            common_dir,
-            home,
-            cli_path,
-            variables.get("HC_TERMINAL_ID") or None,
-            variables.get("TERM_PROGRAM") or None,
-            variables.get("REX_BLOCK") or None,
-            variables.get("OPENCODE_SESSION_ID") or None,
-            variables.get("ANTIGRAVITY_CONVERSATION_ID") or None,
+            checkout=checkout,
+            common_dir=common_dir,
+            home=home,
+            cli_path=cli_path,
+            hc_terminal_id=variables.get("HC_TERMINAL_ID") or None,
+            term_program=variables.get("TERM_PROGRAM") or None,
+            rex_block=variables.get("REX_BLOCK") or None,
+            opencode_session_id=variables.get("OPENCODE_SESSION_ID") or None,
+            agy_conversation_id=variables.get("ANTIGRAVITY_CONVERSATION_ID") or None,
         )
 
     def backend(self, flag: Backend | None) -> Backend:
@@ -86,31 +88,62 @@ class Environment:
         return self.common_dir / "handoff" / f"{branch}.json"
 
 
-@dataclasses.dataclass(frozen=True)
-class OpenCodeCoordinator:
+class ChildSession(FrozenModel):
+    parent_id: str
+    kind: Literal["child"] = "child"
+
+    def creation_payload(self, title: str) -> dict[str, object]:
+        return {"title": title, "parentID": self.parent_id}
+
+    def attach_argv(self, session_id: str, model: OpenCodeModel | None) -> list[str]:
+        argv = ["opencode", "mini", "--session", session_id]
+        if model is not None:
+            argv.extend(["--model", str(model)])
+        return argv
+
+
+class MainSession(FrozenModel):
+    kind: Literal["main"] = "main"
+
+    def creation_payload(self, title: str) -> dict[str, object]:
+        return {"title": title}
+
+    def attach_argv(self, session_id: str, model: OpenCodeModel | None) -> list[str]:
+        # Full OpenCode has no --model flag; the session model is selected through the API before attachment.
+        return ["opencode", "--session", session_id]
+
+
+type OpenCodeSessionTarget = Annotated[ChildSession | MainSession, Field(discriminator="kind")]
+
+
+class OpenCodeCoordinator(FrozenModel):
     backend: Backend
     session_id: str
-    kind: Literal["opencode"] = dataclasses.field(default="opencode", init=False)
+    kind: Literal["opencode"] = "opencode"
+
+    def opencode_target(self) -> ChildSession:
+        return ChildSession(parent_id=self.session_id)
 
     def to_json(self) -> dict[str, Any]:
         return {"backend": self.backend, "session_id": self.session_id}
 
 
-@dataclasses.dataclass(frozen=True)
-class AgyCoordinator:
+class AgyCoordinator(FrozenModel):
     backend: Backend
     conversation_id: str
-    kind: Literal["agy"] = dataclasses.field(default="agy", init=False)
+    kind: Literal["agy"] = "agy"
+
+    def opencode_target(self) -> MainSession:
+        return MainSession()
 
     def to_json(self) -> dict[str, Any]:
         return {"backend": self.backend, "coordinator": "agy", "conversation_id": self.conversation_id}
 
 
-type Coordinator = OpenCodeCoordinator | AgyCoordinator
+type Coordinator = Annotated[OpenCodeCoordinator | AgyCoordinator, Field(discriminator="kind")]
 
 
-@dataclasses.dataclass(frozen=True)
-class HerdrPlacement:
+class HerdrPlacement(FrozenModel):
     terminal: str
     space_id: str
 
@@ -119,8 +152,7 @@ class HerdrPlacement:
         return "herdr"
 
 
-@dataclasses.dataclass(frozen=True)
-class RexPlacement:
+class RexPlacement(FrozenModel):
     window_id: str
     block_id: str
 
@@ -132,17 +164,15 @@ class RexPlacement:
 type Placement = HerdrPlacement | RexPlacement
 
 
-@dataclasses.dataclass(frozen=True)
-class OpenCodeWorkerRef:
+class OpenCodeWorkerRef(FrozenModel):
     session_id: str
-    kind: Literal["opencode"] = dataclasses.field(default="opencode", init=False)
+    kind: Literal["opencode"] = "opencode"
 
     def to_json(self) -> dict[str, Any]:
         return {"kind": self.kind, "session_id": self.session_id}
 
 
-@dataclasses.dataclass(frozen=True)
-class HandoffFiles:
+class HandoffFiles(FrozenModel):
     handle_path: Path
 
     @property
@@ -155,22 +185,21 @@ class HandoffFiles:
         return self.directory / f"{self.handle_path.stem}.wait.json"
 
 
-@dataclasses.dataclass(frozen=True)
-class AgyWorkerRef:
+class AgyWorkerRef(FrozenModel):
     settings_path: Path
     state_path: Path
     statusline_path: Path
     messages_path: Path
-    kind: Literal["agy"] = dataclasses.field(default="agy", init=False)
+    kind: Literal["agy"] = "agy"
 
     @classmethod
     def for_handle(cls, path: Path) -> AgyWorkerRef:
-        path = HandoffFiles(path).directory / path.name
+        path = HandoffFiles(handle_path=path).directory / path.name
         return cls(
-            path.with_suffix(".agy-settings.json"),
-            path.with_suffix(".agy-state.json"),
-            path.with_suffix(".agy-statusline.sh"),
-            path.with_name(f"{path.stem}-messages"),
+            settings_path=path.with_suffix(".agy-settings.json"),
+            state_path=path.with_suffix(".agy-state.json"),
+            statusline_path=path.with_suffix(".agy-statusline.sh"),
+            messages_path=path.with_name(f"{path.stem}-messages"),
         )
 
     @classmethod
@@ -178,10 +207,10 @@ class AgyWorkerRef:
         if data["kind"] != "agy":
             raise HandoffError("agy worker reference has a different worker kind")
         return cls(
-            Path(data["settings_path"]),
-            Path(data["state_path"]),
-            Path(data["statusline_path"]),
-            Path(data["messages_path"]),
+            settings_path=Path(data["settings_path"]),
+            state_path=Path(data["state_path"]),
+            statusline_path=Path(data["statusline_path"]),
+            messages_path=Path(data["messages_path"]),
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -194,23 +223,20 @@ class AgyWorkerRef:
         }
 
 
-type WorkerRef = OpenCodeWorkerRef | AgyWorkerRef
+type WorkerRef = Annotated[OpenCodeWorkerRef | AgyWorkerRef, Field(discriminator="kind")]
 
 
-@dataclasses.dataclass(frozen=True)
-class NativeWorker:
+class NativeWorker(FrozenModel):
     coordinator: OpenCodeCoordinator
     worker: OpenCodeWorkerRef
 
 
-@dataclasses.dataclass(frozen=True)
-class ExternalWorker:
+class ExternalWorker(FrozenModel):
     coordinator: AgyCoordinator
     worker: WorkerRef
 
 
-@dataclasses.dataclass(frozen=True)
-class Handle:
+class Handle(FrozenModel):
     branch: str
     worktree: Path
     ownership: NativeWorker | ExternalWorker
@@ -224,7 +250,7 @@ class Handle:
         result: dict[str, Any] = {
             "branch": self.branch,
             "worktree": str(self.worktree),
-            self.placement.backend: dataclasses.asdict(self.placement),
+            self.placement.backend: self.placement.model_dump(mode="json"),
         }
         match self.ownership:
             case NativeWorker(coordinator=coordinator, worker=worker):
@@ -241,8 +267,8 @@ class Handle:
         placement: Placement = HerdrPlacement(**data["herdr"]) if "herdr" in data else RexPlacement(**data["rex"])
         if "worker_session_id" in data:
             ownership: NativeWorker | ExternalWorker = NativeWorker(
-                OpenCodeCoordinator(placement.backend, data["coordinator_session_id"]),
-                OpenCodeWorkerRef(data["worker_session_id"]),
+                coordinator=OpenCodeCoordinator(backend=placement.backend, session_id=data["coordinator_session_id"]),
+                worker=OpenCodeWorkerRef(session_id=data["worker_session_id"]),
             )
         else:
             coordinator = data["coordinator"]
@@ -251,34 +277,35 @@ class Handle:
             ref = data["worker"]
             match ref["kind"]:
                 case "opencode":
-                    worker: WorkerRef = OpenCodeWorkerRef(ref["session_id"])
+                    worker: WorkerRef = OpenCodeWorkerRef(session_id=ref["session_id"])
                 case "agy":
                     worker = AgyWorkerRef.from_json(ref)
                 case _:
                     raise HandoffError(f"unknown worker kind {ref['kind']!r}")
-            ownership = ExternalWorker(AgyCoordinator(placement.backend, coordinator["conversation_id"]), worker)
-        return cls(data["branch"], Path(data["worktree"]), ownership, placement)
+            ownership = ExternalWorker(
+                coordinator=AgyCoordinator(backend=placement.backend, conversation_id=coordinator["conversation_id"]),
+                worker=worker,
+            )
+        return cls(branch=data["branch"], worktree=Path(data["worktree"]), ownership=ownership, placement=placement)
 
 
-@dataclasses.dataclass(frozen=True)
-class PrHead:
+class PrHead(FrozenModel):
     branch: str
     oid: str
 
 
-@dataclasses.dataclass(frozen=True)
-class OpenCodeModel:
+class OpenCodeModel(FrozenModel):
     provider_id: str
     model_id: str
     variant: str | None
-    kind: Literal["opencode"] = dataclasses.field(default="opencode", init=False)
+    kind: Literal["opencode"] = "opencode"
 
     @classmethod
     def from_cli(cls, value: str) -> OpenCodeModel:
         match = re.fullmatch(r"([^/#]+)/([^#]+)(?:#([^#]+))?", value)
         if match is None:
             raise argparse.ArgumentTypeError("expected provider/model[#variant]")
-        return cls(match[1], match[2], match[3])
+        return cls(provider_id=match[1], model_id=match[2], variant=match[3])
 
     def missing_from(self, models: list[dict[str, Any]]) -> str | None:
         found = [m for m in models if m["providerID"] == self.provider_id and m["id"] == self.model_id]
@@ -301,24 +328,22 @@ class OpenCodeModel:
         return f"{self.provider_id}/{self.model_id}{variant}"
 
 
-@dataclasses.dataclass(frozen=True)
-class AgyModel:
+class AgyModel(FrozenModel):
     id: str
-    kind: Literal["agy"] = dataclasses.field(default="agy", init=False)
+    kind: Literal["agy"] = "agy"
 
     @classmethod
     def from_inventory(cls, requested: str, output: str) -> AgyModel:
         ids = [line.split()[0] for line in output.splitlines() if line.strip()]
         if requested not in ids:
             raise HandoffError(f"agy offers no model {requested}; use an exact ID from `agy models`")
-        return cls(requested)
+        return cls(id=requested)
 
 
-type WorkerModel = OpenCodeModel | AgyModel
+type WorkerModel = Annotated[OpenCodeModel | AgyModel, Field(discriminator="kind")]
 
 
-@dataclasses.dataclass(frozen=True)
-class SessionState:
+class SessionState(FrozenModel):
     session_id: str
     title: str
     running: bool
@@ -341,14 +366,14 @@ class SessionState:
         if outcome not in (None, "succeeded", "failed", "interrupted"):
             raise HandoffError(f"OpenCode reported an unknown session outcome {outcome!r}")
         return cls(
-            session["id"],
-            session.get("title", ""),
-            session["id"] in active,
-            outcome,
-            session["time"],
-            permissions,
-            forms,
-            [message["id"] for message in inbox],
+            session_id=session["id"],
+            title=session.get("title", ""),
+            running=session["id"] in active,
+            outcome=outcome,
+            time=session["time"],
+            permissions=permissions,
+            forms=forms,
+            inbox=[message["id"] for message in inbox],
         )
 
     def request_ids(self) -> list[str]:
@@ -382,17 +407,15 @@ class SessionState:
         }
 
 
-@dataclasses.dataclass(frozen=True)
-class WatchStep:
+class WatchStep(FrozenModel):
     keep: str
     message: str | None
 
 
-@dataclasses.dataclass(frozen=True)
-class OpenCodeSnapshot:
+class OpenCodeSnapshot(FrozenModel):
     worker: SessionState
     subagents: list[SessionState]
-    kind: Literal["opencode"] = dataclasses.field(default="opencode", init=False)
+    kind: Literal["opencode"] = "opencode"
 
     def status(self) -> WorkerStatus:
         if any(subagent.request_ids() for subagent in self.subagents):
@@ -420,7 +443,7 @@ class OpenCodeSnapshot:
             )
             blocked = " ".join(["blocked", *(i for session in waiting for i in session.request_ids())])
             text = f"HANDOFF {branch} watch: {names} waits for an answer. `diagnose {branch}` shows what it asks."
-            return WatchStep(blocked, text if previous != blocked else None)
+            return WatchStep(keep=blocked, message=text if previous != blocked else None)
         if self.worker.inbox and not self.worker.running:
             seen = " ".join(["queued", *self.worker.inbox])
             reported = " ".join(["queued-reported", *self.worker.inbox])
@@ -429,9 +452,9 @@ class OpenCodeSnapshot:
                     f"HANDOFF {branch} watch: the worker is queued: messages have waited in its inbox since the last "
                     "check and it is not running."
                 )
-                return WatchStep(reported, text)
-            return WatchStep(reported if previous == reported else seen, None)
-        return WatchStep("clear", None)
+                return WatchStep(keep=reported, message=text)
+            return WatchStep(keep=reported if previous == reported else seen, message=None)
+        return WatchStep(keep="clear", message=None)
 
     def to_json(self) -> dict[str, Any]:
         state = self.worker
@@ -447,8 +470,7 @@ class OpenCodeSnapshot:
         }
 
 
-@dataclasses.dataclass(frozen=True)
-class AgySubagent:
+class AgySubagent(FrozenModel):
     data: dict[str, Any]
     confirmation_pending: bool
     lifecycle: Literal["running", "completed", "unknown"]
@@ -463,12 +485,14 @@ class AgySubagent:
         else:
             raise HandoffError(f"agy subagent has an unknown status {status!r}")
         return cls(
-            data, data.get("tool_confirmation_pending") is True or data.get("agent_state") == "reviewing", lifecycle
+            data=data,
+            confirmation_pending=data.get("tool_confirmation_pending") is True
+            or data.get("agent_state") == "reviewing",
+            lifecycle=lifecycle,
         )
 
 
-@dataclasses.dataclass(frozen=True)
-class AgyStatusSnapshot:
+class AgyStatusSnapshot(FrozenModel):
     agent_state: AgyState
     tool_confirmation_pending: bool
     pending_input_count: int
@@ -514,9 +538,23 @@ class AgyStatusSnapshot:
             raise HandoffError("agy state subagents must be an array of objects")
         children = [AgySubagent.from_json(child) for child in subagents]
         if conversation_id == "":
-            return AgyStartupSnapshot(state, pending, pending_input_count, task_count, editor_mode, children)
+            return AgyStartupSnapshot(
+                agent_state=state,
+                tool_confirmation_pending=pending,
+                pending_input_count=pending_input_count,
+                task_count=task_count,
+                editor_mode=editor_mode,
+                subagents=children,
+            )
         return AgyLiveSnapshot(
-            state, pending, pending_input_count, task_count, editor_mode, children, conversation_id, path
+            agent_state=state,
+            tool_confirmation_pending=pending,
+            pending_input_count=pending_input_count,
+            task_count=task_count,
+            editor_mode=editor_mode,
+            subagents=children,
+            conversation_id=conversation_id,
+            transcript_path=path,
         )
 
     def background_pending(self) -> bool:
@@ -554,11 +592,10 @@ class AgyStatusSnapshot:
 
 
 @final
-@dataclasses.dataclass(frozen=True)
 class AgyLiveSnapshot(AgyStatusSnapshot):
     conversation_id: str
     transcript_path: Path | None
-    kind: Literal["agy-live"] = dataclasses.field(default="agy-live", init=False)
+    kind: Literal["agy-live"] = "agy-live"
 
     @override
     def to_json(self) -> dict[str, Any]:
@@ -566,15 +603,13 @@ class AgyLiveSnapshot(AgyStatusSnapshot):
 
 
 @final
-@dataclasses.dataclass(frozen=True)
 class AgyStartupSnapshot(AgyStatusSnapshot):
-    kind: Literal["agy-startup"] = dataclasses.field(default="agy-startup", init=False)
+    kind: Literal["agy-startup"] = "agy-startup"
 
 
 @final
-@dataclasses.dataclass(frozen=True)
-class AgyBootingSnapshot:
-    kind: Literal["agy-booting"] = dataclasses.field(default="agy-booting", init=False)
+class AgyBootingSnapshot(FrozenModel):
+    kind: Literal["agy-booting"] = "agy-booting"
 
     def status(self) -> WorkerStatus:
         return "booting"
@@ -584,10 +619,9 @@ class AgyBootingSnapshot:
 
 
 @final
-@dataclasses.dataclass(frozen=True)
-class AgyExitedSnapshot:
+class AgyExitedSnapshot(FrozenModel):
     exit_evidence: dict[str, Any]
-    kind: Literal["agy-exited"] = dataclasses.field(default="agy-exited", init=False)
+    kind: Literal["agy-exited"] = "agy-exited"
 
     def status(self) -> WorkerStatus:
         return "exited"
@@ -596,15 +630,17 @@ class AgyExitedSnapshot:
         return {"status": self.status(), "exit": self.exit_evidence}
 
 
-type WorkerSnapshot = OpenCodeSnapshot | AgyLiveSnapshot | AgyStartupSnapshot | AgyBootingSnapshot | AgyExitedSnapshot
+type WorkerSnapshot = Annotated[
+    OpenCodeSnapshot | AgyLiveSnapshot | AgyStartupSnapshot | AgyBootingSnapshot | AgyExitedSnapshot,
+    Field(discriminator="kind"),
+]
 
 
-@dataclasses.dataclass(frozen=True)
-class OpenCodeReceipt:
+class OpenCodeReceipt(FrozenModel):
     message_id: str
     idle: int | float
     result_path: Path
-    kind: Literal["opencode"] = dataclasses.field(default="opencode", init=False)
+    kind: Literal["opencode"] = "opencode"
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -616,11 +652,10 @@ class OpenCodeReceipt:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> OpenCodeReceipt:
-        return cls(data["message_id"], data["idle"], Path(data["result_path"]))
+        return cls(message_id=data["message_id"], idle=data["idle"], result_path=Path(data["result_path"]))
 
 
-@dataclasses.dataclass(frozen=True)
-class AgyMessage:
+class AgyMessage(FrozenModel):
     path: Path
     id: UUID
 
@@ -648,15 +683,14 @@ class AgyMessage:
         raw_id = data["handoff_message_id"]
         if not isinstance(raw_id, str):
             raise HandoffError("handoff message ID must be a UUID string")
-        return cls(Path(data["message_path"]), UUID(raw_id))
+        return cls(path=Path(data["message_path"]), id=UUID(raw_id))
 
 
-@dataclasses.dataclass(frozen=True)
-class AgyReceipt:
+class AgyReceipt(FrozenModel):
     conversation_id: str
     step_index: int
     message: AgyMessage
-    kind: Literal["agy"] = dataclasses.field(default="agy", init=False)
+    kind: Literal["agy"] = "agy"
 
     def matches_snapshot(self, snapshot: AgyStatusSnapshot) -> bool:
         return isinstance(snapshot, AgyLiveSnapshot) and self.conversation_id == snapshot.conversation_id
@@ -670,58 +704,55 @@ class AgyReceipt:
         }
 
 
-@dataclasses.dataclass(frozen=True)
-class AgyInitialReceipt:
+class AgyInitialReceipt(FrozenModel):
     """The first submitted input starts the conversation; its identity is not known yet."""
 
     message: AgyMessage
-    kind: Literal["agy-initial"] = dataclasses.field(default="agy-initial", init=False)
+    kind: Literal["agy-initial"] = "agy-initial"
 
     def to_json(self) -> dict[str, Any]:
         return {"kind": self.kind, **self.message.to_json()}
 
 
-@dataclasses.dataclass(frozen=True)
-class AgyActiveReceipt:
+class AgyActiveReceipt(FrozenModel):
     message: AgyMessage
     evidence: dict[str, Any]
-    kind: Literal["agy-active"] = dataclasses.field(default="agy-active", init=False)
+    kind: Literal["agy-active"] = "agy-active"
 
     def to_json(self) -> dict[str, Any]:
         return {"kind": self.kind, **self.message.to_json(), "evidence": self.evidence}
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> AgyActiveReceipt:
-        return cls(AgyMessage.from_json(data), data["evidence"])
+        return cls(message=AgyMessage.from_json(data), evidence=data["evidence"])
 
 
-@dataclasses.dataclass(frozen=True)
-class AgyStoppingReceipt:
+class AgyStoppingReceipt(FrozenModel):
     message: AgyMessage
     evidence: dict[str, Any]
-    kind: Literal["agy-stopping"] = dataclasses.field(default="agy-stopping", init=False)
+    kind: Literal["agy-stopping"] = "agy-stopping"
 
     def to_json(self) -> dict[str, Any]:
         return {"kind": self.kind, **self.message.to_json(), "evidence": self.evidence}
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> AgyStoppingReceipt:
-        return cls(AgyMessage.from_json(data), data["evidence"])
+        return cls(message=AgyMessage.from_json(data), evidence=data["evidence"])
 
 
-type WaitReceipt = (
+type WaitReceipt = Annotated[
     OpenCodeReceipt
     | OpenCodeResolvedReceipt
     | AgyReceipt
     | AgyInitialReceipt
     | AgyActiveReceipt
     | AgyStoppingReceipt
-    | AgyResolvedReceipt
-)
+    | AgyResolvedReceipt,
+    Field(discriminator="kind"),
+]
 
 
-@dataclasses.dataclass(frozen=True)
-class AgyTranscript:
+class AgyTranscript(FrozenModel):
     path: Path
     watermark: int
     reports: list[tuple[int, str]]
@@ -757,66 +788,66 @@ class AgyTranscript:
                 if not isinstance(content, str):
                     raise HandoffError(f"invalid planner content in {path}")
                 reports.append((step, content))
-        return cls(path, watermark, reports)
+        return cls(path=path, watermark=watermark, reports=reports)
 
     def report_after(self, watermark: int) -> str | None:
         return next((content for step, content in reversed(self.reports) if step > watermark), None)
 
 
-@dataclasses.dataclass(frozen=True)
-class CompletedWait[R: WorkerRef]:
+class CompletedWait[R: WorkerRef](FrozenModel):
     worker: R
     report: str | None
     evidence: dict[str, Any]
-    kind: Literal["completed"] = dataclasses.field(default="completed", init=False)
+    kind: Literal["completed"] = "completed"
 
     def to_json(self) -> dict[str, Any]:
         return {"kind": self.kind, "worker": self.worker.to_json(), "report": self.report, **self.evidence}
 
 
-@dataclasses.dataclass(frozen=True)
-class BlockedWait[R: WorkerRef]:
+class BlockedWait[R: WorkerRef](FrozenModel):
     worker: R
     evidence: dict[str, Any]
-    kind: Literal["blocked"] = dataclasses.field(default="blocked", init=False)
+    kind: Literal["blocked"] = "blocked"
 
     def to_json(self) -> dict[str, Any]:
         return {"kind": self.kind, "worker": self.worker.to_json(), **self.evidence}
 
 
-@dataclasses.dataclass(frozen=True)
-class FailedWait[R: WorkerRef]:
+class FailedWait[R: WorkerRef](FrozenModel):
     worker: R
     error: str
     evidence: dict[str, Any]
-    kind: Literal["failed"] = dataclasses.field(default="failed", init=False)
+    kind: Literal["failed"] = "failed"
 
     def to_json(self) -> dict[str, Any]:
         return {"kind": self.kind, "worker": self.worker.to_json(), "error": self.error, **self.evidence}
 
 
-@dataclasses.dataclass(frozen=True)
-class ExitedWait[R: WorkerRef]:
+class ExitedWait[R: WorkerRef](FrozenModel):
     worker: R
     evidence: dict[str, Any]
-    kind: Literal["exited"] = dataclasses.field(default="exited", init=False)
+    kind: Literal["exited"] = "exited"
 
     def to_json(self) -> dict[str, Any]:
         return {"kind": self.kind, "worker": self.worker.to_json(), **self.evidence}
 
 
-type WaitResult[R: WorkerRef] = CompletedWait[R] | BlockedWait[R] | FailedWait[R] | ExitedWait[R]
-type OpenCodeTerminalResult = (
-    CompletedWait[OpenCodeWorkerRef] | FailedWait[OpenCodeWorkerRef] | ExitedWait[OpenCodeWorkerRef]
-)
-type AgyTerminalResult = CompletedWait[AgyWorkerRef] | FailedWait[AgyWorkerRef] | ExitedWait[AgyWorkerRef]
+type WaitResult[R: WorkerRef] = Annotated[
+    CompletedWait[R] | BlockedWait[R] | FailedWait[R] | ExitedWait[R], Field(discriminator="kind")
+]
+type OpenCodeTerminalResult = Annotated[
+    CompletedWait[OpenCodeWorkerRef] | FailedWait[OpenCodeWorkerRef] | ExitedWait[OpenCodeWorkerRef],
+    Field(discriminator="kind"),
+]
+type AgyTerminalResult = Annotated[
+    CompletedWait[AgyWorkerRef] | FailedWait[AgyWorkerRef] | ExitedWait[AgyWorkerRef], Field(discriminator="kind")
+]
 
 
-@dataclasses.dataclass(frozen=True)
-class OpenCodeResolvedReceipt:
+class OpenCodeResolvedReceipt(FrozenModel):
     turn: OpenCodeReceipt
     result: OpenCodeTerminalResult
-    kind: Literal["opencode-resolved"] = dataclasses.field(default="opencode-resolved", init=False)
+    kind: Literal["opencode-resolved"] = "opencode-resolved"
 
     def to_json(self) -> dict[str, Any]:
         return {"kind": self.kind, "turn": self.turn.to_json(), "result": self.result.to_json()}
@@ -827,25 +858,26 @@ class OpenCodeResolvedReceipt:
         result = data["result"]
         if result["worker"]["kind"] != "opencode":
             raise HandoffError("resolved OpenCode receipt has a different worker kind")
-        worker = OpenCodeWorkerRef(result["worker"]["session_id"])
+        worker = OpenCodeWorkerRef(session_id=result["worker"]["session_id"])
         evidence = {key: value for key, value in result.items() if key not in ("kind", "worker", "report", "error")}
         match result["kind"]:
             case "completed":
-                terminal: OpenCodeTerminalResult = CompletedWait(worker, result["report"], evidence)
+                terminal: OpenCodeTerminalResult = CompletedWait(
+                    worker=worker, report=result["report"], evidence=evidence
+                )
             case "failed":
-                terminal = FailedWait(worker, result["error"], evidence)
+                terminal = FailedWait(worker=worker, error=result["error"], evidence=evidence)
             case "exited":
-                terminal = ExitedWait(worker, evidence)
+                terminal = ExitedWait(worker=worker, evidence=evidence)
             case _:
                 raise HandoffError("an unresolved OpenCode result cannot settle a receipt")
-        return cls(turn, terminal)
+        return cls(turn=turn, result=terminal)
 
 
-@dataclasses.dataclass(frozen=True)
-class AgyResolvedReceipt:
+class AgyResolvedReceipt(FrozenModel):
     turn: AgyReceipt | AgyInitialReceipt
     result: AgyTerminalResult
-    kind: Literal["agy-resolved"] = dataclasses.field(default="agy-resolved", init=False)
+    kind: Literal["agy-resolved"] = "agy-resolved"
 
     def to_json(self) -> dict[str, Any]:
         return {"kind": self.kind, "turn": self.turn.to_json(), "result": self.result.to_json()}
@@ -856,10 +888,12 @@ class AgyResolvedReceipt:
         match turn["kind"]:
             case "agy":
                 pending: AgyReceipt | AgyInitialReceipt = AgyReceipt(
-                    turn["conversation_id"], turn["step_index"], AgyMessage.from_json(turn)
+                    conversation_id=turn["conversation_id"],
+                    step_index=turn["step_index"],
+                    message=AgyMessage.from_json(turn),
                 )
             case "agy-initial":
-                pending = AgyInitialReceipt(AgyMessage.from_json(turn))
+                pending = AgyInitialReceipt(message=AgyMessage.from_json(turn))
             case _:
                 raise HandoffError("resolved agy receipt has an invalid pending turn")
         result = data["result"]
@@ -867,18 +901,17 @@ class AgyResolvedReceipt:
         evidence = {key: value for key, value in result.items() if key not in ("kind", "worker", "report", "error")}
         match result["kind"]:
             case "completed":
-                terminal: AgyTerminalResult = CompletedWait(worker, result["report"], evidence)
+                terminal: AgyTerminalResult = CompletedWait(worker=worker, report=result["report"], evidence=evidence)
             case "failed":
-                terminal = FailedWait(worker, result["error"], evidence)
+                terminal = FailedWait(worker=worker, error=result["error"], evidence=evidence)
             case "exited":
-                terminal = ExitedWait(worker, evidence)
+                terminal = ExitedWait(worker=worker, evidence=evidence)
             case _:
                 raise HandoffError("an unresolved agy result cannot settle a receipt")
-        return cls(pending, terminal)
+        return cls(turn=pending, result=terminal)
 
 
-@dataclasses.dataclass(frozen=True)
-class CopiedNotes:
+class CopiedNotes(FrozenModel):
     copied: list[Path]
     identical: list[Path]
     renamed: dict[Path, Path]
