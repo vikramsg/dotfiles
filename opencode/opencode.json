@@ -93,6 +93,7 @@
       }
     },
     "orbio-openai-prod": {
+      "name": "orbio-openai-prod",
       "canonical": "azure",
       "settings": {
         "baseURL": "https://westeurope.api.cognitive.microsoft.com/openai/v1"
