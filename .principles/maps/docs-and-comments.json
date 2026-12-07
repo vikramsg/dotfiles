@@ -10,10 +10,11 @@
     },
     {
       "path": "AGENTS.md",
-      "starting_at": "Before writing a README",
+      "starting_at": "Load the `writing` skill before planning or writing prose",
       "role": "sends every writer to the writing skill and docs/writing.md before writing a doc, skill, comment or PR description",
       "name": "AGENTS writing line",
-      "reason": "AGENTS.md loads in every session in this repository, so this line reaches an agent before it writes; it is false if an agent writes a doc or comment without loading the writing skill"
+      "reason": "AGENTS.md loads in every session in this repository, so this line reaches an agent before it writes; it is false if an agent writes a doc or comment without loading the writing skill",
+      "key": "AGENTS.md@Before writing a README"
     },
     {
       "path": "REVIEW.md",
