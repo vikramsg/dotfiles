@@ -72,7 +72,9 @@ rex.bind("ctrl+cmd+t", "pane.new_floating")
 
 -- Split and fork run `mux-split` on the pane's machine; it reads what the pane
 -- shows and decides what to open (see bin/mux_split/README.md).
-local function mux_split_action(name, title, verb, failure)
+-- Errors use level 0: Rex shows them on one line after "<title> could not be completed.", and a
+-- "keys.lua:<line>:" prefix would push mux-split's message out of view.
+local function mux_split_action(name, title, verb)
   rex.action{
     name = name,
     title = title,
@@ -80,7 +82,7 @@ local function mux_split_action(name, title, verb, failure)
     run = function(ctx)
       local session, block = ctx.session_id, ctx.block_id
       if not session or not block then
-        error("Focus a Rex pane.")
+        error("Focus a Rex pane.", 0)
       end
       -- Mac actions start locally even for remote panes. Re-enter on the owning
       -- server, without forwarding that server context a second time.
@@ -90,7 +92,7 @@ local function mux_split_action(name, title, verb, failure)
           session_id = session,
           block_id = block,
         })
-        if err then error(err) end
+        if err then error(err, 0) end
         return result.result
       end
       -- Keep the executing server's runtime (including profiles), not a client
@@ -102,18 +104,27 @@ local function mux_split_action(name, title, verb, failure)
       }, {
         env = { REX_SERVER = false, REX_HOME = false, REX_BLOCK = block },
       })
-      if not result then error(err) end
+      if not result then error(err, 0) end
       if not result.ok then
-        -- stdout may already contain a fork ID if placement failed afterward.
-        error(failure .. ":\n" .. result.stdout .. result.stderr)
+        local message = result.stderr:match("^%s*(.-)%s*$"):gsub("^mux%-split: ", "")
+        -- stdout may already name a fork if placement failed afterward.
+        local forked = result.stdout:match("^%s*(.-)%s*$")
+        if message ~= "" and forked ~= "" then
+          message = message .. " (" .. forked .. ")"
+        elseif forked ~= "" then
+          message = forked
+        elseif message == "" then
+          message = "mux-split failed with no output"
+        end
+        error(message, 0)
       end
       return result.stdout
     end,
   }
 end
-mux_split_action("mux_split_new", "New Split", "new", "Could not split the pane")
+mux_split_action("mux_split_new", "New Split", "new")
 rex.bind("shift+cmd+n", "mux_split_new")
-mux_split_action("mux_split_fork", "Fork Session", "fork", "Could not fork the session")
+mux_split_action("mux_split_fork", "Fork Session", "fork")
 rex.bind("shift+cmd+f", "mux_split_fork")
 
 -- Right sidebar

@@ -95,7 +95,7 @@ Mods' keys:
 
 ## Our mods
 
-These are in `mods/`, and `just herdr-app` links them into the app. Some are copies of a mod Herdr ships; each copy's `main.js` starts with what it changes, and says which file to compare it with after a Herdr update.
+These are in `mods/`, and `just herdr-app` links them into the app. A mod is a folder with a `mod.json`; the app writes gitignored files into linked mods, which keep a deleted mod's folder in the checkout, and such a folder is not linked. Some are copies of a mod Herdr ships; each copy's `main.js` starts with what it changes, and says which file to compare it with after a Herdr update.
 
 ### app-sidebar
 
@@ -367,7 +367,7 @@ The profile's home gets the main home's setup:
 
 | Item | In the profile's home |
 | --- | --- |
-| `settings.json`, `keys.json`, `themes/`, the mods in `herdr-app/mods/` | linked to this repository, so edits reach every window |
+| `settings.json`, `keys.json`, `themes/`, the mods in `herdr-app/mods/` | linked to this repository, so edits reach every window; `setup` and `refresh` remove the links to themes and mods deleted from it |
 | gitview, Space Ports, usage-limits, codex-resets, Terminal IDs and the Power Tools mods | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons |
 | `layouts/main-copy.json` | copied from the main home with the sidebar block hidden and empty, since the sidebar records which terminal it shows in the layout |
 | `shared.json` (mod state and the window's layout), `view.json`, `window.json`, `data/` | the window's own; a new profile starts on `main-copy` |

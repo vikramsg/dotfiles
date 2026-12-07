@@ -16,6 +16,9 @@ Deploy makes the merged `main` live on both machines. Config is symlinked into e
     - `mise/config.toml`: `just mise`.
     - `bin/<tool>/`: that tool's install recipe.
     - New or removed skill links: the matching `ln -sfn` or `rm` from the `opencode` recipe. Do not run all of `just opencode`; it reinstalls the OpenCode CLI.
+    - A new or removed mod folder in `herdr-app/mods/` or theme in `herdr-app/themes/`, on the Mac: the matching `ln -s` or `rm` in `~/.config/herdr-app/` from the `herdr-app` recipe, then `herdr-profile refresh`, which links it into every profile's home. Without the refresh, profiles whose linked `keys.json` names a new mod fail its keys. Do not run all of `just herdr-app`; it rebuilds gitview and needs the app open.
+    - `herdr-app/justfile` or `herdr-app/patches/`, on the Mac: `just herdr-app` with the Herdr app open, then `herdr-profile refresh`, which copies the reinstalled third-party mods and layout into every profile.
+    - `rex/`: `just --justfile rex/justfile reload` on each machine that has Rex, which reloads only the main server; then `rex --autostart=false -S <endpoint> config reload` for each running profile server's endpoint in `rex-profile list`.
 5. Clean up, below, then delete the merged PR's local branch if cleanup has not already deleted it. Git refuses to delete a branch that a worktree has checked out, so the branch goes after cleanup has removed its worktree.
 6. Check the running program, not just the file: `mise which`, `lch list` with `launchctl print`, OpenCode's `/api/config` or `/api/skill`. If OpenCode still has the old config, `POST /api/location/reload`.
 7. If something fails because of the repo, fix it in a new PR.
@@ -27,6 +30,7 @@ Updating the checkout never removes what an earlier version installed. When a PR
 | Leftover | Find it | Remove it |
 | --- | --- | --- |
 | Links to moved or deleted files | `find -P ~ ~/.config ~/.local/bin -maxdepth 3 -type l ! -exec test -e {} \; -print 2>/dev/null` | `rm` each link that points into the checkout. |
+| A removed or renamed mod folder `herdr-app/mods/<name>/`, which the app's gitignored files keep in the checkout, so the links to it still resolve | `ls -A herdr-app/mods/<name>` in the checkout; `ls -l ~/.config/herdr-app/mods/<name> ~/.config/herdr-app-*/mods/<name>` | Once `git status --ignored herdr-app/mods/<name>` lists only ignored files, `rm` those files and `rmdir` the folder. `rm` the link in `~/.config/herdr-app/mods/`; `herdr-profile refresh` removes the profiles' links. |
 | Links a removed recipe created, whose target still exists | the removed recipe in `git show <commit>^:justfile` | `rm` the link only if `readlink` gives exactly the path the recipe linked. |
 | Links into a worktree instead of the main checkout | `find -P ~ ~/.config ~/.local/bin -maxdepth 3 -type l \( -lname '*/.herdr/worktrees/*' -o -lname '*/opencode/worktree/*' \) -print 2>/dev/null`, which also lists links that still resolve | Rerun the tool's recipe from the main checkout, such as `just principles`. |
 | A launchd or systemd job that nothing installs any more | `ls ~/Library/LaunchAgents/com.vikramsg.dotfiles.*` on the Mac, `systemctl --user list-unit-files 'com.vikramsg.dotfiles.*'` on the VM. Keep the services in `lch/config.toml` and the watchers a recipe still installs with `lch install-watcher`; `lch list` misses a removed Linux service. | `lch uninstall <job>`, which works without the config entry. |
