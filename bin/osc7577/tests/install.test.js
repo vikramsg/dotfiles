@@ -10,7 +10,7 @@ function fixture(t, overrides = {}) {
   const home = temporary(t);
   const root = path.resolve(import.meta.dirname, "..");
   const env = { HOME: home, PATH: `${home}/.local/share/osc7577/bin:/usr/bin:/bin`, ...overrides };
-  return { home, root, env, installation: new Installation(root, env), log: () => {} };
+  return { home, root, env, installation: new Installation(root, env, { execve: true }), log: () => {} };
 }
 
 function symlink(source, target) {
@@ -48,6 +48,22 @@ test("independent installs add only selected links and are idempotent", (t) => {
     context.installation.install(first === "agy" ? "opencode" : "agy", context.log);
     assert.deepEqual(fs.readdirSync(context.installation.bin).sort(), ["agy", "opencode"]);
     assert.equal(context.installation.verify(null, context.log), true);
+  }
+});
+
+test("agy runtime failures refuse installation before mutation and fail read-only verification", (t) => {
+  for (const failure of ["capability", "missing", "directory"]) {
+    const context = fixture(t);
+    context.installation.install("agy", context.log);
+    if (failure === "capability") context.installation.runtime = { execve: false };
+    else {
+      context.installation.root = path.join(context.home, "source");
+      if (failure === "directory") fs.mkdirSync(path.join(context.installation.root, "plugins/agy/runtime/agy"), { recursive: true });
+    }
+    const before = fs.readlinkSync(path.join(context.installation.bin, "agy"));
+    assert.throws(() => context.installation.install("agy", context.log), /Node 22.15|runtime/);
+    assert.equal(fs.readlinkSync(path.join(context.installation.bin, "agy")), before);
+    assert.equal(context.installation.verify("agy", context.log), false);
   }
 });
 
@@ -248,19 +264,124 @@ test("package install/verification recipes work in a disposable home", (t) => {
   assert.equal(fs.existsSync(context.installation.oldShare), false);
 });
 
-test("managed shell setup restores both wrappers ahead of real tools", (t) => {
+test("managed POSIX and Bash setup puts both wrappers ahead of real tools", (t) => {
   const context = fixture(t);
   context.installation.install("opencode", context.log);
   context.installation.install("agy", context.log);
   const zshenv = path.resolve(context.root, "../../zsh/.zshenv");
-  const result = spawnSync("/bin/sh", ["-c", '. "$1"; command -v opencode; command -v agy', "sh", zshenv],
-    { env: context.env, encoding: "utf8" });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout, `${context.installation.bin}/opencode\n${context.installation.bin}/agy\n`);
-  const zshrc = fs.readFileSync(path.resolve(context.root, "../../zsh/.zshrc"), "utf8");
-  const block = zshrc.slice(zshrc.lastIndexOf('if [[ -d "$osc7577_bin"'));
-  const interactive = spawnSync("/bin/zsh", ["-f", "-c", 'osc7577_bin="$HOME/.local/share/osc7577/bin"; ' + block + "\ncommand -v opencode; command -v agy"],
-    { env: { ...context.env, PATH: `/usr/bin:/bin:${context.installation.bin}` }, encoding: "utf8" });
-  assert.equal(interactive.status, 0, interactive.stderr);
-  assert.equal(interactive.stdout, result.stdout);
+  for (const shell of ["/bin/sh", "/bin/bash"]) {
+    const result = spawnSync(shell, ["-c", '. "$1"; command -v opencode; command -v agy', "sh", zshenv],
+      { env: context.env, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, `${context.installation.bin}/opencode\n${context.installation.bin}/agy\n`);
+  }
+});
+
+function interactiveFixture(t, { mise, wrappers }) {
+  const context = fixture(t);
+  if (wrappers) {
+    context.installation.install("opencode", context.log);
+    context.installation.install("agy", context.log);
+  }
+  const localBin = path.join(context.home, ".local/bin");
+  const toolBin = path.join(context.home, ".local/share/mise/installs/agy/latest");
+  const shims = path.join(context.home, ".local/share/mise/shims");
+  const zinit = path.join(context.home, ".local/share/zinit/zinit.git");
+  for (const directory of [localBin, toolBin, shims, path.join(zinit, ".git")]) {
+    fs.mkdirSync(directory, { recursive: true });
+  }
+  fs.writeFileSync(path.join(zinit, "zinit.zsh"), "zinit() { :; }\n");
+  fs.writeFileSync(path.join(localBin, "zoxide"), "#!/bin/sh\nprintf ':\\n'\n", { mode: 0o755 });
+  for (const name of ["agy", "opencode"]) {
+    fs.writeFileSync(path.join(toolBin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(shims, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  }
+  if (mise) {
+    fs.writeFileSync(path.join(localBin, "mise"), '#!/bin/sh\n/bin/cat "$HOME/mise-activation.zsh"\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(context.home, "mise-activation.zsh"), `
+autoload -Uz add-zsh-hook
+_mise_hook() {
+  local tools="$HOME/.local/share/mise/installs/agy/latest"
+  local shims="$HOME/.local/share/mise/shims"
+  path=(\${path:#$tools})
+  path=("$tools" "$shims" \${path:#$shims})
+}
+add-zsh-hook precmd _mise_hook
+add-zsh-hook chpwd _mise_hook
+_mise_hook
+`);
+  }
+  return { ...context, toolBin, shims };
+}
+
+test("interactive prompt and directory hooks keep wrappers first after mise PATH changes", (t) => {
+  const context = interactiveFixture(t, { mise: true, wrappers: true });
+  const result = spawnSync("/bin/zsh", ["-d", "-f", "-i", "-c", `
+source "$1"
+source "$2"
+check_wrappers() {
+  local -a wrapper_entries=(\${(M)path:#$osc7577_bin})
+  local -a remaining_entries=(\${path:#$osc7577_bin})
+  remaining_entries=(\${remaining_entries:#$HOME/.local/share/mise/installs/agy/latest})
+  remaining_entries=(\${remaining_entries:#$HOME/.local/share/mise/shims})
+  [[ "$(command -v agy)" == "$osc7577_bin/agy" ]] || return 1
+  [[ "$(command -v opencode)" == "$osc7577_bin/opencode" ]] || return 2
+  [[ "$path[1]" == "$osc7577_bin" ]] || return 3
+  (( \${#wrapper_entries} == 1 )) || return 4
+  [[ "\${(j.:.)remaining_entries}" == "$remaining_path" ]] || {
+    print -u2 -- "remaining PATH: \${(j.:.)remaining_entries}"
+    print -u2 -- "expected PATH: $remaining_path"
+    return 5
+  }
+}
+remaining_entries=(\${path:#$osc7577_bin})
+remaining_entries=(\${remaining_entries:#$HOME/.local/share/mise/installs/agy/latest})
+remaining_entries=(\${remaining_entries:#$HOME/.local/share/mise/shims})
+remaining_path="\${(j.:.)remaining_entries}"
+check_wrappers || exit $?
+for iteration in 1 2 3; do
+  for hook in $precmd_functions; do "$hook" || exit $?; done
+  check_wrappers || exit $?
+  cd "$HOME/.local" || exit $?
+  check_wrappers || exit $?
+  cd "$HOME" || exit $?
+  check_wrappers || exit $?
+done
+source "$2"
+remaining_entries=(\${path:#$osc7577_bin})
+remaining_entries=(\${remaining_entries:#$HOME/.local/share/mise/installs/agy/latest})
+remaining_entries=(\${remaining_entries:#$HOME/.local/share/mise/shims})
+remaining_path="\${(j.:.)remaining_entries}"
+precmd_wrappers=(\${(M)precmd_functions:#_osc7577_prepend_bin})
+chpwd_wrappers=(\${(M)chpwd_functions:#_osc7577_prepend_bin})
+(( \${#precmd_wrappers} == 1 )) || exit 6
+(( \${#chpwd_wrappers} == 1 )) || exit 7
+for hook in $precmd_functions; do "$hook" || exit $?; done
+check_wrappers || exit $?
+command -v agy
+command -v opencode
+`, "zsh", path.resolve(context.root, "../../zsh/.zshenv"), path.resolve(context.root, "../../zsh/.zshrc")],
+  { env: { ...context.env, PATH: `/usr/bin:/bin:${context.installation.bin}` }, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || `shell invariant failed: ${result.status}`);
+  assert.equal(result.stdout, `${context.installation.bin}/agy\n${context.installation.bin}/opencode\n`);
+});
+
+test("interactive wrapper hooks work without mise and leave PATH alone without wrappers", (t) => {
+  for (const wrappers of [true, false]) {
+    const context = interactiveFixture(t, { mise: false, wrappers });
+    const result = spawnSync("/bin/zsh", ["-d", "-f", "-i", "-c", `
+source "$1"
+source "$2"
+initial_path="$PATH"
+for hook in $precmd_functions; do "$hook" || exit $?; done
+cd "$HOME/.local" || exit $?
+[[ "$PATH" == "$initial_path" ]] || exit 1
+command -v agy
+command -v opencode
+`, "zsh", path.resolve(context.root, "../../zsh/.zshenv"), path.resolve(context.root, "../../zsh/.zshrc")],
+    { env: { ...context.env, PATH: `/usr/bin:/bin:${context.toolBin}` }, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    const first = wrappers ? context.installation.bin : context.shims;
+    assert.equal(result.stdout, `${first}/agy\n${first}/opencode\n`);
+  }
 });

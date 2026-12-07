@@ -9,8 +9,9 @@ export class Installation {
   static oldLoginLine = 'if [ -d "$HOME/.local/share/opencode-osc7577/bin" ]; then PATH="$HOME/.local/share/opencode-osc7577/bin:$PATH"; fi';
   static oldLoginComment = "# opencode-osc7577: the OSC 7577 wrapper first on PATH; remove with bin/opencode_osc7577.";
 
-  constructor(root, env) {
+  constructor(root, env, runtime) {
     this.root = root;
+    this.runtime = runtime;
     this.home = env.HOME;
     if (!this.home || !path.isAbsolute(this.home)) throw new Error("HOME must be an absolute path");
     this.bin = path.join(this.home, ".local/share/osc7577/bin");
@@ -25,6 +26,17 @@ export class Installation {
 
   wrapper(plugin) {
     return path.join(this.root, "plugins", plugin, "bin", plugin);
+  }
+
+  agyRuntimeProblems() {
+    const errors = [];
+    if (!this.runtime.execve) errors.push("agy OSC 7577 requires Node 22.15+ with process.execve");
+    const file = path.join(this.root, "plugins/agy/runtime/agy");
+    try {
+      if (!fs.lstatSync(file).isFile()) errors.push(`agy runtime must be a regular named module: ${file}`);
+      fs.accessSync(file, fs.constants.R_OK);
+    } catch { errors.push(`Missing or unreadable agy runtime: ${file}`); }
+    return errors;
   }
 
   pluginLink() {
@@ -67,7 +79,11 @@ export class Installation {
   }
 
   /** Preflight managed artifacts and login edits before the first filesystem mutation. */
-  preflight() {
+  preflight(plugin) {
+    if (plugin === "agy") {
+      const errors = this.agyRuntimeProblems();
+      if (errors.length) throw new Error(errors.join("\n"));
+    }
     const records = this.legacyRecords();
     for (const directory of [path.dirname(this.bin), this.bin]) {
       const stat = entry(directory);
@@ -104,7 +120,7 @@ export class Installation {
   }
 
   install(plugin, log, removeOldPath = false) {
-    const prepared = this.preflight();
+    const prepared = this.preflight(plugin);
     if (removeOldPath) {
       if (!prepared.oldPath) {
         log("No legacy PATH bridge remains.");
@@ -160,6 +176,7 @@ export class Installation {
       const resolved = this.resolve(name);
       check(resolved === executable, `${name} does not resolve through ${this.bin} first on PATH`);
       if (name === "opencode") check(isLinkTo(this.pluginLink(), path.join(this.root, "plugins/opencode")), `Wrong or broken plugin link: ${this.pluginLink()}`);
+      if (name === "agy") errors.push(...this.agyRuntimeProblems());
     }
     const records = this.legacyRecords();
     const old = entry(this.oldShare);
@@ -256,7 +273,8 @@ function isLinkTo(file, expected) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const [action, plugin] = process.argv.slice(2);
-    const installation = new Installation(path.dirname(fileURLToPath(import.meta.url)), process.env);
+    const installation = new Installation(path.dirname(fileURLToPath(import.meta.url)), process.env,
+      { execve: typeof process.execve === "function" });
     const log = (text) => console.log(text);
     if (action === "install-opencode" || action === "install-agy") installation.install(action.slice("install-".length), log);
     else if (action === "migrate-cleanup") installation.install(null, log);

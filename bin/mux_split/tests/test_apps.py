@@ -115,11 +115,11 @@ def test_a_malformed_app_report_is_invalid(argv):
         # herdr-core reports the agy wrapper, which leads agy's job.
         (
             process(
-                "node", script="/me/dotfiles/bin/osc7577/plugins/agy/bin/../wrapper.js"
+                "node", script="/me/dotfiles/bin/osc7577/plugins/agy/bin/../runtime/agy"
             ),
             apps.App.AGY,
         ),
-        (process("node", script="/me/project/wrapper.js"), None),
+        (process("node", script="/me/project/runtime/agy"), None),
         (process("zsh", "-zsh"), None),
         (process("nvim", "agy.md"), None),
     ],

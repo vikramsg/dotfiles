@@ -18,6 +18,7 @@ if [ -z "$real" ]; then
 fi
 
 unset AGY_OSC7577_STATE
+unset AGY_OSC7577_REAL AGY_OSC7577_ORIGINAL_ARGV
 if [ -z "${OSC7577_TOKEN:-}" ]; then
   exec "$real" "$@"
 fi
@@ -58,4 +59,5 @@ while [ -L "$source" ]; do
     *) source=$(dirname "$source")/$target ;;
   esac
 done
-exec node "$(dirname "$source")/../wrapper.js" "$real" "$@"
+export AGY_OSC7577_REAL="$real"
+exec node "$(dirname "$source")/../runtime/agy" "$@"

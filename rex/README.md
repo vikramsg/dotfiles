@@ -4,6 +4,17 @@
 
 On the Mac, safely relaunch each running Rex.app instance to apply native app preferences set by `just rex`.
 
+## Terminal resume
+
+[init.lua](init.lua) trusts `agy --conversation <uuid>` alongside Rex's built-in rules. It keeps the [wrapper's canonical persistent flags](../bin/osc7577/README.md#antigravity), drops one-shot selectors/prompts/settings and refuses unlisted flags.
+
+```sh
+REX_CONFIG="$PWD/rex/init.lua" rex config check
+rex config reload # After linking this checkout with just rex.
+```
+
+See [record verification](../bin/osc7577/README.md#verification) and Rex's [resume rules and diagnostics](https://www.superlogical.com/rex/docs/customize/resume-rules).
+
 ## Split and fork
 
 `Cmd+Shift+N` (**New Split** in the command palette) opens a pane to the right of the focused one and focuses it. It runs what the pane shows, new: OpenCode or agy with the flags the pane runs it with, or a shell for anything else.

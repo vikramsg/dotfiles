@@ -120,12 +120,11 @@ class App(StrEnum):
             case App.OPENCODE:
                 return bool(process.names & {"opencode", "opencode.exe"})
             case App.AGY:
-                # Under the osc7577 wrapper, Rex and Herdr report the wrapper, which leads
-                # agy's job: `node …/plugins/agy/bin/../wrapper.js <real agy> …`.
-                wrapper = process.script is not None and posixpath.normpath(
+                # Herdr names agy's job leader node; its script identifies the OSC runtime.
+                runtime = process.script is not None and posixpath.normpath(
                     process.script
-                ).endswith("/osc7577/plugins/agy/wrapper.js")
-                return wrapper or bool(process.names & {"agy", "antigravity"})
+                ).endswith("/osc7577/plugins/agy/runtime/agy")
+                return runtime or bool(process.names & {"agy", "antigravity"})
 
     def session(self, reported: ReportedCommand) -> OpenCodeSession | AgySession:
         match self:
