@@ -12,7 +12,8 @@ import json
 import re
 import sys
 import urllib.parse
-from typing import Any
+from pathlib import Path
+from typing import Any, NoReturn
 
 import fake_state
 
@@ -40,19 +41,25 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
         return {"data": state.get("models", [])}
     if method == "post" and route == "/api/session":
         session_id = f"ses_{len(sessions) + 1}"
-        parent_id = body["parentID"]
+        parent_id = body.get("parentID")
         # A child starts in its parent's folder.
         sessions[session_id] = {
             "title": body["title"],
-            "location": sessions[parent_id]["location"],
+            "location": sessions[parent_id]["location"] if parent_id is not None else {"directory": str(Path.cwd())},
             "time": {"created": 1},
-            "parentID": parent_id,
         }
+        if parent_id is not None:
+            sessions[session_id]["parentID"] = parent_id
         return {"data": {"id": session_id, **sessions[session_id]}}
     if method == "get" and route == "/api/session":
         parent_id = urllib.parse.parse_qs(query)["parentID"][0]
         return {"data": [{"id": sid, **s} for sid, s in sessions.items() if s.get("parentID") == parent_id]}
     if method == "get" and route == "/api/session/active":
+        for session in sessions.values():
+            if session.get("observations"):
+                session.update(session["observations"].pop(0))
+        if state.get("active_reads"):
+            return {"data": state["active_reads"].pop(0)}
         return {"data": {sid: {"type": "running"} for sid, session in sessions.items() if session.get("running")}}
     automations = state.setdefault("automations", {})
     if method == "post" and route == "/api/experimental/automation":
@@ -66,6 +73,13 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
             _not_found("AutomationNotFoundError")
         return None
     # An interrupt in this fake stops the run at once, so there is never anything to wait for.
+    cancel = re.fullmatch(r"/api/session/([^/]+)/inbox/([^/]+)", route)
+    if method == "delete" and cancel is not None:
+        if cancel.group(1) not in sessions:
+            _not_found("SessionNotFoundError")
+        session = sessions[cancel.group(1)]
+        session["inbox"] = [item for item in session.get("inbox", []) if item["id"] != cancel.group(2)]
+        return None
     wait = re.fullmatch(r"/api/experimental/session/([^/]+)/wait", route)
     if method == "post" and wait is not None:
         if wait.group(1) not in sessions:
@@ -92,7 +106,13 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
             return None
         case "post", "/prompt":
             state.setdefault("prompts", []).append({"session": match.group(1), "body": body})
-            return {"data": {"id": f"msg_{len(state['prompts'])}"}}
+            message_id = f"msg_{len(state['prompts'])}"
+            if "after_send" in state:
+                session["inbox"] = [{"id": message_id}]
+                session["observations"] = state["after_send"]
+            return {"data": {"id": message_id}}
+        case "get", "/message":
+            return {"data": session.get("messages", [])}
         case "post", "/move":
             if state.get("move_error"):
                 fake_state.fail(state["move_error"])
@@ -113,7 +133,7 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
     fake_state.fail(f"fake opencode has no {method} {path}")
 
 
-def _not_found(tag: str) -> None:
+def _not_found(tag: str) -> NoReturn:
     print(json.dumps({"_tag": tag}))
     fake_state.fail("HTTP 404 Not Found")
 
