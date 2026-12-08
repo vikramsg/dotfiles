@@ -5,6 +5,8 @@
     "input.newline": "shift+return,alt+return,ctrl+return,ctrl+j",
     "model.cycle_favorite": "<leader>right",
     "model.cycle_favorite_reverse": "<leader>left",
+    "model.list": "ctrl+m",
+    "prompt.editor": "ctrl+e",
     "prompt.queue": "<leader>return"
   },
   "tabs": {

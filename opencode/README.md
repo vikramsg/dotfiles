@@ -121,6 +121,17 @@ global `plugins/tui` auto-discovery in this symlinked configuration layout.
 
 The previous V1 implementations are archived under `.archive/opencode/v1/plugins-v1/`, with plugin tests under `.archive/opencode/tests/`. These paths are relative to the repository root and are outside OpenCode 2's automatic plugin discovery path.
 
+## Keybinds
+
+`cli.json` binds:
+
+- `Ctrl+M`: open the model list.
+- `Ctrl+E`: open the prompt in the external editor.
+
+In the prompt, `Ctrl+E` opens the editor instead of moving the cursor to the end of the line.
+
+`Ctrl+M` works only in a terminal that speaks the kitty keyboard protocol; elsewhere it acts as Enter.
+
 ## Favorite Models
 
 OpenCode does not currently support declaring favorite models in `opencode.json`.
