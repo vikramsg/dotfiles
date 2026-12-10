@@ -6,8 +6,8 @@
 # ~/.config/herdr-app/mods, outside this repository. Re-running `install`
 # reinstalls the pinned version; bump it here to upgrade.
 
-# ChmaraX/herdr-gitview: a commit of main, which has fixes its latest release (v0.6.0) lacks.
-gitview_commit := "e4b4686c445938477ec73256c76b7398b70dcf16"
+# ChmaraX/herdr-gitview: the v0.7.0 release's commit.
+gitview_commit := "0d72b22a492416395e5bee6e0b4174acc63a7603"
 # The Rust toolchain that builds gitview's engine, through mise, which installs it where it is
 # missing; the pinned commit's dependencies need 1.88 or newer.
 gitview_rust := "1.93"
@@ -41,7 +41,8 @@ install: && space-ports app-sidebar space-history quiet-toast usage-limits termi
 
 # Fetch gitview at its pin into the empty or new folder `dir`, apply this repository's patches and
 # build its engine there (`target/release/herdr-gitview`). gitview-tree.patch lists changes as a
-# tree until the person switches to the list; gitview-base.patch adds the base-branch picker (`b`).
+# tree until the person switches to the list; gitview-vim.patch turns the diff pane's vim motions on
+# until the person turns them off; gitview-base.patch adds the base-branch picker (`b`).
 # gitview-diff-wrap.patch wraps source rows and pages by their measured heights.
 # Writes nothing outside `dir` but mise's toolchain and cargo's download cache.
 gitview-source dir:
@@ -54,6 +55,7 @@ gitview-source dir:
     git -C "$dir" fetch -q --depth 1 https://github.com/ChmaraX/herdr-gitview.git "{{gitview_commit}}"
     git -C "$dir" checkout -q FETCH_HEAD
     git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-tree.patch"
+    git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-vim.patch"
     git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-base.patch"
     curl -fsSL "https://registry.npmjs.org/unicode-segmenter/-/unicode-segmenter-{{gitview_segmenter_version}}.tgz" -o "$dir/unicode-segmenter.tgz"
     integrity="$(openssl dgst -sha512 -binary "$dir/unicode-segmenter.tgz" | openssl base64 -A)"

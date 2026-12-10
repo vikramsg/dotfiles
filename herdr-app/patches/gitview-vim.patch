@@ -1,0 +1,60 @@
+diff --git a/herdr-app/mods/gitview-diff/vim.js b/herdr-app/mods/gitview-diff/vim.js
+index 415659e..93f025c 100644
+--- a/herdr-app/mods/gitview-diff/vim.js
++++ b/herdr-app/mods/gitview-diff/vim.js
+@@ -1,7 +1,7 @@
+-// Vim motions for the diff pane (only: the list's keys don't change): an
+-// opt-in bundle, off by default. V or the footer's `vim` switch (shared
+-// "gitview.vim", shared.js) turns it on; with it off the pane's keys are
+-// exactly KEYS in main.js.
++// Vim motions for the diff pane (only: the list's keys don't change): on by
++// default, through this repository's patch. V or the footer's `vim` switch
++// (shared "gitview.vim", shared.js) turns it off; with it off the pane's keys
++// are exactly KEYS in main.js.
+ //
+ // With it on, before KEYS:
+ //   5j 5k        a count before j/k/arrows moves that many rows
+diff --git a/herdr-app/mods/gitview/shared.js b/herdr-app/mods/gitview/shared.js
+index ba13282..576fa6b 100644
+--- a/herdr-app/mods/gitview/shared.js
++++ b/herdr-app/mods/gitview/shared.js
+@@ -54,7 +54,7 @@
+ //   at it right away).
+ // - "gitview.tree": the list shows folders as a tree.
+ // - "gitview.vim": the diff pane's vim motions are on (V or its footer's
+-//   switch; off by default; vim.js).
++//   switch; on by default, through this repository's patch; vim.js).
+ // - "gitview.vim.relative": false: the diff pane's gutter shows absolute
+ //   numbers with vim on (`:set nornu`); relative otherwise.
+ // - "gitview.tabs": {<tab>: {cwd, on, space}}: the tabs where the Changes
+@@ -155,7 +155,8 @@ export function setTreeMode(on) {
+   setShared("gitview.tree", Boolean(on));
+ }
+ 
+-export const vimOn = () => shared("gitview.vim") === true;
++// This repository's patch: on until the person turns them off (V or the footer's switch).
++export const vimOn = () => shared("gitview.vim") !== false;
+ export const setVim = (on) => setShared("gitview.vim", Boolean(on));
+ export const relativeOn = () => vimOn() && shared("gitview.vim.relative") !== false;
+ export const setRelative = (on) => setShared("gitview.vim.relative", Boolean(on));
+diff --git a/herdr-app/test/vim.test.mjs b/herdr-app/test/vim.test.mjs
+index 134632d..49899fd 100644
+--- a/herdr-app/test/vim.test.mjs
++++ b/herdr-app/test/vim.test.mjs
+@@ -49,11 +49,14 @@ function press(vim, v, keys, cx = {}) {
+ 
+ beforeEach(() => reset());
+ 
+-test("off by default; the toggle is shared and relative numbers come with it", () => {
++test("on by default; turning it off is shared and relative numbers go with it", () => {
++  assert.equal(vimOn(), true);
++  assert.equal(relativeOn(), true);
++  setVim(false);
++  assert.equal(world.shared["gitview.vim"], false);
+   assert.equal(vimOn(), false);
+   assert.equal(relativeOn(), false);
+   setVim(true);
+-  assert.equal(world.shared["gitview.vim"], true);
+   assert.equal(relativeOn(), true);
+ });
+ 

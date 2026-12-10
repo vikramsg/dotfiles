@@ -196,18 +196,22 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 
 [herdr-gitview](https://github.com/ChmaraX/herdr-gitview): diffs, staging, commits and review notes for agents in the Changes panel.
 
-- It is pinned to a commit of upstream's `main` (`gitview_commit`), not a release, and built from that source: `gitview-source` fetches it, applies the tree, base-picker and wrapping patches and builds its engine with the Rust toolchain `gitview_rust` names, which mise installs where it is missing. Then gitview's own installer copies its mods and engine into the app.
+- It is pinned to the commit of a release (`gitview_commit`) and built from that source: `gitview-source` fetches it, applies the tree, vim, base-picker and wrapping patches and builds its engine with the Rust toolchain `gitview_rust` names, which mise installs where it is missing. Then gitview's own installer copies its mods and engine into the app.
 - `gitview.toml` is its config, linked to `~/.config/herdr/plugins/config/chmarax.gitview/config.toml`. It sets the diff pane to 35% of the tab (`view_width_percent = 35`).
 - Long diff lines wrap to the pane's width through `patches/gitview-diff-wrap.patch`. Continuations keep the original line's highlighting; line numbers, review selections and notes count source lines, not continuations.
 - PageUp/Down and Space move by a viewport, including within a tall source line; vim's Ctrl+D/U move by half a viewport. Wrapping keeps grapheme clusters together across syntax spans through the [unicode-segmenter](https://github.com/cometkim/unicode-segmenter) runtime pinned and SHA-512-checked in `justfile`.
 - Enter opens the file in nvim in the diff pane's place, and `:q` brings the diff back, as upstream does.
+- The diff pane starts with vim motions on, through `patches/gitview-vim.patch`; upstream starts with them off and has no setting for them. They are the only way to copy from the diff: select lines with `v` or a drag, then `y` copies them without the `+`/`-` markers.
+  - `V` or the footer's `vim` switch turns them off or on, and gitview remembers the choice in the app's shared state. A window where they were turned off stays off until `V` is pressed again.
+  - Their keys are in upstream's [Vim motions](https://github.com/ChmaraX/herdr-gitview#vim-motions-opt-in) table.
 - The Changes list starts as a tree, through `patches/gitview-tree.patch`. Its list button switches to a flat list, and gitview remembers the choice.
 - `b` in the Changes list, or a click on its title (`uncommitted` or `vs <base>`), picks the branch that `w`'s branch view compares with, through `patches/gitview-base.patch`:
   - The picker lists Automatic (gitview's own guess), then the repository's local branches (`refs/heads/`) as they are on the repository's machine, also on the VM. Remote-tracking branches such as `origin/main` are not listed. Nothing is fetched, checked out or changed.
   - The picker opens with the keyboard in its search field, which takes ordinary editing and pasting and keeps the branches whose name holds what it says, ignoring case. The arrows and `Ctrl+N` / `Ctrl+P` move, Enter compares with the selected branch, and Esc leaves everything as it was.
   - A worktree that chose a remote-tracking branch before it was left out keeps comparing with it. The picker then starts on Automatic, and choosing Automatic or a local branch replaces it.
   - Choosing a branch shows the branch view at once: the changes since the branch's merge-base with HEAD. `w` still switches between it and the uncommitted changes.
-  - Each worktree keeps its own choice in the app's shared state, also after a restart. Automatic forgets it.
+  - Each worktree keeps its own choice in the app's shared state, also after a restart, and every tab showing that worktree compares with it. Automatic forgets it.
+  - The Changes panel keeps a gitview per tab, so an open picker and its search stay in their tab when you switch away and back.
 - Its installer adds its keys only where they are free, and replaces the `keys.json` symlink with a file while doing so. `just herdr-app` copies that file back to `herdr-app/keys.json` and relinks it, so its keys show up as a change to commit.
 
 ### Space Ports
