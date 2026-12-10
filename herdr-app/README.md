@@ -43,6 +43,8 @@ The app saves choices made in its Settings window and zoom keys into this file, 
 
 Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` focus pane, `Cmd+Alt+H/J/K/L` move the focused pane's border left / down / up / right by 40 px, `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
 
+`Cmd+$` (`Cmd+Shift+4` on a US layout) renames the tab, in place of the default `F2` and `prefix+$`.
+
 Closing:
 
 | Keys | Action |
@@ -63,7 +65,6 @@ Prefix keys are written as key sequences, such as `"ctrl-space %"`:
 | Keys | Action |
 | --- | --- |
 | `prefix+c` / `prefix+1..9` / `prefix+p` | New tab / select tab / previous tab |
-| `prefix+$` | Rename the tab |
 | `prefix+"` / `prefix+%` | Split down / right |
 | `prefix+x` / `prefix+z` | Close / zoom pane |
 | `prefix+Arrows` | Focus pane |
