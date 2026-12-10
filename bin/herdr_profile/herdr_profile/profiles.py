@@ -81,10 +81,11 @@ def sync_profile_files(profile: Profile, sources: ProfileSources) -> None:
         subprocess.run(["rsync", "-a", "--delete", f"{mod}/", f"{home / 'mods' / mod.name}/"], check=True)
 
     copy_profile_layout(main_layout, home / "layouts/main-copy.json")
-    # The window's layout choice is kept in shared.json; a new profile starts on main-copy.
+    # shared.json is the window's own mod state. A new profile starts on main-copy, with Herdr's
+    # first-run welcome recorded as skipped so the window doesn't open on it.
     shared = home / "shared.json"
     if not shared.exists():
-        shared.write_text('{"layout": "main-copy"}\n')
+        shared.write_text('{"layout": "main-copy", "frame.welcomed": "skipped"}\n')
 
 
 def link_repo_entries(repo_folder: Path, sources: list[Path], folder: Path) -> None:

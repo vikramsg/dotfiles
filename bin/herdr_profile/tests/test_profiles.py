@@ -117,10 +117,10 @@ def test_setup_keeps_the_profiles_own_state(sources, work):
     assert (work.home / "window.json").read_text() == '{"x": 10}'
 
 
-def test_new_profile_starts_on_main_copy(sources, work):
+def test_new_profile_starts_on_main_copy_without_the_welcome(sources, work):
     setup_profile(work, sources, local=True)
 
-    assert json.loads((work.home / "shared.json").read_text()) == {"layout": "main-copy"}
+    assert json.loads((work.home / "shared.json").read_text()) == {"layout": "main-copy", "frame.welcomed": "skipped"}
 
 
 def test_setup_refuses_to_replace_a_file_with_a_link(sources, work):
