@@ -4,6 +4,7 @@ Changes to agent instructions made because the user corrected an agent, one row 
 
 | Date | Pushback | Context files changed | Change | PR |
 | --- | --- | --- | --- | --- |
+| 2026-12-10 | A handoff test drove real key presses with Macflow, which took focus of the user's Mac | `bin/macflow/skills/macflow/SKILL.md` | The description limits Macflow to explicit user requests | https://github.com/vikramsg/dotfiles/pull/575 |
 | 2026-12-08 | An agent proposed a second home for an existing rule before checking the repository's writing guidance | `AGENTS.md` | Corrected the timing of that check | https://github.com/vikramsg/dotfiles/pull/573 |
 | 2026-12-08 | The `ocost` model table test used one parameterized case with different assertions for compact and verbose output | `docs/anti-patterns.md` | Added AP-14 and split the `ocost` test into named compact and verbose cases | https://github.com/vikramsg/dotfiles/pull/572 |
 | 2026-12-07 | Deploying #562 linked its new Herdr mods into the main home only, so the profiles' keys named missing mods, and a deleted mod's leftover folder hid its stale links from the cleanup check | `.agents/skills/deploy/SKILL.md` | Step 4 links new repo mods and themes into the main home and runs `herdr-profile refresh`, runs `just herdr-app` only for pinned-mod changes, and reloads the main and profile Rex servers for `rex/` changes; cleanup covers removed mod folders that gitignored files keep in the checkout | https://github.com/vikramsg/dotfiles/pull/565 |

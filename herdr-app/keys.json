@@ -60,7 +60,7 @@
         "px": 40
       }
     },
-    "f2": "tab.rename",
+    "cmd-$": "tab.rename",
     "shift-f2": "space.rename",
     "cmd-/": "app.help",
     "cmd-shift-/": "app.help",
@@ -102,7 +102,6 @@
     "ctrl-space c": "tab.new",
     "ctrl-space n": "mod.open:worktree-new",
     "ctrl-space p": "tab.prev",
-    "ctrl-space $": "tab.rename",
     "ctrl-space x": "pane.close",
     "ctrl-space z": "pane.zoom",
     "ctrl-space left": "app-sidebar.go:left",
