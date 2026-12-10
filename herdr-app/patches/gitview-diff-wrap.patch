@@ -1,4 +1,5 @@
 diff --git a/herdr-app/mods/gitview-diff/diffview.js b/herdr-app/mods/gitview-diff/diffview.js
+index 018f03a..0b6fad9 100644
 --- a/herdr-app/mods/gitview-diff/diffview.js
 +++ b/herdr-app/mods/gitview-diff/diffview.js
 @@ -7,6 +7,8 @@ import { div } from "gpui-kit";
@@ -7,10 +8,10 @@ diff --git a/herdr-app/mods/gitview-diff/diffview.js b/herdr-app/mods/gitview-di
  import { unzoom } from "./zoom.js";
 +// This repository's patch: the native host has no Intl.Segmenter.
 +import { graphemeSegments } from "./unicode-segmenter/grapheme.js";
-
+ 
  export const ROW = 18;
  const NOTE_LINE = 16;
-@@ -16,12 +18,16 @@ export const COMPOSER = 104;
+@@ -19,12 +21,16 @@ export const lineOn = (row, note) => (note.side === "old" ? row.o : row.n);
  // the last row of its range on its saved side (new for legacy notes).
  // Whole-file notes go first; the composer follows the selection's last
  // row; a cut diff ends with {cut: rows}.
@@ -26,22 +27,22 @@ diff --git a/herdr-app/mods/gitview-diff/diffview.js b/herdr-app/mods/gitview-di
 +    const end = row.k === "fold" ? -1 : spans.findIndex((s) => s[1] === "@gutter");
 +    const gutter = spans.slice(0, end + 1).reduce((n, s) => n + displayColumns(s[0]), 0);
 +    out.push({ row, index: i, gutter, lines: wrapSpans(spans, columns, gutter) });
-     for (const n of pending.filter((n) => n.end === (n.side === "old" ? row.o : row.n))) out.push({ note: n });
+     for (const n of pending.filter((n) => n.end === lineOn(row, n))) out.push({ note: n });
      if (i === composerAfter) out.push({ composer: true });
    });
-@@ -32,7 +38,7 @@ export function displayRows(diff, notes, composerAfter) {
-
+@@ -35,7 +41,7 @@ export function displayRows(diff, notes, composerAfter) {
+ 
  export function rowSize(item) {
    if (item.composer) return COMPOSER;
 -  if (!item.note) return ROW;
 +  if (!item.note) return ROW * (item.lines?.length ?? 1);
    return 30 + NOTE_LINE * item.note.text.split("\n").length + 8;
  }
-
-@@ -137,10 +143,22 @@ function glyphColumns(cp) {
+ 
+@@ -140,10 +146,22 @@ function glyphColumns(cp) {
    return wide ? 2 : 1;
  }
-
+ 
 -// The display columns of a string: each code point's glyph columns summed.
 +// This repository's patch: extenders draw with their base, not in another column.
 +function clusterColumns(text) {
@@ -62,11 +63,11 @@ diff --git a/herdr-app/mods/gitview-diff/diffview.js b/herdr-app/mods/gitview-di
 +  for (const { segment } of graphemeSegments(text)) n += clusterColumns(segment);
    return n;
  }
-
-@@ -158,20 +176,63 @@ export function widestColumns(rows) {
+ 
+@@ -161,20 +179,63 @@ export function widestColumns(rows) {
    return max;
  }
-
+ 
 +// This repository's patch: segment across syntax seams, then keep each styled
 +// fragment on its cluster's visual line. Gutter indentation adds no snippet text.
 +export function wrapSpans(spans, columns, gutter) {
@@ -130,7 +131,7 @@ diff --git a/herdr-app/mods/gitview-diff/diffview.js b/herdr-app/mods/gitview-di
      .relative()
      .w_full()
      .h(ROW)
-@@ -183,24 +244,19 @@ export function renderRow(item, ctx) {
+@@ -186,24 +247,19 @@ export function renderRow(item, ctx) {
      // The cursor: a faint wash of the text colour over the whole row (on top
      // of a green or red row too) and a 2 px bar, both laid over the row so
      // nothing moves. Painted before the text, so the text stays on top. The
@@ -158,18 +159,19 @@ diff --git a/herdr-app/mods/gitview-diff/diffview.js b/herdr-app/mods/gitview-di
          .children(
            row.s.map(([text, fg, bg]) => {
 diff --git a/herdr-app/mods/gitview-diff/main.js b/herdr-app/mods/gitview-diff/main.js
+index c855722..5b39c4d 100644
 --- a/herdr-app/mods/gitview-diff/main.js
 +++ b/herdr-app/mods/gitview-diff/main.js
-@@ -39,7 +39,7 @@ const EMPTY = { rows: [] };
+@@ -40,7 +40,7 @@ const EMPTY = { rows: [] };
  // One column's width (px) before the probe measures it (JetBrains Mono at
  // 12 px); replaced by the measured value on the first draw.
  const COL_FALLBACK = 7;
 -// Room after the widest line, in columns (the sideways range's "+ pad").
 +// This repository's patch: reserve columns for the scrollbar when wrapping.
  const PAD_COLS = 2;
-
+ 
  // Keys that act on the diff's lines: in Preview they say so instead, and
-@@ -52,10 +52,9 @@ const diffShown = (v) => !v.inPreview();
+@@ -53,10 +53,9 @@ const diffShown = (v) => !v.inPreview();
  // keys card.
  const KEYS = [
    { caps: ["j", "k"], label: "move", on: { j: inDiff((v) => v.line(1)), down: inDiff((v) => v.line(1)), k: inDiff((v) => v.line(-1)), up: inDiff((v) => v.line(-1)) } },
@@ -181,7 +183,7 @@ diff --git a/herdr-app/mods/gitview-diff/main.js b/herdr-app/mods/gitview-diff/m
    { caps: ["s"], label: "stage", rank: 1, on: { s: (v, cx) => v.act("stage", cx) } },
    { caps: ["u"], label: "unstage", rank: 2, on: { u: (v, cx) => v.act("unstage", cx) } },
    { caps: ["m"], label: "diff / preview", rank: 4, when: (v) => Boolean(previewKind(v.view)), on: { m: (v, cx) => v.togglePreview(cx) } },
-@@ -83,7 +82,6 @@ export default class GitDiff extends View {
+@@ -86,7 +85,6 @@ export default class GitDiff extends View {
      this.handle = cx.focus_handle();
      this.scroll = new Scroller("gitview-diff-rows", { horizontal: true });
      this.col = COL_FALLBACK; // one column's width (px), until the probe measures it
@@ -189,10 +191,10 @@ diff --git a/herdr-app/mods/gitview-diff/main.js b/herdr-app/mods/gitview-diff/m
      this.composer = TextareaState.new({ placeholder: "Note for the agent", rows: 3 });
      this.composer.on("submit", (_e, cx) => this.saveNote(this.composer.value(), cx));
      this.view = null; // what's shown (a view from the list), null: nothing
-@@ -375,13 +373,6 @@ export default class GitDiff extends View {
+@@ -378,13 +376,6 @@ export default class GitDiff extends View {
      this.publishCursor();
    }
-
+ 
 -  // h/l and ←/→: scroll the rows sideways by 4 columns a press (the cursor
 -  // stays on its line; only the view moves). on_key_down redraws after a
 -  // handled key, so this one doesn't notify.
@@ -203,10 +205,10 @@ diff --git a/herdr-app/mods/gitview-diff/main.js b/herdr-app/mods/gitview-diff/m
    // Another file is now shown: start vertical and sideways scroll at the
    // top-left. Used by both the success and the error path of loadDiff.
    resetScroll() {
-@@ -389,18 +380,11 @@ export default class GitDiff extends View {
+@@ -392,18 +383,11 @@ export default class GitDiff extends View {
      this.scroll.resetX();
    }
-
+ 
 -  // The sideways content width, from the data: the widest row's display
 -  // columns plus room, at one column's width. Redraws when it changed.
 -  sizeContent(cx) {
@@ -222,12 +224,12 @@ diff --git a/herdr-app/mods/gitview-diff/main.js b/herdr-app/mods/gitview-diff/m
 -    this.sizeContent(cx);
 +    cx.notify();
    }
-
+ 
    // J/K: the next or previous file of the list.
-@@ -415,9 +399,29 @@ export default class GitDiff extends View {
-
+@@ -418,9 +402,29 @@ export default class GitDiff extends View {
+ 
    // ---- actions --------------------------------------------------------------
-
+ 
 -  // The lines a page moves.
 -  page() {
 -    return Math.max(1, Math.floor((this.scroll.height || 360) / diffs.ROW) - 2);
@@ -255,18 +257,18 @@ diff --git a/herdr-app/mods/gitview-diff/main.js b/herdr-app/mods/gitview-diff/m
 +    this.cursorMoved = true;
 +    this.publishCursor();
    }
-
+ 
    // enter: on a fold unfolds it; else nvim (from Preview: at line 1, or
-@@ -671,16 +675,20 @@ export default class GitDiff extends View {
-     const b = this.bodyNow();
+@@ -718,16 +722,20 @@ export default class GitDiff extends View {
      const of = b.old ? (b.kind === "preview" ? this.preview?.view : this.diffView) : this.view;
-     const notes = key && of ? notesForView(key, of) : [];
+     // The note being edited shows in the composer, not as a card too.
+     const notes = key && of ? notesForView(key, of).filter((n) => n.id !== this.pendingNote?.edit) : [];
 +    // This repository's patch: width and font metrics invalidate wrapped heights;
 +    // keep the logical cursor's existing anchor through that reflow.
      // The display rows and their heights only when what they're made of
      // changed (a render comes on every wheel tick and any shared write).
--    const dispKey = [this.diff, notes.map((n) => `${n.id}:${n.text.length}`).join(), this.pendingNote ? this.pendingNote.after : -1];
-+    const dispKey = [this.diff, notes.map((n) => `${n.id}:${n.text.length}`).join(), this.pendingNote ? this.pendingNote.after : -1, this.width, this.col];
+-    const dispKey = [this.diff, notes.map((n) => `${n.id}:${n.text}`).join(), this.pendingNote ? this.pendingNote.after : -1];
++    const dispKey = [this.diff, notes.map((n) => `${n.id}:${n.text}`).join(), this.pendingNote ? this.pendingNote.after : -1, this.width, this.col];
      if (!this.dispKey || dispKey.some((k, i) => k !== this.dispKey[i])) {
 -      this.display = diffs.displayRows(this.diff, notes, dispKey[2]);
 +      if (this.dispKey && this.dispKey[0] === this.diff && !this.pendingAnchor) {
@@ -284,7 +286,7 @@ diff --git a/herdr-app/mods/gitview-diff/main.js b/herdr-app/mods/gitview-diff/m
        this.dispKey = dispKey;
      }
      if (this.pendingAnchor) {
-@@ -693,12 +701,16 @@ export default class GitDiff extends View {
+@@ -740,12 +748,16 @@ export default class GitDiff extends View {
          this.scroll.clamp();
        }
      }
@@ -303,7 +305,7 @@ diff --git a/herdr-app/mods/gitview-diff/main.js b/herdr-app/mods/gitview-diff/m
      }
      const ctx = {
        t,
-@@ -709,9 +721,7 @@ export default class GitDiff extends View {
+@@ -756,9 +768,7 @@ export default class GitDiff extends View {
        composer: this.composer,
        pending: this.pendingNote,
        uiFont: settings().ui_font ?? "Geist",
@@ -314,7 +316,7 @@ diff --git a/herdr-app/mods/gitview-diff/main.js b/herdr-app/mods/gitview-diff/m
        onDown: (i, e, cx) => this.down(i, e, cx),
        onMove: (i, cx) => this.over(i, cx),
        onDeleteNote: (n, cx) => { removeNotes(key, [n.id]); cx.notify(); },
-@@ -734,7 +744,9 @@ export default class GitDiff extends View {
+@@ -781,7 +791,9 @@ export default class GitDiff extends View {
            .relative()
            .font_family(settings().font_family ?? "JetBrains Mono")
            .text_size(12)
@@ -326,18 +328,19 @@ diff --git a/herdr-app/mods/gitview-diff/main.js b/herdr-app/mods/gitview-diff/m
            .when(Boolean(this.diff.error || this.diff.empty || this.diff.binary), (e) =>
              e.child(div().absolute().top(10).px(14).text_color(this.diff.error ? t.ansi1 : t.dim).child(this.diff.error ? `Couldn't load the diff: ${this.diff.error}` : this.diff.binary ? "Binary file" : "No text changes")),
 diff --git a/herdr-app/mods/gitview-diff/vim.js b/herdr-app/mods/gitview-diff/vim.js
+index 415659e..639295d 100644
 --- a/herdr-app/mods/gitview-diff/vim.js
 +++ b/herdr-app/mods/gitview-diff/vim.js
 @@ -16,7 +16,6 @@
  // Rows are the pane's rows (a removed line is a row, a fold is a row): the
  // relative numbers in the gutter are what j/k counts.
-
+ 
 -import { ROW } from "./diffview.js";
  import { relativeOn, setRelative } from "./shared.js";
-
+ 
  // The keys card's table for the bundle (keymap.js entries; Vim.key handles
 @@ -104,7 +103,7 @@ const typed = (e, k) => e.key_char ?? (k === "space" ? " " : k?.length === 1 ? c
-
+ 
  // The bundle's key state for one pane. `key(v, e, k, cx)` answers true when
  // it took the key; `v` is the pane (main.js): rows, cursor, line(delta),
 -// page(), scroll, display, selection(), inPreview(), ready(), and
@@ -348,7 +351,7 @@ diff --git a/herdr-app/mods/gitview-diff/vim.js b/herdr-app/mods/gitview-diff/vi
 @@ -240,13 +239,9 @@ export class Vim {
      v.line(at - v.cursor);
    }
-
+ 
 -  // ctrl-d / ctrl-u: the cursor and the view half a page.
 +  // This repository's patch: share measured paging with PageUp/Down for wrapped rows.
    half(v, dir) {
@@ -359,9 +362,10 @@ diff --git a/herdr-app/mods/gitview-diff/vim.js b/herdr-app/mods/gitview-diff/vi
 -    v.scroll.clamp();
 +    v.page(dir / 2);
    }
-
+ 
    // zz / zt / zb: scroll so the cursor's row is in the middle, at the top or
 diff --git a/herdr-app/test/vim.test.mjs b/herdr-app/test/vim.test.mjs
+index 49899fd..c2e92fc 100644
 --- a/herdr-app/test/vim.test.mjs
 +++ b/herdr-app/test/vim.test.mjs
 @@ -28,7 +28,9 @@ function pane() {
@@ -375,12 +379,12 @@ diff --git a/herdr-app/test/vim.test.mjs b/herdr-app/test/vim.test.mjs
      selection() { return this.anchor === null ? null : [Math.min(this.anchor, this.cursor), Math.max(this.anchor, this.cursor)]; },
      inPreview: () => false,
      ready: () => true,
-@@ -127,7 +129,7 @@ test("]c with a count, zt, 0 / $ and ctrl-d", () => {
+@@ -130,7 +132,7 @@ test("]c with a count, zt, 0 / $ and ctrl-d", () => {
    assert.equal(vim.prompt(), null);
    v.cursor = 0;
    press(vim, v, [ev("d", { key_char: undefined, modifiers: { control: true } })]);
 -  assert.equal(v.cursor, 2);
 +  assert.deepEqual(v.pages, [0.5]);
  });
-
+ 
  test("/ search, n / N, and :set nornu", () => {

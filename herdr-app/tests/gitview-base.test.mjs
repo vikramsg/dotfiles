@@ -151,18 +151,22 @@ test("the diff from the chosen base's merge-base shows the branch's own lines", 
 
 // ---- the file list ----------------------------------------------------------------
 
-// The Changes panel's list on the stub host, its space's focused terminal in `cwd`. `held`: ops
-// whose replies wait until the test releases them; `statuses`: the status ops it ran.
+// The Changes panel's list on the stub host, shown and open in tab t1 at `cwd`. `held`: ops whose
+// replies wait until the test releases them; `statuses`: the status ops it ran.
 function panel(cwd) {
   reset({
-    spaces: [{ id: "s1", active: true, folder: cwd, machine: null, tabs: [{ id: "t1" }] }],
+    spaces: [{ id: "s1", active: true, folder: cwd, machine: null, tabs: [{ id: "t1", active: true }] }],
     panes: [{ pane: "p1", tab: "t1", terminal: "t5", cwd }],
-    focused: { tab: "t1", pane: "p1", terminal: "t5", cwd },
+    focused: { space: "s1", tab: "t1", pane: "p1", terminal: "t5", cwd },
+    layout: { id: "root", children: [{ id: "panel", children: [{ id: "changes", content: { mod: "gitview" } }] }] },
   });
+  world.shared["gitview.tabs"] = { t1: { cwd, on: null, space: "s1" } };
   const io = { held: new Set(), waiting: [], statuses: [] };
   world.readTextFile = async () => JSON.stringify({ bin });
   world.exec = (program, args) => new Promise((resolve) => {
-    const op = args[args.indexOf("json") + 1];
+    // `json [--trace <file>] <op> …` (engine.js gv).
+    const rest = args.slice(args.indexOf("json") + 1);
+    const op = rest[0] === "--trace" ? rest[2] : rest[0];
     if (op === "status") io.statuses.push(args);
     const go = () => execFile(program, args, { env: { ...process.env, GITVIEW_CONFIG_DIR: configDir } }, (err, stdout, stderr) =>
       resolve({ code: err ? err.code ?? 1 : 0, stdout, stderr }));
@@ -180,15 +184,21 @@ function panel(cwd) {
   };
   const list = new GitList();
   list.init({}, cx);
+  list.notice(cx); // the panel's first look: its gitview in t1 shows (the app's timer)
   const key = (k, modifiers = {}, keyChar) => list.key({ key: k, modifiers, key_char: keyChar }, cx);
-  // What the person leaves in the base picker's search field.
+  // What the person leaves in the shown tab's base picker's search field.
   const type = (text) => list.baseQuery.edit(text, cx);
-  const moveTo = (dir) => {
-    world.panes[0].cwd = dir;
-    world.focused.cwd = dir;
-    list.refresh(cx);
+  // The person switches to `tab`, where the panel's gitview was opened at `dir` (a new tab the
+  // first time).
+  const showTab = (tab, dir) => {
+    const s = world.spaces[0];
+    if (!s.tabs.some((t) => t.id === tab)) s.tabs.push({ id: tab });
+    for (const t of s.tabs) t.active = t.id === tab;
+    world.focused = { ...world.focused, tab };
+    world.shared["gitview.tabs"] = { ...world.shared["gitview.tabs"], [tab]: world.shared["gitview.tabs"][tab] ?? { cwd: dir, on: null, space: "s1" } };
+    list.notice(cx);
   };
-  return { list, cx, io, key, type, moveTo, settle: () => settled(list) };
+  return { list, cx, io, key, type, showTab, settle: () => settled(list) };
 }
 
 // Until no load runs, and nothing is left for notice() to act on.
@@ -250,8 +260,10 @@ test("b lists Automatic and the local branches, filtered as the search field cha
   assert.deepEqual(files(p.list.work.status), []);
   assert.equal(refState(repo), before, "choosing a base changes no ref");
 
-  // The other worktree of the same repo keeps Automatic.
-  p.moveTo(otherRoot);
+  // The other worktree of the same repo, in another tab, keeps Automatic.
+  p.showTab("t2", otherRoot);
+  await p.settle();
+  p.key("w");
   await p.settle();
   assert.equal(p.list.scope, "branch");
   assert.equal(p.list.ctx.base, null);
@@ -314,7 +326,7 @@ test("a worktree that chose a remote-tracking branch keeps comparing with it; th
   assert.ok(refs(p.list.bases).every((r) => !r?.startsWith("refs/remotes/")));
 });
 
-test("a subfolder of the worktree compares with the worktree's choice, asked once it knows the worktree", async () => {
+test("a tab on a subfolder of the worktree compares with the worktree's choice", async () => {
   const { repo, root } = fixture();
   world.shared = {};
   const p = panel(repo);
@@ -325,7 +337,9 @@ test("a subfolder of the worktree compares with the worktree's choice, asked onc
   p.key("enter");
   await p.settle();
   assert.equal(chosen()[`:${root}`], "refs/heads/origin/main");
-  p.moveTo(join(repo, "sub"));
+  p.showTab("t2", join(repo, "sub"));
+  await p.settle();
+  p.key("w");
   await p.settle();
   assert.equal(p.list.work.where.root, root);
   assert.equal(p.list.work.where.base.label, "heads/origin/main");
@@ -434,6 +448,45 @@ test("a late branches reply fills only its own picker; the shown one lists its o
   p.key("enter");
   await p.settle();
   assert.equal(p.list.mode, "files");
+});
+
+test("each tab has its own picker and search; a base chosen in one leaves another worktree's tab on Automatic", async () => {
+  const { repo, root, otherRoot } = fixture();
+  const p = panel(repo);
+  await p.settle();
+  p.key("b");
+  await p.settle();
+  const first = p.list.bases;
+  p.type("main");
+  p.showTab("t2", otherRoot);
+  await p.settle();
+  assert.equal(p.list.mode, "files", "t2 opens on its files, not t1's picker");
+  assert.equal(p.list.bases, null);
+  p.key("w");
+  await p.settle();
+  p.key("b");
+  await p.settle();
+  assert.equal(p.list.baseQuery.value(), "", "t2's search is its own");
+  p.key("escape");
+  await p.settle();
+
+  p.showTab("t1");
+  await p.settle();
+  assert.equal(p.list.mode, "bases", "t1 kept its picker");
+  assert.equal(p.list.bases, first);
+  assert.equal(p.list.baseQuery.value(), "main");
+  p.key("enter");
+  await p.settle();
+  assert.deepEqual(chosen(), { [`:${root}`]: "refs/heads/main" });
+
+  p.showTab("t2");
+  const asked = p.io.statuses.length;
+  p.list.refresh(p.cx);
+  await p.settle();
+  assert.equal(p.list.work.where.root, otherRoot);
+  const t2Asks = p.io.statuses.slice(asked);
+  assert.ok(t2Asks.length > 0 && t2Asks.every((args) => !args.includes("--base-ref")), "t2 asks without t1's base");
+  assert.deepEqual(p.list.work.where.base, engine("status", "--repo", otherRoot, "--scope", "branch").base);
 });
 
 test("in the picker, chords with Cmd or Alt are left to the app and ? still shows the keys", async () => {

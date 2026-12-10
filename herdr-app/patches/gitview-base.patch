@@ -1,9 +1,9 @@
 diff --git a/herdr-app/mods/gitview/bases.js b/herdr-app/mods/gitview/bases.js
 new file mode 100644
-index 0000000..4241c5c
+index 0000000..ec1c752
 --- /dev/null
 +++ b/herdr-app/mods/gitview/bases.js
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,160 @@
 +// The base-branch picker (`b`): the repo's local branches (the engine's
 +// `branches`, read on the repo's machine), Automatic first, and only those
 +// whose name holds what the search field says. Choosing one compares the
@@ -68,8 +68,9 @@ index 0000000..4241c5c
 +
 +// ---- what the list does in it (v: the list's view) ---------------------
 +
-+// The list's search field, made once in its init (InputState needs the
-+// host). Its focus and blur are the commit message's (the list's `typing`).
++// A tab's search field, made with its TabView (the list's newTab; InputState
++// needs the host). Its focus and blur are the commit message's (the list's
++// `typing`).
 +export function baseQuery(v) {
 +  const query = InputState.new({ placeholder: "Filter branches" });
 +  query.on("change", (_e, cx) => {
@@ -183,7 +184,7 @@ index e456643..f2adf21 100644
        h_flex()
          .flex_1()
 diff --git a/herdr-app/mods/gitview/history.js b/herdr-app/mods/gitview/history.js
-index 64b3bed..70a33a3 100644
+index 7997ac8..44cebc1 100644
 --- a/herdr-app/mods/gitview/history.js
 +++ b/herdr-app/mods/gitview/history.js
 @@ -6,7 +6,7 @@ import { div } from "gpui-kit";
@@ -209,7 +210,7 @@ index 64b3bed..70a33a3 100644
          else this.filter = false;
        }
 diff --git a/herdr-app/mods/gitview/keys.js b/herdr-app/mods/gitview/keys.js
-index c5d9ed8..0f4e2dc 100644
+index 00b7519..e8da05b 100644
 --- a/herdr-app/mods/gitview/keys.js
 +++ b/herdr-app/mods/gitview/keys.js
 @@ -1,11 +1,12 @@
@@ -238,8 +239,8 @@ index c5d9ed8..0f4e2dc 100644
  
  // Every key of the list, the shown view's first.
  export function showKeys(view) {
-@@ -53,6 +55,9 @@ export function runCommand(view, command, cx) {
-     if (view.cycle) view.focusList(cx);
+@@ -55,6 +57,9 @@ export function runCommand(view, command, cx) {
+     if (view.follow) view.focusList(cx);
    } else if (what === "discard") view.discardConfirmed(command, cx);
    else if (what === "key") view.key(keyEvent(arg), cx);
 +  // Up or Down in the base picker's search (bases.js openBases): every copy
@@ -249,10 +250,10 @@ index c5d9ed8..0f4e2dc 100644
    else if (what === "commit") {
      view.commitInput.set_value(arg);
 diff --git a/herdr-app/mods/gitview/main.js b/herdr-app/mods/gitview/main.js
-index 8d41c63..b004fe2 100644
+index f4bb1d0..066c68f 100644
 --- a/herdr-app/mods/gitview/main.js
 +++ b/herdr-app/mods/gitview/main.js
-@@ -7,7 +7,7 @@
+@@ -8,7 +8,7 @@
  // only through shared state (shared.js).
  //
  // Views (modes.js): the changed files (flat or as a tree, `t`), the history
@@ -261,13 +262,13 @@ index 8d41c63..b004fe2 100644
  // the git (`herdr-gitview json …`, `--on <machine>` for a remote space).
  // Commands: `gitview.key:<key>`, `gitview.file:<path>`, `gitview.commit:<msg>`.
  
-@@ -18,7 +18,7 @@ import { Tracer, event, run } from "./telemetry.js";
+@@ -19,7 +19,7 @@ import { Tracer, event, run } from "./telemetry.js";
  import { endTerminal, gv, labelled, message, onArgs } from "./engine.js";
  import { diffArgs, isDark, sameFile, sameShown } from "./model.js";
  import { allowed, confirmDiscard, sendNotes, takeDiscard } from "./actions.js";
--import { answer, askIn, cursorIn, handoffIn, setIgnoredDirs, handoffs, liveView, notesKey, notesOf, setHandoff, setTreeMode, setView, treeMode, viewIn } from "./shared.js";
-+import { answer, askIn, baseOf, cursorIn, handoffIn, setBase, setIgnoredDirs, handoffs, liveView, notesKey, notesOf, setHandoff, setTreeMode, setView, treeMode, viewIn } from "./shared.js";
- import { diffPane, panelDiffPanes, panelState, herdrNvimPanes, takePlace } from "./layout.js";
+-import { answer, askIn, cursorIn, handoffIn, setIgnoredDirs, handoffs, liveView, notesKey, notesOf, openTabs, setHandoff, setOpenTab, setTreeMode, setView, treeMode, viewIn } from "./shared.js";
++import { answer, askIn, baseOf, cursorIn, handoffIn, setBase, setIgnoredDirs, handoffs, liveView, notesKey, notesOf, openTabs, setHandoff, setOpenTab, setTreeMode, setView, treeMode, viewIn } from "./shared.js";
+ import { aimAt, diffPane, panelState, herdrNvimPanes, takePlace } from "./layout.js";
  import { Flash, Loads, commandLoop, debounced, followStamp, stampMoved, takeKeyboard, watch } from "./modkit.js";
  import { listPlacement } from "./placement.js";
 @@ -32,6 +32,7 @@ import { unzoom } from "./zoom.js";
@@ -278,33 +279,7 @@ index 8d41c63..b004fe2 100644
  
  // exec gives up on a program after 30 s: a commit that took that long may
  // still be running (a slow hook) or have finished.
-@@ -51,22 +52,16 @@ export default class GitList extends View {
-     this.commitInput.set_auto_grow(1, 8);
-     this.commitInput.on("change", (_e, cx) => cx.notify());
-     this.commitInput.on("submit", (_e, cx) => this.commit(cx));
--    this.commitInput.on("focus", (_e, cx) => {
--      this.typing = true;
--      // `c`, or a click into it while the app's focus is on this pane: it
--      // has both. Else (another pane has the app's focus) the app's focus
--      // comes here too, then the message gets the keys again.
--      if (this.place.hasAppFocus()) this.viaApp = true;
--      else if (!this.viaApp) this.focusList(cx, { then: "input" });
--      cx.notify();
--    });
-+    this.commitInput.on("focus", (_e, cx) => this.textFocused(cx));
-     this.commitInput.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
-+    this.baseQuery = baseQuery(this); // the base picker's search (bases.js)
-     this.width = 0; // layout px
-     this.mode = "files";
-     this.scope = "worktree";
-     this.work = null; // FileList: the changed files
-     this.commitFiles = null; // FileList: a commit's files (history)
-     this.history = new History(false);
-+    this.bases = null; // BasePicker: the base-branch picker's (bases.js)
-     this.noteSel = 0;
-     this.seen = { asks: {} };
-     this.roots = new Map(); // "<machine>:<folder>" → its repo's root
-@@ -117,6 +112,23 @@ export default class GitList extends View {
+@@ -106,6 +107,23 @@ export default class GitList extends View {
      if (this.place.takesKeyboard) this.focusList(cx);
    }
  
@@ -328,7 +303,7 @@ index 8d41c63..b004fe2 100644
    // The keyboard and the app's focus, together (placement.js focusSelf).
    focusList(cx, { then = null } = {}) {
      this.viaApp = false;
-@@ -125,22 +137,23 @@ export default class GitList extends View {
+@@ -114,22 +132,23 @@ export default class GitList extends View {
    }
  
    // The app's focus came here (placement.js focusSelf, keys.js "focus"):
@@ -360,63 +335,98 @@ index 8d41c63..b004fe2 100644
      else this.focusList(cx);
    }
  
-@@ -167,10 +180,22 @@ export default class GitList extends View {
-   // Keyed by the repo, not the folder: two terminals in one repo's
-   // folders (or /tmp and /private/tmp) are the same list. A folder not seen
-   // yet keys by itself until its status says which repo it's in.
+@@ -145,22 +164,15 @@ export default class GitList extends View {
+   // yet), with its own commit message box: Enter commits, Shift-Enter
+   // starts a new line (as the composer); one line high until the message
+   // has more (v1 wrote it in nvim).
++  // It has its own base picker's search too (bases.js).
+   newTab(at) {
+     const input = TextareaState.new({ placeholder: "Commit message", rows: 1 });
+     input.set_auto_grow(1, 8);
+     input.on("change", (_e, cx) => cx.notify());
+     input.on("submit", (_e, cx) => this.commit(cx));
+-    input.on("focus", (_e, cx) => {
+-      this.typing = true;
+-      // `c`, or a click into it while the app's focus is on this pane: it
+-      // has both. Else (another pane has the app's focus) the app's focus
+-      // comes here too, then the message gets the keys again.
+-      if (this.place.hasAppFocus()) this.viaApp = true;
+-      else if (!this.viaApp) this.focusList(cx, { then: "input" });
+-      cx.notify();
+-    });
++    input.on("focus", (_e, cx) => this.textFocused(cx));
+     input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
+-    return new TabView(at, input);
++    return new TabView(at, input, baseQuery(this));
+   }
+ 
+   // The tab whose diff pane this list drives: the shown gitview's.
+@@ -179,11 +191,23 @@ export default class GitList extends View {
+   // by the repo, not the folder: two folders of one repo (or /tmp and
+   // /private/tmp) are the same list. A folder not seen yet keys by itself
+   // until its status says which repo it's in. Null: not opened anywhere.
 +  // `base`: the base chosen for the repo, in branch scope (else null).
-   context() {
-     const loc = this.place.context(this.ctx);
-     const repo = this.roots.get(`${loc.on ?? ""}:${loc.cwd}`) ?? loc.cwd;
--    return { ...loc, key: JSON.stringify([repo, loc.on, this.scope]) };
-+    return { ...loc, key: this.listKey(repo, loc.on), base: this.baseFor(repo, loc.on) };
+   context(tv = this.cur) {
+     const at = tv.at;
+     if (!at) return null;
+     const repo = this.roots.get(`${at.on ?? ""}:${at.cwd}`) ?? at.cwd;
+-    return { ...at, key: JSON.stringify([repo, at.on ?? null, tv.scope]) };
++    return { ...at, key: this.listKey(repo, at.on, tv.scope), base: this.baseFor(repo, at.on, tv.scope) };
 +  }
 +
 +  // What the list shows, as one key: the repo, its machine, the scope and
 +  // the base chosen for it; a change of any of them is another list.
-+  listKey(repo, on) {
-+    return JSON.stringify([repo, on ?? null, this.scope, this.baseFor(repo, on)]);
++  listKey(repo, on, scope) {
++    return JSON.stringify([repo, on ?? null, scope, this.baseFor(repo, on, scope)]);
 +  }
 +
 +  // The base branch chosen for the repo (shared.js baseOf), in branch scope.
-+  baseFor(repo, on) {
-+    return this.scope === "branch" ? baseOf(notesKey(on ?? null, repo)) : null;
++  baseFor(repo, on, scope) {
++    return scope === "branch" ? baseOf(notesKey(on ?? null, repo)) : null;
    }
  
    // Whether something notice() acts on changed (render and the timer ask;
-@@ -524,8 +549,11 @@ export default class GitList extends View {
-       this.statusAt = started;
-       const ctx = this.ctx;
-       const old = this.work;
--      const base = poll && this.scope === "branch" && this.loadedKey === ctx.key ? old?.where.base : null;
+@@ -595,8 +619,11 @@ export default class GitList extends View {
+       tv.statusAt = started;
+       const ctx = tv.ctx;
+       const old = tv.work;
+-      const base = poll && tv.scope === "branch" && tv.loadedKey === ctx.key ? old?.where.base : null;
 -      const known = base ? ["--base", base.label, "--merge-base", base.merge_base, ...(old.status.head ? ["--head", old.status.head] : [])] : [];
 +      // A chosen base is asked for by its ref each time (its branch can move
 +      // while HEAD stays); only Automatic's is passed back.
-+      const base = poll && this.scope === "branch" && !ctx.base && this.loadedKey === ctx.key ? old?.where.base : null;
++      const base = poll && tv.scope === "branch" && !ctx.base && tv.loadedKey === ctx.key ? old?.where.base : null;
 +      const known = ctx.base ? ["--base-ref", ctx.base]
 +        : base ? ["--base", base.label, "--merge-base", base.merge_base, ...(old.status.head ? ["--head", old.status.head] : [])] : [];
        let status;
        try {
          // A repo whose plain status failed on a submodule (the engine said
-@@ -550,9 +578,15 @@ export default class GitList extends View {
+@@ -621,6 +648,13 @@ export default class GitList extends View {
+         return;
        }
-       if (!current() || ctx.key !== this.ctx.key) return;
-       this.roots.set(`${ctx.on ?? ""}:${ctx.cwd}`, status.root);
--      if (status.ignore_submodules) this.noSubmodules.add(JSON.stringify([status.root, ctx.on ?? null, this.scope]));
+       if (!current() || ctx.key !== tv.ctx.key) return;
 +      // A folder not seen yet was asked for without its repo's chosen base:
 +      // asked again, with it, before anything shows.
-+      if (this.baseFor(status.root, ctx.on) !== ctx.base) {
-+        this.refresh(cx, { poll, quiet, why: "base" });
++      if (this.baseFor(status.root, ctx.on, tv.scope) !== ctx.base) {
++        this.roots.set(`${ctx.on ?? ""}:${ctx.cwd}`, status.root);
++        this.refresh(cx, { poll, quiet, why: "base" }, tv);
 +        return;
 +      }
-       // The key by repo from now on (the same list for this folder).
--      ctx.key = this.ctx.key = JSON.stringify([status.root, ctx.on ?? null, this.scope]);
-+      ctx.key = this.ctx.key = this.listKey(status.root, ctx.on);
-+      if (status.ignore_submodules) this.noSubmodules.add(ctx.key);
-       const where = { root: status.root, on: ctx.on ?? null, base: status.base ?? null };
-       const same = old && old.where.root === where.root && old.where.on === where.on && old.status.scope === status.scope;
-       if (same) old.update(status, where);
-@@ -884,12 +918,26 @@ export default class GitList extends View {
+       this.within(tv, () => this.loaded(cx, tv, status, { started, old, ctx }));
+     }, { quiet });
+   }
+@@ -628,9 +662,9 @@ export default class GitList extends View {
+   // A status for `tv` (within it): its list, its watch, the pane's file.
+   loaded(cx, tv, status, { started, old, ctx }) {
+     this.roots.set(`${ctx.on ?? ""}:${ctx.cwd}`, status.root);
+-    if (status.ignore_submodules) this.noSubmodules.add(JSON.stringify([status.root, ctx.on ?? null, this.scope]));
+     // The key by repo from now on (the same list for this folder).
+-    ctx.key = this.ctx.key = JSON.stringify([status.root, ctx.on ?? null, this.scope]);
++    ctx.key = this.ctx.key = this.listKey(status.root, ctx.on, this.scope);
++    if (status.ignore_submodules) this.noSubmodules.add(ctx.key);
+     const where = { root: status.root, on: ctx.on ?? null, base: status.base ?? null };
+     const same = old && old.where.root === where.root && old.where.on === where.on && old.status.scope === status.scope;
+     if (same) old.update(status, where);
+@@ -953,12 +987,26 @@ export default class GitList extends View {
      this.refresh(cx);
    }
  
@@ -443,7 +453,7 @@ index 8d41c63..b004fe2 100644
        this.tops[this.mode] = this.scroll.top;
        this.scroll.top = this.tops[mode] ?? 0;
      }
-@@ -1027,7 +1075,10 @@ export default class GitList extends View {
+@@ -1099,7 +1147,10 @@ export default class GitList extends View {
          if (this.typing) {
            if (e.key !== "escape") return;
            this.arrival = null; // a focusInput still checking: done
@@ -454,7 +464,7 @@ index 8d41c63..b004fe2 100644
 +          else this.handle.focus();
          } else if (!this.key(e, cx)) return;
          this.tr.line("input", { key: e.key, mode: this.mode, scope: this.scope, row: this.list()?.row()?.key ?? null });
-         this.flash.clear();
+         this.flash.clearOlder(mark);
 diff --git a/herdr-app/mods/gitview/modes.js b/herdr-app/mods/gitview/modes.js
 index e2582e2..26913a6 100644
 --- a/herdr-app/mods/gitview/modes.js
@@ -550,21 +560,21 @@ index e2582e2..26913a6 100644
      title: "Notes",
      list: () => null,
 diff --git a/herdr-app/mods/gitview/shared.js b/herdr-app/mods/gitview/shared.js
-index c54361f..38a592b 100644
+index 576fa6b..cf90719 100644
 --- a/herdr-app/mods/gitview/shared.js
 +++ b/herdr-app/mods/gitview/shared.js
-@@ -55,6 +55,9 @@
- //   switch; off by default; vim.js).
- // - "gitview.vim.relative": false: the diff pane's gutter shows absolute
- //   numbers with vim on (`:set nornu`); relative otherwise.
+@@ -62,6 +62,9 @@
+ //   on machine `on`, null: this one). Written only by the panel's list
+ //   (placement.js panelRule): the tab's gitview stays on that repo until it
+ //   closes there.
 +// - "gitview.base": {"<machine or ''>:<repo root>": ref}: the base branch
 +//   chosen for that worktree (`b`, bases.js), as a full ref
 +//   (`refs/heads/…`, `refs/remotes/…`); none: Automatic, the engine's own.
  // - "gitview.own": {<space>: <tab>}: the space's gitview tab (cmd-g).
  // - "gitview.origins": {<space>: <tab>}: where cmd-g was pressed (it goes
  //   back there).
-@@ -263,6 +266,20 @@ export function removeNotes(key, ids) {
-   setNotes(key, notesOf(key).filter((n) => !ids.includes(n.id)));
+@@ -310,6 +313,20 @@ export function setOpenTab(tab, at) {
+   tracer().line("state", { tabs: Object.keys(all), [at ? "opened" : "closed"]: tab });
  }
  
 +// ---- the base branch ----------------------------------------------------------
@@ -584,11 +594,54 @@ index c54361f..38a592b 100644
  // ---- cmd-g's tabs -----------------------------------------------------------
  
  // One of cmd-g's gitview tabs.
+diff --git a/herdr-app/mods/gitview/tabs.js b/herdr-app/mods/gitview/tabs.js
+index a39fd12..721c9e4 100644
+--- a/herdr-app/mods/gitview/tabs.js
++++ b/herdr-app/mods/gitview/tabs.js
+@@ -1,7 +1,8 @@
+ // One tab's gitview in the list (TabView): what the panel keeps per tab, so
+ // switching back finds it as it was (the repo it was opened on, the view,
+-// the selection, the scroll, a commit message being written). The panel's
+-// list holds one per tab it's open in; cmd-g's list one, its own tab's.
++// the selection, the scroll, a commit message being written, the base
++// picker and its search). The panel's list holds one per tab it's open in;
++// cmd-g's list one, its own tab's.
+ //
+ // PER_TAB names those fields. The list reads and writes them as its own
+ // (`this.work`, `this.mode`…, and the views in modes.js as `v.work`…):
+@@ -12,14 +13,15 @@
+ import { History } from "./history.js";
+ import { Scroller } from "./scroller.js";
+ 
+-export const PER_TAB = ["at", "ctx", "loadedKey", "statusAt", "error", "scope", "mode", "work", "commitFiles", "history", "noteSel", "tops", "scroll", "commitInput", "watcher"];
++export const PER_TAB = ["at", "ctx", "loadedKey", "statusAt", "error", "scope", "mode", "work", "commitFiles", "history", "noteSel", "tops", "scroll", "commitInput", "watcher", "bases", "baseQuery"];
+ 
+ let made = 0;
+ 
+ export class TabView {
+   // `at`: {tab, cwd, on, space}, where it was opened (null: none yet);
+-  // `commitInput`: its own message box.
+-  constructor(at, commitInput) {
++  // `commitInput`: its own message box; `baseQuery`: its base picker's
++  // search field (bases.js).
++  constructor(at, commitInput, baseQuery) {
+     this.at = at;
+     this.ctx = null; // the place and its key ([root, on, scope]) as loaded
+     this.loadedKey = null;
+@@ -36,6 +38,8 @@ export class TabView {
+     this.scroll = new Scroller(`gitview-list-${++made}`);
+     this.commitInput = commitInput;
+     this.watcher = {};
++    this.bases = null; // BasePicker: the base-branch picker's (bases.js)
++    this.baseQuery = baseQuery;
+   }
+ }
+ 
 diff --git a/src/appjson.rs b/src/appjson.rs
-index 852214d..bc90ee9 100644
+index 5abecf8..7f0fd8b 100644
 --- a/src/appjson.rs
 +++ b/src/appjson.rs
-@@ -46,8 +46,9 @@
+@@ -54,8 +54,9 @@
  //!
  //! Ops (exact usage):
  //!
@@ -600,7 +653,7 @@ index 852214d..bc90ee9 100644
  //!   scope, sections: [{id, title, cached, files: [FILE]}], editor,
  //!   ignored_dirs, ignore_submodules}`; `head` is
  //!   HEAD's sha (`null` before the first commit); branch scope adds `base:
-@@ -56,7 +57,10 @@
+@@ -64,7 +65,10 @@
  //!   branch scope, `--base`/`--merge-base`/`--head` (what the last reply
  //!   said) skip the base detection, a dozen git calls, while HEAD is still
  //!   at `--head`; when it moved (or `--head` is missing), the base is
@@ -612,7 +665,7 @@ index 852214d..bc90ee9 100644
  //!   - FILE is `{path, orig, kind, letter, add, del, rev}`.
  //!   - `rev` (16 hex digits, opaque) moves when anything the file's diffs
  //!     are made of may have. In worktree scope: what git status says of it
-@@ -138,6 +142,12 @@
+@@ -146,6 +150,12 @@
  //!   `{commits: [{sha, short, subject, author, when, refs}]}`, newest first,
  //!   at most N (200). `--merge-base`: only `SHA..HEAD`. `when`: relative
  //!   (`3 days ago`); `refs`: decorations (`HEAD -> main`, `tag: v1`).
@@ -625,7 +678,7 @@ index 852214d..bc90ee9 100644
  //! - `commit-files --repo DIR --sha SHA [--on M]` → `{files: [FILE]}` (the
  //!   commit vs its first parent).
  //! - `nvim --repo DIR --path P --line N [--tab T] [--space S] [--shown
-@@ -203,7 +213,9 @@ use anyhow::{Context, Result, bail};
+@@ -215,7 +225,9 @@ use anyhow::{Context, Result, bail};
  use serde::{Deserialize, Serialize};
  use serde_json::{Value, json};
  
@@ -636,7 +689,7 @@ index 852214d..bc90ee9 100644
  use crate::ipc::{BranchBase, ShowReq};
  use crate::list::rows::Section;
  
-@@ -270,6 +282,7 @@ fn dispatch(op: &str, a: &Args) -> Result<Value> {
+@@ -288,6 +300,7 @@ fn dispatch(op: &str, a: &Args) -> Result<Value> {
          "unstage" => change_index(a, IndexOp::Unstage),
          "discard" => discard(a),
          "log" => log(a),
@@ -644,7 +697,7 @@ index 852214d..bc90ee9 100644
          "commit-files" => commit_files(a),
          "commit" => commit(a),
          "file" => file(a),
-@@ -525,13 +538,25 @@ fn status(a: &Args) -> Result<Value> {
+@@ -543,13 +556,25 @@ fn status(a: &Args) -> Result<Value> {
          if head.is_none() {
              bail!("{NO_COMMITS}, so no branch to compare with its base");
          }
