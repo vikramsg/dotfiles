@@ -1,6 +1,6 @@
 ---
 name: macflow
-description: Use Macflow on macOS to inspect and arrange windows, capture screenshots, send keyboard or mouse input, present image overlays and file shelves, list, create, open and copy Apple Notes, and diagnose its service and permissions. Use for Macflow CLI workflows and configuration.
+description: Use Macflow on macOS to inspect and arrange windows, capture screenshots, send keyboard or mouse input, present image overlays and file shelves, list, create, open and copy Apple Notes, and diagnose its service and permissions. Use for Macflow CLI workflows and configuration. Load this skill or run the `macflow` CLI only when the user explicitly asks for Macflow; never choose it yourself, for example to test an app by sending keys, because its keyboard and mouse input goes to the frontmost app and takes over the user's Mac.
 ---
 
 # Macflow
