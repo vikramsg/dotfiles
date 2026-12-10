@@ -26,7 +26,7 @@
 --   Ctrl+Cmd+Shift+Up / Down           previous / next tab
 --   Alt+Tab                            last used tab in this session
 --   Alt+Cmd+P                          find a tab in this session
---   Shift+Cmd+R                        rename the tab
+--   Shift+Cmd+4 ($)                    rename the tab
 --   Cmd+B                              show or hide the tab sidebar
 --   Alt+Cmd+F                          type in the sidebar's tab filter (show the sidebar first)
 --   Cmd+G                              open Ziggity in a new tab, in the pane's directory
@@ -237,7 +237,7 @@ rex.action{
   end,
 }
 rex.bind("alt+cmd+p", "find_tab")
-rex.bind("shift+cmd+r", "client.tab.rename")
+rex.bind("shift+cmd+[Digit4]", "client.tab.rename")
 rex.bind("cmd+b", "client.sidebar.toggle")
 rex.bind("alt+cmd+f", "client.sidebar.filter.focus")
 -- Rex has no action that runs a command in a new tab, so open a window whose
