@@ -78,7 +78,8 @@ function context() {
   return cx;
 }
 
-async function boot(Type, rows, { width = 280, height = 108, view = {} } = {}) {
+// `vim`: the diff pane's vim motions, stored as the person left them (shared.js "gitview.vim").
+async function boot(Type, rows, { width = 280, height = 108, view = {}, vim = false } = {}) {
   reset({
     props: { tab: "tab" },
     spaces: [{ id: "space", active: true, tabs: [{ id: "tab" }] }],
@@ -86,6 +87,7 @@ async function boot(Type, rows, { width = 280, height = 108, view = {} } = {}) {
     focused: { pane: "pane", tab: "tab" },
   });
   world.shared["gitview.trace"] = false;
+  world.shared["gitview.vim"] = vim;
   world.shared["gitview.views"] = { tab: {
     root: "/repo", path: "example.js", kind: "modified", section: "changes", rev: "1",
     seq: 1, showing: 1, ...view,
@@ -217,8 +219,7 @@ test("PageDown uses measured offsets rather than skipping eight viewports of wra
 
 test("paging preserves the cursor's viewport position and never reverses direction at a clamped boundary", async () => {
   const rows = Array.from({ length: 20 }, (_, i) => fixture("add", "short", i + 1));
-  const { v, cx } = await boot(GitDiff, rows, { width: 140, height: 90 });
-  v.toggleVim();
+  const { v, cx } = await boot(GitDiff, rows, { width: 140, height: 90, vim: true });
   for (const [edge, key, cursor] of [["end", "pagedown", 19], ["home", "pageup", 0]]) {
     v.command(`key:${edge}`, cx);
     v.render(cx);
@@ -284,8 +285,7 @@ test("a million-character source row builds only viewport continuations on initi
 
 test("full and vim half pages traverse an oversized row in both directions without changing its source selection or snippet", async () => {
   const rows = [fixture("add", "giantToken".repeat(80), 3), fixture("ctx", "next source line", 4)];
-  const { v, cx } = await boot(GitDiff, rows, { width: 140, height: 90 });
-  v.toggleVim();
+  const { v, cx } = await boot(GitDiff, rows, { width: 140, height: 90, vim: true });
   v.anchor = 0;
   const seen = new Set();
   function visible() {
@@ -485,8 +485,7 @@ test("folds and Enter keep source positions on working, cached, commit and base 
 
 test("relative gutters are drawn for the current logical cursor, not cached at a wrap point", async () => {
   const rows = [fixture("ctx", "one ".repeat(30), 10), fixture("add", "two ".repeat(30), 11)];
-  const { v, cx } = await boot(GitDiff, rows, { height: 10000 });
-  v.toggleVim();
+  const { v, cx } = await boot(GitDiff, rows, { height: 10000, vim: true });
   const text = tree => ink(within(tree).find(node => node.attrs.id === "d0-0")).map(c => c[0]).join("");
   v.line(-Infinity);
   const first = text(v.render(cx));
