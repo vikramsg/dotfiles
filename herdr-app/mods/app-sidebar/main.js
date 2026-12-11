@@ -227,35 +227,40 @@ export default class AppSidebar extends View {
     const shown = shownTerminal();
     const shownApp = shown?.state === "live" && shown.labels?.[TAB] === tab ? shown.labels[APP] : null;
     const plan = planShow(request, { current: focused()?.tab ?? null, shownApp, now: Date.now() });
+    if (plan.kind === "shown") this.state.tab(tab).shown = { kind: "app", app };
     if (plan.kind !== "start") return plan;
     const where = { tab, cwd: request.cwd, machine: spaces().find((s) => s.tabs.some((t) => t.id === tab))?.machine ?? null, state: this.state.tab(tab) };
-    const reused = instance(tab, app);
-    let address;
+    let got;
     try {
-      address = await this.ensureApp(where, app, cx);
+      got = await this.acquire(where, app);
     } catch (e) {
       return { kind: "failed", reason: `${app} did not start: ${e?.message ?? e}` };
     }
-    const next = afterStart(request, { current: focused()?.tab ?? null, now: Date.now(), startedNew: !reused });
-    if (next.kind === "superseded") {
-      if (next.release) await hc(["kill", address]);
-      return { kind: "superseded" };
-    }
-    if (!terminals().some((t) => t.address === address && t.state === "live")) return { kind: "failed", reason: `${app} started but is not running.` };
+    const { address, started } = got;
+    // From here on, an instance this request started is ended unless it ends up shown, even
+    // when Herdr has not listed it yet; a reused one is never ended.
+    const unless = async (outcome) => {
+      if (started) await hc(["kill", address]);
+      return outcome;
+    };
+    if (started && !(await this.listed(address, cx))) return unless({ kind: "failed", reason: `${app} started but Herdr did not list it within 5 s.` });
+    const next = afterStart(request, { current: focused()?.tab ?? null, now: Date.now(), startedNew: started });
+    if (next.kind === "superseded") return unless({ kind: "superseded" });
+    if (!terminals().some((t) => t.address === address && t.state === "live")) return unless({ kind: "failed", reason: `${app} is not running.` });
     let reason = null;
     try {
       await this.present(where, app, address, false);
       // The layout commands apply by the next turn of the script.
       await cx.sleep(0);
-      if (shownTerminal()?.address !== address) reason = `the sidebar did not show ${app}.`;
+      const now = shownTerminal();
+      if (now?.address !== address || now.state !== "live") reason = `the sidebar did not show a running ${app}.`;
     } catch (e) {
       reason = `the sidebar did not show ${app}: ${e?.message ?? e}`;
     }
     if (reason === null) return { kind: "shown" };
-    // Not on screen: forget it as shown, and end it if this request started it.
+    // Not on screen: forget it as shown.
     if (where.state.shown.kind === "app" && where.state.shown.app === app) where.state.shown = { kind: "hidden" };
-    if (!reused) await hc(["kill", address]);
-    return { kind: "failed", reason };
+    return unless({ kind: "failed", reason });
   }
 
   // Opens the target in the tab's sidebar nvim (starting it first), in its editor
@@ -317,17 +322,28 @@ export default class AppSidebar extends View {
 
   // The address of the tab's instance of `app`, started when it has none.
   async ensureApp(where, app, cx) {
-    const mine = instance(where.tab, app);
-    if (mine) return mine.address;
-    await this.sweep(where.machine);
-    const address = await this.start(where, app, APPS[app]);
-    await this.listed(address, cx);
+    const { address, started } = await this.acquire(where, app);
+    if (started) await this.listed(address, cx);
     return address;
   }
 
-  // The block can only show a terminal the app has listed, a moment after `hc run`.
+  // The tab's instance of `app`, reused or started now: { address, started }. Only a caller
+  // holding `started` may end it.
+  async acquire(where, app) {
+    const mine = instance(where.tab, app);
+    if (mine) return { address: mine.address, started: false };
+    await this.sweep(where.machine);
+    return { address: await this.start(where, app, APPS[app]), started: true };
+  }
+
+  // The block can only show a terminal the app has listed, a moment after `hc run`. Whether it
+  // was listed within 5 s.
   async listed(address, cx) {
-    for (let i = 0; i < 50 && !terminals().some((t) => t.address === address); i++) await cx.sleep(100);
+    for (let i = 0; i < 50; i++) {
+      if (terminals().some((t) => t.address === address)) return true;
+      await cx.sleep(100);
+    }
+    return false;
   }
 
   // `ratio`: the sidebar's weight against the panes at 1. The app rewrites both weights

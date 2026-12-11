@@ -1,6 +1,6 @@
 # Herdr workspace UX contract
 
-How the keyboard and the focus edge must behave across `main-copy`'s working areas, which mods keep it, and how to check it. A target behaviour that does not hold yet is listed under [Current limitations](#current-limitations), not described as working.
+How the keyboard and the focus edge must behave across `main-copy`'s working areas, which mods keep it, and how to check it. A target behaviour that does not hold yet is listed under [Current limitations](#current-limitations), not described as working. `prefix` is `Ctrl+Space`.
 
 ## Requirement
 
@@ -13,7 +13,7 @@ How the keyboard and the focus edge must behave across `main-copy`'s working are
 | Area | Owner | Expected |
 | --- | --- | --- |
 | Terminal panes | Herdr, [zone-nav](README.md#zone-nav) | Unmodified keys go to the terminal. The directional shortcut moves to the visible neighbour; right from the rightmost pane goes to the sidebar, then the explorer. |
-| App sidebar | [app-sidebar](README.md#app-sidebar) | The app or preview gets every key but the directional shortcut and the app's own scrolling. Left returns to the pane it was entered from; right enters the visible explorer. |
+| App sidebar | [app-sidebar](README.md#app-sidebar) | The focused app or preview handles its own scrolling and ordinary keys; workspace shortcuts, the directional one included, stay with Herdr. Left returns to the pane it was entered from; right enters the visible explorer. |
 | Explorer: Files tree and search | [file-tree](README.md#file-tree) | In the search field, Up and Down select the previous and next result and scroll it into view while the query keeps the keyboard; Enter opens the selected result; Esc returns to the tree. These work from real keystrokes, also after `keys.json` reloads. |
 | Explorer: Changes tree, pickers and shortcuts menu | [git-changes](README.md#git-changes) | Plain arrows move within the list or menu that has the keyboard; the directional shortcut leaves it. |
 
@@ -21,7 +21,7 @@ A hidden sidebar or explorer is skipped. A modal dialog owns input until it is d
 
 ## Current limitations
 
-- **Files search arrows (reported).** Up and Down in the Files search field do not move the selection, so a result can only be reached by typing enough of its name to make it the first match.
+- **Files search keys (reported).** Up and Down pressed in the Files search field were reported not to move the selection. Check it with real keys, also after `keys.json` reloads, before relying on the search row above.
 - **`Cmd+W` in Files (documented).** While Files has the keyboard, Herdr still counts the pane behind it as focused, so `Cmd+W` closes that pane.
 - **Changes' nested controls (unverified).** `keys.json` binds the directional shortcut for `mod:git-changes`; whether it reaches the picker's search field and the shortcuts menu has not been checked with real keys.
 
@@ -40,7 +40,7 @@ A show request:
 - Answers `shown` only once the sidebar's block shows a live instance of the app in the requested tab.
 - Is `superseded` when the requested tab is no longer the focused one, before the app starts or after it started. It then changes nothing on screen, ends an instance it started itself and keeps an instance the tab already had.
 - Has a deadline: the time the caller stops waiting, 15 s after it is sent. A request the sidebar reaches later, for example behind slow commands queued ahead of it, or still starting at the deadline, does not change what the window shows.
-- Is `failed` when the app does not start, is not running once started, or does not appear in the block. A caller that gets no answer by the deadline treats the request as failed.
+- Is `failed` when the app does not start, Herdr does not list it within 5 s, it is not running, or the block does not show it running. An instance the request started is then ended; one the tab already had is kept. A caller that gets no answer by the deadline treats the request as failed.
 
 ### New worktree
 
