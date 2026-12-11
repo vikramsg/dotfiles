@@ -6,8 +6,12 @@
     // Share of each model's input window kept free. Automatic compaction starts once the conversation fills the
     // rest, so "55%" compacts at 45% full: ~450k on 1M-context Claude models, ~415k on Azure GPT-6.x. The default
     // (15%) waits until ~850k on 1M models, and answers degrade well before that.
-    "buffer": "55%"
+    "buffer": "60%"
   },
+  // OpenCode caps the input window for ChatGPT sign-ins, so the same percentage buffer triggers compaction earlier
+  // than on Azure. Disabling this built-in plugin gives them the full window.
+  // https://opencode.ai/docs/providers#context-limits
+  "plugins": ["-opencode.provider.openai-context-caps"],
   "permissions": [
     {
       "action": "shell",
