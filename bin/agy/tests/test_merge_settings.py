@@ -22,6 +22,21 @@ def statusline_env() -> dict[str, str]:
     return {key: value for key, value in os.environ.items() if key != "AGY_OSC7577_STATE"}
 
 
+@pytest.fixture
+def full_payload() -> dict:
+    """A payload with every part of the row, shaped like agy 1.5.29's; layout tests add terminal_width."""
+    return {
+        "cycle_mode": "auto",
+        "model": {"id": "Gemini 4 Neon (High)", "display_name": "Gemini 4 Neon (High)", "effort": "high"},
+        "quota": {
+            "3p-5h": {"remaining_fraction": 1},
+            "3p-weekly": {"remaining_fraction": 0.703424, "reset_in_seconds": 188980},
+            "gemini-5h": {"remaining_fraction": 0.511244, "reset_in_seconds": 11730},
+            "gemini-weekly": {"remaining_fraction": 0.40801594, "reset_in_seconds": 185293},
+        },
+    }
+
+
 def write_json(path: Path, data: object) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -384,9 +399,9 @@ def test_repository_permissions_install_and_repeat_without_clobbering_local_stat
 @pytest.mark.parametrize(
     ("model_name", "expected"),
     [
-        ("Gemini 4 Neon (High)", "Gemini 4 Neon (High) · wk 46%(2d) · 5h ██████████▒···· 70% 4h5m"),
-        ("Claude Sonnet 5.5", "Claude Sonnet 5.5 · wk 25%(2h) · 5h ██████░········ 42% 1h30m"),
-        ("GPT-6", "GPT-6 · wk 25%(2h) · 5h ██████░········ 42% 1h30m"),
+        ("Gemini 4 Neon (High)", "Gemini 4 Neon (High) · ▄ 46%(2d) · 5h ▆ 70%(4h5m)"),
+        ("Claude Sonnet 5.5", "Claude Sonnet 5.5 · ▂ 25%(2h) · 5h ▄ 42%(1h30m)"),
+        ("GPT-6", "GPT-6 · ▂ 25%(2h) · 5h ▄ 42%(1h30m)"),
     ],
 )
 def test_statusline_selects_active_model_family_buckets(
@@ -420,7 +435,7 @@ def test_statusline_falls_back_to_first_weekly_and_5h_buckets(statusline_script:
     result = subprocess.run([str(statusline_script)], input=json.dumps(payload), text=True, capture_output=True, env=statusline_env)
 
     assert result.returncode == 0, result.stderr
-    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == "Unknown Model · wk 20%(50m) · 5h █████████░····· 63%\n"
+    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == "Unknown Model · ▂ 20%(50m) · 5h ▆ 63%\n"
 
 
 def test_statusline_falls_back_to_model_id(statusline_script: Path, statusline_env: dict[str, str]) -> None:
@@ -442,15 +457,50 @@ def test_statusline_prints_model_name_without_escape_expansion(statusline_script
 
 
 @pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ({"display_name": "Gemini 4 Neon (High)", "effort": "high"}, "Gemini 4 Neon · high"),
+        ({"display_name": "Claude Sonnet 5.5 (high)", "effort": "High"}, "Claude Sonnet 5.5 · High"),
+        ({"display_name": "Gemini 4 Neon", "effort": "high"}, "Gemini 4 Neon · high"),
+        ({"display_name": "Gemini 4 Neon (High)", "effort": "low"}, "Gemini 4 Neon (High) · low"),
+        ({"display_name": "Gemini 4 Neon (High)"}, "Gemini 4 Neon (High)"),
+        ({"display_name": "Gemini 4 Neon (High)", "effort": ""}, "Gemini 4 Neon (High)"),
+    ],
+)
+def test_statusline_shows_effort_once(
+    statusline_script: Path, statusline_env: dict[str, str], model: dict[str, str], expected: str
+) -> None:
+    result = subprocess.run([str(statusline_script)], input=json.dumps({"model": model}), text=True, capture_output=True, env=statusline_env)
+
+    assert result.returncode == 0, result.stderr
+    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == expected + "\n"
+
+
+@pytest.mark.parametrize(
+    ("percent", "glyph"),
+    [(0, "▁"), (12, "▁"), (13, "▂"), (41, "▄"), (50, "▄"), (51, "▅"), (70, "▆"), (87, "▇"), (99, "█"), (100, "█")],
+)
+def test_statusline_meter_glyph_tracks_remaining_percentage(
+    statusline_script: Path, statusline_env: dict[str, str], percent: int, glyph: str
+) -> None:
+    payload = {"quota": {"gemini-weekly": {"remaining_fraction": percent / 100}}}
+
+    result = subprocess.run([str(statusline_script)], input=json.dumps(payload), text=True, capture_output=True, env=statusline_env)
+
+    assert result.returncode == 0, result.stderr
+    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == f"{glyph} {percent}%\n"
+
+
+@pytest.mark.parametrize(
     ("bucket", "expected"),
     [
-        ({"remaining_fraction": 0.46, "reset_in_seconds": 2 * 86400 + 100}, "M · wk 46%(2d)"),
-        ({"remaining_fraction": 0.46, "reset_in_seconds": 5 * 3600 + 5}, "M · wk 46%(5h)"),
-        ({"remaining_fraction": 0.46, "reset_in_seconds": 45 * 60}, "M · wk 46%(45m)"),
-        ({"remaining_fraction": 0.46, "reset_in_seconds": 30}, "M · wk 46%(<1m)"),
-        ({"remaining_fraction": 1.0, "reset_in_seconds": 86400}, "M · wk 100%"),
-        ({"remaining_fraction": 0.46}, "M · wk 46%"),
-        ({"remaining_fraction": 0.46, "reset_in_seconds": 0}, "M · wk 46%"),
+        ({"remaining_fraction": 0.46, "reset_in_seconds": 2 * 86400 + 100}, "M · ▄ 46%(2d)"),
+        ({"remaining_fraction": 0.46, "reset_in_seconds": 5 * 3600 + 5}, "M · ▄ 46%(5h)"),
+        ({"remaining_fraction": 0.46, "reset_in_seconds": 45 * 60}, "M · ▄ 46%(45m)"),
+        ({"remaining_fraction": 0.46, "reset_in_seconds": 30}, "M · ▄ 46%(<1m)"),
+        ({"remaining_fraction": 1.0, "reset_in_seconds": 86400}, "M · █ 100%"),
+        ({"remaining_fraction": 0.46}, "M · ▄ 46%"),
+        ({"remaining_fraction": 0.46, "reset_in_seconds": 0}, "M · ▄ 46%"),
     ],
 )
 def test_statusline_formats_weekly_reset(
@@ -467,12 +517,12 @@ def test_statusline_formats_weekly_reset(
 @pytest.mark.parametrize(
     ("bucket", "expected"),
     [
-        ({"remaining_fraction": 0.7, "reset_in_seconds": 14700}, "5h ██████████▒···· 70% 4h5m"),
-        ({"remaining_fraction": 0.7, "reset_in_seconds": 14400}, "5h ██████████▒···· 70% 4h"),
-        ({"remaining_fraction": 0.7, "reset_in_seconds": 2700}, "5h ██████████▒···· 70% 45m"),
-        ({"remaining_fraction": 0.7, "reset_in_seconds": 30}, "5h ██████████▒···· 70% <1m"),
-        ({"remaining_fraction": 1.0, "reset_in_seconds": 14700}, "5h ███████████████ 100%"),
-        ({"remaining_fraction": 0.7}, "5h ██████████▒···· 70%"),
+        ({"remaining_fraction": 0.7, "reset_in_seconds": 14700}, "5h ▆ 70%(4h5m)"),
+        ({"remaining_fraction": 0.7, "reset_in_seconds": 14400}, "5h ▆ 70%(4h)"),
+        ({"remaining_fraction": 0.7, "reset_in_seconds": 2700}, "5h ▆ 70%(45m)"),
+        ({"remaining_fraction": 0.7, "reset_in_seconds": 30}, "5h ▆ 70%(<1m)"),
+        ({"remaining_fraction": 1.0, "reset_in_seconds": 14700}, "5h █ 100%"),
+        ({"remaining_fraction": 0.7}, "5h ▆ 70%"),
     ],
 )
 def test_statusline_formats_5h_reset(
@@ -488,12 +538,16 @@ def test_statusline_formats_5h_reset(
     ("payload", "expected"),
     [
         ({"model": {"display_name": "M"}}, "M"),
-        ({"quota": {"gemini-weekly": {"remaining_fraction": 0.46, "reset_in_seconds": 180000}}}, "wk 46%(2d)"),
-        ({"quota": {"gemini-5h": {"remaining_fraction": 0.7}}}, "5h ██████████▒···· 70%"),
-        ({"model": {"display_name": "M"}, "quota": {"gemini-5h": {"remaining_fraction": 0.7}}}, "M · 5h ██████████▒···· 70%"),
+        ({"cycle_mode": "plan"}, "plan"),
+        ({"cycle_mode": "auto", "model": {"display_name": "M"}}, "auto · M"),
+        ({"cycle_mode": None, "model": {"display_name": "M"}}, "M"),
+        ({"cycle_mode": "", "model": {"display_name": "M"}}, "M"),
+        ({"quota": {"gemini-weekly": {"remaining_fraction": 0.46, "reset_in_seconds": 180000}}}, "▄ 46%(2d)"),
+        ({"quota": {"gemini-5h": {"remaining_fraction": 0.7}}}, "5h ▆ 70%"),
+        ({"model": {"display_name": "M"}, "quota": {"gemini-5h": {"remaining_fraction": 0.7}}}, "M · 5h ▆ 70%"),
         (
             {"quota": {"gemini-weekly": {"remaining_fraction": 0.46}, "gemini-5h": {"remaining_fraction": 0.7}}},
-            "wk 46% · 5h ██████████▒···· 70%",
+            "▄ 46% · 5h ▆ 70%",
         ),
     ],
 )
@@ -506,12 +560,60 @@ def test_statusline_joins_present_sections_only(
     assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == expected + "\n"
 
 
+# Widths around each drop boundary of full_payload: 74 fits the hint, 57 every right part, 50 all
+# but effort, 43 the model and meters, 27 the meters alone.
+@pytest.mark.parametrize("width", [200, 74, 73, 57, 56, 50, 49, 43, 42, 27])
+def test_statusline_fills_terminal_width_flush_right(
+    statusline_script: Path, statusline_env: dict[str, str], full_payload: dict, width: int
+) -> None:
+    result = subprocess.run([str(statusline_script)], input=json.dumps(full_payload | {"terminal_width": width}), text=True, capture_output=True, env=statusline_env)
+
+    assert result.returncode == 0, result.stderr
+    line = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
+    assert line.endswith("▄ 41%(2d) · 5h ▅ 51%(3h15m)\n")
+    assert len(line) - 1 == width
+
+
+@pytest.mark.parametrize(
+    ("width", "expected"),
+    [
+        (80, "? for shortcuts" + " " * 8 + "auto · Gemini 4 Neon · high · ▄ 41%(2d) · 5h ▅ 51%(3h15m)"),
+        (74, "? for shortcuts  auto · Gemini 4 Neon · high · ▄ 41%(2d) · 5h ▅ 51%(3h15m)"),
+        (73, " " * 16 + "auto · Gemini 4 Neon · high · ▄ 41%(2d) · 5h ▅ 51%(3h15m)"),
+        (56, " " * 6 + "auto · Gemini 4 Neon · ▄ 41%(2d) · 5h ▅ 51%(3h15m)"),
+        (49, " " * 6 + "Gemini 4 Neon · ▄ 41%(2d) · 5h ▅ 51%(3h15m)"),
+        (42, " " * 15 + "▄ 41%(2d) · 5h ▅ 51%(3h15m)"),
+        (26, "▄ 41%(2d) · 5h ▅ 51%(3h15m)"),
+        (0, "▄ 41%(2d) · 5h ▅ 51%(3h15m)"),
+    ],
+)
+def test_statusline_drops_hint_effort_mode_model_in_turn_when_narrow(
+    statusline_script: Path, statusline_env: dict[str, str], full_payload: dict, width: int, expected: str
+) -> None:
+    result = subprocess.run([str(statusline_script)], input=json.dumps(full_payload | {"terminal_width": width}), text=True, capture_output=True, env=statusline_env)
+
+    assert result.returncode == 0, result.stderr
+    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == expected + "\n"
+
+
+@pytest.mark.parametrize("width", [None, "100"])
+def test_statusline_without_numeric_width_prints_right_parts_unpadded(
+    statusline_script: Path, statusline_env: dict[str, str], full_payload: dict, width: object
+) -> None:
+    result = subprocess.run([str(statusline_script)], input=json.dumps(full_payload | {"terminal_width": width}), text=True, capture_output=True, env=statusline_env)
+
+    assert result.returncode == 0, result.stderr
+    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == "auto · Gemini 4 Neon · high · ▄ 41%(2d) · 5h ▅ 51%(3h15m)\n"
+
+
 @pytest.mark.parametrize(
     "payload",
     [
         "not-json",
         "{}",
         "[]",
+        json.dumps({"terminal_width": 100, "cycle_mode": None}),
+        json.dumps({"terminal_width": 10, "cycle_mode": "auto", "model": {"display_name": "Claude Sonnet 5.5", "effort": "high"}}),
         json.dumps({"quota": {"gemini-5h": {"remaining_fraction": "0.5"}, "gemini-weekly": {"reset_in_seconds": 60}}}),
     ],
 )
