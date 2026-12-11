@@ -31,8 +31,9 @@ export async function showApp(request, fx) {
       if (!wanted()) return { kind: "superseded" };
       if (!listed) throw new Error(`${app} started but Herdr did not list it within 5 s.`);
       if (!(await fx.display(tab, address))) throw new Error(`the sidebar did not show a running ${app}.`);
-      // The sidebar follows the focused tab again if the user left during the display.
-      if (!wanted()) return { kind: "superseded" };
+      // Once displayed, the tab shows it: only leaving the tab undoes that, as the sidebar then
+      // follows the newly focused tab.
+      if (fx.focusedTab() !== tab) return { kind: "superseded" };
       started = null;
     }
     await fx.record(tab, app);

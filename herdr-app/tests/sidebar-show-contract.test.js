@@ -142,6 +142,15 @@ test("an answer drops earlier answers past their deadline, and an answer to anot
   assert.deepEqual(await showInSidebar({ tab: "t1", app: "reviewr", cwd: "/w" }, host, () => w.now, "mine"), { kind: "shown" });
 });
 
+test("a deadline that passes during the display leaves the app shown and recorded", async () => {
+  const w = windowWith();
+  const display = w.fx.display;
+  w.fx.display = async (t, a) => ((w.now = 1001), display(t, a));
+  assert.deepEqual(await showApp(request, w.fx), { kind: "shown" });
+  assert.deepEqual(w.killed, []);
+  assert.deepEqual(w.recorded, { tab: "t1", app: "reviewr" });
+});
+
 test("an app that cannot be ended after a superseded request turns the answer into a failure", async () => {
   const w = windowWith();
   w.fx.listed = async () => ((w.focused = "t2"), true);
