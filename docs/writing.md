@@ -56,39 +56,45 @@ Each anti-pattern below names the question to answer, not a fix, because the fix
 
 Each example answers its entries' questions. It is not a template for every case.
 
-### W-2: a rule repeated in context files
+### W-1 and W-4: several questions in one paragraph
 
-An agent instruction, a handoff skill and a tool skill each repeat the same test-resource permission. Find and reconcile every place that carries the rule, then give each responsibility one home: worker permissions in the handoff skill, tool lifecycle and cleanup in the tool skill. The agent instruction tells its reader to load the tool skill; the brief conveys the operative worker permissions. Elsewhere, keep only the instruction that reader needs to act.
+**Before:** "`Cmd+P` opens the switcher, which lists pinned projects, then recent ones, newest first; archived projects are hidden because they are read-only; press `Enter` to open one or `Delete` to remove it."
 
-### W-1, W-2, W-3 and W-4: a mod's README entry
+**After:**
 
-From a mod's entry in a README:
-
-> `session-picker`: Go to… on `Cmd+P`, in place of Herdr's `picker`. It lists agent sessions (tabs with an agent), each once with its space: **Active**, then **Needs you**; **Recent spaces**, the other sessions in the five spaces with a session you opened last (from `space-history`, leaving out the one you are in, whatever their sessions are doing), space by space; and **Recent agents**, the rest. Ziggity reports a status of its own, so its tabs are left out. A copy of the shipped `picker`. Ours: `sessions.js`, the section heads in `rows()` and `render()`, and the selection kept by row (`key()`, `at()`); the "earlier" fold is dropped.
-
-The reader who wants the order, the reader who wants to know why a tab is missing, and the reader checking it after a Herdr upgrade all read the whole block. Rewritten, each question gets its own place, the function names stay in the code's comments, and the history goes:
-
-> ### session-picker
+> `Cmd+P` opens the switcher. It lists projects in this order:
 >
-> `Cmd+P` opens Go to…, which lists agent sessions, each once. A session is a tab with an agent in it; Ziggity reports a status of its own but is not an agent, so a tab with only Ziggity is not a session.
+> 1. Pinned projects.
+> 2. Recent projects, newest first.
 >
-> The groups, top to bottom:
+> Archived projects are read-only, so the switcher hides them.
 >
-> 1. Active: an agent is working.
-> 2. Needs you: an agent is waiting for you.
-> 3. Recent spaces: sessions in the five spaces with a session that you opened last, except the one you are in.
-> 4. Recent agents: every other session.
->
-> After a Herdr update, compare `mods/picker/main.js` in the app's home with this copy.
+> Press `Enter` to open a project or `Delete` to remove it from the list.
+
+The order, the reason a project is missing and the keys each get their own place.
+
+### W-2: one rule in several files
+
+**Before:** The README, the setup guide and a code comment each explain how failed uploads back off before retrying, and the copies disagree after one is edited.
+
+**After:** The comment beside the retry loop explains the backoff. The README says only: "Failed uploads retry automatically."
+
+### W-3: implementation notes in a user doc
+
+**Before:** "The picker now handles ↓ in `on_key_down` and increments `selectedIndex` without blurring the input."
+
+**After:** "Press ↓ to select the next result. Keep typing to refine your search."
+
+What survives is what the reader does and sees; "now", the handler and the state go.
 
 ### W-8: an unconfirmed cause
 
-An `opencode mini` pane shows a worker's prompts and final replies but none of its tool calls. Only the symptom is established.
+**Before:** "Sync fails when the laptop sleeps during an upload."
 
-- States a guess as a fact: "Mini stops showing live steps when it attaches before the session's first turn."
-- Keeps the layers apart: "One mini pane showed only the prompts and final replies of its worker's turns, while a second mini attached to the same session showed every step (confirmed by reading both panes). Why is not confirmed; attaching before the first turn was tried and showed every step."
+**After:** "One sync failed after the laptop slept during an upload (seen in the log). Whether sleep causes it is not confirmed."
 
 ### W-9: a comment that repeats the code
 
-- Repeats the code: `# Pass --no-parent to hc run.`
-- Gives the reason the code cannot show: `# --no-parent: the worker must outlive the coordinator's terminal.`
+**Before:** `# Pass --no-parent to hc run.`
+
+**After:** `# --no-parent: the worker must outlive the coordinator's terminal.`
