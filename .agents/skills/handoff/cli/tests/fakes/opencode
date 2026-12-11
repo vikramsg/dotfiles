@@ -3,30 +3,24 @@
 # requires-python = ">=3.14"
 # dependencies = []
 # ///
-"""Fake OpenCode API and full/mini attachment, using `opencode.json` in `$FAKE_STATE`.
+"""Fake `opencode api` for the calls of open, send and remove, using `opencode.json` in `$FAKE_STATE`.
 
 Like the real CLI, a failed request prints the error body on stdout and the HTTP status on stderr, and exits 1.
 """
 
-import argparse
 import json
 import re
 import sys
 import urllib.parse
-from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 import fake_state
 
 
 def main() -> None:
-    args = sys.argv[1:]
-    fake_state.record(["opencode", *args])
+    if sys.argv[1:2] != ["api"]:
+        fake_state.fail(f"fake opencode has no {sys.argv[1:2]}")
     state = fake_state.load("opencode")
-    if args[:1] != ["api"]:
-        _attach(state, args)
-        fake_state.save("opencode", state)
-        return
     method, path = sys.argv[2], sys.argv[3]
     body = json.loads(sys.argv[sys.argv.index("--data") + 1]) if "--data" in sys.argv else None
     result = _answer(state, method, path, body)
@@ -35,136 +29,43 @@ def main() -> None:
         print(json.dumps(result))
 
 
-def _attach(state: dict[str, Any], argv: list[str]) -> None:
-    mini = argv[:1] == ["mini"]
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--session", "-s", required=True)
-    if mini:
-        parser.add_argument("--model", "-m")
-    args = parser.parse_args(argv[1:] if mini else argv)
-    session = state.get("sessions", {}).get(args.session)
-    if session is None:
-        fake_state.fail(f"attachment requires an existing session: {args.session}")
-    if not mini and session.get("parentID") is not None:
-        fake_state.fail("full TUI cannot attach to a child session")
-    state.setdefault("attachments", []).append(
-        {"session_id": args.session, "interface": "mini" if mini else "full", "model": session.get("model")}
-    )
-
-
 def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
     sessions = state.setdefault("sessions", {})
     route, _, query = path.partition("?")
-    if method == "get" and route == "/api/model":
-        # `model_reads` lists answers for the first reads, such as one that lacks a provider's models.
-        if state.get("model_reads"):
-            return {"data": state["model_reads"].pop(0)}
-        return {"data": state.get("models", [])}
-    if method == "post" and route == "/api/session":
-        session_id = f"ses_{len(sessions) + 1}"
-        parent_id = body.get("parentID")
-        # A child starts in its parent's folder.
-        sessions[session_id] = {
-            "title": body["title"],
-            "location": sessions[parent_id]["location"] if parent_id is not None else {"directory": str(Path.cwd())},
-            "time": {"created": 1},
-        }
-        if parent_id is not None:
-            sessions[session_id]["parentID"] = parent_id
-        return {"data": {"id": session_id, **sessions[session_id]}}
-    if method == "get" and route == "/api/session":
-        parent_id = urllib.parse.parse_qs(query)["parentID"][0]
-        return {"data": [{"id": sid, **s} for sid, s in sessions.items() if s.get("parentID") == parent_id]}
-    if method == "get" and route == "/api/session/active":
-        for session in sessions.values():
-            if session.get("observations"):
-                session.update(session["observations"].pop(0))
-        if state.get("active_reads"):
-            return {"data": state["active_reads"].pop(0)}
-        return {"data": {sid: {"type": "running"} for sid, session in sessions.items() if session.get("running")}}
-    automations = state.setdefault("automations", {})
-    if method == "post" and route == "/api/experimental/automation":
-        automation_id = f"aut_{len(automations) + 1}"
-        automations[automation_id] = {"id": automation_id, **body}
-        return {"data": automations[automation_id]}
-    if method == "get" and route == "/api/experimental/automation":
-        return {"data": list(automations.values())}
-    if method == "delete" and route.startswith("/api/experimental/automation/"):
-        if automations.pop(route.rsplit("/", 1)[1], None) is None:
-            _not_found("AutomationNotFoundError")
-        return None
-    # An interrupt in this fake stops the run at once, so there is never anything to wait for.
-    cancel = re.fullmatch(r"/api/session/([^/]+)/inbox/([^/]+)", route)
-    if method == "delete" and cancel is not None:
-        if cancel.group(1) not in sessions:
-            _not_found("SessionNotFoundError")
-        session = sessions[cancel.group(1)]
-        session["inbox"] = [item for item in session.get("inbox", []) if item["id"] != cancel.group(2)]
-        return None
+    match method, route:
+        case "post", "/api/session":
+            session_id = f"ses_{len(sessions) + 1}"
+            sessions[session_id] = {"id": session_id, "time": {}, **body}
+            return {"data": sessions[session_id]}
+        case "get", "/api/session":
+            parent_id = urllib.parse.parse_qs(query)["parentID"][0]
+            return {"data": [s for s in sessions.values() if s.get("parentID") == parent_id]}
+        case "get", "/api/session/active":
+            return {"data": {}}
+        case "get", "/api/experimental/automation":
+            return {"data": []}
     wait = re.fullmatch(r"/api/experimental/session/([^/]+)/wait", route)
     if method == "post" and wait is not None:
-        if wait.group(1) not in sessions:
-            _not_found("SessionNotFoundError")
         return None
     match = re.fullmatch(r"/api/session/([^/]+)(/\w+)?", route)
     if match is None or match.group(1) not in sessions:
-        _not_found("SessionNotFoundError")
-    session = sessions[match.group(1)]
-    # A session listed as a child but deleted before its read, as `vanish_on_read` sets up.
-    if session.get("vanish_on_read"):
-        del sessions[match.group(1)]
-        _not_found("SessionNotFoundError")
-    match method, match.group(2):
+        print(json.dumps({"_tag": "SessionNotFoundError"}))
+        fake_state.fail("HTTP 404 Not Found")
+    session_id, action = match.groups()
+    match method, action:
         case "get", None:
-            return {"data": {"id": match.group(1), **session}}
-        case "delete", None:
-            # Like the real API, deleting a session also deletes its descendants.
-            doomed = {match.group(1)}
-            while extra := {sid for sid, s in sessions.items() if s.get("parentID") in doomed} - doomed:
-                doomed |= extra
-            for sid in doomed:
-                del sessions[sid]
+            return {"data": sessions[session_id]}
+        case "post", "/move":
+            sessions[session_id]["directory"] = body["directory"]
             return None
         case "post", "/prompt":
-            state.setdefault("prompts", []).append({"session": match.group(1), "body": body})
-            message_id = f"msg_{len(state['prompts'])}"
-            if "after_send" in state:
-                session["inbox"] = [{"id": message_id}]
-                session["observations"] = state["after_send"]
-            return {"data": {"id": message_id}}
-        case "get", "/message":
-            return {"data": session.get("messages", [])}
-        case "post", "/move":
-            if state.get("move_error"):
-                fake_state.fail(state["move_error"])
-            # Like the real API, descendants still in the session's old folder move with it; others stay.
-            moving, old = {match.group(1)}, session["location"]
-            followers = {sid for sid, s in sessions.items() if s.get("location") == old}
-            while extra := {sid for sid in followers if sessions[sid].get("parentID") in moving} - moving:
-                moving |= extra
-            for sid in moving:
-                sessions[sid]["location"] = {"directory": body["directory"]}
-            return None
-        case "post", "/model":
-            if state.get("model_error"):
-                fake_state.fail(state["model_error"])
-            session["model"] = body["model"]
-            return None
+            state.setdefault("prompts", []).append({"session": session_id, "text": body["text"]})
+            return {"data": {"id": f"msg_{len(state['prompts'])}"}}
         case "post", "/interrupt":
-            interrupted = bool(session.get("running"))
-            session["running"] = False
-            # Like the real service, the interrupted child reports its cancellation to its parent, which wakes it.
-            if interrupted and session.get("parentID") in sessions:
-                sessions[session["parentID"]]["running"] = True
-            return {"interrupted": interrupted}
+            return {"interrupted": False}
         case "get", "/permission" | "/form" | "/inbox":
-            return {"data": session.get(match.group(2).lstrip("/"), [])}
+            return {"data": []}
     fake_state.fail(f"fake opencode has no {method} {path}")
-
-
-def _not_found(tag: str) -> NoReturn:
-    print(json.dumps({"_tag": tag}))
-    fake_state.fail("HTTP 404 Not Found")
 
 
 main()

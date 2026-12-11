@@ -49,7 +49,7 @@ from models import (
     WorkerRef,
     WorkerSnapshot,
 )
-from processes import Commands
+from services import Agy, OpenCode
 
 
 class WaitTiming(FrozenModel):
@@ -80,29 +80,30 @@ class WorkerRuntime(Protocol):
 
 
 class OpenCodeLaunch(FrozenModel):
-    commands: Commands
+    model_config = ConfigDict(frozen=True, extra="forbid", arbitrary_types_allowed=True)
+
+    opencode: OpenCode
     target: OpenCodeSessionTarget
     model: OpenCodeModel | None
 
     @classmethod
-    def validated(cls, commands: Commands, target: OpenCodeSessionTarget, raw_model: str | None) -> OpenCodeLaunch:
+    def validated(cls, opencode: OpenCode, target: OpenCodeSessionTarget, raw_model: str | None) -> OpenCodeLaunch:
         model = OpenCodeModel.from_cli(raw_model) if raw_model is not None else None
         if model is not None:
-            missing = model.missing_from(commands.api("get", "/api/model")["data"])
+            missing = model.missing_from(opencode.models())
             # One observed response omitted a provider; retain the existing second inventory read.
             if missing is not None:
-                missing = model.missing_from(commands.api("get", "/api/model")["data"])
+                missing = model.missing_from(opencode.models())
             if missing is not None:
                 raise HandoffError(missing)
-        return cls(commands=commands, target=target, model=model)
+        return cls(opencode=opencode, target=target, model=model)
 
     def prepare(self, worktree: Path, title: str, handle_path: Path, created: list[str]) -> PreparedWorker:
-        session = self.commands.api("post", "/api/session", self.target.creation_payload(title))
-        ref = OpenCodeWorkerRef(session_id=session["data"]["id"])
+        ref = OpenCodeWorkerRef(session_id=self.opencode.create_session(self.target.creation_payload(title)))
         created.append(f"OpenCode session {ref.session_id}")
-        self.commands.api("post", f"/api/session/{ref.session_id}/move", {"directory": str(worktree)})
+        self.opencode.move_session(ref.session_id, worktree)
         if self.model is not None:
-            self.commands.api("post", f"/api/session/{ref.session_id}/model", {"model": self.model.to_ref()})
+            self.opencode.select_model(ref.session_id, self.model.to_ref())
         return PreparedWorker(ref=ref, argv=self.target.attach_argv(ref.session_id, self.model))
 
 
@@ -111,9 +112,9 @@ class AgyLaunch(FrozenModel):
     delegate: str | None
 
     @classmethod
-    def validated(cls, commands: Commands, home: Path, raw_model: str | None) -> AgyLaunch:
-        commands.executable("agy")
-        model = AgyModel.from_inventory(raw_model, commands.run(["agy", "models"])) if raw_model is not None else None
+    def validated(cls, agy: Agy, home: Path, raw_model: str | None) -> AgyLaunch:
+        agy.require_installed()
+        model = AgyModel.from_inventory(raw_model, agy.models()) if raw_model is not None else None
         global_path = home / ".gemini" / "antigravity-cli" / "settings.json"
         delegate = None
         if global_path.exists():
@@ -175,23 +176,25 @@ type WorkerLaunch = OpenCodeLaunch | AgyLaunch
 
 
 class OpenCodeWorker(FrozenModel):
-    commands: Commands
+    model_config = ConfigDict(frozen=True, extra="forbid", arbitrary_types_allowed=True)
+
+    opencode: OpenCode
     ref: OpenCodeWorkerRef
     timing: WaitTiming
 
     def state(self, session_id: str, active: dict[str, Any]) -> SessionState:
         return SessionState.from_api(
-            self.commands.api("get", f"/api/session/{session_id}")["data"],
+            self.opencode.session(session_id),
             active,
-            self.commands.api("get", f"/api/session/{session_id}/permission")["data"],
-            self.commands.api("get", f"/api/session/{session_id}/form")["data"],
-            self.commands.api("get", f"/api/session/{session_id}/inbox")["data"],
+            self.opencode.permissions(session_id),
+            self.opencode.forms(session_id),
+            self.opencode.inbox(session_id),
         )
 
     def snapshot(self) -> OpenCodeSnapshot:
-        active = self.commands.api("get", "/api/session/active")["data"]
+        active = self.opencode.active()
         subagents = []
-        for child in self.commands.api("get", f"/api/session?parentID={self.ref.session_id}")["data"]:
+        for child in self.opencode.children(self.ref.session_id):
             try:
                 subagents.append(self.state(child["id"], active))
             except SessionNotFoundError:
@@ -200,10 +203,7 @@ class OpenCodeWorker(FrozenModel):
         return OpenCodeSnapshot(worker=self.state(self.ref.session_id, active), subagents=subagents)
 
     def report(self) -> str | None:
-        messages: list[dict[str, Any]] = self.commands.api(
-            "get", f"/api/session/{self.ref.session_id}/message?type=assistant&order=desc&limit=1"
-        )["data"]
-        for message in messages:
+        for message in self.opencode.latest_assistant_message(self.ref.session_id):
             if message["time"].get("completed") is not None and message.get("finish") != "tool-calls":
                 parts: list[str] = []
                 for part in message["content"]:
@@ -217,20 +217,14 @@ class OpenCodeWorker(FrozenModel):
 
     def send(self, text: str, receipt_path: Path | None) -> dict[str, Any]:
         if receipt_path is None:
-            message = self.commands.api(
-                "post", f"/api/session/{self.ref.session_id}/prompt", {"text": text, "delivery": "steer"}
-            )
-            return {"message_id": message["data"]["id"]}
+            return {"message_id": self.opencode.steer(self.ref.session_id, text)}
         previous = self.current_receipt(receipt_path)
         if isinstance(previous, OpenCodeReceipt):
             raise HandoffError("previous OpenCode handoff turn is pending; run wait or stop before sending")
         before = self.snapshot().worker
         results = receipt_path.with_suffix(".results")
         results.mkdir(parents=True, exist_ok=True)
-        message = self.commands.api(
-            "post", f"/api/session/{self.ref.session_id}/prompt", {"text": text, "delivery": "steer"}
-        )
-        message_id = message["data"]["id"]
+        message_id = self.opencode.steer(self.ref.session_id, text)
         write_receipt(
             receipt_path,
             OpenCodeReceipt(
@@ -245,14 +239,9 @@ class OpenCodeWorker(FrozenModel):
     def stop(self, receipt_path: Path | None = None) -> dict[str, Any]:
         if receipt_path is not None:
             return {"interrupted": bool(self.interrupt(receipt_path))}
-        interrupted = self.commands.api("post", f"/api/session/{self.ref.session_id}/interrupt")["interrupted"]
-        self.commands.api(
-            "post",
-            f"/api/session/{self.ref.session_id}/prompt",
-            {
-                "text": "Stop working on this task now and stay idle until you get a new message.",
-                "delivery": "steer",
-            },
+        interrupted = self.opencode.interrupt(self.ref.session_id)
+        self.opencode.steer(
+            self.ref.session_id, "Stop working on this task now and stay idle until you get a new message."
         )
         return {"interrupted": interrupted}
 
@@ -265,11 +254,7 @@ class OpenCodeWorker(FrozenModel):
         found: list[str] = []
         level = [self.ref.session_id]
         while level:
-            level = [
-                child["id"]
-                for parent in level
-                for child in self.commands.api("get", f"/api/session?parentID={parent}")["data"]
-            ]
+            level = [str(child["id"]) for parent in level for child in self.opencode.children(parent)]
             found = level + found
         return found
 
@@ -289,12 +274,12 @@ class OpenCodeWorker(FrozenModel):
                 turn = None
             else:
                 cancelled = turn.message_id in snapshot.worker.inbox
-                self.commands.api("delete", f"/api/session/{self.ref.session_id}/inbox/{turn.message_id}")
+                self.opencode.cancel_input(self.ref.session_id, turn.message_id)
         interrupted = []
         for session_id in [*self.descendants(), self.ref.session_id]:
-            if self.commands.api("post", f"/api/session/{session_id}/interrupt")["interrupted"]:
+            if self.opencode.interrupt(session_id):
                 interrupted.append(session_id)
-            self.commands.api("post", f"/api/experimental/session/{session_id}/wait")
+            self.opencode.wait_until_idle(session_id)
         if turn is not None:
             completed = self.completed_result(self.snapshot(), turn) if self.ref.session_id not in interrupted else None
             if completed is not None:
@@ -389,7 +374,7 @@ class OpenCodeWorker(FrozenModel):
 
     def relocate(self, directory: Path) -> dict[str, Any]:
         """Keep the session in `directory` so it outlives the worktree; subagents still in the worktree follow it."""
-        self.commands.api("post", f"/api/session/{self.ref.session_id}/move", {"directory": str(directory)})
+        self.opencode.move_session(self.ref.session_id, directory)
         return {"session_kept": self.ref.session_id, "session_directory": str(directory)}
 
     def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]:
@@ -792,10 +777,10 @@ class AgyWorker(FrozenModel):
         return {"deleted_worker_files": deleted}
 
 
-def for_ref(ref: WorkerRef, commands: Commands, home: Path, app: AppRuntime, timing: WaitTiming) -> WorkerRuntime:
+def for_ref(ref: WorkerRef, opencode: OpenCode, home: Path, app: AppRuntime, timing: WaitTiming) -> WorkerRuntime:
     match ref:
         case OpenCodeWorkerRef():
-            return OpenCodeWorker(commands=commands, ref=ref, timing=timing)
+            return OpenCodeWorker(opencode=opencode, ref=ref, timing=timing)
         case AgyWorkerRef():
             return AgyWorker(ref=ref, home=home, app=app, timing=timing)
 

@@ -13,56 +13,19 @@ import fake_state
 
 
 def main() -> None:
-    fake_state.record(["hc", *sys.argv[1:]])
     state = fake_state.load("hc")
     terminals = state.setdefault("terminals", {})
     command, args = sys.argv[1], sys.argv[2:]
     match command:
-        case "get":
-            if args[0] not in terminals:
-                fake_state.fail_not_found()
-            update = fake_state.observe_program(terminals[args[0]]["argv"])
-            if "exit" in update:
-                terminals[args[0]]["state"] = "finished"
-                terminals[args[0]]["exit"] = update["exit"]
-            print(json.dumps({"address": args[0], **terminals[args[0]]}))
-        case "read":
-            if args[0] not in terminals:
-                fake_state.fail_not_found()
-            print(terminals[args[0]].get("screen", ""))
         case "run":
-            split = args.index("--")
             address = f"t{len(terminals) + 100}"
-            options = args[:split]
-            terminals[address] = {
-                "argv": args[split + 1 :],
-                "cwd": options[options.index("--cwd") + 1],
-                "options": options,
-                "state": "live",
-            }
-            fake_state.start_program(args[split + 1 :], terminals[address]["cwd"])
+            terminals[address] = {"argv": args[args.index("--") + 1 :], "state": "live", "sent_lines": []}
             print(json.dumps({"address": address}))
         case "send":
-            terminal = terminals[args[0]]
-            if state.get("send_error"):
-                fake_state.fail(state["send_error"])
-            terminal.setdefault("sent_lines", []).append(args[1])
-            fake_state.submit_program(terminal["argv"], args[1])
-        case "keys":
-            terminal = terminals[args[0]]
-            if args[1:] != ["ctrl+c"]:
-                fake_state.fail("fake hc only knows ctrl+c")
-            terminal.setdefault("keys", []).append("ctrl+c")
-            fake_state.interrupt_program(terminal["argv"])
+            terminals[args[0]]["sent_lines"].append(args[1])
         case "kill":
-            if args[0] not in terminals:
-                fake_state.fail_not_found()
             terminals[args[0]]["state"] = "finished"
         case "rm":
-            if args[0] not in terminals:
-                fake_state.fail_not_found()
-            if terminals[args[0]]["state"] == "live":
-                fake_state.fail("cannot remove a live terminal")
             del terminals[args[0]]
         case "connect":
             for line in sys.stdin:
@@ -81,14 +44,6 @@ def _rpc(state: dict[str, Any], method: str, params: dict[str, Any]) -> dict[str
         case "doc.get":
             return {"result": document}
         case "doc.set":
-            # `doc_set_conflicts` stands for writes the app makes between this script's read and its write.
-            if state.get("doc_set_conflicts", 0) > 0:
-                state["doc_set_conflicts"] -= 1
-                document["version"] += 1
-                if state.get("doc_set_values"):
-                    document["value"] = state["doc_set_values"].pop(0)
-            if params["version"] != document["version"]:
-                return {"error": {"code": -32000, "message": "conflict", "data": {"kind": "conflict"}}}
             state["document"] = {"value": params["value"], "version": document["version"] + 1}
             return {"result": {}}
     return {"error": {"message": f"fake hc has no {method}"}}

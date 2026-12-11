@@ -1,13 +1,11 @@
 """Subprocess execution with the environment supplied by the CLI entrypoint."""
 
-import json
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from shutil import which
-from typing import Any
 
-from models import FrozenModel, HandoffError, SessionNotFoundError
+from models import FrozenModel, HandoffError
 
 
 class Commands(FrozenModel):
@@ -34,14 +32,3 @@ class Commands(FrozenModel):
         if executable is None:
             raise HandoffError(f"{name} is not on PATH")
         return executable
-
-    def api(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
-        """Use service discovery/authentication from opencode api, preserving its error body."""
-        argv = ["opencode", "api", method, path, *(["--data", json.dumps(body)] if body is not None else [])]
-        result = self.capture(argv)
-        if result.returncode != 0:
-            message = f"{' '.join(argv)}: {result.stdout.strip()} {result.stderr.strip()}"
-            if '"SessionNotFoundError"' in result.stdout:
-                raise SessionNotFoundError(message)
-            raise HandoffError(message)
-        return json.loads(result.stdout) if result.stdout.strip() else None

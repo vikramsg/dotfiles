@@ -30,6 +30,7 @@ from typing import Any, get_args
 import actions
 from models import Environment, HandoffError, HandoffRecipe, HandoffStage
 from processes import Commands
+from services import Services
 from workers import WaitTiming
 
 
@@ -79,16 +80,17 @@ def main() -> None:
         )
         tracker_file = checkout / ".agents" / "skills" / "handoff" / "tracker.json"
         env = Environment.from_values(checkout, common, Path.home(), Path(__file__).resolve(), variables, tracker_file)
+        services = Services.from_environment(commands, env)
         today = datetime.now(UTC).date()
         timing = WaitTiming(pause=time.sleep, now=time.monotonic)
         result: dict[str, Any]
         match args.command:
             case "check":
-                result = {**actions.check(env, commands, args.backend).to_json(), "checkout": str(checkout)}
+                result = {**actions.check(env, services, args.backend).to_json(), "checkout": str(checkout)}
             case "open":
                 result = actions.open_worker(
                     env,
-                    commands,
+                    services,
                     args.backend,
                     args.pr if args.pr is not None else args.branch,
                     args.title,
@@ -99,23 +101,23 @@ def main() -> None:
                     today,
                 )
             case "track":
-                result = actions.track(env, commands, today, args.branch, args.recipe, args.pr, args.issue, args.stage)
+                result = actions.track(env, services, today, args.branch, args.recipe, args.pr, args.issue, args.stage)
             case "send":
-                result = actions.send(env, commands, timing, args.branch, sys.stdin.read())
+                result = actions.send(env, services, timing, args.branch, sys.stdin.read())
             case "watch":
-                result = actions.watch(env, commands, args.branch)
+                result = actions.watch(env, services, args.branch)
             case "unwatch":
-                result = actions.unwatch(env, commands, args.branch)
+                result = actions.unwatch(env, services, args.branch)
             case "notify":
-                result = actions.notify(env, commands, timing, args.branch)
+                result = actions.notify(env, services, timing, args.branch)
             case "wait":
-                result = actions.wait(env, commands, timing, args.branch)
+                result = actions.wait(env, services, timing, args.branch)
             case "diagnose":
-                result = actions.diagnose(env, commands, timing, args.branch)
+                result = actions.diagnose(env, services, timing, args.branch)
             case "stop":
-                result = actions.stop(env, commands, timing, args.branch)
+                result = actions.stop(env, services, timing, args.branch)
             case "remove":
-                result = actions.remove(env, commands, timing, args.branch, args.force)
+                result = actions.remove(env, services, timing, args.branch, args.force)
             case _:
                 parser.error(f"unknown command {args.command}")
     except (HandoffError, OSError, argparse.ArgumentTypeError) as error:

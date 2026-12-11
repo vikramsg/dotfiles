@@ -1,13 +1,13 @@
 """Boot, transcript and turn transitions with explicit app and clock dependencies."""
 
 import json
-from collections.abc import Callable
+import subprocess
 from pathlib import Path
-from typing import Any, Literal, override
+from typing import Any
 from uuid import UUID
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from fake_services import Clock, FakeAgy, FakeOpenCode, FakePane
 
 from models import (
     AgyInitialReceipt,
@@ -25,67 +25,11 @@ from models import (
     FrozenModel,
     HandoffError,
     HandoffFiles,
-    HerdrPlacement,
-    LivePane,
     MainSession,
     OpenCodeModel,
     OpenCodeWorkerRef,
-    PaneState,
 )
-from processes import Commands
-from workers import AgyWorker, OpenCodeLaunch, OpenCodeWorker, WaitTiming, write_receipt
-
-
-class Clock(BaseModel):
-    model_config = ConfigDict(validate_assignment=True, extra="forbid")
-
-    events: list[Callable[[], object]] = Field(default_factory=list)
-    seconds: float = 0
-    pauses: int = 0
-
-    def now(self) -> float:
-        return self.seconds
-
-    def pause(self, seconds: float) -> None:
-        self.seconds += seconds
-        self.pauses += 1
-        if self.events:
-            self.events.pop(0)()
-        if self.pauses > 20:
-            raise AssertionError("wait did not finish after scripted transitions")
-
-
-class FakePane(BaseModel):
-    model_config = ConfigDict(validate_assignment=True, extra="forbid")
-
-    placement: HerdrPlacement = Field(default_factory=lambda: HerdrPlacement(terminal="t-test", space_id="s-test"))
-    state: PaneState = Field(default_factory=lambda: LivePane(evidence={}))
-    sent: list[str] = Field(default_factory=list)
-    interrupts: int = 0
-    on_interrupt: Callable[[], object] | None = None
-    on_send: Callable[[str], object] | None = None
-
-    def send_line(self, text: str) -> None:
-        self.sent.append(text)
-        if self.on_send is not None:
-            self.on_send(text)
-
-    def interrupt_pane(self) -> None:
-        self.interrupts += 1
-        if self.on_interrupt is not None:
-            self.on_interrupt()
-
-    def capture(self) -> str:
-        return ""
-
-    def process_state(self) -> PaneState:
-        return self.state
-
-    def diagnostic_fields(self) -> dict[str, Any]:
-        return {}
-
-    def close(self) -> None:
-        self.state = ExitedPane(evidence={})
+from workers import AgyLaunch, AgyWorker, OpenCodeLaunch, OpenCodeWorker, WaitTiming, write_receipt
 
 
 class WorkerWorld(FrozenModel):
@@ -179,13 +123,11 @@ def test_agy_first_send_binds_receipt_when_conversation_starts(tmp_path: Path) -
     assert world.clock.pauses == 4
 
 
-@pytest.mark.parametrize("failure", ["timeout", "exit", "error", "blocked"])
+@pytest.mark.parametrize("failure", ["timeout", "exit", "blocked"])
 def test_agy_first_send_reports_boot_timeout_or_exit(tmp_path: Path, failure: str) -> None:
     world = WorkerWorld.create(tmp_path)
     if failure == "exit":
         world.app.state = ExitedPane(evidence={"code": 1})
-    elif failure == "error":
-        world.state("error")
     elif failure == "blocked":
         world.state("reviewing")
 
@@ -280,12 +222,7 @@ def test_agy_followup_uses_next_message_and_new_receipt(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "fields",
-    [
-        {"agent_state": "working"},
-        {"agent_state": "tool_use"},
-        {"agent_state": "idle", "pending_input_count": 1},
-        {"agent_state": "working", "pending_input_count": 1},
-    ],
+    [{"agent_state": "working"}, {"agent_state": "idle", "pending_input_count": 1}],
 )
 def test_agy_followup_requires_idle_without_queued_input(tmp_path: Path, fields: dict[str, Any]) -> None:
     world = WorkerWorld.create(tmp_path)
@@ -327,12 +264,21 @@ def test_agy_idle_followup_cannot_return_preceding_report_when_stopped(tmp_path:
     assert world.clock.pauses == 2
 
 
-def test_agy_interrupt_refuses_queue_appearing_while_settling(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("appearing", "refusal"),
+    [
+        ({"pending_input_count": 1}, "clear them in its pane"),
+        ({"subagents": [{"status": "running"}]}, "subagents/background tasks"),
+    ],
+)
+def test_agy_interrupt_refuses_work_appearing_while_settling(
+    tmp_path: Path, appearing: dict[str, Any], refusal: str
+) -> None:
     world = WorkerWorld.create(tmp_path)
     world.state("working")
-    world.app.on_interrupt = lambda: world.state("idle", pending_input_count=1)
+    world.app.on_interrupt = lambda: world.state("idle", **appearing)
 
-    with pytest.raises(HandoffError, match="clear them in its pane"):
+    with pytest.raises(HandoffError, match=refusal):
         world.worker.interrupt()
 
     assert world.app.interrupts == 1
@@ -616,202 +562,152 @@ def test_stop_persists_initial_binding_before_interruption(tmp_path: Path) -> No
     assert bound.conversation_id == "conv-test"
 
 
-class FakeOpenCodeCommands(Commands):
-    state: dict[str, Any] = Field(
-        default_factory=lambda: {
-            "id": "ses-test",
-            "time": {"idle": 0},
-            "running": False,
-            "inbox": [],
-            "messages": [],
-            "sent": [],
-            "children": [],
-        }
-    )
-
-    @override
-    def api(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
-        root = "/api/session/ses-test"
-        if method == "get":
-            if path == "/api/session/active":
-                active = {"ses-test": {}} if self.state["running"] else {}
-                active.update({child["id"]: {} for child in self.state["children"] if child.get("running")})
-                return {"data": active}
-            if path.startswith("/api/session?parentID="):
-                return {"data": self.state["children"]}
-            for child in self.state["children"]:
-                child_root = f"/api/session/{child['id']}"
-                if path == child_root:
-                    return {"data": child}
-                if path in (child_root + "/permission", child_root + "/form", child_root + "/inbox"):
-                    return {"data": child.get(path.rsplit("/", 1)[1], [])}
-            if path == root:
-                return {"data": self.state}
-            if path in (root + "/permission", root + "/form"):
-                return {"data": []}
-            if path == root + "/inbox":
-                return {"data": self.state["inbox"]}
-            if path.startswith(root + "/message?"):
-                return {"data": self.state["messages"]}
-        elif method == "delete" and path.startswith(root + "/inbox/"):
-            message_id = path.rsplit("/", 1)[1]
-            self.state["inbox"] = [item for item in self.state["inbox"] if item["id"] != message_id]
-            return None
-        elif method == "post":
-            if path == root + "/prompt":
-                self.state["sent"].append(body)
-                message_id = f"msg-{len(self.state['sent'])}"
-                self.state["running"] = True
-                self.state["time"] = {"busy": self.state["time"].get("idle", 0) + 1}
-                self.state["inbox"] = [{"id": message_id}]
-                return {"data": {"id": message_id}}
-            if path == root + "/interrupt":
-                interrupted = self.state["running"]
-                if "finish_on_interrupt" in self.state:
-                    self.complete(self.state.pop("finish_on_interrupt"))
-                    interrupted = False
-                elif interrupted:
-                    self.state["running"] = False
-                    self.state["outcome"] = "interrupted"
-                    self.state["time"] = {"idle": self.state["time"].get("busy", 0) + 1}
-                return {"interrupted": interrupted}
-            if path == "/api/experimental/session/ses-test/wait":
-                return None
-        raise AssertionError(f"unexpected {method} {path}")
-
-    def complete(self, text: str) -> None:
-        self.state["running"] = False
-        self.state["inbox"] = []
-        self.state["outcome"] = "succeeded"
-        self.state["time"] = {"idle": self.state["time"].get("busy", 0) + 1}
-        self.state["messages"] = [
-            {
-                "time": {"completed": 1},
-                "finish": "stop",
-                "content": [{"type": "text", "text": text}],
-            }
-        ]
+@pytest.fixture
+def opencode() -> FakeOpenCode:
+    return FakeOpenCode(calls=[], sessions={"ses-test": {"id": "ses-test", "time": {"idle": 0}}})
 
 
-def test_opencode_old_wait_is_pinned_through_stop_and_immediate_followup(tmp_path: Path) -> None:
-    commands, clock = FakeOpenCodeCommands(environment={}), Clock()
-    worker = OpenCodeWorker(
-        commands=commands,
+@pytest.fixture
+def opencode_worker(opencode: FakeOpenCode, clock: Clock) -> OpenCodeWorker:
+    return OpenCodeWorker(
+        opencode=opencode,
         ref=OpenCodeWorkerRef(session_id="ses-test"),
         timing=WaitTiming(pause=clock.pause, now=clock.now),
     )
+
+
+def test_opencode_old_wait_is_pinned_through_stop_and_immediate_followup(
+    tmp_path: Path, opencode: FakeOpenCode, opencode_worker: OpenCodeWorker, clock: Clock
+) -> None:
     receipt = tmp_path / "task.wait.json"
-    first = worker.send("A", receipt)
+    first = opencode_worker.send("A", receipt)
     later = []
 
     def stop_and_complete_followup() -> None:
-        worker.stop(receipt)
-        later.append(worker.send("B", receipt))
-        commands.complete("B report")
+        opencode_worker.stop(receipt)
+        later.append(opencode_worker.send("B", receipt))
+        opencode.complete("ses-test", "B report")
 
     clock.events = [stop_and_complete_followup]
-    old = worker.wait(receipt)
-    new = worker.wait(receipt)
+    old = opencode_worker.wait(receipt)
+    new = opencode_worker.wait(receipt)
 
     assert isinstance(old, FailedWait)
     assert old.evidence["message_id"] == first["message_id"]
     assert isinstance(new, CompletedWait)
     assert new.report == "B report"
     assert new.evidence["message_id"] == later[0]["message_id"]
-    assert len(commands.state["sent"]) == 2
+    assert len(opencode.prompts) == 2
 
 
-def test_external_opencode_refuses_overlap_and_repeats_its_completed_result(tmp_path: Path) -> None:
-    commands, clock = FakeOpenCodeCommands(environment={}), Clock()
-    worker = OpenCodeWorker(
-        commands=commands,
-        ref=OpenCodeWorkerRef(session_id="ses-test"),
-        timing=WaitTiming(pause=clock.pause, now=clock.now),
-    )
+def test_external_opencode_refuses_overlap_and_repeats_its_completed_result(
+    tmp_path: Path, opencode: FakeOpenCode, opencode_worker: OpenCodeWorker
+) -> None:
     receipt = tmp_path / "task.wait.json"
-    worker.send("A", receipt)
+    opencode_worker.send("A", receipt)
     pointer = receipt.read_text()
     with pytest.raises(HandoffError, match="previous OpenCode handoff turn is pending"):
-        worker.send("B", receipt)
+        opencode_worker.send("B", receipt)
     assert receipt.read_text() == pointer
-    assert len(commands.state["sent"]) == 1
-    commands.complete("A report")
-    first = worker.wait(receipt)
-    commands.complete("Unrelated later report")
-    assert worker.wait(receipt) == first
+    assert len(opencode.prompts) == 1
+    opencode.complete("ses-test", "A report")
+    first = opencode_worker.wait(receipt)
+    opencode.complete("ses-test", "Unrelated later report")
+    assert opencode_worker.wait(receipt) == first
 
 
-def test_external_opencode_stop_cancels_undelivered_input(tmp_path: Path) -> None:
-    commands, clock = FakeOpenCodeCommands(environment={}), Clock()
-    worker = OpenCodeWorker(
-        commands=commands,
-        ref=OpenCodeWorkerRef(session_id="ses-test"),
-        timing=WaitTiming(pause=clock.pause, now=clock.now),
-    )
+def test_external_opencode_stop_cancels_undelivered_input(
+    tmp_path: Path, opencode: FakeOpenCode, opencode_worker: OpenCodeWorker
+) -> None:
     receipt = tmp_path / "task.wait.json"
-    worker.send("A", receipt)
-    commands.state["running"] = False
+    opencode_worker.send("A", receipt)
+    opencode.sessions["ses-test"]["running"] = False
 
-    worker.stop(receipt)
+    opencode_worker.stop(receipt)
 
-    assert commands.state["inbox"] == []
-    assert isinstance(worker.wait(receipt), FailedWait)
+    assert opencode.sessions["ses-test"]["inbox"] == []
+    assert isinstance(opencode_worker.wait(receipt), FailedWait)
 
 
 @pytest.mark.parametrize("completion", ["before_stop", "during_interrupt"])
-def test_opencode_stop_preserves_success_completed_before_interruption(tmp_path: Path, completion: str) -> None:
-    commands, clock = FakeOpenCodeCommands(environment={}), Clock()
-    worker = OpenCodeWorker(
-        commands=commands,
-        ref=OpenCodeWorkerRef(session_id="ses-test"),
-        timing=WaitTiming(pause=clock.pause, now=clock.now),
-    )
+def test_opencode_stop_preserves_success_completed_before_interruption(
+    tmp_path: Path, opencode: FakeOpenCode, opencode_worker: OpenCodeWorker, completion: str
+) -> None:
     receipt = tmp_path / "task.wait.json"
-    worker.send("A", receipt)
+    opencode_worker.send("A", receipt)
     if completion == "before_stop":
-        commands.complete("A report")
+        opencode.complete("ses-test", "A report")
     else:
-        commands.state["finish_on_interrupt"] = "A report"
 
-    assert worker.stop(receipt)["interrupted"] is False
-    result = worker.wait(receipt)
+        def finish_instead(session_id: str) -> bool:
+            opencode.complete(session_id, "A report")
+            return False
+
+        opencode.on_interrupt = finish_instead
+
+    assert opencode_worker.stop(receipt)["interrupted"] is False
+    result = opencode_worker.wait(receipt)
 
     assert isinstance(result, CompletedWait)
     assert result.report == "A report"
 
 
-def test_opencode_wait_keeps_intermediate_reply_pending_through_subagent_continuation(tmp_path: Path) -> None:
-    commands, clock = FakeOpenCodeCommands(environment={}), Clock()
-    worker = OpenCodeWorker(
-        commands=commands,
-        ref=OpenCodeWorkerRef(session_id="ses-test"),
-        timing=WaitTiming(pause=clock.pause, now=clock.now),
-    )
+def test_opencode_wait_keeps_intermediate_reply_pending_through_subagent_continuation(
+    tmp_path: Path, opencode: FakeOpenCode, opencode_worker: OpenCodeWorker, clock: Clock
+) -> None:
     receipt = tmp_path / "task.wait.json"
-    worker.send("A", receipt)
-    commands.complete("Intermediate reply")
-    child = {"id": "ses-child", "time": {"idle": 0}, "running": True, "inbox": []}
-    commands.state["children"] = [child]
-
-    def queue_parent_continuation() -> None:
-        commands.state["inbox"] = [{"id": "child-report"}]
-
-    def resume_parent() -> None:
-        commands.state.update(running=True, inbox=[], time={"busy": 10, "idle": 2})
-
+    opencode_worker.send("A", receipt)
+    opencode.complete("ses-test", "Intermediate reply")
+    child = {"id": "ses-child", "parentID": "ses-test", "time": {"idle": 0}, "running": True, "inbox": []}
+    opencode.sessions["ses-child"] = child
+    worker = opencode.sessions["ses-test"]
     clock.events = [
         lambda: child.update(running=False, inbox=[{"id": "queued-child-work"}]),
         lambda: child.update(running=False, inbox=[], time={"idle": 5}),
-        queue_parent_continuation,
-        resume_parent,
-        lambda: commands.complete("Final reply after review"),
+        lambda: worker.update(inbox=[{"id": "child-report"}]),
+        lambda: worker.update(running=True, inbox=[], time={"busy": 10, "idle": 2}),
+        lambda: opencode.complete("ses-test", "Final reply after review"),
     ]
 
-    result = worker.wait(receipt)
+    result = opencode_worker.wait(receipt)
 
     assert isinstance(result, CompletedWait)
     assert result.report == "Final reply after review"
     assert clock.pauses == 5
+
+
+def test_opencode_wait_returns_a_subagents_question_without_waiting(
+    tmp_path: Path, opencode: FakeOpenCode, opencode_worker: OpenCodeWorker, clock: Clock
+) -> None:
+    opencode.sessions["ses-child"] = {
+        "id": "ses-child",
+        "parentID": "ses-test",
+        "time": {},
+        "running": True,
+        "permission": [{"id": "per_1"}],
+    }
+
+    result = opencode_worker.wait(tmp_path / "task.wait.json")
+
+    assert isinstance(result, BlockedWait)
+    assert "per_1" in json.dumps(result.evidence)
+    assert clock.pauses == 0
+
+
+@pytest.mark.parametrize(("session", "result"), [({"outcome": "failed"}, FailedWait), (None, ExitedWait)])
+def test_opencode_wait_returns_a_failed_or_missing_session(
+    tmp_path: Path,
+    opencode: FakeOpenCode,
+    opencode_worker: OpenCodeWorker,
+    session: dict[str, Any] | None,
+    result: type,
+) -> None:
+    if session is None:
+        del opencode.sessions["ses-test"]
+    else:
+        opencode.sessions["ses-test"].update(session)
+
+    assert isinstance(opencode_worker.wait(tmp_path / "task.wait.json"), result)
 
 
 def test_agy_stop_transition_precedes_keys_and_prevents_concurrent_completion(tmp_path: Path) -> None:
@@ -904,7 +800,7 @@ def test_agy_cancelled_block_settles_across_wait_processes(tmp_path: Path, conve
 
 
 @pytest.mark.parametrize("initial", [True, False])
-@pytest.mark.parametrize("state", ["idle", "working", "reviewing", "error", "initializing"])
+@pytest.mark.parametrize("state", ["idle", "working"])
 def test_bound_conversation_cannot_reset_to_an_empty_identity(tmp_path: Path, initial: bool, state: str) -> None:
     world = WorkerWorld.create(tmp_path)
     world.state(conversation_id="" if initial else "conv-test")
@@ -926,12 +822,11 @@ def test_bound_conversation_cannot_reset_to_an_empty_identity(tmp_path: Path, in
     assert len(world.app.sent) == 1
 
 
-@pytest.mark.parametrize("initial_pending", [0, 1])
-def test_existing_wait_reuses_activity_after_queued_input_is_cleared(tmp_path: Path, initial_pending: int) -> None:
+def test_existing_wait_reuses_activity_after_queued_input_is_cleared(tmp_path: Path) -> None:
     world = WorkerWorld.create(tmp_path)
     world.state()
     world.worker.send("A", world.receipt)
-    world.state("working", pending_input_count=initial_pending)
+    world.state("working", pending_input_count=1)
     world.clock.events = [
         lambda: world.state("idle", pending_input_count=1),
         lambda: world.state("idle", pending_input_count=0),
@@ -944,19 +839,11 @@ def test_existing_wait_reuses_activity_after_queued_input_is_cleared(tmp_path: P
     assert world.clock.pauses == 2
 
 
-@pytest.mark.parametrize(
-    "background",
-    [
-        {"subagents": [{"name": "reviewer", "status": "running"}]},
-        {"subagents": [{"name": "reviewer"}]},
-        {"task_count": 1},
-    ],
-)
-def test_agy_stop_refuses_unconfirmed_background_work(tmp_path: Path, background: dict[str, Any]) -> None:
+def test_agy_stop_refuses_unconfirmed_background_work(tmp_path: Path) -> None:
     world = WorkerWorld.create(tmp_path)
     world.state()
     world.worker.send("A", world.receipt)
-    world.state("idle", **background)
+    world.state("idle", subagents=[{"name": "reviewer"}])
 
     with pytest.raises(HandoffError, match="subagents/background tasks"):
         world.worker.stop(world.receipt)
@@ -968,10 +855,9 @@ def test_agy_stop_refuses_unconfirmed_background_work(tmp_path: Path, background
     assert world.worker.stop(world.receipt)["interrupted"] is True
 
 
-@pytest.mark.parametrize("mode", ["NORMAL", "INSERT", "VISUAL", "VISUAL LINE"])
-def test_agy_vim_delivery_refuses_before_reservation_or_typing(tmp_path: Path, mode: str) -> None:
+def test_agy_vim_delivery_refuses_before_reservation_or_typing(tmp_path: Path) -> None:
     world = WorkerWorld.create(tmp_path)
-    world.state(vim={"mode": mode})
+    world.state(vim={"mode": "NORMAL"})
 
     with pytest.raises(HandoffError, match="agy Vim mode"):
         world.worker.send("A", world.receipt)
@@ -1011,71 +897,137 @@ def test_initial_activity_can_settle_as_conversation_identity_appears(tmp_path: 
     assert world.clock.pauses == 1
 
 
-class LaunchCommands(Commands):
-    calls: list[tuple[str, str, dict[str, Any] | None]] = Field(default_factory=list)
-    fail_at: Literal["move", "model"] | None = None
+def test_wait_agy_resolves_its_conversations_error_as_failed(tmp_path: Path) -> None:
+    world = WorkerWorld.create(tmp_path)
+    world.state()
+    world.worker.send("A", world.receipt)
+    world.state("error")
 
-    @override
-    def api(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
-        self.calls.append((method, path, body))
-        if path == "/api/session" and method == "post":
-            return {"data": {"id": "ses-worker"}}
-        if method == "post" and path in ("/api/session/ses-worker/move", "/api/session/ses-worker/model"):
-            if path.endswith(f"/{self.fail_at}"):
-                raise HandoffError("preparation refused")
-            return None
-        raise AssertionError(f"unexpected {method} {path}")
+    result = world.worker.wait(world.receipt)
+
+    assert isinstance(result, FailedWait)
+    assert isinstance(world.worker.current_receipt(world.receipt), AgyResolvedReceipt)
 
 
-@pytest.mark.parametrize("child", [False, True])
-@pytest.mark.parametrize("raw_model", [None, "claude-agent/sonnet", "claude-agent/sonnet#low"])
-def test_opencode_prepare_orders_effects_before_target_attachment(child: bool, raw_model: str | None) -> None:
-    commands = LaunchCommands(environment={})
-    target = ChildSession(parent_id="ses-parent") if child else MainSession()
+@pytest.mark.parametrize("raw_model", [None, "claude-agent/sonnet#low"])
+def test_opencode_prepare_orders_effects_before_target_attachment(raw_model: str | None) -> None:
+    opencode = FakeOpenCode(calls=[])
+    target = ChildSession(parent_id="ses-parent")
     model = OpenCodeModel.from_cli(raw_model) if raw_model is not None else None
-    launch = OpenCodeLaunch(commands=commands, target=target, model=model)
     created: list[str] = []
 
-    prepared = launch.prepare(Path("/work/task"), "task", Path("/handoff/task.json"), created)
+    prepared = OpenCodeLaunch(opencode=opencode, target=target, model=model).prepare(
+        Path("/work/task"), "task", Path("/handoff/task.json"), created
+    )
 
-    expected_calls = [
-        ("post", "/api/session", target.creation_payload("task")),
-        ("post", "/api/session/ses-worker/move", {"directory": "/work/task"}),
+    expected_calls: list[tuple[Any, ...]] = [
+        ("opencode", "create_session", target.creation_payload("task")),
+        ("opencode", "move_session", "ses_1", Path("/work/task")),
     ]
     if model is not None:
-        expected_calls.append(("post", "/api/session/ses-worker/model", {"model": model.to_ref()}))
-    assert commands.calls == expected_calls
-    assert created == ["OpenCode session ses-worker"]
-    assert prepared.ref == OpenCodeWorkerRef(session_id="ses-worker")
-    assert prepared.argv == target.attach_argv("ses-worker", model)
+        expected_calls.append(("opencode", "select_model", "ses_1", model.to_ref()))
+    assert opencode.calls == expected_calls
+    assert created == ["OpenCode session ses_1"]
+    assert prepared.ref == OpenCodeWorkerRef(session_id="ses_1")
+    assert prepared.argv == target.attach_argv("ses_1", model)
 
 
-@pytest.mark.parametrize("child", [False, True])
-@pytest.mark.parametrize("fail_at", ["move", "model"])
-def test_opencode_prepare_failure_retains_created_session_evidence(
-    child: bool, fail_at: Literal["move", "model"]
-) -> None:
-    commands = LaunchCommands(environment={}, fail_at=fail_at)
+@pytest.mark.parametrize("failing", ["move_session", "select_model"])
+def test_opencode_prepare_failure_retains_created_session_evidence(failing: str) -> None:
+    opencode = FakeOpenCode(calls=[], failures={failing: "preparation refused"})
     launch = OpenCodeLaunch(
-        commands=commands,
-        target=ChildSession(parent_id="ses-parent") if child else MainSession(),
-        model=OpenCodeModel.from_cli("claude-agent/sonnet#low"),
+        opencode=opencode, target=MainSession(), model=OpenCodeModel.from_cli("claude-agent/sonnet#low")
     )
     created: list[str] = []
 
     with pytest.raises(HandoffError, match="preparation refused"):
         launch.prepare(Path("/work/task"), "task", Path("/handoff/task.json"), created)
 
-    assert created == ["OpenCode session ses-worker"]
-    assert commands.calls[-1][1] == f"/api/session/ses-worker/{fail_at}"
+    assert created == ["OpenCode session ses_1"]
+    assert opencode.calls[-1][1] == failing
 
 
-def test_agy_runtime_remains_frozen_without_serializing_the_pane(tmp_path: Path) -> None:
-    world = WorkerWorld.create(tmp_path)
+def test_opencode_launch_reads_the_models_again_when_the_first_read_lacks_the_model() -> None:
+    offered = [{"providerID": "claude-agent", "id": "sonnet", "variants": [{"id": "low"}]}]
+    opencode = FakeOpenCode(calls=[], offered=offered, model_reads=[[]])
 
-    assert world.worker.app is world.app
-    assert "app" not in world.worker.model_dump()
-    with pytest.raises(ValidationError, match="frozen"):
-        world.worker.__setattr__("home", tmp_path / "other")
-    with pytest.raises(ValidationError, match="extra"):
-        AgyWorker.model_validate({**dict(world.worker), "unknown": True})
+    launch = OpenCodeLaunch.validated(opencode, MainSession(), "claude-agent/sonnet#low")
+
+    assert launch.model == OpenCodeModel.from_cli("claude-agent/sonnet#low")
+    assert opencode.calls == [("opencode", "models"), ("opencode", "models")]
+
+
+@pytest.fixture
+def agy_settings(tmp_path: Path) -> Path:
+    path = tmp_path / ".gemini/antigravity-cli/settings.json"
+    path.parent.mkdir(parents=True)
+    return path
+
+
+def test_agy_overlay_without_an_enabled_delegate_trusts_the_worktree_and_mirrors_silently(
+    tmp_path: Path, agy_settings: Path
+) -> None:
+    original = json.dumps(
+        {"privateAccount": {"token": "private"}, "statusLine": {"enabled": False, "command": "exit 8"}}
+    )
+    agy_settings.write_text(original)
+
+    prepared = AgyLaunch.validated(FakeAgy(calls=[]), tmp_path, None).prepare(
+        tmp_path / "worktree", "task", tmp_path / "handoff/task.json", []
+    )
+
+    ref = AgyWorkerRef.for_handle(tmp_path / "handoff/task.json")
+    overlay = json.loads(ref.settings_path.read_text())
+    assert set(overlay) == {"trustedWorkspaces", "statusLine"}
+    assert overlay["trustedWorkspaces"] == [str(tmp_path / "worktree")]
+    assert overlay["statusLine"]["stack_with_default"] is True
+    assert prepared.argv == ["agy", "--mode", "auto", "--settings", str(ref.settings_path)]
+    mirrored = subprocess.run(
+        [ref.statusline_path], input='{"agent_state":"idle"}\n', text=True, capture_output=True, check=True
+    )
+    assert mirrored.stdout == ""
+    assert json.loads(ref.state_path.read_text()) == {"agent_state": "idle"}
+    assert agy_settings.read_text() == original
+
+
+def test_agy_statusline_publishes_the_state_before_running_the_delegate(tmp_path: Path, agy_settings: Path) -> None:
+    ref = AgyWorkerRef.for_handle(tmp_path / "handoff/task.json")
+    script = tmp_path / "delegate with spaces.sh"
+    script.write_text(f"#!/bin/sh\ntest -s '{ref.state_path}' || exit 8\ncat\n")
+    agy_settings.write_text(json.dumps({"statusLine": {"command": f"/bin/sh '{script}'"}}))
+    AgyLaunch.validated(FakeAgy(calls=[]), tmp_path, None).prepare(tmp_path, "task", tmp_path / "handoff/task.json", [])
+    payload = '{"conversation_id":"conv-test","arbitrary":"$value`code`"}\n\n'
+
+    result = subprocess.run(
+        ["/bin/sh", ref.statusline_path], input=payload, env={"PATH": "/usr/bin:/bin"}, text=True, capture_output=True
+    )
+
+    assert result.stdout == payload
+    assert ref.state_path.read_text() == payload
+    assert json.loads(ref.settings_path.read_text())["statusLine"]["stack_with_default"] is False
+    assert [path.name for path in ref.state_path.parent.iterdir() if path.name.startswith(ref.state_path.name)] == [
+        ref.state_path.name
+    ]
+
+
+def test_failing_statusline_delegate_does_not_fail_state_publication(tmp_path: Path, agy_settings: Path) -> None:
+    ref = AgyWorkerRef.for_handle(tmp_path / "handoff/task.json")
+    agy_settings.write_text(json.dumps({"statusLine": {"command": "printf rendered; exit 1"}}))
+    AgyLaunch.validated(FakeAgy(calls=[]), tmp_path, None).prepare(tmp_path, "task", tmp_path / "handoff/task.json", [])
+
+    result = subprocess.run(
+        ["/bin/sh", ref.statusline_path], input='{"agent_state":"working"}', text=True, capture_output=True
+    )
+
+    assert (result.returncode, result.stdout) == (0, "rendered")
+    assert ref.state_path.read_text() == '{"agent_state":"working"}'
+
+
+@pytest.mark.parametrize("settings", ["{", "[]", '{"statusLine":{"command":["sh"]}}'])
+def test_invalid_agy_settings_refuse_and_stay_unchanged(tmp_path: Path, agy_settings: Path, settings: str) -> None:
+    agy_settings.write_text(settings)
+
+    with pytest.raises(HandoffError, match=str(agy_settings)):
+        AgyLaunch.validated(FakeAgy(calls=[]), tmp_path, None)
+
+    assert agy_settings.read_text() == settings

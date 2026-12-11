@@ -1,4 +1,4 @@
-"""Worker-independent pane operations for Herdr and Rex."""
+"""Herdr and Rex: opening worker panes, and their input, state and teardown."""
 
 import json
 import secrets
@@ -7,8 +7,6 @@ from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 from models import (
-    Backend,
-    Environment,
     ExitedPane,
     FrozenModel,
     HandoffError,
@@ -33,16 +31,21 @@ class AppRuntime(Protocol):
     def close(self) -> None: ...
 
 
-class HerdrRuntime(FrozenModel):
-    commands: Commands
-    placement: HerdrPlacement
+class App[P: Placement](Protocol):
+    """A terminal app that opens worker panes and finds them again by placement."""
 
-    @classmethod
-    def open_pane(cls, commands: Commands, worktree: Path, title: str, argv: list[str]) -> HerdrRuntime:
+    def open_pane(self, worktree: Path, title: str, argv: list[str]) -> AppRuntime: ...
+    def pane(self, placement: P) -> AppRuntime: ...
+
+
+class HerdrApp(FrozenModel):
+    commands: Commands
+
+    def open_pane(self, worktree: Path, title: str, argv: list[str]) -> HerdrPane:
         # --no-parent lets the worker outlive the coordinator's terminal.
         terminal = str(
             json.loads(
-                commands.run(
+                self.commands.run(
                     [
                         "hc",
                         "run",
@@ -79,10 +82,18 @@ class HerdrRuntime(FrozenModel):
                 "name": "",
                 "tabs": [{"id": tab_id, "name": "", "root": root}],
             }
-            update_spaces(commands, lambda spaces: [*spaces, space])
+            update_spaces(self.commands, lambda spaces: [*spaces, space])
         except HandoffError as error:
             raise HandoffError(f"{error}; kept Herdr terminal {terminal}") from error
-        return cls(commands=commands, placement=HerdrPlacement(terminal=terminal, space_id=space_id))
+        return self.pane(HerdrPlacement(terminal=terminal, space_id=space_id))
+
+    def pane(self, placement: HerdrPlacement) -> HerdrPane:
+        return HerdrPane(commands=self.commands, placement=placement)
+
+
+class HerdrPane(FrozenModel):
+    commands: Commands
+    placement: HerdrPlacement
 
     def send_line(self, text: str) -> None:
         self.commands.run(["hc", "send", self.placement.terminal, text])
@@ -130,20 +141,20 @@ class HerdrRuntime(FrozenModel):
                     raise HandoffError(f"hc {command} {terminal}: {result.stderr.strip()}")
 
 
-class RexRuntime(FrozenModel):
+class RexApp(FrozenModel):
     commands: Commands
-    placement: RexPlacement
+    coordinator_block: str | None
 
-    @classmethod
-    def open_pane(
-        cls, commands: Commands, worktree: Path, title: str, argv: list[str], coordinator_block: str | None
-    ) -> RexRuntime:
-        if coordinator_block is None:
+    def open_pane(self, worktree: Path, title: str, argv: list[str]) -> RexPane:
+        if self.coordinator_block is None:
             raise HandoffError("REX_BLOCK is not set: this is not a Rex block")
-        executable = commands.executable(argv[0])
-        session = json.loads(commands.run(["rex", "block", "inspect", coordinator_block, "--json"]))["session_id"]
+        # Rex starts the program without a shell, so it needs the program's path.
+        executable = self.commands.executable(argv[0])
+        session = json.loads(self.commands.run(["rex", "block", "inspect", self.coordinator_block, "--json"]))[
+            "session_id"
+        ]
         window = json.loads(
-            commands.run(
+            self.commands.run(
                 [
                     "rex",
                     "window",
@@ -164,10 +175,15 @@ class RexRuntime(FrozenModel):
                 ]
             )
         )
-        return cls(
-            commands=commands,
-            placement=RexPlacement(window_id=window["window_id"], block_id=window["block_ids"][0]),
-        )
+        return self.pane(RexPlacement(window_id=window["window_id"], block_id=window["block_ids"][0]))
+
+    def pane(self, placement: RexPlacement) -> RexPane:
+        return RexPane(commands=self.commands, placement=placement)
+
+
+class RexPane(FrozenModel):
+    commands: Commands
+    placement: RexPlacement
 
     def send_line(self, text: str) -> None:
         self.commands.run(["rex", "send", "-b", self.placement.block_id, text])
@@ -197,24 +213,6 @@ class RexRuntime(FrozenModel):
 
     def close(self) -> None:
         self.commands.run(["rex", "window", "close", self.placement.window_id])
-
-
-def open_pane(
-    commands: Commands, env: Environment, backend: Backend, worktree: Path, title: str, argv: list[str]
-) -> AppRuntime:
-    match backend:
-        case "herdr":
-            return HerdrRuntime.open_pane(commands, worktree, title, argv)
-        case "rex":
-            return RexRuntime.open_pane(commands, worktree, title, argv, env.rex_block)
-
-
-def for_placement(commands: Commands, placement: Placement) -> AppRuntime:
-    match placement:
-        case HerdrPlacement():
-            return HerdrRuntime(commands=commands, placement=placement)
-        case RexPlacement():
-            return RexRuntime(commands=commands, placement=placement)
 
 
 def space_terminals(space: object) -> list[str]:
