@@ -1,5 +1,5 @@
 // Shows an app in a tab's app-sidebar without moving the keyboard, and reports what happened.
-// The request and its answer are app-sidebar's `show` (described in app-sidebar/state.js); a mod
+// The request and its answer are app-sidebar's `show` (described in app-sidebar/show.js); a mod
 // cannot import another mod's files, so this is the sending half, and
 // tests/sidebar-show-contract.test.js checks it against the sidebar's.
 // No Herdr imports: `host` is { run, shared, sleep } from "herdr" and the caller's cx.

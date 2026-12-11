@@ -22,16 +22,14 @@
 // where it is. `app-sidebar.hide` (zone-nav's Cmd+W in the sidebar) hides the
 // sidebar, and `app-sidebar.hide:preview` (files-panel, changes-panel) hides only a preview;
 // either ends a preview's leaf. Moving the keyboard in and out of the sidebar
-// is zone-nav's.
-//
-// `app-sidebar.show:<request>` (worktree-new) shows an app in a given tab without moving the
-// keyboard and answers in shared state; state.js describes the request and its answers.
-// `toggle:<app>` is the keyboard's: it shows and focuses the app, or hides it.
+// is zone-nav's. `app-sidebar.show:<request>` (worktree-new) shows an app in a
+// tab without moving the keyboard and answers in shared state (show.js).
 
 import { View, div } from "gpui-kit";
 import { checking, exec, focused, hc, layout, nextCommand, notify, props, run, setShared, shared, spaces, terminals } from "herdr";
 import { APPS, commitDiffCommand, diffCommand, previewCommand } from "./apps.js";
-import { RESULTS_KEY, SidebarState, afterStart, parseCommand, planShow, recordOutcome } from "./state.js";
+import { RESULTS_KEY, recordOutcome, showApp } from "./show.js";
+import { SidebarState, parseCommand } from "./state.js";
 
 const ID = "app-sidebar";
 const TAB = "app-sidebar.tab";
@@ -200,68 +198,44 @@ export default class AppSidebar extends View {
     const action = where.state.toggle(app, shownTerminal()?.labels?.[TAB] === where.tab);
     if (action.kind === "hide") await this.hide(where, "any");
     else if (action.kind === "handoff") await this.openFile(action.target, where, cx);
-    else await this.present(where, app, await this.ensureApp(where, app, cx), true);
+    else {
+      const address = await this.ensureApp(where, app, cx);
+      where.state.shown = { kind: "app", app };
+      this.show(address, where.state.ratio, true);
+      await this.endPreview(where.tab);
+    }
   }
 
-  // Shows the tab's `app`, at `address`, in place of whatever the sidebar showed.
-  async present(where, app, address, focus) {
-    this.show(address, where.state.ratio, focus);
-    where.state.shown = { kind: "app", app };
-    await this.endPreview(where.tab);
-  }
-
-  // Answers a show request in shared(RESULTS_KEY). Its failures go to the sender, which warns
-  // once, rather than to a toast of the sidebar's own.
+  // Runs a show request (show.js) with this view's effects, and writes its answer.
   async answer(request, cx) {
-    let outcome;
-    try {
-      outcome = await this.showFor(request, cx);
-    } catch (e) {
-      outcome = { kind: "failed", reason: String(e?.message ?? e) };
-    }
+    const outcome = await showApp(request, {
+      now: Date.now,
+      focusedTab: () => focused()?.tab ?? null,
+      shownApp: (tab) => {
+        const t = shownTerminal();
+        return t?.state === "live" && t.labels?.[TAB] === tab ? t.labels[APP] : null;
+      },
+      instance: (tab, app) => instance(tab, app)?.address ?? null,
+      start: async ({ tab, app, cwd }) => {
+        const machine = spaces().find((s) => s.tabs.some((t) => t.id === tab))?.machine ?? null;
+        await this.sweep(machine);
+        return this.start({ tab, cwd, machine }, app, APPS[app]);
+      },
+      listed: (address) => this.listed(address, cx),
+      display: async (tab, address) => {
+        this.show(address, this.state.tab(tab).ratio, false);
+        // The layout commands apply by the next turn of the script.
+        await cx.sleep(0);
+        const t = shownTerminal();
+        return t?.address === address && t.state === "live";
+      },
+      record: async (tab, app) => {
+        this.state.tab(tab).shown = { kind: "app", app };
+        await this.endPreview(tab);
+      },
+      kill: (address) => hc(["kill", address]),
+    });
     setShared(RESULTS_KEY, recordOutcome(shared(RESULTS_KEY), request, outcome, Date.now()));
-  }
-
-  async showFor(request, cx) {
-    const { tab, app } = request;
-    const shown = shownTerminal();
-    const shownApp = shown?.state === "live" && shown.labels?.[TAB] === tab ? shown.labels[APP] : null;
-    const plan = planShow(request, { current: focused()?.tab ?? null, shownApp, now: Date.now() });
-    if (plan.kind === "shown") this.state.tab(tab).shown = { kind: "app", app };
-    if (plan.kind !== "start") return plan;
-    const where = { tab, cwd: request.cwd, machine: spaces().find((s) => s.tabs.some((t) => t.id === tab))?.machine ?? null, state: this.state.tab(tab) };
-    let got;
-    try {
-      got = await this.acquire(where, app);
-    } catch (e) {
-      return { kind: "failed", reason: `${app} did not start: ${e?.message ?? e}` };
-    }
-    const { address, started } = got;
-    // From here on, an instance this request started is ended unless it ends up shown, even
-    // when Herdr has not listed it yet; a reused one is never ended.
-    const unless = async (outcome) => {
-      if (started) await hc(["kill", address]);
-      return outcome;
-    };
-    const listed = started ? await this.listed(address, cx) : true;
-    const next = afterStart(request, { current: focused()?.tab ?? null, now: Date.now(), listed });
-    if (next.kind === "superseded") return unless({ kind: "superseded" });
-    if (next.kind === "unlisted") return unless({ kind: "failed", reason: `${app} started but Herdr did not list it within 5 s.` });
-    if (!terminals().some((t) => t.address === address && t.state === "live")) return unless({ kind: "failed", reason: `${app} is not running.` });
-    let reason = null;
-    try {
-      await this.present(where, app, address, false);
-      // The layout commands apply by the next turn of the script.
-      await cx.sleep(0);
-      const now = shownTerminal();
-      if (now?.address !== address || now.state !== "live") reason = `the sidebar did not show a running ${app}.`;
-    } catch (e) {
-      reason = `the sidebar did not show ${app}: ${e?.message ?? e}`;
-    }
-    if (reason === null) return { kind: "shown" };
-    // Not on screen: forget it as shown.
-    if (where.state.shown.kind === "app" && where.state.shown.app === app) where.state.shown = { kind: "hidden" };
-    return unless({ kind: "failed", reason });
   }
 
   // Opens the target in the tab's sidebar nvim (starting it first), in its editor
@@ -280,7 +254,9 @@ export default class AppSidebar extends View {
       await cx.sleep(200);
     }
     if (r.code !== 0) throw new Error(before ? "This tab's nvim was started before it could take files; quit it and open it again." : r.stderr.trim() || "nvim did not take the file.");
-    await this.present(where, "nvim", address, true);
+    where.state.shown = { kind: "app", app: "nvim" };
+    this.show(address, where.state.ratio, true);
+    await this.endPreview(where.tab);
   }
 
   // Runs `command`, a leaf showing `path` or its changes, in place of the tab's last leaf,
@@ -323,28 +299,19 @@ export default class AppSidebar extends View {
 
   // The address of the tab's instance of `app`, started when it has none.
   async ensureApp(where, app, cx) {
-    const { address, started } = await this.acquire(where, app);
-    if (started) await this.listed(address, cx);
-    return address;
-  }
-
-  // The tab's instance of `app`, reused or started now: { address, started }. Only a caller
-  // holding `started` may end it.
-  async acquire(where, app) {
     const mine = instance(where.tab, app);
-    if (mine) return { address: mine.address, started: false };
+    if (mine) return mine.address;
     await this.sweep(where.machine);
-    return { address: await this.start(where, app, APPS[app]), started: true };
+    const address = await this.start(where, app, APPS[app]);
+    await this.listed(address, cx);
+    return address;
   }
 
   // The block can only show a terminal the app has listed, a moment after `hc run`. Whether it
   // was listed within 5 s.
   async listed(address, cx) {
-    for (let i = 0; i < 50; i++) {
-      if (terminals().some((t) => t.address === address)) return true;
-      await cx.sleep(100);
-    }
-    return false;
+    for (let i = 0; i < 50 && !terminals().some((t) => t.address === address); i++) await cx.sleep(100);
+    return terminals().some((t) => t.address === address);
   }
 
   // `ratio`: the sidebar's weight against the panes at 1. The app rewrites both weights

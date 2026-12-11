@@ -9,7 +9,7 @@
 //   { verb: "commit", path, sha }         commit:<sha>:<absolute path>, the commit's changes to it
 //   { verb: "hide", what: "any" }         hide, whatever the tab's sidebar shows
 //   { verb: "hide", what: "preview" }     hide:preview, only a preview
-//   { verb: "show", request: ShowRequest } show:<JSON ShowRequest>, from another mod (see below)
+//   { verb: "show", request }           show:<JSON request>, from another mod (show.js)
 // FileTarget: { path, line, column }, line and column 1-based or null; a column only with a line.
 // The senders (file-tree, git-changes) only send absolute paths, so a leading number is never
 // part of the path, and a path may hold colons. A git branch name holds no colon and does not
@@ -19,23 +19,8 @@
 // ShownState, what a tab's sidebar shows while the tab is focused:
 //   { kind: "hidden" } | { kind: "app", app } | { kind: "preview", path }
 // A preview is the file in leaf or its changes in `leaf diff`; either is the tab's one leaf.
-//
-// `show` is the sidebar's request for other mods, which cannot import this file: worktree-new's
-// sidebar-show.js sends it and reads the answer, and tests/sidebar-show-contract.test.js checks
-// that the two agree.
-//   ShowRequest: { id, tab, app, cwd, deadline }: show `app` in tab `tab`'s sidebar, starting it in
-//   `cwd`, an absolute folder on the tab's machine, if the tab has none, and never move the
-//   keyboard. `deadline` (epoch ms) is when the sender stops waiting; after it the request may no
-//   longer change what the window shows.
-//   ShowOutcome, written under the request's id in shared(RESULTS_KEY):
-//     { kind: "shown" }               the tab's sidebar shows a live instance of the app
-//     { kind: "superseded" }          the tab stopped being the focused one, or the deadline
-//                                     passed, before it could be shown
-//     { kind: "failed", reason }      the app did not start, or the sidebar did not show it
 
 import { APPS } from "./apps.js";
-
-export const RESULTS_KEY = "app-sidebar.shows";
 
 export function parseCommand(raw) {
   const at = raw.indexOf(":");
@@ -84,30 +69,6 @@ function parseShowRequest(arg) {
   if (!(typeof r.cwd === "string" && r.cwd.startsWith("/"))) throw new Error(`app-sidebar.show takes an absolute cwd, not ${JSON.stringify(r.cwd)}.`);
   if (!Number.isFinite(r.deadline)) throw new Error("app-sidebar.show needs a deadline.");
   return { id: r.id, tab: r.tab, app: r.app, cwd: r.cwd, deadline: r.deadline };
-}
-
-// What a show request does on arrival. `current`: the focused tab; `shownApp`: the app of the
-// live terminal the block shows, when that terminal is this request's tab's, else null.
-// { kind: "superseded" } | { kind: "shown" } (nothing to do) | { kind: "start" }
-export function planShow(request, { current, shownApp, now }) {
-  if (now > request.deadline || request.tab !== current) return { kind: "superseded" };
-  if (shownApp === request.app) return { kind: "shown" };
-  return { kind: "start" };
-}
-
-// Whether a show request may still display the instance it found or started, once Herdr has had
-// its time to list it (`listed`). A tab change or a passed deadline wins over a missing listing.
-// { kind: "display" } | { kind: "superseded" } | { kind: "unlisted" }
-export function afterStart(request, { current, now, listed }) {
-  if (now > request.deadline || request.tab !== current) return { kind: "superseded" };
-  return listed ? { kind: "display" } : { kind: "unlisted" };
-}
-
-// The answers to keep in shared(RESULTS_KEY) with `outcome` added for `request`: an earlier
-// request's answer goes once its deadline has passed, as its sender no longer reads it.
-export function recordOutcome(results, request, outcome, now) {
-  const kept = Object.entries(results ?? {}).filter(([id, r]) => id !== request.id && Number.isFinite(r?.deadline) && r.deadline >= now);
-  return { ...Object.fromEntries(kept), [request.id]: { ...outcome, deadline: request.deadline } };
 }
 
 export class TabState {
