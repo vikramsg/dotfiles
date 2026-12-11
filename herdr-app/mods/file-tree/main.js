@@ -31,16 +31,16 @@ function location() {
 const under = (root, path) => `${root.endsWith("/") ? root : `${root}/`}${path}`;
 const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
 
-// The search field's section in keys.json. A text field binds Up, Down and others itself and
-// passes nothing on, so those keys only reach this mod through bindings made as deep as the
-// field: `cx.bind_keys` under this context (a keys.json section name binds one mod only).
-const FIELD_SECTION = "mod:file-tree > Input";
-const FIELD_CONTEXT = "mod == file-tree > Input";
-// How long the selection must rest before an arrow previews it, so holding an arrow starts one
-// leaf rather than one per row.
-const PREVIEW_AFTER = 150;
-
 export default class FileTree extends View {
+  // The search field's section in keys.json. A text field binds Up, Down and others itself and
+  // passes nothing on, so those keys only reach this mod through bindings made as deep as the
+  // field: `cx.bind_keys` under this context (a keys.json section name binds one mod only).
+  static FIELD_SECTION = "mod:file-tree > Input";
+  static FIELD_CONTEXT = "mod == file-tree > Input";
+  // How long the selection must rest before an arrow previews it, so holding an arrow starts one
+  // leaf rather than one per row.
+  static PREVIEW_AFTER = 150;
+
   init(_props, cx) {
     this.handle = cx.focus_handle();
     this.scroll = ScrollHandle.new();
@@ -83,7 +83,7 @@ export default class FileTree extends View {
     const all = keys() ?? [], sign = JSON.stringify(all);
     if (sign === this.fieldKeys) return;
     this.fieldKeys = sign;
-    const list = all.filter((k) => k.section === FIELD_SECTION && k.keys && k.action).map((k) => ({ keystroke: k.keys, action: k.action, context: FIELD_CONTEXT }));
+    const list = all.filter((k) => k.section === FileTree.FIELD_SECTION && k.keys && k.action).map((k) => ({ keystroke: k.keys, action: k.action, context: FileTree.FIELD_CONTEXT }));
     if (list.length) cx.bind_keys(list);
   }
 
@@ -135,6 +135,8 @@ export default class FileTree extends View {
     cx.spawn(async (cx) => {
       try {
         for (const folder of ["", ...place.tree.open]) {
+          // Closed since the refresh began: its parent's listing no longer has it.
+          if (folder && !place.tree.open.has(folder)) continue;
           const list = await this.listFolder(place, folder);
           if (this.place !== place) return;
           if (!folder || place.tree.open.has(folder)) place.tree.setEntries(folder, list);
@@ -201,10 +203,11 @@ export default class FileTree extends View {
 
   previewSoon(path, cx) {
     const turn = ++this.previewTurn;
-    cx.timer.after(PREVIEW_AFTER, () => { if (turn === this.previewTurn) run(`app-sidebar.preview:${path}`); });
+    cx.timer.after(FileTree.PREVIEW_AFTER, () => { if (turn === this.previewTurn) run(`app-sidebar.preview:${path}`); });
   }
 
-  // Every click, Enter, Esc, switch between tree and search, and change of location calls this,
+  // Every key that moves the selection, click, Esc, typing, switch between tree and search, and
+  // change of location calls this,
   // so a preview waiting for the selection to rest never lands after nvim opened.
   cancelPreview() {
     this.previewTurn++;
@@ -235,7 +238,8 @@ export default class FileTree extends View {
       this.enterSearch(cx);
       this.input.focus();
     } else if (tree && ["up", "down", "left", "right", "enter"].includes(e.key)) {
-      if (e.key === "enter") this.cancelPreview();
+      // A new selection, a file or not, replaces the preview still waiting for the last one.
+      this.cancelPreview();
       this.act(tree.key(e.key), cx, { wait: true });
       const at = tree.rows().findIndex((r) => r.path === tree.selected);
       if (at >= 0) this.scroll.scroll_to_item(at);
@@ -285,10 +289,12 @@ export default class FileTree extends View {
     if (focus) this.handle.focus();
   }
 
-  // The best matches for what the field says, the first one selected. Typing previews nothing.
+  // The best matches for what the field says, the first one selected. Typing previews nothing,
+  // and drops a preview still waiting for the last results.
   typed() {
     const mode = this.mode;
     if (mode.kind !== "search" || !mode.index) return;
+    this.cancelPreview();
     const { rows, total } = mode.index.rank(parseQuery(this.input.value()).terms);
     Object.assign(mode, { rows, total, at: 0 });
     this.resultsScroll.scroll_to_item(0);

@@ -31,11 +31,17 @@ export class Tree {
   cut = new Set(); // folders with more than PER_FOLDER entries, shown cut short
   selected = null; // path of the selected row, or null
 
+  // Also closes the open folders directly in `folder` that are no longer listed (deleted or
+  // renamed), with everything open under them, so a refresh doesn't list a folder that's gone.
   setEntries(folder, list) {
     if (list.length > Tree.PER_FOLDER) this.cut.add(folder);
     else this.cut.delete(folder);
     const sorted = [...list].sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
     this.entries.set(folder, sorted.slice(0, Tree.PER_FOLDER));
+    const dirs = new Set(list.filter((e) => e.dir).map((e) => (folder ? `${folder}/${e.name}` : e.name)));
+    for (const open of [...this.open]) {
+      if (this.open.has(open) && parentOf(open) === folder && !dirs.has(open)) this.toggle(open);
+    }
   }
 
   // The rows shown: [{ path, name, dir, depth, open }], each open folder's entries under it.

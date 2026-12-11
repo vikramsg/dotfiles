@@ -36,6 +36,16 @@ test("closing a folder closes the folders under it and forgets their entries", (
   assert.equal(tree.open.has("src/lib"), false);
 });
 
+test("an open folder gone from its parent's listing closes, with what was open under it", () => {
+  const tree = sample();
+  tree.setEntries("src/lib", [{ name: "deep", dir: true }]);
+  tree.open.add("src/lib");
+  tree.open.add("src/lib/deep");
+  tree.setEntries("src", [{ name: "main.js", dir: false }, { name: "lib2", dir: true }]);
+  assert.deepEqual([...tree.open], ["src"]);
+  assert.deepEqual(paths(tree), ["docs", "src", "  src/lib2", "  src/main.js", "README.md"]);
+});
+
 test("a folder shows its first 500 entries and says it was cut", () => {
   const tree = new Tree();
   tree.setEntries("", Array.from({ length: 501 }, (_, i) => ({ name: `f${String(i).padStart(3, "0")}`, dir: false })));
