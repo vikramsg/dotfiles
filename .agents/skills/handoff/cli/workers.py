@@ -152,7 +152,13 @@ class AgyLaunch(FrozenModel):
         created.append(f"agy statusline {ref.statusline_path}")
         overlay = {
             "trustedWorkspaces": [str(worktree)],
-            "statusLine": {"type": "command", "enabled": True, "command": shlex.quote(str(ref.statusline_path))},
+            # agy replaces the global statusLine object with this one, so stacking must be set here too.
+            "statusLine": {
+                "type": "command",
+                "enabled": True,
+                "command": shlex.quote(str(ref.statusline_path)),
+                "stack_with_default": True,
+            },
         }
         ref.settings_path.write_text(json.dumps(overlay, indent=2) + "\n")
         created.append(f"agy settings {ref.settings_path}")

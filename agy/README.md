@@ -42,7 +42,15 @@ Removing a managed rule does not revoke its installed entry, because the merger 
 
 ## Status line
 
-[statusline.sh](statusline.sh) is customized from Google's starter [statusline example](https://github.com/google-antigravity/antigravity-cli/blob/main/examples/statusline/statusline.sh) and requires `jq` (installed via [Brewfile](../Brewfile)). It shows agent state, model, branch, context usage, the active model family's 5-hour remaining quota (`gemini-5h` for Gemini models, `3p-5h` for Claude/GPT models) with its reset countdown, and subagent count. Because `~/.gemini/antigravity-cli/statusline.sh` is a symlink to [statusline.sh](statusline.sh), edits take effect without rerunning `just agy`.
+The status line is `agy`'s built-in one. [settings.json](settings.json) turns on all three `usageIndicators`:
+
+- `context`: context usage at the end of the prompt divider, such as `ctx 420k/1M`.
+- `quota`: the active model's remaining quota as a bar and percentage on the built-in status line. It shows the bucket that runs out first, often the weekly one rather than the 5-hour one; run `agy usage` to see every bucket.
+- `reset`: time until that quota resets, beside the percentage, on personal accounts.
+
+The `statusLine` command, [statusline.sh](statusline.sh), only publishes the conversation for [terminal resume](#terminal-resume) and prints nothing. It requires `jq` (installed via [Brewfile](../Brewfile)). `stack_with_default: true` keeps the built-in status line visible below the command's output; without it, the empty output hides the built-in line and its quota indicators. Because `~/.gemini/antigravity-cli/statusline.sh` is a symlink to [statusline.sh](statusline.sh), edits take effect without rerunning `just agy`.
+
+`--settings` replaces the whole `statusLine` object, so a temporary settings file that sets `statusLine` must repeat `command` and `stack_with_default`.
 
 ## Tests
 
