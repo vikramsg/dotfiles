@@ -7,9 +7,11 @@
 // status cache shared between panel copies are left out (there is one copy here). After a Herdr
 // update, compare that file with this one.
 //
-// Commands (`file-tree.<command>`): focus (pane.go landed here), search (zone-nav's Cmd+O, and
-// this panel's own), and up, down, escape from the search field (keys.json's
-// `mod:file-tree > Input`, installed by bindFieldKeys).
+// Commands (`file-tree.<command>`): focus (pane.go landed here, and files-panel's show), leave
+// (files-panel's hide), search (zone-nav's Cmd+O, and this panel's own), and up, down, escape
+// from the search field (keys.json's `mod:file-tree > Input`, installed by bindFieldKeys).
+//
+// Its edge is accent while the tree or the search field has the keyboard, like a focused pane's.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
@@ -46,9 +48,11 @@ export default class FileTree extends View {
     this.scroll = ScrollHandle.new();
     this.resultsScroll = ScrollHandle.new();
     this.input = InputState.new({ placeholder: "Search files" });
+    this.inputFocused = false; // InputState has no is_focused(); its focus and blur events keep this
     this.input.on("change", (_e, cx) => { this.typed(); cx.notify(); });
     this.input.on("submit", (_e, cx) => { this.submit(); cx.notify(); });
-    this.input.on("focus", (_e, cx) => { this.enterSearch(cx); cx.notify(); });
+    this.input.on("focus", (_e, cx) => { this.inputFocused = true; this.enterSearch(cx); cx.notify(); });
+    this.input.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
     this.trees = new Map(); // location key -> Tree, kept across visits
     this.place = null; // see visit()
     // SearchMode: { kind: "tree" } | { kind: "search", index: FileIndex | null, error, rows, total, at }
@@ -67,6 +71,7 @@ export default class FileTree extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "focus") (this.mode.kind === "search" ? this.input : this.handle).focus();
+        else if (c === "leave") this.leave();
         else if (c === "search") { this.enterSearch(cx); this.input.focus(); }
         else if (c === "up" || c === "down") this.move(c === "up" ? -1 : 1, cx);
         else if (c === "escape") this.exitSearch(true);
@@ -384,7 +389,7 @@ export default class FileTree extends View {
       if (JSON.stringify(keys() ?? []) !== this.fieldKeys) cx.spawn(async (cx) => { await cx.sleep(0); this.bindFieldKeys(cx); });
     }
     const t = theme(), place = this.place, mode = this.mode;
-    const focusedHere = this.handle.is_focused();
+    const focusedHere = this.handle.is_focused() || this.inputFocused;
     const rows = place?.tree.rows() ?? [];
     const search = h_flex().h(32).flex_none().mx(6).mt(6).px(8).gap(6).items_center().rounded(7).border_1()
       .border_color(mode.kind === "search" ? t.accent : t.border).bg(t.background)
@@ -398,7 +403,8 @@ export default class FileTree extends View {
         .children(rows.map((r) => this.treeRow(r, t, focusedHere)))
         .when(Boolean(place?.error) || !rows.length, (el) => el.child(this.note(place?.error || (place?.loading ? "Loading files…" : place?.cwd ? "No files" : "No folder"), t)))
         .when(Boolean(place?.tree.cut.size), (el) => el.child(this.note(`Folders show their first ${Tree.PER_FOLDER} entries`, t)));
-    return v_flex().id("file-tree").track_focus(this.handle).size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
+    return v_flex().id("file-tree").track_focus(this.handle).size_full().min_h(0).overflow_hidden().rounded(6).border_1()
+      .border_color(focusedHere ? t.accent : t.border).text_color(t.foreground).text_size(13)
       .on_key_down((e, cx) => {
         if (e.key === "escape" && mode.kind === "search") {
           this.exitSearch(true);

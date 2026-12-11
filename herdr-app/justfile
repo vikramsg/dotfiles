@@ -105,16 +105,20 @@ space-ports:
 
 # Add the app sidebar's block, hidden, between main-copy's panes and its panel,
 # and the floating copy of the mod that takes Cmd+E and follows tab switches.
+# A block already there gets the accent edge a focused pane has.
 app-sidebar:
     #!/usr/bin/env bash
     set -euo pipefail
     layout="{{app_home}}/layouts/main-copy.json"
     [ -f "$layout" ] || { echo "app-sidebar: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
     jq '
+      def focus: {border: {width: 1, color: "accent"}};
       def block: {id: "app-sidebar", type: "block", hidden: true, size: {weight: 0.6667}, min: 320,
-                  radius: 6, border: {width: 1, color: "border"}, content: {mod: "app-sidebar"}};
+                  radius: 6, border: {width: 1, color: "border"}, focus: focus, content: {mod: "app-sidebar"}};
       def sync: {id: "app-sidebar-sync", content: {mod: "app-sidebar", props: {role: "sync"}}, edge: "bottom", align: "start"};
-      (if any(.. | objects; .id? == "app-sidebar") then . else
+      (if any(.. | objects; .id? == "app-sidebar")
+       then walk(if type == "object" and .id? == "app-sidebar" then .focus = focus else . end)
+       else
         walk(if type == "object" and .id? == "work-body"
              then .children |= (map(select(.id == "main")) + [block] + map(select(.id != "main")))
              else . end) end)
