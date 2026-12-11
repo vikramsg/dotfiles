@@ -1,6 +1,6 @@
-// The panel's picker, for the base branch (`w`) and for a commit (`g`): rows filtered by what
-// its search field says. No Herdr or GPUI calls here: main.js owns the field, runs git and
-// builds the rows (changes.js's branchRows and commitRows).
+// The panel's picker, for the base branch (`b`), a commit (`g`) and a worktree (`w`): rows
+// filtered by what its search field says. No Herdr or GPUI calls here: main.js owns the field,
+// runs git and builds the rows (changes.js's branchRows, commitRows and worktreeRows).
 //
 // PickerRow: { value, label, current }, value what Enter picks, current the one shown now.
 

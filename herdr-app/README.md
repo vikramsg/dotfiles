@@ -151,7 +151,8 @@ Search lists every file of the project the folder is in: the whole repository, o
 
 The panel's Changes tab, in place of Herdr's own Changes: the files changed in the focused pane's repository as a tree, on this Mac or the VM. Its [README](mods/git-changes/README.md) has every state and key.
 
-- The header names the scope it lists. `u` shows `Uncommitted`: what changed against `HEAD`, staged or not, and untracked files. `w` picks a local branch and shows `vs <branch>`: what changed since `HEAD`'s merge base with it; each worktree keeps its choice. `g` picks one of the latest commits on `HEAD` and shows its changes.
+- The header names the scope it lists. `u` shows `Uncommitted`: what changed against `HEAD`, staged or not, and untracked files. `b` picks a local branch and shows `vs <branch>`: what changed since `HEAD`'s merge base with it; each worktree keeps its choice. `g` picks one of the latest commits on `HEAD` and shows its changes.
+- `w` picks another worktree of the repository and reviews it in the panel, with `⎇ <folder>` in the header, until the focused pane moves to another folder. It changes neither git nor the Herdr space.
 - `?`, or a click on `?` in the bottom bar, lists the panel's keys.
 - Picking a file shows its diff in the [app-sidebar](#app-sidebar) in `leaf diff`, as file-tree's previews do, and leaves the keyboard in the panel. Its keys are leaf's; `Cmd+Alt+Left` moves into it. `Enter` or a double-click opens the file in the sidebar's nvim.
 - leaf's `y` copies the cursor's line or `V` selection as a quote for an agent: the file and lines, then the diff around them.

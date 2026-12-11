@@ -7,7 +7,7 @@
 //   null                       not the panel's: the key goes on to the app (Cmd+Alt+Arrows)
 //   { kind: "none" }           taken, nothing to do
 //   { kind: "uncommitted" }    show the uncommitted scope
-//   { kind: "pick", what }     open the picker, what "base" or "commit"
+//   { kind: "pick", what }     open the picker, what "base", "commit" or "worktree"
 //   { kind: "help", open }     open or close the menu
 //   { kind: "leave" }          keyboard back to the pane or sidebar
 //   { kind: "tree", key }      a tree key for tree.js: "up", "down", "left", "right", "enter"
@@ -16,8 +16,9 @@
 // The menu's rows, in order. Keep in step with panelKey.
 export const SHORTCUTS = [
   { keys: "u", what: "Uncommitted: the working tree against HEAD" },
-  { keys: "w", what: "Pick a branch to compare the working tree with" },
+  { keys: "b", what: "Pick a branch to compare the working tree with" },
   { keys: "g", what: "Pick a commit to show its changes" },
+  { keys: "w", what: "Pick a worktree of this repository to review" },
   { keys: "↑ ↓", what: "Move; a file's diff shows once the selection rests" },
   { keys: "← →", what: "Close or open a folder" },
   { keys: "Enter", what: "Open the file in nvim, or close or open a folder" },
@@ -36,8 +37,9 @@ export function panelKey(body, e) {
   if (e.key_char === "?") return { kind: "help", open: !help };
   if (e.key === "escape") return help ? { kind: "help", open: false } : { kind: "leave" };
   if (e.key_char === "u") return { kind: "uncommitted" };
-  if (e.key_char === "w") return { kind: "pick", what: "base" };
+  if (e.key_char === "b") return { kind: "pick", what: "base" };
   if (e.key_char === "g") return { kind: "pick", what: "commit" };
+  if (e.key_char === "w") return { kind: "pick", what: "worktree" };
   if (help && (e.key === "up" || e.key === "down")) return { kind: "scroll", delta: e.key === "up" ? -1 : 1 };
   if (TREE_KEYS.includes(e.key)) return help ? { kind: "none" } : { kind: "tree", key: e.key };
   return null;
