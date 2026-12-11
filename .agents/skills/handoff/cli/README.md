@@ -108,7 +108,7 @@ Worker auxiliary files live in a private `.workers/<name>/` directory inside the
 | --- | --- |
 | `<name>.wait.json` | Current turn reference for agy coordinators; only send replaces it, and `remove` deletes it |
 | `<name>.wait.results/<id>.json` | Immutable OpenCode terminal results for agy coordinators; `remove` deletes the folder |
-| `<name>.agy-settings.json` | Only `trustedWorkspaces: [<worktree>]` and `statusLine`; agy overlays global preferences but replaces the global `statusLine` object |
+| `<name>.agy-settings.json` | Only `trustedWorkspaces: [<worktree>]` and `statusLine`; agy overlays global preferences but replaces the global `statusLine` object, so the overlay sets `stack_with_default: true` only when no enabled user statusline is delegated to, keeping agy's built-in row in place of the mirror's empty output |
 | `<name>.agy-statusline.sh` | Executable POSIX mirror: captures stdin, atomically publishes state, then delegates to the user's enabled statusline |
 | `<name>.agy-state.json` | Live statusline JSON including conversation ID, transcript path, agent state, confirmations and subagents |
 | `<name>-messages/msg-<n>.md` | Exact markdown messages, without overwriting earlier messages |

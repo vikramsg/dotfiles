@@ -152,7 +152,14 @@ class AgyLaunch(FrozenModel):
         created.append(f"agy statusline {ref.statusline_path}")
         overlay = {
             "trustedWorkspaces": [str(worktree)],
-            "statusLine": {"type": "command", "enabled": True, "command": shlex.quote(str(ref.statusline_path))},
+            # The overlay replaces the global statusLine object. Without a delegate the mirror prints nothing,
+            # so stacking keeps agy's built-in row; a delegate's output replaces that row as it does globally.
+            "statusLine": {
+                "type": "command",
+                "enabled": True,
+                "command": shlex.quote(str(ref.statusline_path)),
+                "stack_with_default": self.delegate is None,
+            },
         }
         ref.settings_path.write_text(json.dumps(overlay, indent=2) + "\n")
         created.append(f"agy settings {ref.settings_path}")

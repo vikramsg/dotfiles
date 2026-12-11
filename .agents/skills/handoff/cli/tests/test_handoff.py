@@ -1187,6 +1187,7 @@ def test_agy_settings_overlay_without_copying_user_settings(world: World) -> Non
     overlay = json.loads(Path(opened["settings_path"]).read_text())
     assert set(overlay) == {"trustedWorkspaces", "statusLine"}
     assert overlay["trustedWorkspaces"] == [opened["worktree"]]
+    assert overlay["statusLine"]["stack_with_default"] is True
     assert path.read_text() == original
 
 
@@ -1233,6 +1234,7 @@ def test_agy_statusline_mirrors_before_delegating(world: World, enabled: bool | 
 
     assert result.stdout == payload
     assert state_path.read_text() == payload
+    assert json.loads(Path(opened["settings_path"]).read_text())["statusLine"]["stack_with_default"] is False
     assert not list(state_path.parent.glob("*.XXXXXX*"))
     assert not any(p.name.startswith(state_path.name + ".") for p in state_path.parent.iterdir())
 
