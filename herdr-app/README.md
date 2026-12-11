@@ -168,6 +168,16 @@ macOS full screen on a key. The app's own commands only maximize the window.
 
 After a reboot or a lost herdr-core, reopens the OpenCode session each restored terminal had open, on this Mac and every connected machine, through `opencode-resume resume` (see [`bin/opencode_resume/README.md`](../bin/opencode_resume/README.md)).
 
+### pane-equalize
+
+When a pane is added to a row or column of panes, or removed from it, the panes in that row or column get equal widths or heights. It works the same however the pane came or went: `Cmd+D`, `Cmd+Shift+N`, `Cmd+Shift+F`, Herdr's `terminal.open`, `Ctrl+D` or `exit`, the pane header's close button. It works in spaces on this Mac and on remote machines.
+
+- Only that row or column changes. The row or column around it keeps its ratios, so worktree-new's 70/30 split between OpenCode and the shell stays when you split or close a pane in the top row.
+- A split that makes a new row or column of two leaves it as Herdr made it, which is half and half. A mod can then resize it, as worktree-new does.
+- Opening the window or connecting a machine changes nothing: ratios you set by hand stay until a pane is added to or removed from that row or column.
+- Moving a pane by dragging it, swapping panes and resizing them change nothing.
+- `just herdr-app` adds it to `main-copy` as a floating block that draws nothing, because Herdr runs a mod only while it is shown. To turn it off, remove the `pane-equalize` block from `main-copy`'s `floating` list.
+
 ### quiet-toast
 
 Shows `main-copy`'s notifications in place of Herdr's `toast`, without the banners for an agent that needs you or finished.
@@ -346,11 +356,12 @@ The installers all change `main-copy`, in this order:
 3. The app sidebar's step adds its block, hidden, and the floating copy of the mod that takes its keys.
 4. space-history's step adds its floating block.
 5. zone-nav's step adds its floating block.
-6. quiet-toast's step makes it the mod that shows notifications.
-7. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
-8. Terminal IDs' step puts its header on the panes.
-9. file-tree's step copies `file-icons` and puts file-tree in the Files tab.
-10. Power Tools' step adds Back and Forward's `back-forward` block at the status bar's right end as upstream's layout has them. It removes Project Search's `search` panel tab and `search-keys` block, and `editor-links` from the link handlers. usage-limits' step keeps the status bar it made with that block after it.
+6. pane-equalize's step adds its floating block.
+7. quiet-toast's step makes it the mod that shows notifications.
+8. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
+9. Terminal IDs' step puts its header on the panes.
+10. file-tree's step copies `file-icons` and puts file-tree in the Files tab.
+11. Power Tools' step adds Back and Forward's `back-forward` block at the status bar's right end as upstream's layout has them. It removes Project Search's `search` panel tab and `search-keys` block, and `editor-links` from the link handlers. usage-limits' step keeps the status bar it made with that block after it.
 
 ## Profiles
 
