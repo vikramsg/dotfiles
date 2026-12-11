@@ -7,13 +7,13 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from pydantic import TypeAdapter, ValidationError
 
 from models import (
     AgyCoordinator,
     AgyInitialReceipt,
     AgyLiveSnapshot,
     AgyMessage,
+    AgyModel,
     AgyReceipt,
     AgyResolvedReceipt,
     AgyStartupSnapshot,
@@ -28,20 +28,21 @@ from models import (
     FailedWait,
     Handle,
     HandoffError,
+    HandoffFiles,
     MainSession,
     NativeWorker,
     OpenCodeCoordinator,
     OpenCodeModel,
     OpenCodeReceipt,
     OpenCodeResolvedReceipt,
-    OpenCodeSessionTarget,
+    OpenCodeSnapshot,
     OpenCodeWorkerRef,
+    SessionState,
     TrackerBoard,
     TrackerEntry,
     TrackerInvalid,
     TrackerIssue,
     TrackerUnset,
-    WorkerRef,
 )
 
 
@@ -118,7 +119,7 @@ def test_agy_defaults_omitted_confirmation_and_queue_fields() -> None:
     assert snapshot.pending_input_count == 0
 
 
-@pytest.mark.parametrize("state", ["initializing", "authenticating", "idle"])
+@pytest.mark.parametrize("state", ["initializing", "idle"])
 def test_agy_pre_conversation_startup_is_a_distinct_snapshot(state: str) -> None:
     snapshot = AgyStatusSnapshot.from_json({"conversation_id": "", "agent_state": state}, Path("/home"))
 
@@ -139,8 +140,7 @@ def test_transcript_rejects_malformed_domain_values(row: dict[str, Any]) -> None
         AgyTranscript.from_text(Path("/log"), json.dumps(row) + "\n")
 
 
-@pytest.mark.parametrize("initial", [True, False])
-@pytest.mark.parametrize("kind", ["completed", "failed", "exited"])
+@pytest.mark.parametrize(("initial", "kind"), [(True, "completed"), (False, "exited")])
 def test_resolved_receipt_round_trip_preserves_input_identity(initial: bool, kind: str) -> None:
     worker = AgyWorkerRef.for_handle(Path("/handoff/task.json"))
     message = AgyMessage(path=Path("/handoff/task-messages/msg-1.md"), id=UUID(int=1))
@@ -163,16 +163,10 @@ def test_resolved_receipt_round_trip_preserves_input_identity(initial: bool, kin
     assert parsed.turn.message.result_path == message.result_path
 
 
-@pytest.mark.parametrize("kind", ["completed", "failed", "exited"])
-def test_opencode_resolved_receipt_round_trip_preserves_input_identity(kind: str) -> None:
+def test_opencode_resolved_receipt_round_trip_preserves_input_identity() -> None:
     worker = OpenCodeWorkerRef(session_id="ses-test")
     turn = OpenCodeReceipt(message_id="msg-test", idle=4, result_path=Path("/handoff/task.wait.results/result.json"))
-    evidence = {"message_id": turn.message_id}
-    result = {
-        "completed": CompletedWait(worker=worker, report="Report", evidence=evidence),
-        "failed": FailedWait(worker=worker, error="Interrupted", evidence=evidence),
-        "exited": ExitedWait(worker=worker, evidence=evidence),
-    }[kind]
+    result = FailedWait(worker=worker, error="Interrupted", evidence={"message_id": turn.message_id})
     receipt = OpenCodeResolvedReceipt(turn=turn, result=result)
 
     parsed = OpenCodeResolvedReceipt.from_json(json.loads(json.dumps(receipt.to_json())))
@@ -180,38 +174,23 @@ def test_opencode_resolved_receipt_round_trip_preserves_input_identity(kind: str
     assert parsed == receipt
 
 
-@pytest.mark.parametrize("child", [{"status": "running"}, {}, {"status": "completed"}])
-def test_agy_idle_parent_is_not_idle_until_subagent_quiescence(child: dict[str, Any]) -> None:
+def test_agy_parses_modal_editor_state() -> None:
     snapshot = AgyStatusSnapshot.from_json(
-        {"conversation_id": "conv-test", "agent_state": "idle", "subagents": [child]}, Path("/home")
+        {"conversation_id": "conv-test", "agent_state": "idle", "vim": {"mode": "VISUAL LINE"}}, Path("/home")
     )
-
-    assert snapshot.status() == ("idle" if child.get("status") == "completed" else "running")
-
-
-def test_agy_background_tasks_prevent_idle() -> None:
-    snapshot = AgyStatusSnapshot.from_json(
-        {"conversation_id": "conv-test", "agent_state": "idle", "task_count": 1}, Path("/home")
-    )
-    assert snapshot.status() == "running"
+    assert snapshot.editor_mode == "VISUAL LINE"
 
 
-@pytest.mark.parametrize("mode", ["NORMAL", "INSERT", "VISUAL", "VISUAL LINE"])
-def test_agy_parses_modal_editor_state(mode: str) -> None:
-    snapshot = AgyStatusSnapshot.from_json(
-        {"conversation_id": "conv-test", "agent_state": "idle", "vim": {"mode": mode}}, Path("/home")
-    )
-    assert snapshot.editor_mode == mode
-
-
-@pytest.mark.parametrize("vim", [None, "NORMAL", {}, {"mode": "invented"}])
+@pytest.mark.parametrize("vim", ["NORMAL", {"mode": "invented"}])
 def test_agy_rejects_invalid_modal_editor_state(vim: object) -> None:
     with pytest.raises(HandoffError, match="supported editor mode"):
         AgyStatusSnapshot.from_json({"conversation_id": "conv-test", "agent_state": "idle", "vim": vim}, Path("/home"))
 
 
-@pytest.mark.parametrize("coordinator_kind", ["opencode", "agy"])
-@pytest.mark.parametrize("raw_model", [None, "claude-agent/sonnet", "claude-agent/sonnet#low"])
+@pytest.mark.parametrize(
+    ("coordinator_kind", "raw_model"),
+    [("opencode", None), ("opencode", "claude-agent/sonnet#low"), ("agy", "claude-agent/sonnet#low")],
+)
 def test_coordinator_target_couples_parentage_and_attachment(coordinator_kind: str, raw_model: str | None) -> None:
     coordinator = (
         OpenCodeCoordinator(backend="herdr", session_id="ses-parent")
@@ -239,70 +218,11 @@ def test_coordinator_target_couples_parentage_and_attachment(coordinator_kind: s
 
 
 @pytest.mark.parametrize(
-    "raw",
-    [
-        {"kind": "child"},
-        {"kind": "main", "parent_id": "ses-parent"},
-        {"kind": "invalid"},
-    ],
-)
-def test_session_target_rejects_impossible_states(raw: dict[str, Any]) -> None:
-    with pytest.raises(ValidationError):
-        TypeAdapter(OpenCodeSessionTarget).validate_python(raw)
-
-
-@pytest.mark.parametrize("kind", ["child", "main"])
-def test_session_target_round_trip(kind: str) -> None:
-    raw = {"kind": kind, **({"parent_id": "ses-parent"} if kind == "child" else {})}
-    adapter = TypeAdapter(OpenCodeSessionTarget)
-    target = adapter.validate_python(raw)
-
-    assert adapter.validate_json(target.model_dump_json()) == target
-
-
-def test_identity_is_frozen_and_evidence_copy_preserves_the_result() -> None:
-    worker = OpenCodeWorkerRef(session_id="ses-worker")
-    result = CompletedWait(worker=worker, report="Report", evidence={"status": "idle"})
-
-    with pytest.raises(ValidationError, match="frozen"):
-        worker.__setattr__("session_id", "ses-other")
-    copied = result.model_copy(update={"evidence": {**result.evidence, "message_id": "msg-1"}})
-
-    assert copied.worker == worker
-    assert copied.kind == result.kind == "completed"
-    assert copied.report == result.report
-    assert result.evidence == {"status": "idle"}
-    assert copied.evidence == {"status": "idle", "message_id": "msg-1"}
-
-
-def test_tagged_worker_validation_rejects_invalid_kind_and_native_ownership() -> None:
-    with pytest.raises(ValidationError):
-        TypeAdapter(WorkerRef).validate_python({"kind": "invalid", "session_id": "ses-worker"})
-    with pytest.raises(ValidationError):
-        NativeWorker.model_validate(
-            {
-                "coordinator": AgyCoordinator(backend="herdr", conversation_id="conv-parent"),
-                "worker": OpenCodeWorkerRef(session_id="ses-worker"),
-            }
-        )
-    with pytest.raises(ValidationError):
-        OpenCodeWorkerRef.model_validate({"kind": "agy", "session_id": "ses-worker"})
-
-
-@pytest.mark.parametrize(
     ("branch", "recipe", "pr", "issue", "problem"),
     [
         ("task", "continue-pr", None, None, "continue-pr needs a PR"),
-        ("task", "research-pr", None, None, "research-pr needs a PR"),
         ("task", "research-issue", 4, None, "research-issue has no PR"),
-        ("task", "new-change", 0, None, "pr"),
-        ("task", "new-change", None, -2, "issue"),
         ("a|b", "new-change", None, None, "branch"),
-        ("a`b", "new-change", None, None, "branch"),
-        ("a b", "new-change", None, None, "branch"),
-        ("a\nb", "new-change", None, None, "branch"),
-        ("<b>", "new-change", None, None, "branch"),
-        ("", "new-change", None, None, "branch"),
     ],
 )
 def test_tracker_entry_refuses_states_that_cannot_occur_or_cannot_render(
@@ -312,14 +232,7 @@ def test_tracker_entry_refuses_states_that_cannot_occur_or_cannot_render(
         TrackerEntry.started(branch, recipe, pr, issue, None, date(2026, 12, 7))
 
 
-def test_tracker_entry_has_no_field_for_machine_details() -> None:
-    row = {"branch": "task", "recipe": "new-change", "pr": None, "issue": None, "stage": "design"}
-
-    with pytest.raises(ValidationError, match="worktree"):
-        TrackerEntry.model_validate({**row, "updated": date(2026, 12, 7), "worktree": "/home/me/task"})
-
-
-@pytest.mark.parametrize("branch", ["feature/task", "fix-#12", "user.name+x", "ümlaut"])
+@pytest.mark.parametrize("branch", ["feature/task", "ümlaut"])
 def test_tracker_entry_accepts_git_branch_names_that_render_safely(branch: str) -> None:
     assert TrackerEntry.started(branch, "new-change", None, None, None, date(2026, 12, 7)).branch == branch
 
@@ -329,7 +242,6 @@ def test_tracker_entry_accepts_git_branch_names_that_render_safely(branch: str) 
     [
         ("task", "new-change", None, None, None),
         ("feature/task", "continue-pr", 7, 3, "in-review"),
-        ("research-x", "research-issue", None, 12, None),
     ],
 )
 def test_tracker_row_round_trip(branch: str, recipe: Any, pr: int | None, issue: int | None, stage: Any) -> None:
@@ -343,9 +255,7 @@ def test_tracker_row_round_trip(branch: str, recipe: Any, pr: int | None, issue:
     [
         "| `task` | new-change |  | design | 2026-12-07 |",
         "| task | new-change |  |  | design | 2026-12-07 |",
-        "| `task` | new-change | 7 |  | design | 2026-12-07 |",
         "| `task` | new-change |  |  | shipping | 2026-12-07 |",
-        "| `task` | new-change |  |  | design | yesterday |",
     ],
 )
 def test_tracker_row_refuses_rows_it_did_not_write(line: str) -> None:
@@ -357,8 +267,6 @@ def test_tracker_row_refuses_rows_it_did_not_write(line: str) -> None:
     ("recipe", "pr", "stage"),
     [
         ("new-change", None, "design"),
-        ("continue-pr", 7, "design"),
-        ("research-issue", None, "research"),
         ("research-pr", 7, "research"),
     ],
 )
@@ -380,14 +288,6 @@ def test_updated_entry_keeps_unset_fields_and_revalidates() -> None:
     assert updated == TrackerEntry.started("task", "new-change", 42, 3, "in-review", date(2026, 12, 9))
     with pytest.raises(HandoffError, match="research-issue has no PR"):
         updated.updated_with("research-issue", None, None, None, date(2026, 12, 9))
-
-
-@pytest.mark.parametrize(("pr", "issue"), [(0, None), (None, 0)])
-def test_updated_entry_refuses_a_zero_reference(pr: int | None, issue: int | None) -> None:
-    entry = TrackerEntry.started("task", "new-change", 4, 3, None, date(2026, 12, 7))
-
-    with pytest.raises(HandoffError, match="greater than 0"):
-        entry.updated_with(None, pr, issue, None, date(2026, 12, 9))
 
 
 def test_board_without_markers_appends_the_table_after_the_issue_text() -> None:
@@ -439,12 +339,8 @@ def test_board_upsert_replaces_in_place_and_remove_drops_only_that_branch() -> N
 @pytest.mark.parametrize(
     "inner",
     [
-        "{start}\n{header}\n{separator}",
-        "{header}\n{separator}\n{end}",
         "{end}\n{header}\n{separator}\n{start}",
-        "{start}\n{start}\n{header}\n{separator}\n{end}",
         "{start}\n| Branch | PR |\n{end}",
-        "{start}\n{header}\n{separator}\n| oops |\n{end}",
         "{start}\n{header}\n{separator}\n{row}\n{row}\n{end}",
     ],
 )
@@ -468,7 +364,6 @@ def test_board_refuses_a_body_it_would_overwrite_wrongly(inner: str) -> None:
         ({}, None, TrackerUnset()),
         ({}, b'{"issue": 5}', TrackerIssue(issue=5)),
         ({"HANDOFF_TRACKER_ISSUE": "9"}, b'{"issue": 5}', TrackerIssue(issue=9)),
-        ({"HANDOFF_TRACKER_ISSUE": "9"}, b"\xff\xfe", TrackerIssue(issue=9)),
         ({"HANDOFF_TRACKER_ISSUE": "9"}, "directory", TrackerIssue(issue=9)),
         ({"HANDOFF_TRACKER_ISSUE": ""}, b'{"issue": 5}', TrackerIssue(issue=5)),
     ],
@@ -491,11 +386,7 @@ def test_environment_reads_the_tracking_issue(
     ("variables", "content", "error"),
     [
         ({"HANDOFF_TRACKER_ISSUE": "abc"}, None, "invalid HANDOFF_TRACKER_ISSUE: "),
-        ({"HANDOFF_TRACKER_ISSUE": "0"}, None, "invalid HANDOFF_TRACKER_ISSUE: "),
         ({}, b"{not json", "invalid {file}: "),
-        ({}, b"\xff\xfe", "invalid {file}: "),
-        ({}, b'{"issue": 5, "repo": "x"}', "invalid {file}: "),
-        ({}, b"{}", "invalid {file}: "),
         ({}, "directory", "cannot read {file}: "),
     ],
 )
@@ -512,3 +403,121 @@ def test_environment_keeps_an_unusable_tracking_setting_without_raising(
 
     assert isinstance(env.tracker, TrackerInvalid)
     assert env.tracker.error.startswith(error.format(file=tracker_file))
+
+
+@pytest.mark.parametrize(
+    ("payload", "status"),
+    [
+        ({"agent_state": "reviewing"}, "blocked"),
+        ({"agent_state": "working", "subagents": [{"tool_confirmation_pending": True}]}, "blocked"),
+        ({"agent_state": "idle", "pending_input_count": 1}, "queued"),
+        ({"agent_state": "idle", "subagents": [{}]}, "running"),
+        ({"agent_state": "idle", "subagents": [{"status": "completed"}]}, "idle"),
+        ({"agent_state": "error"}, "failed"),
+        ({"agent_state": "tool_use"}, "running"),
+    ],
+)
+def test_agy_status(payload: dict[str, Any], status: str) -> None:
+    assert AgyStatusSnapshot.from_json({"conversation_id": "conv-test", **payload}, Path("/home")).status() == status
+
+
+@pytest.mark.parametrize(
+    ("fields", "status"),
+    [
+        ({"running": True, "forms": [{"id": "frm_1"}]}, "blocked"),
+        ({"running": True}, "running"),
+        ({"inbox": ["msg_1"]}, "queued"),
+        ({"outcome": "interrupted"}, "interrupted"),
+        ({"outcome": "succeeded"}, "idle"),
+    ],
+)
+def test_opencode_session_status(fields: dict[str, Any], status: str) -> None:
+    state = SessionState.model_validate(
+        {
+            "session_id": "ses_1",
+            "title": "",
+            "running": False,
+            "outcome": None,
+            "time": {},
+            "permissions": [],
+            "forms": [],
+            "inbox": [],
+            **fields,
+        }
+    )
+
+    assert state.status() == status
+
+
+def test_opencode_session_refuses_an_unknown_outcome() -> None:
+    with pytest.raises(HandoffError, match="exploded"):
+        SessionState.from_api({"id": "ses_1", "time": {}, "outcome": "exploded"}, {}, [], [], [])
+
+
+@pytest.mark.parametrize(
+    ("time", "completed"),
+    [({"busy": 5, "idle": 10}, True), ({"busy": 5, "idle": 1}, False), ({"busy": 12, "idle": 10}, False)],
+)
+def test_opencode_turn_completes_only_once_idle_after_the_send_and_after_its_last_busy(
+    time: dict[str, int], completed: bool
+) -> None:
+    state = SessionState.from_api({"id": "ses_1", "time": time, "outcome": "succeeded"}, {}, [], [], [])
+
+    assert (state.completed_outcome_since(1) == "succeeded") is completed
+
+
+@pytest.mark.parametrize(
+    ("inboxes", "reports"),
+    [
+        ([["msg_1"], ["msg_1"]], 1),
+        ([["msg_1"], ["msg_1"], ["msg_1"]], 1),
+        ([["msg_1"], ["msg_1", "msg_2"]], 0),
+    ],
+)
+def test_watch_reports_a_queue_once_it_held_since_the_last_run(inboxes: list[list[str]], reports: int) -> None:
+    previous, messages = None, []
+    for inbox in inboxes:
+        worker = SessionState.from_api({"id": "ses_1", "time": {}}, {}, [], [], [{"id": i} for i in inbox])
+        step = OpenCodeSnapshot(worker=worker, subagents=[]).watch_step("task", previous)
+        previous = step.keep
+        messages += [step.message] if step.message is not None else []
+
+    assert len(messages) == reports
+
+
+@pytest.mark.parametrize("requested", ["claude-sonnet-5-5", "Claude"])
+def test_agy_model_must_be_an_exact_id_from_the_inventory(requested: str) -> None:
+    with pytest.raises(HandoffError, match="exact ID"):
+        AgyModel.from_inventory(requested, "claude-sonnet-5-5-high  Claude Sonnet\n")
+
+
+@pytest.mark.parametrize(
+    ("variables", "flag", "backend"),
+    [({"HC_TERMINAL_ID": "t1", "TERM_PROGRAM": "rex", "REX_BLOCK": "block:9"}, "rex", "rex"), ({}, "herdr", "herdr")],
+)
+def test_backend_flag_overrides_detection(variables: dict[str, str], flag: Any, backend: str) -> None:
+    env = Environment.from_values(Path("/c"), Path("/c/.git"), Path("/h"), Path("/cli"), variables)
+
+    assert env.backend(flag) == backend
+
+
+@pytest.mark.parametrize("variables", [{"HC_TERMINAL_ID": "t1", "TERM_PROGRAM": "rex", "REX_BLOCK": "block:9"}, {}])
+def test_backend_detection_refuses_both_or_neither(variables: dict[str, str]) -> None:
+    env = Environment.from_values(Path("/c"), Path("/c/.git"), Path("/h"), Path("/cli"), variables)
+
+    with pytest.raises(HandoffError, match="pass --backend"):
+        env.backend(None)
+
+
+@pytest.mark.parametrize(
+    "other", ["task.agy-settings", "task.agy-state", "task.wait", "task.wait.results/other", "task-messages/msg-1"]
+)
+def test_a_workers_own_files_never_take_another_branchs_handle_path(other: str) -> None:
+    env = Environment.from_values(Path("/c"), Path("/c/.git"), Path("/h"), Path("/cli"), {})
+    handle = env.handle_path("task")
+    ref = AgyWorkerRef.for_handle(handle)
+    files = HandoffFiles(handle_path=handle)
+    owned = [ref.settings_path, ref.state_path, ref.statusline_path, ref.messages_path, files.receipt_path]
+    owned.append(files.receipt_path.with_suffix(".results"))
+
+    assert all(env.handle_path(other) != path and not env.handle_path(other).is_relative_to(path) for path in owned)

@@ -1,4 +1,4 @@
-"""Branch, worktree, handle, note and tracking-issue operations in the coordinator's checkout."""
+"""Branch, worktree, handle and note operations in the coordinator's checkout."""
 
 import filecmp
 import itertools
@@ -7,18 +7,9 @@ import re
 import shutil
 from pathlib import Path
 
-from models import CopiedNotes, Environment, Handle, HandoffError, PrHead, TrackerBoard
+from models import CopiedNotes, Environment, Handle, HandoffError, PrHead
 from processes import Commands
-
-
-def load_tracker_board(commands: Commands, checkout: Path, issue: int) -> TrackerBoard:
-    """Read issue `issue` of the checkout's GitHub repository."""
-    view = commands.run(["gh", "issue", "view", str(issue), "--json", "body"], cwd=checkout)
-    return TrackerBoard.from_issue_body(json.loads(view)["body"])
-
-
-def save_tracker_board(commands: Commands, checkout: Path, issue: int, board: TrackerBoard) -> None:
-    commands.run(["gh", "issue", "edit", str(issue), "--body-file", "-"], cwd=checkout, stdin=board.render())
+from services import GitHub
 
 
 def load_handle(env: Environment, branch: str) -> Handle:
@@ -44,10 +35,8 @@ def prepare_new_branch(commands: Commands, checkout: Path, branch: str) -> str:
     return f"origin/{default} {oid}"
 
 
-def pr_head(commands: Commands, checkout: Path, pr: int) -> PrHead:
-    head = json.loads(
-        commands.run(["gh", "pr", "view", str(pr), "--json", "headRefName,headRefOid,isCrossRepository"], cwd=checkout)
-    )
+def pr_head(github: GitHub, pr: int) -> PrHead:
+    head = github.pull_request(pr)
     # A fork's branch is not origin's branch with the same name.
     if head["isCrossRepository"]:
         raise HandoffError(f"PR {pr}'s head is in a fork; this skill does not check out fork heads")
@@ -68,7 +57,7 @@ def prepare_pr_branch(commands: Commands, checkout: Path, head: PrHead) -> str:
     return f"origin/{branch} {remote_oid}"
 
 
-def check_nothing_lost(commands: Commands, checkout: Path, branch: str) -> bool:
+def check_nothing_lost(commands: Commands, github: GitHub, checkout: Path, branch: str) -> bool:
     """Refuse loss of commits; return whether the branch exists on origin."""
     default = default_branch(commands, checkout)
     fetch_branch(commands, checkout, default)
@@ -76,12 +65,7 @@ def check_nothing_lost(commands: Commands, checkout: Path, branch: str) -> bool:
     if on_origin:
         fetch_branch(commands, checkout, branch)
     tip = commands.run(["git", "-C", str(checkout), "rev-parse", f"refs/heads/{branch}"])
-    prs = json.loads(
-        commands.run(
-            ["gh", "pr", "list", "--head", branch, "--state", "all", "--json", "number,state,headRefOid"],
-            cwd=checkout,
-        )
-    )
+    prs = github.pull_requests_for_head(branch)
     # A squash merge does not place the branch's commits on the default branch.
     if any(pr["state"] == "MERGED" and pr["headRefOid"] == tip for pr in prs):
         return on_origin
