@@ -258,6 +258,8 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
         changes = commands.run(["git", "-C", str(handle.worktree), "status", "--porcelain"])
         if changes:
             raise HandoffError(f"{handle.worktree} has changes or untracked files:\n{changes}")
+    # Before any change to the checkout or the worktree, so a failed move leaves both as they were.
+    relocation = worker.relocate(env.checkout)
     notes = git_ops.copy_notes(commands, handle.worktree, env.checkout, branch)
     app.close()
     commands.run(
@@ -293,6 +295,7 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
         "branch_deleted": branch,
         "remote_ref_dropped": drop_remote,
         "deleted_watches": deleted,
+        **relocation,
         **cleanup,
         "tracker": tracker.model_dump(mode="json"),
     }

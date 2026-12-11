@@ -88,8 +88,6 @@ An idle agy TUI can have no conversation ID before its first input. The first se
 
 `diagnose <branch>` reads state, subagents and the last 40 nonblank screen lines. `stop <branch>` interrupts work without closing resources.
 
-`remove <branch>` interrupts, checks commit safety, copies gitignored notes outside `.agents/skills/`, closes the worker's Herdr space or Rex tab and removes the worktree, branch, session and handle. Herdr kills and removes the terminals in every tab of that space; Rex closes the tab with all its panes. Lost commits are refused; dirty or untracked files require `--force`.
-
 For agy, `stop`/`remove` refuse a nonzero `pending_input_count`, including a queue appearing while interruption settles. Clear queued inputs in the pane before retrying. No unverified queue-cancellation gesture is sent, and `--force` does not bypass this refusal. A pending receipt with no completed report or observed active turn also refuses; idle alone does not establish quiescence. Confirmed interruption records a failed/interrupted result for outstanding waits. Commit-safety checks run only after quiescence is established.
 
 An idle agy parent can still have background work. Running subagents, subagents without a verified lifecycle status, and a nonzero `task_count` prevent idle completion and refuse stop/remove. Stop that work in the pane and retry once subagents report `completed` and `task_count` is zero. Parent Ctrl-C is not treated as proof that background work was cancelled.
@@ -97,6 +95,20 @@ An idle agy parent can still have background work. Running subagents, subagents 
 Agy activity is recorded per input, including a blocked confirmation, and survives queued-input observations. If that confirmation is cancelled in the pane and the worker becomes idle without a final report, a later wait or stop can settle the same input with `report: null`. An idle snapshot without recorded activity or a newer report remains pending.
 
 Agy records a stopping transition before Ctrl-C. An outstanding wait defers successful completion while stop owns that transition, continuing to observe blocks/errors until stop records its result. Failed key dispatch removes its newly created request; later stop attempts can settle an earlier request once the worker is quiescent.
+
+## Remove
+
+`remove <branch> [--force]`, run from the coordinator's checkout, in order:
+
+1. Deletes the native watch and interrupts every subagent at every depth, deepest first, then the worker, waiting for each to stop. Idle subagents are included because a cancelled subagent's report wakes its parent.
+2. Refuses lost commits: commits on the branch that are neither on origin nor the head of a merged PR. Refuses dirty or untracked files in the worktree unless `--force` is given.
+3. Moves an OpenCode worker's session, and the subagent sessions still in the worktree, to the checkout with `POST /api/session/<id>/move`.
+4. Copies every gitignored file under the worktree's `.agents/`, except `.agents/skills/`, into the checkout. An identical file already there is skipped; a different one is copied as `<stem>.<branch><suffix>`, such as `plan.task.md`, then `plan.task-2.md` and so on, with `/` in the branch written as `-`.
+5. Closes the worker's Herdr space or Rex tab. Herdr kills and removes the terminals in every tab of that space; Rex closes the tab with all its panes.
+6. Removes the worktree and the branch, drops a local `origin/<branch>` ref when the branch is gone from origin, and deletes the handle, receipt and the handle's private auxiliary directory.
+7. Deletes the branch's row in the tracking issue, as [Tracking issue](#tracking-issue) describes.
+
+The OpenCode session is kept, not deleted, so it and its subagents can be read, exported, forked or attached after the worktree is gone; output names it in `session_kept` and its new folder in `session_directory`. Agy conversation archives also remain. A refusal or a failed move leaves the checkout, worktree, branch, pane and handle unchanged, so `remove` can be rerun; only the watch is gone and the work interrupted. The agy refusals for queued input and background work are described above.
 
 ## State files
 
@@ -117,7 +129,7 @@ Worker auxiliary files live in a private `.workers/<name>/` directory inside the
 | `<name>-messages/msg-<n>.<handoff_message_id>.stopping.json` | Stop's transition recorded before key dispatch; completion waits for its result |
 | `<name>-messages/msg-<n>.<handoff_message_id>.result.json` | Agy terminal result for that input; atomic first-result publication prevents late wait/stop results replacing it, and `remove` deletes it |
 
-`remove` deletes the handle's private auxiliary directory but retains agy conversation archives. It never writes global settings. The statusline mirror runs with `/bin/sh`, not uv, on redraw. Agy preflight reads global settings only to select an enabled delegate; an omitted `enabled` means true, matching agy. Invalid JSON, a non-object settings file or a non-string enabled command refuses before branch/worktree creation.
+`remove` deletes the handle's private auxiliary directory but retains agy conversation archives and OpenCode sessions, which it moves to the checkout. It never writes global settings. The statusline mirror runs with `/bin/sh`, not uv, on redraw. Agy preflight reads global settings only to select an enabled delegate; an omitted `enabled` means true, matching agy. Invalid JSON, a non-object settings file or a non-string enabled command refuses before branch/worktree creation.
 
 After successful state publication, a delegate's nonzero exit is ignored so rendering errors do not count as mirror failures. Publication errors still fail the command. Delegated rendering remains subject to agy's five-second command limit; the configured delegate must finish within that limit.
 
