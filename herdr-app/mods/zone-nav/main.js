@@ -4,8 +4,11 @@
 // but not the sidebar's terminal block, and does nothing while that block has the keyboard.
 //
 // Shown in main-copy as a floating block that draws nothing, so it always hears its keys
-// (`zone-nav.go:<direction>[:files|:changes]`, `zone-nav.find-file`). It also records each
-// tab's last focused pane, for leaving the sidebar.
+// (`zone-nav.go:<direction>[:files|:changes]`, `zone-nav.find-file`, `zone-nav.close`). It
+// also records each tab's last focused pane, for leaving the sidebar.
+//
+// `close` (Cmd+W) closes the focused pane, as Herdr's pane.close does, but while the sidebar has
+// the keyboard it hides the sidebar instead: pane.close does nothing in a layout terminal block.
 //
 // The panel gets the keyboard through its mod's "focus" command, as a pane.go landing gives it,
 // and Herdr's own focus stays on the pane (or the sidebar): the panel's Files tab follows that
@@ -45,6 +48,7 @@ export default class ZoneNav extends View {
         try {
           const command = parseCommand(raw);
           if (command.verb === "go") await this.go(command, cx);
+          else if (command.verb === "close") this.close();
           else this.findFile();
         } catch (e) {
           notify({ title: "Zone navigation", body: String(e?.message ?? e), level: "error" });
@@ -90,6 +94,21 @@ export default class ZoneNav extends View {
       await cx.sleep(0);
       if (focused()?.pane === f.pane) run("pane.focus", { terminal: sidebarTerminal });
     }
+  }
+
+  // Cmd+W: hides the sidebar while it has the keyboard, giving the keyboard back to the tab's
+  // pane, and closes the focused pane otherwise. app-sidebar ends a preview's leaf and leaves
+  // an app running.
+  close() {
+    this.record();
+    const zone = zoneOf({ claim: null, ...shown(), focused: focused() });
+    if (zone !== "sidebar") {
+      run("pane.close");
+      return;
+    }
+    const pane = this.pane();
+    if (pane) run("pane.focus", { pane });
+    run("app-sidebar.hide");
   }
 
   // Cmd+O: shows the panel's Files tab and opens its search. A Files copy hears the command

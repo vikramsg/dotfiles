@@ -5,7 +5,8 @@
 //   { verb: "toggle", app }               toggle:<app>, an app in apps.js
 //   { verb: "open", target: FileTarget }  open:[<line>[:<column>]:]<absolute path>
 //   { verb: "preview", path }             preview:<absolute path>
-//   { verb: "hide", what: "preview" }     hide:preview
+//   { verb: "hide", what: "any" }         hide, whatever the tab's sidebar shows
+//   { verb: "hide", what: "preview" }     hide:preview, only a preview
 // FileTarget: { path, line, column }, line and column 1-based or null; a column only with a line.
 // The sender (file-tree) only sends absolute paths, so a leading number is never
 // part of the path, and a path may hold colons.
@@ -32,6 +33,7 @@ export function parseCommand(raw) {
     if (!arg.startsWith("/")) throw new Error(`app-sidebar.preview takes an absolute path, not "${arg}".`);
     return { verb, path: arg };
   }
+  if (verb === "hide" && at < 0) return { verb, what: "any" };
   if (verb === "hide" && arg === "preview") return { verb, what: "preview" };
   throw new Error(`Unknown sidebar command "${raw}".`);
 }
