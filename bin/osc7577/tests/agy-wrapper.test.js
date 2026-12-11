@@ -38,7 +38,7 @@ test("no-token, headless, help/version and standalone launches exec without Node
     ["-print", "text"], ["-print=text"], ["-prompt", "text"], ["-prompt=text"],
     ["--help"], ["-h"], ["--version"], ["-v"],
     ...["models", "usage", "acp", "mcp", "plugin", "plugins", "conversations", "update", "help",
-      "agents", "agent", "changelog", "install", "mic-serve", "remote-control"].map((name) => [name]),
+      "agents", "agent", "changelog", "install", "login", "logout", "mic-serve", "remote-control"].map((name) => [name]),
   ]) {
     const result = shellRun(t, args, { OSC7577_TOKEN: "k".repeat(32),
       AGY_OSC7577_REAL: "/stale", AGY_OSC7577_ORIGINAL_ARGV: "private" });

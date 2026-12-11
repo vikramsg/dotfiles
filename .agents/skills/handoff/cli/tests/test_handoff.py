@@ -1160,6 +1160,7 @@ def test_agy_settings_overlay_without_copying_user_settings(world: World) -> Non
     overlay = json.loads(Path(opened["settings_path"]).read_text())
     assert set(overlay) == {"trustedWorkspaces", "statusLine"}
     assert overlay["trustedWorkspaces"] == [opened["worktree"]]
+    assert overlay["statusLine"]["stack_with_default"] is True
     assert path.read_text() == original
 
 

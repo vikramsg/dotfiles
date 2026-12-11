@@ -380,91 +380,6 @@ def test_repository_permissions_install_and_repeat_without_clobbering_local_stat
     assert source.read_bytes() == original
 
 
-@pytest.mark.parametrize("width", [60, 100, 140])
-def test_statusline_renders_across_terminal_widths(width: int) -> None:
-    script = statusline_script()
-    payload = json.dumps(
-        {
-            "agent_state": "working",
-            "context_window": {"used_percentage": 23.4},
-            "vcs": {"branch": "feat/agy-config", "dirty": True},
-            "subagents": [{"name": "a", "role": "r", "status": "running"}],
-            "model": {"display_name": "Gemini 4 Neon (High)"},
-            "quota": {
-                "gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260},
-                "gemini-weekly": {"remaining_fraction": 0.97, "reset_in_seconds": 560580},
-            },
-            "terminal_width": width,
-        }
-    )
-
-    result = subprocess.run([str(script)], input=payload, text=True, capture_output=True, check=False, env=statusline_env())
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() != ""
-
-
-@pytest.mark.parametrize(
-    ("model_name", "expected_pct", "expected_reset", "other_pct"),
-    [
-        ("Gemini 4 Neon (High)", "89%", "4h31m", "42%"),
-        ("Claude Sonnet 5.5", "42%", "1h30m", "89%"),
-    ],
-)
-def test_statusline_selects_active_model_5h_quota_bucket(
-    model_name: str, expected_pct: str, expected_reset: str, other_pct: str
-) -> None:
-    script = statusline_script()
-    payload = json.dumps(
-        {
-            "agent_state": "idle",
-            "context_window": {"used_percentage": 15.0},
-            "model": {"display_name": model_name},
-            "quota": {
-                "gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260},
-                "3p-5h": {"remaining_fraction": 0.42, "reset_in_seconds": 5400},
-                "gemini-weekly": {"remaining_fraction": 0.97, "reset_in_seconds": 560580},
-            },
-            "terminal_width": 100,
-        }
-    )
-
-    result = subprocess.run([str(script)], input=payload, text=True, capture_output=True, check=False, env=statusline_env())
-
-    assert result.returncode == 0, result.stderr
-    assert expected_pct in result.stdout
-    assert expected_reset in result.stdout
-    assert other_pct not in result.stdout
-    assert "97%" not in result.stdout
-
-
-def test_statusline_handles_missing_quota_cleanly() -> None:
-    script = statusline_script()
-    payload = json.dumps(
-        {
-            "agent_state": "idle",
-            "context_window": {"used_percentage": 10.0},
-            "model": {"display_name": "Gemini 4 Neon (High)"},
-            "terminal_width": 100,
-        }
-    )
-
-    result = subprocess.run([str(script)], input=payload, text=True, capture_output=True, check=False, env=statusline_env())
-
-    assert result.returncode == 0, result.stderr
-    assert "none" not in result.stdout
-    assert "10.0%" in result.stdout
-
-
-def test_statusline_degrades_gracefully_on_invalid_json() -> None:
-    script = statusline_script()
-
-    result = subprocess.run([str(script)], input="not-json", text=True, capture_output=True, check=False, env=statusline_env())
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() != ""
-
-
 def test_statusline_publishes_only_resume_fields_atomically_with_private_permissions(tmp_path: Path) -> None:
     target = tmp_path / "state.json"
     target.write_text("initial", encoding="utf-8")
@@ -474,7 +389,7 @@ def test_statusline_publishes_only_resume_fields_atomically_with_private_permiss
         payload = {"conversation_id": conversation_id, "cwd": "/work", "email": "private", "terminal_width": 100}
         result = subprocess.run([str(statusline_script())], input=json.dumps(payload), text=True, capture_output=True, env=env)
         assert result.returncode == 0, result.stderr
-        assert result.stdout.strip()
+        assert result.stdout == ""
         assert json.loads(target.read_text(encoding="utf-8")) == {"conversation_id": conversation_id, "cwd": "/work"}
         assert stat.S_IMODE(target.stat().st_mode) == 0o600
         assert target.stat().st_ino != previous_inode
@@ -483,7 +398,7 @@ def test_statusline_publishes_only_resume_fields_atomically_with_private_permiss
 
 
 def test_statusline_unset_state_path_skips_publication_processes(tmp_path: Path) -> None:
-    for command in ["mktemp", "mv", "rm", "cat"]:
+    for command in ["jq", "mktemp", "mv", "rm"]:
         sentinel = tmp_path / command
         sentinel.write_text('#!/bin/sh\nprintf "%s\\n" "$0" >> "$OSC7577_PROCESS_LOG"\nexit 99\n', encoding="utf-8")
         sentinel.chmod(0o755)
@@ -494,27 +409,27 @@ def test_statusline_unset_state_path_skips_publication_processes(tmp_path: Path)
         [str(statusline_script())], input='{"conversation_id":"c","cwd":"/work"}', text=True, capture_output=True, env=env
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip()
+    assert result.stdout == ""
     assert len(list(tmp_path.iterdir())) == 4
 
 
 @pytest.mark.parametrize("payload", ["not-json", "{}", '{"conversation_id":1,"cwd":"/work"}'])
-def test_statusline_bad_publication_payload_preserves_state_and_rendering(tmp_path: Path, payload: str) -> None:
+def test_statusline_bad_publication_payload_preserves_state(tmp_path: Path, payload: str) -> None:
     target = tmp_path / "state.json"
     target.write_text("previous", encoding="utf-8")
     env = statusline_env(target)
     result = subprocess.run([str(statusline_script())], input=payload, text=True, capture_output=True, env=env)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip()
+    assert result.stdout == ""
     assert target.read_text(encoding="utf-8") == "previous"
     assert list(tmp_path.iterdir()) == [target]
 
 
-def test_statusline_publication_failure_does_not_break_rendering(tmp_path: Path) -> None:
+def test_statusline_publication_failure_exits_cleanly(tmp_path: Path) -> None:
     env = statusline_env(tmp_path / "missing" / "state.json")
     result = subprocess.run(
         [str(statusline_script())], input='{"conversation_id":"c","cwd":"/work"}', text=True, capture_output=True, env=env
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip()
+    assert result.stdout == ""
     assert list(tmp_path.iterdir()) == []

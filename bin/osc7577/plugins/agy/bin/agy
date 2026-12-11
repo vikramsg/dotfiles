@@ -43,7 +43,7 @@ for arg in "$@"; do
           ;;
       esac
       ;;
-    models|usage|acp|mcp|plugin|plugins|conversations|update|help|agents|agent|changelog|install|mic-serve|remote-control)
+    models|usage|acp|mcp|plugin|plugins|conversations|update|help|agents|agent|changelog|install|login|logout|mic-serve|remote-control)
       unset OSC7577_TOKEN
       exec "$real" "$@"
       ;;
