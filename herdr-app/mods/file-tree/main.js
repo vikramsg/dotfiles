@@ -17,7 +17,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { appHome, checking, exec, focused, keys, nextCommand, panes, readTextFile, run, spaces, theme, watchFolder, window } from "herdr";
 import { GitStatus, Tree } from "./tree.js";
-import { FileIndex, parseQuery } from "./search.js";
+import { FileIndex, parseQuery, resultStep } from "./search.js";
 import { IconTheme } from "./icons.js";
 
 // Where the tree is: the focused pane's folder and its space's machine; for the sidebar's
@@ -34,9 +34,11 @@ const under = (root, path) => `${root.endsWith("/") ? root : `${root}/`}${path}`
 const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
 
 export default class FileTree extends View {
-  // The search field's section in keys.json. A text field binds Up, Down and others itself and
-  // passes nothing on, so those keys only reach this mod through bindings made as deep as the
-  // field: `cx.bind_keys` under this context (a keys.json section name binds one mod only).
+  // The search field's section in keys.json. A key the field binds and handles itself reaches
+  // this mod only through a binding made as deep as the field: `cx.bind_keys` under this context
+  // (a keys.json section name binds one mod only). Herdr drops these bindings whenever keys.json's
+  // mtime changes; plain Up and Down then still reach on_key_down, as a one-line field binds them
+  // but has no handler for them.
   static FIELD_SECTION = "mod:file-tree > Input";
   static FIELD_CONTEXT = "mod == file-tree > Input";
   // How long the selection must rest before an arrow previews it, so holding an arrow starts one
@@ -419,11 +421,13 @@ export default class FileTree extends View {
     return v_flex().id("file-tree").track_focus(this.handle).size_full().min_h(0).overflow_hidden().rounded(6).border_1()
       .border_color(focusedHere ? t.accent : t.border).text_color(t.foreground).text_size(13)
       .on_key_down((e, cx) => {
-        if (e.key === "escape" && mode.kind === "search") {
-          this.exitSearch(true);
-          cx.stop_propagation();
-          cx.notify();
-        } else this.treeKey(e, cx);
+        if (this.mode.kind !== "search") return this.treeKey(e, cx);
+        const step = resultStep(e);
+        if (e.key === "escape") this.exitSearch(true);
+        else if (step !== null) this.move(step, cx);
+        else return;
+        cx.stop_propagation();
+        cx.notify();
       })
       .child(search)
       .child(body);
