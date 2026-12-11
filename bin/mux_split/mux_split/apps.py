@@ -13,6 +13,7 @@ reads what a live report and the foreground process say. Nothing here runs a com
 
 import posixpath
 import re
+import shlex
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal
@@ -36,24 +37,27 @@ class Fork(BaseModel):
 class Launch(BaseModel):
     """What a new pane runs. Programs are named, not resolved, so the pane's login shell
     finds them on its PATH, including the OSC 7577 wrappers. No argv starts the machine's
-    shell; no cwd starts it in the home directory."""
+    shell; no cwd leaves the directory to the multiplexer (Herdr: the source pane's)."""
 
     model_config = ConfigDict(frozen=True)
 
     cwd: Path | None
     argv: tuple[str, ...] = ()
 
+    def __str__(self) -> str:
+        program = shlex.join(self.argv) if self.argv else "a shell"
+        return f"Open {program} in {self.cwd or 'the default directory'}"
+
 
 class Placement(BaseModel):
-    """The pane a split created, the pane it is right of, that pane's tab as the user
-    would name it, and whether the new pane should take the focus."""
+    """The pane a split created, the pane it is right of, and that pane's tab as the user
+    would name it."""
 
     model_config = ConfigDict(frozen=True)
 
     new: str
     anchor: str
     where: str
-    focus: bool
 
     def __str__(self) -> str:
         return f"Placed {self.new} right of {self.anchor} in {self.where}"

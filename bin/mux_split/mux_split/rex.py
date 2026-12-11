@@ -2,7 +2,6 @@
 and placing a new block right of it."""
 
 from pathlib import Path
-from typing import Any
 
 from pydantic import AliasPath, AnyUrl, BaseModel, ConfigDict, Field, model_validator
 
@@ -16,15 +15,6 @@ class RexPane(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     rex_block: str
-
-    @model_validator(mode="before")
-    @classmethod
-    def _not_inherited(cls, data: Any) -> Any:
-        # With both IDs, one was inherited from the outer app; TERM_PROGRAM names the
-        # inner one. With REX_BLOCK alone, it is Rex whatever TERM_PROGRAM says.
-        if data.get("hc_terminal_id") and data.get("term_program") != "rex":
-            raise ValueError("REX_BLOCK was inherited by a Herdr terminal")
-        return data
 
 
 class RexAPISupport(BaseModel):
@@ -242,7 +232,7 @@ class RexSession(BaseModel):
 def show_in_rex(
     shell: ShellClient,
     *,
-    rex: RexLocalServer | None,
+    rex: RexLocalServer,
     pane: RexPane,
     launch: Launch,
     focus: bool,
@@ -252,8 +242,7 @@ def show_in_rex(
     the command in the pane machine's login shell, so its PATH finds the osc7577 wrappers
     and mise's tools, which the Rex server's own PATH lacks."""
     argv = [
-        *(rex.command() if rex else ["rex"]),
-        "split",
+        *rex.command("split"),
         "--json",
         "-b",
         pane.rex_block,
@@ -268,9 +257,9 @@ def show_in_rex(
     return RexSplit.model_validate(run_json(shell, argv)).new
 
 
-def rex_where(shell: ShellClient, *, rex: RexLocalServer | None, pane: RexPane) -> str:
+def rex_where(shell: ShellClient, *, rex: RexLocalServer, pane: RexPane) -> str:
     """The tab of pane, as `<session> / <tab>`."""
-    command = rex.command() if rex else ["rex"]
+    command = rex.command()
     block = run_json(shell, [*command, "block", "inspect", pane.rex_block, "--json"])
     # A full block ID also names its session, so it can stand for the session.
     session = run_json(

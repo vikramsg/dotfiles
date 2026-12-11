@@ -31,7 +31,7 @@ app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 # gitview runs its own installer from the patched source: it copies every mod (the shared files
 # with the patches in them) and the engine built there, checks each mod, adds its keys and puts
 # it in main-copy's Changes slot.
-install: && space-ports app-sidebar space-history zone-nav quiet-toast usage-limits terminal-ids file-tree powertools
+install: && space-ports app-sidebar space-history zone-nav pane-equalize quiet-toast usage-limits terminal-ids file-tree powertools
     #!/usr/bin/env bash
     set -euo pipefail
     src="$(mktemp -d)"
@@ -327,6 +327,20 @@ zone-nav:
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
     echo "zone-nav: floating in main-copy"
+
+# Show pane-equalize in main-copy as a floating block that draws nothing, so it runs while the
+# window is open and equalizes a row or column when a pane is added to it or removed from it.
+pane-equalize:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    layout="{{app_home}}/layouts/main-copy.json"
+    [ -f "$layout" ] || { echo "pane-equalize: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    jq '
+      def block: {id: "pane-equalize", content: {mod: "pane-equalize"}, edge: "bottom", align: "start"};
+      if any(.floating[]?; .id == "pane-equalize") then . else .floating = ((.floating // []) + [block]) end
+    ' "$layout" > "$layout.tmp"
+    mv "$layout.tmp" "$layout"
+    echo "pane-equalize: floating in main-copy"
 
 # Remove gitview with its own installer, from its source at the pin; the stock Changes panel
 # comes back.

@@ -3,7 +3,7 @@ root := "../.."
 default:
     @just --list
 
-# A copy, not editable: it reads /split from OpenCode's config, not from this repository.
+# A copy, not editable: pulling or editing this checkout does not change the installed command.
 install:
     uv tool install "{{justfile_directory()}}" --force --no-cache
 
