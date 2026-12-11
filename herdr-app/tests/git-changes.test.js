@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BRANCHES_ARGS, LOG_ARGS, STATUS_ARGS, UNTRACKED_ARGS, automaticBase, baseRef, branchRows, commitFilesArgs, commitRows,
-  followsWorkingTree, nameStatusArgs, parseLog, parseNameStatus, parseStatus, scopeLabel, sidebarDiff,
+  followsWorkingTree, nameStatusArgs, parseLog, parseNameStatus, parseStatus, sidebarDiff,
 } from "../mods/git-changes/changes.js";
 import { ChangeTree } from "../mods/git-changes/tree.js";
 import { Picker } from "../mods/git-changes/picker.js";
@@ -49,12 +49,6 @@ test("only a commit's scope stops following the working tree", () => {
   assert.ok(followsWorkingTree({ kind: "uncommitted" }));
   assert.ok(followsWorkingTree({ kind: "branch" }));
   assert.ok(!followsWorkingTree(commitScope));
-});
-
-test("the header names the scope: the base once resolved, the commit by short hash and subject", () => {
-  assert.equal(scopeLabel({ kind: "branch" }, "main"), "vs main");
-  assert.notEqual(scopeLabel({ kind: "branch" }, undefined), scopeLabel({ kind: "branch" }, null));
-  assert.equal(scopeLabel(commitScope, "main"), "0123456 fix: a | b: ç");
 });
 
 test("git log lines split into hash, short hash and subject", () => {

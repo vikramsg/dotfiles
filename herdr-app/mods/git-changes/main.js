@@ -276,11 +276,12 @@ export default class GitChanges extends View {
     this.previewTurn++;
   }
 
-  // Enter and double-click: the file in the sidebar's nvim, which takes the keyboard. A deleted
-  // file has nothing to open.
+  // Enter and double-click: the file in the sidebar's nvim, which takes the keyboard. A file
+  // deleted from the working tree has nothing to open; in the commit scope the status is the
+  // commit's, not the working tree's, so nvim opens whatever is there now.
   open(file) {
     this.cancelPreview();
-    if (file.status === "D") {
+    if (file.status === "D" && this.scope.kind !== "commit") {
       this.note = `${file.path} is deleted: nothing to open`;
       return;
     }
@@ -312,6 +313,8 @@ export default class GitChanges extends View {
     if (this.body.kind === "picker" || !this.handle.is_focused()) return;
     const action = panelKey(this.body.kind, e);
     if (!action) return;
+    // A picker still listing would open over what this key shows: it is cancelled.
+    if (action.kind !== "tree" && action.kind !== "none") this.closePicker(false);
     if (action.kind === "leave") this.leave();
     else if (action.kind === "help") this.body = action.open ? { kind: "help", row: 0 } : { kind: "tree" };
     else if (action.kind === "scroll") {
@@ -339,6 +342,7 @@ export default class GitChanges extends View {
   // The footer's `?`: the menu opens or closes, and the tree takes the keyboard so that `?` and
   // Esc close it.
   clickHelp(cx) {
+    this.closePicker(false);
     this.handle.focus();
     this.body = this.body.kind === "help" ? { kind: "tree" } : { kind: "help", row: 0 };
     cx.notify();

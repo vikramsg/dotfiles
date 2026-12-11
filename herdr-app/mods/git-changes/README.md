@@ -13,8 +13,8 @@ The right panel's Changes tab: the files changed in the focused pane's repositor
 | Commit picker (`g`) | Filter field over the latest 200 commits on `HEAD`, by short hash and subject | As the base picker; `Enter` or a click shows that commit |
 | Shortcuts menu | `?` in the bottom bar, highlighted; the panel's keys in place of the tree | `?`, `Esc` or a click on `?` closes it; `Up`/`Down` scroll it; `u`, `w` and `g` close it and act |
 | Folder selected | Row highlight | `Left`/`Right` close or open it; `Enter` or a click toggles it |
-| File selected | Row highlight, status `A`/`M`/`D`/`U` | Click, or `Up`/`Down` resting 150 ms: its diff in the sidebar, keyboard stays here; `Enter` or double-click: open in the sidebar's nvim, which takes the keyboard (a deleted file has nothing to open) |
+| File selected | Row highlight, status `A`/`M`/`D`/`U` | Click, or `Up`/`Down` resting 150 ms: its diff in the sidebar, keyboard stays here; `Enter` or double-click: open in the sidebar's nvim, which takes the keyboard (a file deleted from the working tree has nothing to open) |
 | Panel focused | Accent edge | `Esc`: keyboard back to the pane or sidebar; `?` or a click on `?` in the bottom bar: shortcuts menu; `Cmd+Alt+Left`: [zone-nav](../zone-nav/main.js) |
 | No folder, not a repository, no changes, git error | One line in place of the tree | — |
 
-The diff in the sidebar is leaf's: its keys, `Cmd+E` (open the file in nvim) and `Cmd+W` (hide it) are [app-sidebar](../app-sidebar/main.js)'s. A deleted file's diff, and every file's diff in the commit scope, is git's patch, so leaf cannot reload it or show lines beyond the patch. `Enter` in the commit scope opens the file as it is in the working tree.
+The diff in the sidebar is leaf's: its keys, `Cmd+E` (open the file in nvim) and `Cmd+W` (hide it) are [app-sidebar](../app-sidebar/main.js)'s. A deleted file's diff, and every file's diff in the commit scope, is git's patch, so leaf cannot reload it or show lines beyond the patch. `Enter` in the commit scope opens the file as it is in the working tree, whatever the commit did to it.
