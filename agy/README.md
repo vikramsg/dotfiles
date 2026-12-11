@@ -50,7 +50,7 @@ The status line is `agy`'s built-in one with a 5-hour quota line stacked below i
 
 The `statusLine` command, [statusline.sh](statusline.sh), does two things:
 
-- It prints the active model family's 5-hour remaining quota (`gemini-5h` for Gemini models, `3p-5h` for Claude/GPT models, otherwise the first `*-5h` bucket) as a bar with its reset countdown. When the payload has no 5-hour bucket, it prints nothing.
+- It prints the active model family's 5-hour remaining quota (`3p-5h` for Claude/GPT models, otherwise `gemini-5h`, otherwise the first `*-5h` bucket) as a bar with its reset countdown. When the payload has no 5-hour bucket, it prints nothing.
 - It publishes the conversation for [terminal resume](#terminal-resume).
 
 It requires `jq` (installed via [Brewfile](../Brewfile)). `stack_with_default: true` stacks the command's output below the built-in status line; without it, the command's output replaces the built-in line and its quota indicators. Because `~/.gemini/antigravity-cli/statusline.sh` is a symlink to [statusline.sh](statusline.sh), edits take effect without rerunning `just agy`.

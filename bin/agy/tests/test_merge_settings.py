@@ -380,20 +380,6 @@ def test_repository_permissions_install_and_repeat_without_clobbering_local_stat
     assert source.read_bytes() == original
 
 
-def quota_payload(**fields: object) -> dict[str, object]:
-    return {
-        "model": {"display_name": "Gemini 4 Neon (High)"},
-        "quota": {"gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260}},
-        **fields,
-    }
-
-
-def run_statusline(payload: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [str(statusline_script())], input=payload, text=True, capture_output=True, env=env or statusline_env()
-    )
-
-
 @pytest.mark.parametrize(
     ("model_name", "expected_pct", "expected_reset", "other_pct"),
     [
@@ -414,7 +400,7 @@ def test_statusline_selects_active_model_5h_quota_bucket(
         },
     }
 
-    result = run_statusline(json.dumps(payload))
+    result = subprocess.run([str(statusline_script())], input=json.dumps(payload), text=True, capture_output=True, env=statusline_env())
 
     assert result.returncode == 0, result.stderr
     assert expected_pct in result.stdout
@@ -430,7 +416,7 @@ def test_statusline_falls_back_to_first_5h_bucket() -> None:
         "quota": {"other-weekly": {"remaining_fraction": 0.2}, "other-5h": {"remaining_fraction": 0.63}},
     }
 
-    result = run_statusline(json.dumps(payload))
+    result = subprocess.run([str(statusline_script())], input=json.dumps(payload), text=True, capture_output=True, env=statusline_env())
 
     assert result.returncode == 0, result.stderr
     assert "63%" in result.stdout
@@ -444,7 +430,7 @@ def test_statusline_falls_back_to_first_5h_bucket() -> None:
     ],
 )
 def test_statusline_omits_reset_when_full_or_unknown(bucket: dict[str, float], expected_pct: str) -> None:
-    result = run_statusline(json.dumps(quota_payload(quota={"gemini-5h": bucket})))
+    result = subprocess.run([str(statusline_script())], input=json.dumps({"model": {"display_name": "Gemini 4 Neon (High)"}, "quota": {"gemini-5h": bucket}}), text=True, capture_output=True, env=statusline_env())
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.rstrip().endswith(f"{expected_pct}\x1b[0m")
@@ -455,12 +441,12 @@ def test_statusline_omits_reset_when_full_or_unknown(bucket: dict[str, float], e
     [
         "not-json",
         "{}",
-        json.dumps(quota_payload(quota={"gemini-weekly": {"remaining_fraction": 0.5, "reset_in_seconds": 60}})),
-        json.dumps(quota_payload(quota={"gemini-5h": {"remaining_fraction": "0.5"}})),
+        json.dumps({"model": {"display_name": "Gemini 4 Neon (High)"}, "quota": {"gemini-weekly": {"remaining_fraction": 0.5, "reset_in_seconds": 60}}}),
+        json.dumps({"model": {"display_name": "Gemini 4 Neon (High)"}, "quota": {"gemini-5h": {"remaining_fraction": "0.5"}}}),
     ],
 )
 def test_statusline_prints_nothing_without_5h_quota(payload: str) -> None:
-    result = run_statusline(payload)
+    result = subprocess.run([str(statusline_script())], input=payload, text=True, capture_output=True, env=statusline_env())
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == ""
@@ -472,8 +458,8 @@ def test_statusline_publishes_only_resume_fields_atomically_with_private_permiss
     previous_inode = target.stat().st_ino
     env = statusline_env(target)
     for conversation_id in ["first", "second", ""]:
-        payload = quota_payload(conversation_id=conversation_id, cwd="/work", email="private")
-        result = run_statusline(json.dumps(payload), env)
+        payload = {"conversation_id": conversation_id, "cwd": "/work", "email": "private", "quota": {"gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260}}}
+        result = subprocess.run([str(statusline_script())], input=json.dumps(payload), text=True, capture_output=True, env=env)
         assert result.returncode == 0, result.stderr
         assert "89%" in result.stdout
         assert json.loads(target.read_text(encoding="utf-8")) == {"conversation_id": conversation_id, "cwd": "/work"}
@@ -491,7 +477,7 @@ def test_statusline_unset_state_path_skips_publication_processes(tmp_path: Path)
     env = statusline_env()
     env["PATH"] = str(tmp_path) + ":" + env["PATH"]
     env["OSC7577_PROCESS_LOG"] = str(tmp_path / "called")
-    result = run_statusline(json.dumps(quota_payload(conversation_id="c", cwd="/work")), env)
+    result = subprocess.run([str(statusline_script())], input=json.dumps({"conversation_id": "c", "cwd": "/work", "quota": {"gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260}}}), text=True, capture_output=True, env=env)
     assert result.returncode == 0, result.stderr
     assert "89%" in result.stdout
     assert len(list(tmp_path.iterdir())) == 4
@@ -501,7 +487,7 @@ def test_statusline_unset_state_path_skips_publication_processes(tmp_path: Path)
 def test_statusline_bad_publication_payload_preserves_state(tmp_path: Path, payload: str) -> None:
     target = tmp_path / "state.json"
     target.write_text("previous", encoding="utf-8")
-    result = run_statusline(payload, statusline_env(target))
+    result = subprocess.run([str(statusline_script())], input=payload, text=True, capture_output=True, env=statusline_env(target))
     assert result.returncode == 0, result.stderr
     assert result.stdout == ""
     assert target.read_text(encoding="utf-8") == "previous"
@@ -510,7 +496,7 @@ def test_statusline_bad_publication_payload_preserves_state(tmp_path: Path, payl
 
 def test_statusline_publication_failure_does_not_break_rendering(tmp_path: Path) -> None:
     env = statusline_env(tmp_path / "missing" / "state.json")
-    result = run_statusline(json.dumps(quota_payload(conversation_id="c", cwd="/work")), env)
+    result = subprocess.run([str(statusline_script())], input=json.dumps({"conversation_id": "c", "cwd": "/work", "quota": {"gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260}}}), text=True, capture_output=True, env=env)
     assert result.returncode == 0, result.stderr
     assert "89%" in result.stdout
     assert "4h31m" in result.stdout

@@ -51,7 +51,7 @@ FG_BRIGHT_WHITE="\033[97m"
 # ─── Bar Renderer (15 segments, fine-grain Unicode) ──────────────────────────
 render_bar() {
   local pct_int="$1"
-  local bar_len="$2"
+  local bar_len=15
   local filled remainder bar i
 
   if [ "$pct_int" -lt 0 ]; then
@@ -93,7 +93,7 @@ elif [ "$Q5H_INT" -le 40 ]; then
 else
   Q5H_BAR_COLOR="$FG_BRIGHT_WHITE"
 fi
-Q5H_BAR=$(render_bar "$Q5H_INT" 15)
+Q5H_BAR=$(render_bar "$Q5H_INT")
 
 Q5H_RESET=""
 if [ "$QUOTA_5H_RESET_SECS" -gt 0 ] && [ "$Q5H_INT" -lt 100 ]; then
