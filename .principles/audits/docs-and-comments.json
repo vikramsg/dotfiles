@@ -4,8 +4,8 @@
   "principle_id": "docs-and-comments",
   "status": "completed",
   "map_version": "4971ca70c296d68f9b22112b2acc868da6a5d6e3ec6911386d178fd3a6113693",
-  "base_commit": "875bdf872e5ad83e7f97e19aab047dc03ee6164e",
-  "audited_at": "2026-12-11T19:29:34Z",
+  "base_commit": "5e8936d8eeb3473eb2e9e684bafead86b2d54cd9",
+  "audited_at": "2026-12-11T22:35:08Z",
   "members": {
     ".agents/skills/writing/SKILL.md$.description": {
       "sha256": "6b98b2aca7b57121f72ba3043d34cc8c8e707450e5f8fa18a13b0d4aeab7be27",
@@ -110,29 +110,21 @@
       }
     },
     "docs/writing.md": {
-      "sha256": "6fbd53bf094e7f9f2ffd2ebe2dc8fefd2dd8fa47a0722227a3d9c44585eaee5f",
+      "sha256": "43b644eb9f085c90cce648b666988e23ed54dc2cb35576d3cc4c60b8a9d9ed7c",
       "assessment": {
-        "assessed_at": "2026-12-06T18:07:58Z",
-        "assessment": "The writing reference remains the on-demand owner of shared principles, content homes, anti-patterns and examples. The W-2 context-file example explains finding every carrier, separating authorization from tool procedures, and retaining the reader's operative instruction without a new rule ID. Since the prior audit it also gained W-10 and corrected content-home links, so a wording-only acknowledgement would be inaccurate. Those rules and the correction log/PR content-home passages agree with their other mapped roles. This follow-up did not independently exercise a new writing enforcement mechanism.",
-        "delivery": "not_observed",
+        "assessed_at": "2026-12-11T22:35:08Z",
+        "observed_at": "2026-12-11T22:35:08Z",
+        "assessment": "Only the Examples section changed; principles, the content table and the anti-pattern rows are unchanged. Each example is a short bold Before / After pair for one or two entries: W-1 and W-4 with a generic project switcher, W-2 with a backoff rule explained in three places and one owner, a standalone W-3 pair that turns implementation notes into what the reader does and sees, W-8 with a generic unconfirmed cause, and W-9 with its reason-giving comment. The examples now show the principle's 'concise, operational, no implementation notes' directly and can be scanned in a few lines each. The long README block no longer teaches four entries at once, but its points (separate reader questions, ordered steps, no history, no function names) are each covered by a focused pair. The file is opened on demand, so the shorter examples lower its context cost.",
+        "delivery": "observed",
+        "observation": "In this session the writing skill sent the agent to docs/writing.md before it edited the examples, and the agent read it whole. Not seen: a later review citing the new examples.",
         "evidence": [
           {
             "path": "docs/writing.md",
-            "heading": "W-2: a rule repeated in context files"
-          },
-          {
-            "path": "docs/writing.md",
-            "heading": "Where content goes"
-          },
-          {
-            "path": "docs/writing.md",
-            "starting_at": "| W-10 |"
+            "heading": "Examples"
           }
         ],
         "evidence_sha256": [
-          "4189b5930d4ddbc9ead1e99c375ce90ba6a2d19b039c05b6e5a4f0caf58f454f",
-          "56a1111d425cc3755d989322bd3cd231499880e93b1beab9005e7e0e47e32c73",
-          "d2977a60315db21bede5173243c1d3d16aa4a98e5249154f78e2c92c9c393229"
+          "379e74792a0444429f2f88870814cfea2ab73eb8a8dab00fff72e297de747825"
         ],
         "entry_sha256": "d5f8097eb70cca79ee818d659c36dccb455b83cf554381c88a15d45b36054631",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
