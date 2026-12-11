@@ -1,0 +1,28 @@
+diff --git a/herdr-app/mods/gitview/placement.js b/herdr-app/mods/gitview/placement.js
+index 29b4bb4..47a3c0c 100644
+--- a/herdr-app/mods/gitview/placement.js
++++ b/herdr-app/mods/gitview/placement.js
+@@ -33,10 +33,12 @@ const PANEL = {
+   // pane, at its right edge; else the focused pane), as herdr-nvim hands its
+   // tree the keyboard. The app then sends "focus" (the list takes its
+   // handle) and moves its focus ring off the pane. A handle taken alone
+-  // left the ring on the diff pane: two panes looked focused.
++  // left the ring on the diff pane: two panes looked focused. A layout
++  // block such as app-sidebar holding focus fails `pane.go`, so the tab's
++  // pane takes it first.
+   focusSelf: (list, cx) => {
+-    const dp = diffPane(list.tab());
+-    if (dp) run("pane.focus", { pane: dp.pane });
++    const start = diffPane(list.tab()) ?? (focused()?.pane ? null : firstPane(list.tab()));
++    if (start) run("pane.focus", { pane: start.pane });
+     run("pane.go", { direction: "right" });
+     cx.spawn(async (cx) => {
+       // A pane between (no diff pane): further right, a few times.
+@@ -76,6 +78,7 @@ const tabList = (p) => ({
+ });
+ 
+ const ownPane = (p) => panes().find((x) => x.tab === p.tab && x.mod === "gitview");
++const firstPane = (tab) => panes().find((x) => x.tab === tab);
+ 
+ // `p`: the copy's props, from its init.
+ export const listPlacement = (p) => (p?.own || p?.cwd ? tabList(p) : PANEL);

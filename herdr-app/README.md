@@ -245,7 +245,7 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 
 [herdr-gitview](https://github.com/ChmaraX/herdr-gitview): diffs, staging, commits and review notes for agents in the Changes panel.
 
-- It is pinned to the commit of a release (`gitview_commit`) and built from that source: `gitview-source` fetches it, applies the tree, vim, base-picker and wrapping patches and builds its engine with the Rust toolchain `gitview_rust` names, which mise installs where it is missing. Then gitview's own installer copies its mods and engine into the app.
+- It is pinned to the commit of a release (`gitview_commit`) and built from that source: `gitview-source` fetches it, applies the tree, vim, base-picker, wrapping and focus patches and builds its engine with the Rust toolchain `gitview_rust` names, which mise installs where it is missing. Then gitview's own installer copies its mods and engine into the app.
 - `gitview.toml` is its config, linked to `~/.config/herdr/plugins/config/chmarax.gitview/config.toml`. It sets the diff pane to 35% of the tab (`view_width_percent = 35`).
 - Long diff lines wrap to the pane's width through `patches/gitview-diff-wrap.patch`. Continuations keep the original line's highlighting; line numbers, review selections and notes count source lines, not continuations.
 - PageUp/Down and Space move by a viewport, including within a tall source line; vim's Ctrl+D/U move by half a viewport. Wrapping keeps grapheme clusters together across syntax spans through the [unicode-segmenter](https://github.com/cometkim/unicode-segmenter) runtime pinned and SHA-512-checked in `justfile`.
@@ -253,6 +253,7 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 - The diff pane starts with vim motions on, through `patches/gitview-vim.patch`; upstream starts with them off and has no setting for them. They are the only way to copy from the diff: select lines with `v` or a drag, then `y` copies them without the `+`/`-` markers.
   - `V` or the footer's `vim` switch turns them off or on, and gitview remembers the choice in the app's shared state. A window where they were turned off stays off until `V` is pressed again.
   - Their keys are in upstream's [Vim motions](https://github.com/ChmaraX/herdr-gitview#vim-motions-opt-in) table.
+- Opening the Changes panel gives its list the keyboard also when the app sidebar or another layout terminal block has it, through `patches/gitview-focus-from-block.patch`.
 - The Changes list starts as a tree, through `patches/gitview-tree.patch`. Its list button switches to a flat list, and gitview remembers the choice.
 - `b` in the Changes list, or a click on its title (`uncommitted` or `vs <base>`), picks the branch that `w`'s branch view compares with, through `patches/gitview-base.patch`:
   - The picker lists Automatic (gitview's own guess), then the repository's local branches (`refs/heads/`) as they are on the repository's machine, also on the VM. Remote-tracking branches such as `origin/main` are not listed. Nothing is fetched, checked out or changed.
