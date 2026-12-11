@@ -2,30 +2,32 @@
 // beside the panes, showing one terminal at a time. Each tab has its own
 // instance of each app in apps.js, found by its labels and started on the
 // tab's machine in its focused pane's folder. Hiding the block leaves the app
-// running, state and all.
+// running, state and all. What each tab's sidebar shows, and its width, is kept
+// in state.js's SidebarState, in memory only.
 //
 // Roles, by props:
-// - {role: "sync"}: a floating block that draws nothing. It takes
-//   `app-sidebar.toggle:<app>` key commands, and when the shown tab changes it
-//   shows that tab's app, or hides the block if the tab has none open.
+// - {role: "sync"}: a floating block that draws nothing. It takes the
+//   `app-sidebar.<command>` key commands state.js parses, and when the shown tab
+//   changes it shows that tab's app or preview at that tab's width, or hides the
+//   block if the tab has none open.
 // - none: the block itself before any app is put in it; draws nothing.
 //
 // gitview's Enter opens files in an nvim a layout block shows (this computer
-// only), so it uses the sidebar's nvim while it shows. `app-sidebar.open:<path>`
-// (File Explorer's double-click) opens a file in the tab's sidebar nvim, through the socket
-// each app is given as $APP_SIDEBAR_SOCK, on the tab's machine.
+// only), so it uses the sidebar's nvim while it shows. `app-sidebar.open:...`
+// (File Explorer's double-click, Go to File) opens a file in the tab's sidebar
+// nvim, through the socket each app is given as $APP_SIDEBAR_SOCK, on the tab's
+// machine. `app-sidebar.preview:<path>` (File Explorer's single click) shows the
+// file in a leaf the tab runs only while it previews, and leaves the keyboard
+// where it is.
 
 import { View, div } from "gpui-kit";
 import { checking, exec, focused, hc, layout, nextCommand, notify, panes, props, run, spaces, terminals } from "herdr";
-import { APPS } from "./apps.js";
+import { APPS, previewCommand } from "./apps.js";
+import { SidebarState, parseCommand } from "./state.js";
 
 const ID = "app-sidebar";
 const TAB = "app-sidebar.tab";
 const APP = "app-sidebar.app";
-// The sidebar's weight against the tab's panes at 1: 40% of the row they share.
-// The app rewrites both weights when blocks beside them are shown or hidden, so
-// showing the sidebar sets both again.
-const WEIGHT = 0.6667;
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -49,7 +51,7 @@ function findPanes(node) {
 // The block, right of the tab's panes, for a layout that lost it or never had
 // it (`just herdr-app` adds it to main-copy). Returns it, added to `tree`.
 function addBlock(tree) {
-  const block = { id: ID, type: "block", size: { weight: WEIGHT }, min: 320, radius: 6, border: { width: 1, color: "border" } };
+  const block = { id: ID, type: "block", size: { weight: SidebarState.DEFAULT_RATIO }, min: 320, radius: 6, border: { width: 1, color: "border" } };
   const row = (function parentOf(node) {
     if (node.children?.some((c) => c.content?.tab === "active")) return node;
     for (const c of node.children ?? []) {
@@ -64,54 +66,81 @@ function addBlock(tree) {
   return block;
 }
 
-// Run in the sidebar's nvim with the path as _A: picks a window holding a file
-// (not the explorer's, a nofile buffer) and opens the path there.
+// Run in the sidebar's nvim with [path, line, column] as _A, line and column 1-based or
+// vim.NIL (truthy in Lua, hence the type checks): picks a window holding a file (not the
+// explorer's, a nofile buffer), opens the path there and puts the cursor at the line and
+// column, each clamped to the file.
 const OPEN_LUA = [
-  "(function(p)",
+  "(function(a)",
+  "local p, l, c = a[1], a[2], a[3]",
   "for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do",
   "local b = vim.api.nvim_win_get_buf(w)",
   'if vim.bo[b].buftype == "" and vim.api.nvim_win_get_config(w).relative == "" then vim.api.nvim_set_current_win(w) break end',
   "end",
   "vim.cmd.drop(vim.fn.fnameescape(p))",
+  'if type(l) == "number" then',
+  "local n = math.min(math.max(l, 1), vim.api.nvim_buf_line_count(0))",
+  'local text = vim.api.nvim_buf_get_lines(0, n - 1, n, false)[1] or ""',
+  'local col = type(c) == "number" and math.min(math.max(c - 1, 0), math.max(#text - 1, 0)) or 0',
+  "vim.api.nvim_win_set_cursor(0, { n, col })",
+  'vim.cmd("normal! zz")',
+  "end",
   "return 1",
   "end)(_A)",
 ].join(" ");
 
 const machineOf = (address) => (address.includes("/") ? address.split("/")[0] : null);
-const live = (address) => terminals().some((t) => t.address === address && t.state === "live");
 // Per tab: the tab's id is in the socket's name, so a restarted nvim takes it over.
 const socketOf = (tab) => `/tmp/herdr-app-sidebar-${tab.replace(/[^A-Za-z0-9]/g, "_")}.sock`;
 const instance = (tab, app) => terminals().find((t) => t.state === "live" && t.labels?.[TAB] === tab && t.labels?.[APP] === app);
+// The terminal the block shows, or null while it is hidden or empty.
+const shownTerminal = () => {
+  const node = find(layout(), ID);
+  const address = node && !node.hidden ? node.content?.terminal : null;
+  return address ? (terminals().find((t) => t.address === address) ?? null) : null;
+};
 
 export default class AppSidebar extends View {
   init(_props, cx) {
     if (checking() || props()?.role !== "sync") return;
-    this.open = new Map(); // tab -> the app its sidebar shows
-    this.last = new Map(); // tab -> its pane focused last, for leaving the sidebar
+    this.state = new SidebarState();
     this.tab = focused()?.tab ?? null;
     this.busy = false;
+    // After a restart or reload the block may still show the tab's app, which Cmd+E then hides.
+    const t = shownTerminal();
+    if (this.tab && t?.labels?.[TAB] === this.tab && Object.hasOwn(APPS, t.labels[APP])) this.state.tab(this.tab).shown = { kind: "app", app: t.labels[APP] };
     cx.spawn(async (cx) => {
       for (;;) {
-        const [verb, ...rest] = (await nextCommand()).split(":");
-        const arg = rest.join(":");
-        if (verb === "toggle") await this.guard(() => this.toggle(arg, cx));
-        else if (verb === "go") await this.guard(() => this.go(arg, cx));
-        else if (verb === "open") await this.guard(() => this.openFile(arg, cx));
+        const raw = await nextCommand();
+        await this.guard(async () => {
+          const command = parseCommand(raw);
+          // The command acts on the focused tab, so the block catches up with a tab switch
+          // made since the last tick first.
+          this.sync();
+          await this.dispatch(command, cx);
+        });
       }
     });
     cx.timer.every(250, () => {
       const f = focused();
       const tab = f?.tab ?? null;
-      if (f?.pane) this.last.set(tab, f.pane);
-      if (this.busy) return;
-      const node = find(layout(), ID);
-      const shown = node && !node.hidden ? node.content?.terminal : null;
-      // A tab switch, or the shown app quit.
-      if (tab !== this.tab || (shown && !live(shown))) {
-        this.tab = tab;
-        this.guard(async () => this.follow());
-      }
+      if (tab && f.pane) this.state.tab(tab).lastPane = f.pane;
+      if (!this.busy) this.guard(async () => this.sync());
     });
+  }
+
+  // Records this.tab's width, then, after a tab switch or when the shown app quit, makes the
+  // focused tab this.tab and shows its sidebar.
+  sync() {
+    // The block still shows this.tab's sidebar, also right after a tab switch, so a width
+    // dragged since the last tick is kept before a command's show or hide.
+    this.record();
+    const tab = focused()?.tab ?? null;
+    const shown = shownTerminal();
+    if (tab === this.tab && !(shown && shown.state !== "live")) return;
+    this.tab = tab;
+    this.state.prune(new Set(spaces().flatMap((s) => s.tabs.map((t) => t.id))));
+    this.follow();
   }
 
   async guard(action) {
@@ -125,15 +154,38 @@ export default class AppSidebar extends View {
     }
   }
 
+  async dispatch(command, cx) {
+    if (command.verb === "go") return this.go(command.direction, cx);
+    const f = focused();
+    if (!f?.tab) throw new Error("Open a tab first.");
+    const where = { tab: f.tab, cwd: f.cwd, machine: spaces().find((s) => s.id === f.space)?.machine ?? null, state: this.state.tab(f.tab) };
+    if (command.verb === "toggle") await this.toggle(command.app, where, cx);
+    else if (command.verb === "open") await this.openFile(command.target, where, cx);
+    else if (command.verb === "preview") await this.preview(command.path, where, cx);
+    else if (command.verb === "hide") await this.hidePreview(where);
+  }
+
+  // Keeps the ratio of the sidebar's width to the panes' that this.tab's sidebar has on
+  // screen, dragged or not, for show() to give it back.
+  record() {
+    if (!this.tab || shownTerminal()?.labels?.[TAB] !== this.tab) return;
+    const root = layout();
+    const sidebar = find(root, ID)?.size?.weight, main = findPanes(root)?.size?.weight;
+    if (sidebar > 0 && main > 0) this.state.tab(this.tab).ratio = sidebar / main;
+  }
+
+  // Shows this.tab's app or preview, or hides the block when the tab has neither running.
+  // The app drops the block from the layout when the terminal it shows finishes (`q` in
+  // leaf, `:q` in nvim), so show() puts it back for the next tab that has one running.
   follow() {
-    const node = find(layout(), ID);
-    if (!node) return;
-    const app = this.open.get(this.tab);
-    const mine = app ? instance(this.tab, app) : null;
-    if (mine) this.show(mine.address, false);
+    const state = this.tab ? this.state.tab(this.tab) : null;
+    const shown = state?.shown ?? { kind: "hidden" };
+    const mine = shown.kind === "app" ? instance(this.tab, shown.app) : shown.kind === "preview" ? instance(this.tab, "leaf") : null;
+    if (mine) this.show(mine.address, state.ratio, false);
     else {
-      this.open.delete(this.tab);
-      if (!node.hidden) run("layout.hide", { id: ID });
+      if (state) state.shown = { kind: "hidden" };
+      const node = find(layout(), ID);
+      if (node && !node.hidden) run("layout.hide", { id: ID });
     }
   }
 
@@ -144,63 +196,99 @@ export default class AppSidebar extends View {
     const f = focused();
     if (!f?.tab) return;
     if (!f.pane) {
-      const pane = this.last.get(f.tab) ?? panes().filter((p) => p.tab === f.tab).at(-1)?.pane;
+      const pane = this.state.tab(f.tab).lastPane ?? panes().filter((p) => p.tab === f.tab).at(-1)?.pane;
       if (direction === "left" && pane) run("pane.focus", { pane });
       return;
     }
     run("pane.go", { direction });
     if (direction !== "right") return;
     await cx.sleep(150);
-    const node = find(layout(), ID);
-    const shown = node && !node.hidden ? node.content?.terminal : null;
-    if (shown && focused()?.pane === f.pane) run("pane.focus", { terminal: shown });
+    const shown = shownTerminal();
+    if (shown && focused()?.pane === f.pane) run("pane.focus", { terminal: shown.address });
   }
 
-  async toggle(app, cx) {
-    if (!APPS[app]) throw new Error(`No app "${app}" in app-sidebar/apps.js.`);
-    const f = focused();
-    if (!f?.tab) throw new Error("Open a tab first.");
-    const node = find(layout(), ID);
-    this.tab = f.tab;
-    const mine = instance(f.tab, app);
-    if (mine && node && !node.hidden && node.content?.terminal === mine.address) {
-      this.open.delete(f.tab);
+  async toggle(app, where, cx) {
+    const action = where.state.toggle(app, shownTerminal()?.labels?.[TAB] === where.tab);
+    if (action.kind === "hide") {
+      where.state.shown = { kind: "hidden" };
       run("layout.hide", { id: ID });
-      return;
+    } else if (action.kind === "handoff") await this.openFile(action.target, where, cx);
+    else {
+      const address = await this.ensureApp(where, app, cx);
+      where.state.shown = { kind: "app", app };
+      this.show(address, where.state.ratio, true);
+      await this.endPreview(where.tab);
     }
-    const machine = spaces().find((s) => s.id === f.space)?.machine ?? null;
-    await this.sweep(machine);
-    const address = mine?.address ?? (await this.start(f, app, machine));
-    // The block can only show a terminal the app has listed, a moment after `hc run`.
-    for (let i = 0; i < 50 && !terminals().some((t) => t.address === address); i++) await cx.sleep(100);
-    this.open.set(f.tab, app);
-    this.show(address, true);
   }
 
-  // Opens `path` in the tab's sidebar nvim, showing it (and starting it) first, in
-  // its editor window rather than the explorer's, and focuses it.
-  async openFile(path, cx) {
-    const f = focused();
-    if (!f?.tab) throw new Error("Open a tab first.");
-    const machine = spaces().find((s) => s.id === f.space)?.machine ?? null;
-    const node = find(layout(), ID);
-    const before = instance(f.tab, "nvim");
-    if (!before || !node || node.hidden || node.content?.terminal !== before.address) await this.toggle("nvim", cx);
-    const mine = instance(f.tab, "nvim");
-    if (!mine) throw new Error("The sidebar's nvim did not start.");
-    const expr = `luaeval('${OPEN_LUA.replaceAll("'", "''")}', '${path.replaceAll("'", "''")}')`;
+  // Opens the target in the tab's sidebar nvim (starting it first), in its editor
+  // window rather than the explorer's, then shows and focuses it.
+  async openFile(target, where, cx) {
+    const before = instance(where.tab, "nvim");
+    const address = await this.ensureApp(where, "nvim", cx);
+    const quote = (s) => `'${s.replaceAll("'", "''")}'`;
+    const arg = (n) => (n === null ? "v:null" : String(n));
+    const expr = `luaeval(${quote(OPEN_LUA)}, [${quote(target.path)}, ${arg(target.line)}, ${arg(target.column)}])`;
     // A new nvim takes a moment to listen.
     let r;
     for (let i = 0; i < 30; i++) {
-      r = await exec("zsh", ["-lc", 'exec nvim --server "$1" --remote-expr "$2"', "zsh", socketOf(f.tab), expr], { on: machine });
+      r = await exec("zsh", ["-lc", 'exec nvim --server "$1" --remote-expr "$2"', "zsh", socketOf(where.tab), expr], { on: where.machine });
       if (r.code === 0 || before) break;
       await cx.sleep(200);
     }
     if (r.code !== 0) throw new Error(before ? "This tab's nvim was started before it could take files; quit it and open it again." : r.stderr.trim() || "nvim did not take the file.");
-    this.show(mine.address, true);
+    where.state.shown = { kind: "app", app: "nvim" };
+    this.show(address, where.state.ratio, true);
+    await this.endPreview(where.tab);
   }
 
-  show(address, focus) {
+  // Shows `path` in a new leaf in place of the tab's last one, keeping the keyboard where it is.
+  async preview(path, where, cx) {
+    await this.sweep(where.machine);
+    const address = await this.start(where, "leaf", previewCommand(path));
+    await this.listed(address, cx);
+    where.state.shown = { kind: "preview", path };
+    this.show(address, where.state.ratio, false);
+    await this.endPreview(where.tab, address);
+  }
+
+  // Hides the sidebar and ends its leaf when it shows a preview; an app it shows stays.
+  async hidePreview(where) {
+    if (where.state.shown.kind !== "preview" || shownTerminal()?.labels?.[TAB] !== where.tab) return;
+    where.state.shown = { kind: "hidden" };
+    // Emptied first: the app drops a block from the layout when the terminal it shows is killed.
+    const tree = JSON.parse(JSON.stringify(layout()));
+    Object.assign(find(tree, ID), { content: { mod: ID }, hidden: true });
+    run("layout.set", { layout: tree });
+    await this.endPreview(where.tab);
+  }
+
+  // Ends the tab's leaf terminals but `keep`. The block must not show them: the app drops a
+  // block from the layout when the terminal it shows is killed.
+  async endPreview(tab, keep = null) {
+    for (const t of terminals()) {
+      if (t.state === "live" && t.labels?.[TAB] === tab && t.labels?.[APP] === "leaf" && t.address !== keep) await hc(["kill", t.address]);
+    }
+  }
+
+  // The address of the tab's instance of `app`, started when it has none.
+  async ensureApp(where, app, cx) {
+    const mine = instance(where.tab, app);
+    if (mine) return mine.address;
+    await this.sweep(where.machine);
+    const address = await this.start(where, app, APPS[app]);
+    await this.listed(address, cx);
+    return address;
+  }
+
+  // The block can only show a terminal the app has listed, a moment after `hc run`.
+  async listed(address, cx) {
+    for (let i = 0; i < 50 && !terminals().some((t) => t.address === address); i++) await cx.sleep(100);
+  }
+
+  // `ratio`: the sidebar's weight against the panes at 1. The app rewrites both weights
+  // when blocks beside them are shown or hidden, so showing the sidebar sets both again.
+  show(address, ratio, focus) {
     const root = layout();
     const node = find(root, ID);
     if (node?.content?.terminal !== address) {
@@ -214,7 +302,7 @@ export default class AppSidebar extends View {
     run("layout.show", { id: ID });
     const panes = findPanes(layout());
     if (panes?.id) run("layout.resize", { id: panes.id, weight: 1 });
-    run("layout.resize", { id: ID, weight: WEIGHT });
+    run("layout.resize", { id: ID, weight: ratio });
     if (focus) run("pane.focus", { terminal: address });
   }
 
@@ -227,12 +315,12 @@ export default class AppSidebar extends View {
     }
   }
 
-  async start(f, app, machine) {
-    const args = ["run", "--json", "--bg", "--no-parent", "--label", `${TAB}=${f.tab}`, "--label", `${APP}=${app}`];
-    if (f.cwd) args.push("--cwd", f.cwd);
-    if (machine) args.push("--on", machine);
-    const sock = socketOf(f.tab);
-    args.push("--", "zsh", "-lc", `export APP_SIDEBAR_SOCK='${sock}'; ${APPS[app]}`);
+  // Runs `command` (for zsh -lc) labelled as the tab's `app`, and returns its address.
+  async start(where, app, command) {
+    const args = ["run", "--json", "--bg", "--no-parent", "--label", `${TAB}=${where.tab}`, "--label", `${APP}=${app}`];
+    if (where.cwd) args.push("--cwd", where.cwd);
+    if (where.machine) args.push("--on", where.machine);
+    args.push("--", "zsh", "-lc", `export APP_SIDEBAR_SOCK='${socketOf(where.tab)}'; ${command}`);
     const r = await hc(args);
     if (r.code !== 0) throw new Error(r.stderr.trim() || `hc run exited ${r.code}`);
     return JSON.parse(r.stdout).address;

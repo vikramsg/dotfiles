@@ -8,3 +8,11 @@ export const APPS = {
   // reviewr from mise, with the config `just reviewr` links into ~/.config/reviewr.
   reviewr: 'HERDR_PLUGIN_CONFIG_DIR="$HOME/.config/reviewr" exec herdr-reviewr',
 };
+
+// The command that previews `path` in leaf (`app-sidebar.preview:<path>`), for `zsh -lc`.
+// KONSOLE_VERSION=1 turns off ratatui-image's kitty and Sixel probes, so leaf draws images
+// with half blocks: herdr-core sends the kitty graphics query through the attached view, the
+// replies come back out of order, and leaf reads them as keys (it starts reading aloud).
+export function previewCommand(path) {
+  return `KONSOLE_VERSION=1 exec leaf '${path.replaceAll("'", "'\\''")}'`;
+}

@@ -22,8 +22,8 @@ usage_limits_commit := "aee21fbdd737c91921e90b4a84cd5abfdd4caeaf"
 codex_usage_commit := "abcf4d27a5e3b1e3d76dfc48d4f5368d87218972"
 # dendenlarin/herdr-terminal-ids: no releases either; only its pane header is used.
 terminal_ids_commit := "1b7eaff0fb9af82793a6a20ca0b96d907f580003"
-# stefanoginella/herdr-powertools: File Editor, Go to File, File Explorer, Git Diff and Project
-# Search; no releases either.
+# stefanoginella/herdr-powertools: Go to File, File Explorer, Git Diff and Back and Forward; no
+# releases either.
 powertools_commit := "c2f56b4b7f3f50f8c847cc31ec705238d22fda75"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
@@ -240,13 +240,13 @@ terminal-ids:
     mv "$layout.tmp" "$layout"
     echo "terminal-ids: pane headers in main-copy"
 
-# Copy Herdr Power Tools' File Editor, Go to File, File Explorer, Git Diff, Project Search and
-# Back and Forward into the app, with File Explorer's double-click opening the tab's sidebar nvim
-# and Go to File listing files as nvim's Find Files does, and lay them
-# out in main-copy: File Explorer in the Files tab, Project Search's panel and its keys' block
-# and Back and Forward's arrows at the status bar's right end as upstream's layout has them,
-# and editor-links as the link handler, so a file path Cmd-clicked in a terminal opens in an
-# editor pane beside it.
+# Copy Herdr Power Tools' Go to File, File Explorer, Git Diff and Back and Forward into the app,
+# with File Explorer's click previewing a file in the tab's sidebar leaf and its double-click and
+# Go to File opening it in the tab's sidebar nvim, and Go to File listing files as nvim's Find
+# Files does. Lay them out in main-copy: File Explorer in the Files tab and Back and Forward's
+# arrows at the status bar's right end as upstream's layout has them. Power Tools' File Editor,
+# editor-links and Project Search are not used: where a home has them, they are removed from its
+# mods and from main-copy.
 powertools:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -257,7 +257,7 @@ powertools:
     git -C "$src" checkout -q FETCH_HEAD
     git -C "$src" apply "{{justfile_directory()}}/patches/file-explorer.patch"
     git -C "$src" apply "{{justfile_directory()}}/patches/go-to-file.patch"
-    for dir in "$src"/packages/{file-editor,go-to-file,file-explorer,git-diff,project-search,back-and-forward}/mods/*/; do
+    for dir in "$src"/packages/{go-to-file,file-explorer,git-diff,back-and-forward}/mods/*/; do
         # mod.json first: the app docks a new mod folder that has none into the shown layout.
         mod="{{app_home}}/mods/$(basename "$dir")"
         mkdir -p "$mod"
@@ -265,6 +265,7 @@ powertools:
         rsync -a --delete "$dir" "$mod/"
         herdr-app check "$mod"
     done
+    rm -rf "{{app_home}}"/mods/{file-editor,editor-links,project-search}
     layout="{{app_home}}/layouts/main-copy.json"
     [ -f "$layout" ] || { echo "powertools: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
     jq --slurpfile upstream "$src/layouts/herdr-powertools.json" '
@@ -273,13 +274,15 @@ powertools:
         walk(if type == "object" and .id? == $parent and all(.children[]; .id != $id)
              then .children += [block($id)] else . end);
       (.. | objects | select(.id? == "files") | .content) = {mod: "file-explorer"}
-      | add("panel-body"; "search")
-      | add("work"; "search-keys")
+      | walk(if type == "object" and (.children | type) == "array"
+             then .children |= map(select(.id? != "search" and .id? != "search-keys")) else . end)
+      | (.. | objects | select(.id? == "panel-body" and .active? == "search") | .active) = "files"
       | add("status-row"; "back-forward")
-      | .link_handlers = ((.link_handlers // []) - ["editor-links"] + ["editor-links"])
+      | .link_handlers = ((.link_handlers // []) - ["editor-links"])
+      | if .link_handlers == [] then del(.link_handlers) else . end
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "powertools: File Explorer in the Files tab, Project Search in the panel, Back and Forward in the status bar, editor-links as the link handler"
+    echo "powertools: File Explorer in the Files tab, Back and Forward in the status bar"
 
 # Remove gitview with its own installer, from its source at the pin; the stock Changes panel
 # comes back.
