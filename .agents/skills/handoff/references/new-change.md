@@ -8,9 +8,19 @@ The brief adds:
 
 - the issue, if there is one
 - an earlier commit or PR to follow as a pattern, if there is one
-- the design checkpoint, unless the change is trivial or mechanical: before editing, write the design to `.agents/plans/<b>.md`, send a summary with the path, and wait for the reply. The design names the files to add or change and where each sits, such as in the [custom tool layout](../../../../README.md#custom-tools), the functions and their data flow, each test and the behaviour it checks, how it will be verified without changing the live install, and what the change leaves out.
+- the design checkpoint, unless the change is trivial or mechanical: before editing, write the design to `.agents/plans/<b>.md`, send a summary with the path, and wait for the reply. The design names the files to add or change and where each sits, such as in the [custom tool layout](../../../../README.md#custom-tools), the functions and their data flow, each test and the behaviour it checks, how it will be verified without changing the live install, and what the change leaves out. A UI, mod or interactive workflow change opens its design with a [UX contract](#ux-contract), before the code structure.
 - the commit message
 - to publish by opening the PR in this repository against the default branch with `gh pr create`, never in another repository, titled `type(scope): summary` or `type: summary`
+
+## UX contract
+
+The UX contract is the first part of the design for a UI, mod or interactive workflow change, under about 20 lines, in this order:
+
+1. Known gaps: anything the design does not settle, and every real-key or pointer path that cannot be verified before merge. They go here, never only in the implementation notes.
+2. Interactions: a compact table of what keys, scrolling, focus and resize do in each state or zone.
+3. Collisions: the other active mods or panes that touch the same layout, keys or focus, and how the change keeps working beside them.
+
+Once the design is approved, the contract's interactions are agreed UX invariants: implementation keeps them or stops and asks, and never ships a workaround that breaks one.
 
 ## Review the design
 
