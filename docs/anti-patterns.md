@@ -19,6 +19,7 @@ Each entry names the principle it breaks and the question to answer, not a fix, 
 | AP-12 | Boolean state flags (`checked: bool`, `is_valid: bool`) or repeated multi-field `if` predicates that re-check a state or identity downstream instead of encoding it in a type | Types model reality, ownership | Which state was established at the boundary, and which domain type or frozen key encodes it so inner code cannot receive or re-filter invalid values? |
 | AP-13 | Tests that monkeypatch: `monkeypatch.setattr`, `setenv`/`delenv` or `mock.patch` to swap a module's functions, globals, environment or `PATH` lookups | Explicit inputs, behaviour-first testing | Which entry point should read this dependency and pass it in, so a test passes a fake as an argument? |
 | AP-14 | A parameterized test branches on its input to choose which assertions to run | Explicit inputs, behaviour-first testing | Do these cases check the same behaviour with different values, or do they share only setup and deserve separately named tests? |
+| AP-15 | Conditional branches and repeated or nested exception handlers interleave business decisions, effects and recovery until the success path is hard to follow | Explicit inputs and effects, ownership | Can you read the successful steps in order without tracing each failure handler? Who owns recovery when a step fails? |
 
 ## Examples
 
