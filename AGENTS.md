@@ -1,4 +1,4 @@
-Before writing code, read [docs/anti-patterns.md](docs/anti-patterns.md): new and changed code avoids those anti-patterns even where the surrounding code uses them.
+Before writing code, read [docs/anti-patterns.md](docs/anti-patterns.md), and for Python code also [docs/python-anti-patterns.md](docs/python-anti-patterns.md): new and changed code avoids those anti-patterns even where the surrounding code uses them.
 
 Load the `writing` skill before planning or writing prose for this repository or its PRs, including when writing agent guidance. Follow [docs/writing.md](docs/writing.md) even when the surrounding text does not.
 

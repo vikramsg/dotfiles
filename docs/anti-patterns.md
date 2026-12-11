@@ -6,6 +6,8 @@ Each anti-pattern is a symptom of breaking a principle below. The fix depends on
 
 The list names symptoms that keep recurring; it is not the whole rule. Code that breaks a principle below or the layering rule in [REVIEW.md](../REVIEW.md) is not acceptable just because no entry names it. Add a new entry in its own PR rather than deviating from existing code ad hoc. Reviews check changed code against the principles and this list.
 
+Python code also avoids the entries in [python-anti-patterns.md](python-anti-patterns.md).
+
 ## Principles
 
 - **P1 Ownership.** Every value, rule and responsibility has one owner: a model, a function, the settings or a layer. Before adding something, find its existing owner. Creating a new owner is a design decision, not the default.
