@@ -256,8 +256,25 @@ class OpenCodeWorker(FrozenModel):
         )
         return {"interrupted": interrupted}
 
+    def running_descendants(self) -> list[str]:
+        """Running subagents at every depth, deepest first, so each stops before the parent its report would wake."""
+        active = self.commands.api("get", "/api/session/active")["data"]
+        running: list[str] = []
+        level = [self.ref.session_id]
+        while level:
+            level = [
+                child["id"]
+                for parent in level
+                for child in self.commands.api("get", f"/api/session?parentID={parent}")["data"]
+            ]
+            running = [session_id for session_id in level if session_id in active] + running
+        return running
+
     def interrupt(self, receipt_path: Path | None = None) -> list[str]:
-        """Stop subagents before their cancellation reports can wake the stopped worker."""
+        """Stop subagents at every depth before their cancellation reports can wake the stopped worker.
+
+        `remove` keeps the sessions, so a subagent left running would go on working after the worktree is gone.
+        """
         receipt = self.current_receipt(receipt_path)
         turn = receipt if isinstance(receipt, OpenCodeReceipt) else None
         snapshot = self.snapshot()
@@ -270,8 +287,8 @@ class OpenCodeWorker(FrozenModel):
             else:
                 cancelled = turn.message_id in snapshot.worker.inbox
                 self.commands.api("delete", f"/api/session/{self.ref.session_id}/inbox/{turn.message_id}")
-        running = [subagent.session_id for subagent in snapshot.subagents if subagent.running]
         interrupted = []
+        running = self.running_descendants()
         for session_id in [*running, self.ref.session_id]:
             if self.commands.api("post", f"/api/session/{session_id}/interrupt")["interrupted"]:
                 interrupted.append(session_id)

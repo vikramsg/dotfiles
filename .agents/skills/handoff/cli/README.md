@@ -100,7 +100,7 @@ Agy records a stopping transition before Ctrl-C. An outstanding wait defers succ
 
 `remove <branch> [--force]`, run from the coordinator's checkout, in order:
 
-1. Deletes the native watch and interrupts the worker and its running subagents, as `stop` does.
+1. Deletes the native watch and interrupts the worker and its running subagents at every depth, deepest first, and waits for each to stop.
 2. Refuses lost commits: commits on the branch that are neither on origin nor the head of a merged PR. Refuses dirty or untracked files in the worktree unless `--force` is given.
 3. Moves an OpenCode worker's session, and the subagent sessions still in the worktree, to the checkout with `POST /api/session/<id>/move`.
 4. Copies every gitignored file under the worktree's `.agents/`, except `.agents/skills/`, into the checkout. An identical file already there is skipped; a different one is copied as `<stem>.<branch><suffix>`, such as `plan.task.md`, then `plan.task-2.md` and so on, with `/` in the branch written as `-`.

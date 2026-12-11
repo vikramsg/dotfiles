@@ -553,16 +553,21 @@ def test_remove_interrupts_a_running_worker_and_its_running_subagents_before_the
     worker = opened["worker_session_id"]
     world.update_session(worker, {"running": True})
     world.add_subagent(worker, "ses_reviewer", {"running": True})
+    world.add_subagent("ses_reviewer", "ses_nested", {"running": True})
     world.add_subagent(worker, "ses_idle", {})
 
     # WHEN
     removed = world.run_ok("remove", "task")
 
     # THEN
-    assert removed["interrupted"] == ["ses_reviewer", worker]
+    assert removed["interrupted"] == ["ses_nested", "ses_reviewer", worker]
+    sessions = world.state("opencode")["sessions"]
+    assert not any(sessions[session_id]["running"] for session_id in ("ses_nested", "ses_reviewer", worker))
     calls = world.calls()
     stops = [i for i, call in enumerate(calls) if call[3:4] and call[3].endswith(("/interrupt", "/wait"))]
     assert [calls[i][3] for i in stops] == [
+        "/api/session/ses_nested/interrupt",
+        "/api/experimental/session/ses_nested/wait",
         "/api/session/ses_reviewer/interrupt",
         "/api/experimental/session/ses_reviewer/wait",
         f"/api/session/{worker}/interrupt",
