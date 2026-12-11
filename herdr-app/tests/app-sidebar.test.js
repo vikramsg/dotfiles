@@ -21,15 +21,14 @@ test("a path keeps its colons and leading digits after the first slash", () => {
   assert.deepEqual(parseCommand("preview:/x/1:2"), { verb: "preview", path: "/x/1:2" });
 });
 
-test("relative paths, unknown apps, directions and verbs are refused", () => {
-  for (const raw of ["open:a/b.js", "open:12:a.js", "preview:a.md", "toggle:leaf", "toggle:", "go:back", "hide:nvim", "close:/a"]) {
+test("relative paths, unknown apps and verbs are refused", () => {
+  for (const raw of ["open:a/b.js", "open:12:a.js", "preview:a.md", "toggle:leaf", "toggle:", "go:left", "hide:nvim", "close:/a"]) {
     assert.throws(() => parseCommand(raw), Error, raw);
   }
 });
 
 test("the other commands parse into their parts", () => {
   assert.deepEqual(parseCommand("toggle:reviewr"), { verb: "toggle", app: "reviewr" });
-  assert.deepEqual(parseCommand("go:left"), { verb: "go", direction: "left" });
   assert.deepEqual(parseCommand("hide:preview"), { verb: "hide", what: "preview" });
 });
 

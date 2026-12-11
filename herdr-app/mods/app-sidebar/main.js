@@ -14,14 +14,14 @@
 //
 // gitview's Enter opens files in an nvim a layout block shows (this computer
 // only), so it uses the sidebar's nvim while it shows. `app-sidebar.open:...`
-// (File Explorer's double-click, Go to File) opens a file in the tab's sidebar
-// nvim, through the socket each app is given as $APP_SIDEBAR_SOCK, on the tab's
-// machine. `app-sidebar.preview:<path>` (File Explorer's single click) shows the
+// (file-tree's double-click and Enter) opens a file in the tab's sidebar nvim,
+// through the socket each app is given as $APP_SIDEBAR_SOCK, on the tab's
+// machine. `app-sidebar.preview:<path>` (file-tree's click and arrows) shows the
 // file in a leaf the tab runs only while it previews, and leaves the keyboard
-// where it is.
+// where it is. Moving the keyboard in and out of the sidebar is zone-nav's.
 
 import { View, div } from "gpui-kit";
-import { checking, exec, focused, hc, layout, nextCommand, notify, panes, props, run, spaces, terminals } from "herdr";
+import { checking, exec, focused, hc, layout, nextCommand, notify, props, run, spaces, terminals } from "herdr";
 import { APPS, previewCommand } from "./apps.js";
 import { SidebarState, parseCommand } from "./state.js";
 
@@ -122,9 +122,6 @@ export default class AppSidebar extends View {
       }
     });
     cx.timer.every(250, () => {
-      const f = focused();
-      const tab = f?.tab ?? null;
-      if (tab && f.pane) this.state.tab(tab).lastPane = f.pane;
       if (!this.busy) this.guard(async () => this.sync());
     });
   }
@@ -155,7 +152,6 @@ export default class AppSidebar extends View {
   }
 
   async dispatch(command, cx) {
-    if (command.verb === "go") return this.go(command.direction, cx);
     const f = focused();
     if (!f?.tab) throw new Error("Open a tab first.");
     const where = { tab: f.tab, cwd: f.cwd, machine: spaces().find((s) => s.id === f.space)?.machine ?? null, state: this.state.tab(f.tab) };
@@ -187,24 +183,6 @@ export default class AppSidebar extends View {
       const node = find(layout(), ID);
       if (node && !node.hidden) run("layout.hide", { id: ID });
     }
-  }
-
-  // Pane navigation that knows the sidebar: right from the rightmost pane goes
-  // into it, left from it goes back to the tab's last pane. The app's pane.go
-  // sees only panes, and fails while a layout block has the keyboard.
-  async go(direction, cx) {
-    const f = focused();
-    if (!f?.tab) return;
-    if (!f.pane) {
-      const pane = this.state.tab(f.tab).lastPane ?? panes().filter((p) => p.tab === f.tab).at(-1)?.pane;
-      if (direction === "left" && pane) run("pane.focus", { pane });
-      return;
-    }
-    run("pane.go", { direction });
-    if (direction !== "right") return;
-    await cx.sleep(150);
-    const shown = shownTerminal();
-    if (shown && focused()?.pane === f.pane) run("pane.focus", { terminal: shown.address });
   }
 
   async toggle(app, where, cx) {

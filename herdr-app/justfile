@@ -22,8 +22,8 @@ usage_limits_commit := "aee21fbdd737c91921e90b4a84cd5abfdd4caeaf"
 codex_usage_commit := "abcf4d27a5e3b1e3d76dfc48d4f5368d87218972"
 # dendenlarin/herdr-terminal-ids: no releases either; only its pane header is used.
 terminal_ids_commit := "1b7eaff0fb9af82793a6a20ca0b96d907f580003"
-# stefanoginella/herdr-powertools: Go to File, File Explorer, Git Diff and Back and Forward; no
-# releases either.
+# stefanoginella/herdr-powertools: Git Diff, Back and Forward, and the Material icons its File
+# Explorer ships (file-icons, for file-tree); no releases either.
 powertools_commit := "c2f56b4b7f3f50f8c847cc31ec705238d22fda75"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
@@ -31,7 +31,7 @@ app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 # gitview runs its own installer from the patched source: it copies every mod (the shared files
 # with the patches in them) and the engine built there, checks each mod, adds its keys and puts
 # it in main-copy's Changes slot.
-install: && space-ports app-sidebar space-history quiet-toast usage-limits terminal-ids powertools
+install: && space-ports app-sidebar space-history zone-nav quiet-toast usage-limits terminal-ids file-tree powertools
     #!/usr/bin/env bash
     set -euo pipefail
     src="$(mktemp -d)"
@@ -240,13 +240,38 @@ terminal-ids:
     mv "$layout.tmp" "$layout"
     echo "terminal-ids: pane headers in main-copy"
 
-# Copy Herdr Power Tools' Go to File, File Explorer, Git Diff and Back and Forward into the app,
-# with File Explorer's click previewing a file in the tab's sidebar leaf and its double-click and
-# Go to File opening it in the tab's sidebar nvim, and Go to File listing files as nvim's Find
-# Files does. Lay them out in main-copy: File Explorer in the Files tab and Back and Forward's
-# arrows at the status bar's right end as upstream's layout has them. Power Tools' File Editor,
-# editor-links and Project Search are not used: where a home has them, they are removed from its
-# mods and from main-copy.
+# Copy Material Icon Theme's icons, as Herdr Power Tools' File Explorer ships them at its pin, into
+# the app as `file-icons`, with their tables as map.json for file-tree, and show file-tree in
+# main-copy's Files tab. The icons are copied, not linked: Herdr loads a linked mod's code but
+# not its icons. The folder has no main.js, so `herdr-app check` refuses it; file-tree's rows
+# show whether the icons load.
+file-tree:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    src="$(mktemp -d)"
+    trap 'rm -rf "$src"' EXIT
+    git -C "$src" init -q
+    git -C "$src" fetch -q --depth 1 https://github.com/stefanoginella/herdr-powertools.git "{{powertools_commit}}"
+    git -C "$src" checkout -q FETCH_HEAD
+    icons="$src/packages/file-explorer/mods/file-explorer/icons"
+    # mod.json first: the app docks a new mod folder that has none into the shown layout.
+    mod="{{app_home}}/mods/file-icons"
+    mkdir -p "$mod"
+    echo '{ "place": "none", "title": "File icons" }' > "$mod/mod.json"
+    rsync -a --delete --exclude mod.json --exclude map.json "$icons/" "$mod/"
+    # A mod imports only from its own folder, so file-tree reads the tables as JSON.
+    node --input-type=module -e 'const m = await import(process.argv[1]); process.stdout.write(JSON.stringify(m));' "$icons/map.js" > "$mod/map.json.tmp"
+    mv "$mod/map.json.tmp" "$mod/map.json"
+    layout="{{app_home}}/layouts/main-copy.json"
+    [ -f "$layout" ] || { echo "file-tree: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    jq '(.. | objects | select(.id? == "files") | .content) = {mod: "file-tree"}' "$layout" > "$layout.tmp"
+    mv "$layout.tmp" "$layout"
+    echo "file-tree: in main-copy's Files tab, with file-icons"
+
+# Copy Herdr Power Tools' Git Diff and Back and Forward into the app, and put Back and Forward's
+# arrows at the status bar's right end as upstream's layout has them. Power Tools' other mods are
+# not used: where a home has File Explorer, Go to File (file-tree replaces both), File Editor,
+# editor-links or Project Search, they are removed from its mods and from main-copy.
 powertools:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -255,9 +280,7 @@ powertools:
     git -C "$src" init -q
     git -C "$src" fetch -q --depth 1 https://github.com/stefanoginella/herdr-powertools.git "{{powertools_commit}}"
     git -C "$src" checkout -q FETCH_HEAD
-    git -C "$src" apply "{{justfile_directory()}}/patches/file-explorer.patch"
-    git -C "$src" apply "{{justfile_directory()}}/patches/go-to-file.patch"
-    for dir in "$src"/packages/{go-to-file,file-explorer,git-diff,back-and-forward}/mods/*/; do
+    for dir in "$src"/packages/{git-diff,back-and-forward}/mods/*/; do
         # mod.json first: the app docks a new mod folder that has none into the shown layout.
         mod="{{app_home}}/mods/$(basename "$dir")"
         mkdir -p "$mod"
@@ -265,7 +288,7 @@ powertools:
         rsync -a --delete "$dir" "$mod/"
         herdr-app check "$mod"
     done
-    rm -rf "{{app_home}}"/mods/{file-editor,editor-links,project-search}
+    rm -rf "{{app_home}}"/mods/{file-explorer,go-to-file,file-editor,editor-links,project-search}
     layout="{{app_home}}/layouts/main-copy.json"
     [ -f "$layout" ] || { echo "powertools: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
     jq --slurpfile upstream "$src/layouts/herdr-powertools.json" '
@@ -273,16 +296,29 @@ powertools:
       def add($parent; $id):
         walk(if type == "object" and .id? == $parent and all(.children[]; .id != $id)
              then .children += [block($id)] else . end);
-      (.. | objects | select(.id? == "files") | .content) = {mod: "file-explorer"}
-      | walk(if type == "object" and (.children | type) == "array"
-             then .children |= map(select(.id? != "search" and .id? != "search-keys")) else . end)
+      walk(if type == "object" and (.children | type) == "array"
+           then .children |= map(select(.id? != "search" and .id? != "search-keys")) else . end)
       | (.. | objects | select(.id? == "panel-body" and .active? == "search") | .active) = "files"
       | add("status-row"; "back-forward")
       | .link_handlers = ((.link_handlers // []) - ["editor-links"])
       | if .link_handlers == [] then del(.link_handlers) else . end
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "powertools: File Explorer in the Files tab, Back and Forward in the status bar"
+    echo "powertools: Back and Forward in the status bar"
+
+# Show zone-nav in main-copy as a floating block that draws nothing, so it hears the keys that
+# move the keyboard across the panes, the app sidebar and the panel.
+zone-nav:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    layout="{{app_home}}/layouts/main-copy.json"
+    [ -f "$layout" ] || { echo "zone-nav: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    jq '
+      def block: {id: "zone-nav", content: {mod: "zone-nav"}, edge: "bottom", align: "start"};
+      if any(.floating[]?; .id == "zone-nav") then . else .floating = ((.floating // []) + [block]) end
+    ' "$layout" > "$layout.tmp"
+    mv "$layout.tmp" "$layout"
+    echo "zone-nav: floating in main-copy"
 
 # Remove gitview with its own installer, from its source at the pin; the stock Changes panel
 # comes back.

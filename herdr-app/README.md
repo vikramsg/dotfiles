@@ -41,7 +41,7 @@ The app saves choices made in its Settings window and zoom keys into this file, 
 
 `keys.json` is the app's default key map plus the `Ctrl+Space` prefix keys from `herdr/config.toml`, two launchers and the mods' keys. App upgrades don't add new default shortcuts to an edited file: after an update, compare it with `herdr-app commands` and add them by hand.
 
-Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` focus pane, `Cmd+Alt+H/J/K/L` move the focused pane's border left / down / up / right by 40 px, `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
+Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` move the keyboard across panes, the app sidebar and the panel ([zone-nav](#zone-nav)), `Cmd+Alt+H/J/K/L` move the focused pane's border left / down / up / right by 40 px, `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
 
 `Cmd+$` (`Cmd+Shift+4` on a US layout) renames the tab, in place of the default `F2` and `prefix+$`.
 
@@ -67,7 +67,7 @@ Prefix keys are written as key sequences, such as `"ctrl-space %"`:
 | `prefix+c` / `prefix+1..9` / `prefix+p` | New tab / select tab / previous tab |
 | `prefix+"` / `prefix+%` | Split down / right |
 | `prefix+x` / `prefix+z` | Close / zoom pane |
-| `prefix+Arrows` | Focus pane |
+| `prefix+Arrows` | Move the keyboard across panes, the app sidebar and the panel ([zone-nav](#zone-nav)) |
 | `prefix+Shift+H/J/K/L` | Swap pane |
 | `prefix+Shift+C` | New space |
 | `prefix+n` / `prefix+w` | New worktree / open a worktree of the space's repo |
@@ -80,13 +80,13 @@ Mods' keys:
 | --- | --- |
 | `Cmd+P` | Go to a session ([session-picker](#session-picker)) |
 | `Cmd+E` / `prefix+r` | Show or hide the tab's nvim / reviewr in the sidebar; on a leaf preview, `Cmd+E` opens the previewed file in nvim ([app-sidebar](#app-sidebar)) |
-| `Cmd+Shift+E` | Show or hide the Files panel; hiding it also hides a leaf preview |
+| `Cmd+Shift+E` | Show or hide the Files panel ([file-tree](#file-tree)); hiding it also hides a leaf preview |
 | `Ctrl+Cmd+F` | Enter or leave full screen |
 | `Cmd+Shift+R` | Reopen OpenCode sessions in terminals restored after a restart |
 | `Cmd+Shift+N` | New copy of the focused pane's agent (OpenCode or agy, with its flags), or a shell, in a pane to its right ([mux-split-new](#mux-split-new-and-mux-split-fork)) |
 | `Cmd+Shift+F` | Fork the focused pane's OpenCode session into a pane to its right ([mux-split-fork](#mux-split-new-and-mux-split-fork)) |
 | `Cmd+Shift+G` / `Cmd+G` | gitview in the Changes panel / in a tab of its own |
-| `Cmd+O` | Open a file of the project in the sidebar's nvim ([Go to File](#go-to-file)) |
+| `Cmd+O` | Search the project's files in the Files panel ([file-tree](#file-tree)) |
 
 ## Our mods
 
@@ -105,7 +105,7 @@ A full-height sidebar between the panes and the right panel, showing one termina
 
 Previews:
 
-- A click on a file in [File Explorer](#file-explorer) previews it in [leaf](https://github.com/DeepanshuMishraa/leaf), installed by mise, on the tab's machine. The keyboard stays where it was.
+- A click on a file in [file-tree](#file-tree), or an arrow key that stops on one, previews it in [leaf](https://github.com/DeepanshuMishraa/leaf), installed by mise, on the tab's machine. The keyboard stays where it was.
 - Each click replaces the tab's preview, so a tab runs at most one leaf. Switching to another tab and back shows the preview again.
 - `Cmd+E` on a preview opens the previewed file in the tab's nvim. `prefix+r` shows reviewr. Either ends the preview, and so does hiding the Files panel with `Cmd+Shift+E`, which also hides the sidebar.
 - leaf runs with `KONSOLE_VERSION=1`, which turns off ratatui-image's kitty and Sixel probes, so images are drawn with half blocks. Without it, herdr-core sends leaf's kitty graphics query through the attached view, the replies come back out of order, and leaf reads them as keys: it starts reading aloud, changes speed and so on.
@@ -114,6 +114,35 @@ Width:
 
 - The sidebar starts at 40% of the width beside the right panel (weight 0.6667 against the panes' 1).
 - A width dragged by hand is kept per tab, across tab switches, hiding and showing, file opens and previews. It is kept in memory, so it goes back to 40% when the window or the mod restarts.
+
+### file-tree
+
+The panel's Files tab: the focused pane's folder as a tree, on this Mac or the VM, in place of Herdr's own Files. Its icons are Material Icon Theme's, which `just herdr-app` installs as `file-icons` (see [Herdr Power Tools](#herdr-power-tools)).
+
+- A file's git status shows beside it: `A` added or untracked, `M` modified, `D` deleted, `U` in conflict. A folder with a change under it shows a dot, and what git ignores is faded.
+- It follows the folder of the pane Herdr has focused, so going into the sidebar's nvim can switch it to nvim's folder.
+- It lists at most 500 entries a folder. On this Mac it refreshes when a file changes; on the VM, every 10 seconds, or less often in a repository where git is slow.
+
+Mouse and keys in the tree:
+
+| Input | File | Folder |
+| --- | --- | --- |
+| Click | Preview in the sidebar's leaf; the keyboard stays in the panel | Open or close |
+| Double-click | Open in the sidebar's nvim, which takes the keyboard | |
+| `Up` / `Down` | Preview once the selection rests for 150 ms | Select only |
+| `Enter` | Open in nvim | Open or close |
+| `Right` | | Open, or move to its first entry when open |
+| `Left` | Move to the parent folder | Close when open, else move to the parent |
+| `/` | Search | Search |
+| `Esc` | Give the keyboard back to the pane or sidebar it came from | Give the keyboard back to the pane or sidebar it came from |
+
+Search lists every file of the project the folder is in: the whole repository, or the folder outside one, on the project's machine. It lists the files nvim's Find Files (`Space + f`) does: dotfiles and git-ignored files too, but not `.git` or the names in [`nvim/file-excludes`](../nvim/file-excludes), read as `~/.config/nvim/file-excludes` on that machine. It needs ripgrep (`rg`) there, and looks at the first 20,000 files.
+
+- `Cmd+O` shows the Files panel and starts a search; so does `/` in the tree, or a click in the search field.
+- Type parts of the path, in any order. End with `:12` to go to a line, or `:12:5` to a line and column.
+- The best match is selected. `Enter` opens the selected file in the sidebar's nvim and ends the search.
+- `Up` / `Down` move through the results and preview the file once the selection rests for 150 ms; typing previews nothing. A click previews and a double-click opens.
+- `Esc` ends the search and goes back to the tree.
 
 ### files-panel
 
@@ -180,6 +209,16 @@ One end of the status bar, so usage-limits can sit between the two ends:
 - `{"side": "right"}` shows the palette key, and opens the palette when clicked.
 
 Herdr's `workspace-status` draws both ends in one block and cannot leave one out, so this draws each end the way it does.
+
+### zone-nav
+
+`Cmd+Alt+Arrows` and `prefix+Arrows` move the keyboard across what the window shows, left to right: the tab's panes, the [app-sidebar](#app-sidebar) and the panel (Files or Changes). A hidden sidebar or panel is skipped.
+
+- Between panes, and up and down, they move as Herdr's own pane keys do.
+- Right from the rightmost pane goes to the sidebar, and right again to the panel. Left goes back the same way, to the pane you left.
+- From the panel, left goes to the sidebar, or to the pane when the sidebar is hidden.
+- `keys.json` binds the same keys in `mod:file-tree` and `mod:gitview`, which is how zone-nav knows that the panel has the keyboard. A copy of gitview in a tab of its own (`Cmd+G`) moves as a pane.
+- `just herdr-app` adds it to `main-copy` as a floating block that draws nothing, so it hears its keys.
 
 ### worktree-new
 
@@ -260,33 +299,17 @@ The [patches](patches/) to usage-limits and Codex resets make the changes descri
 
 ### Herdr Power Tools
 
-Four mods from [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools): File Explorer, Go to File, Git Diff, and Back and Forward. Its other mods, File Editor and Project Search among them, and its layout are not installed; `just herdr-app` removes File Editor, its link handler `editor-links` and Project Search where a home has them. Go to File needs ripgrep (`rg`) on the machine of the project it reads; the Mac and the VM have it from Homebrew.
+Two mods from [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools), Git Diff and Back and Forward, and the icons of its File Explorer. Its other mods and its layout are not installed; `just herdr-app` removes File Explorer, Go to File, File Editor, its link handler `editor-links` and Project Search where a home has them.
 
 `Cmd`-click on a file path in a terminal is Herdr's own.
 
-#### File Explorer
+#### File icons
 
-[File Explorer](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/file-actions.md): the panel's Files tab, in place of Herdr's own tree. `Cmd+Shift+E` shows or hides it.
-
-- A click previews the file in the tab's sidebar leaf, and a double-click opens it in the tab's sidebar nvim, starting it if needed, on this Mac or the VM (see [app-sidebar](#app-sidebar)). `just herdr-app` patches this in with [`patches/file-explorer.patch`](patches/file-explorer.patch); upstream opens files in File Editor.
-- Enter and Alt-click are upstream's: they open the file in File Editor, which is not installed here.
-- Right-click a file or folder for New File, New Folder, Rename, Duplicate, Move to Trash and Open Diff (in Git Diff). Its Find in Folder needs Project Search, which is not installed.
-- Drag an entry onto a folder to move it, or onto a terminal to paste its path.
-- `Cmd+Z` takes back the last move, rename or Move to Trash, for five minutes while the panel shows the same folder. It is bound globally, so terminal programs never get `Cmd+Z`.
-- On the VM, Move to Trash, Finder copy and paste, and opening in an external app are not offered.
-
-#### Go to File
-
-[Go to File](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/go-to-file.md): `Cmd+O` lists the files of the focused pane's repository, or its folder outside one. Type parts of the name; Enter opens the file in the tab's sidebar nvim, on this Mac or the VM. End with `:12` to go to a line, or `:12:5` to a line and column.
-
-- `just herdr-app` patches the opening in with [`patches/go-to-file.patch`](patches/go-to-file.patch); upstream opens the file in File Editor.
-
-- It lists the files nvim's Find Files (`Space + f`) does: dotfiles and git-ignored files too, but not the names in [`nvim/file-excludes`](../nvim/file-excludes), such as `node_modules` and `.venv`. The same patch does this; upstream leaves out everything git ignores.
-- It reads that file as `~/.config/nvim/file-excludes` on the project's machine. Where it is missing, only `.git` is left out.
+The [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) icons that File Explorer ships, at the same pin, copied into the app's `mods/file-icons/` for [file-tree](#file-tree), with their tables converted to `map.json`. They are not in this repository. `herdr-app check` refuses the folder, as it has no `main.js`; the icons in file-tree's rows show that it loads.
 
 #### Git Diff
 
-[Git Diff](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/git-diff.md): a diff pane beside the terminals, opened from File Explorer's Open Diff. gitview stays the Changes panel.
+[Git Diff](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/git-diff.md): a diff pane beside the terminals. Upstream opens it from File Explorer's Open Diff, which is not installed, so no key or menu here opens it. gitview stays the Changes panel.
 
 #### Back and Forward
 
@@ -303,13 +326,13 @@ Four mods from [Herdr Power Tools](https://github.com/stefanoginella/herdr-power
 ```sh
 just --justfile herdr-app/justfile install    # reinstall the pinned versions
 just --justfile herdr-app/justfile uninstall  # stock Changes panel again
-just --justfile herdr-app/justfile test       # test session-picker, and the usage patches on the pinned sources (fetches them)
+just --justfile herdr-app/justfile test       # test our mods, and the usage patches on the pinned sources (fetches them)
 just --justfile herdr-app/justfile test-gitview  # test gitview's patches on its pinned source (fetches and builds it)
 ```
 
 To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`gitview_commit`, `space_ports_commit`, `usage_limits_commit`, `codex_usage_commit`, `terminal_ids_commit` or `powertools_commit`) and run `just herdr-app`, with the app open.
 
-Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, usage-limits, codex-resets, Terminal IDs and the Power Tools mods are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
+Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, usage-limits, codex-resets, Terminal IDs, the Power Tools mods and `file-icons` are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
 
 The installers all change `main-copy`, in this order:
 
@@ -317,10 +340,12 @@ The installers all change `main-copy`, in this order:
 2. Space Ports' step puts it in place of `main-copy`'s spaces list.
 3. The app sidebar's step adds its block, hidden, and the floating copy of the mod that takes its keys.
 4. space-history's step adds its floating block.
-5. quiet-toast's step makes it the mod that shows notifications.
-6. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
-7. Terminal IDs' step puts its header on the panes.
-8. Power Tools' step puts File Explorer in the Files tab and adds Back and Forward's `back-forward` block at the status bar's right end as upstream's layout has them. It removes Project Search's `search` panel tab and `search-keys` block, and `editor-links` from the link handlers. usage-limits' step keeps the status bar it made with that block after it.
+5. zone-nav's step adds its floating block.
+6. quiet-toast's step makes it the mod that shows notifications.
+7. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
+8. Terminal IDs' step puts its header on the panes.
+9. file-tree's step copies `file-icons` and puts file-tree in the Files tab.
+10. Power Tools' step adds Back and Forward's `back-forward` block at the status bar's right end as upstream's layout has them. It removes Project Search's `search` panel tab and `search-keys` block, and `editor-links` from the link handlers. usage-limits' step keeps the status bar it made with that block after it.
 
 ## Profiles
 
@@ -351,7 +376,7 @@ The profile's home gets the main home's setup:
 | Item | In the profile's home |
 | --- | --- |
 | `settings.json`, `keys.json`, `themes/`, the mods in `herdr-app/mods/` | linked to this repository, so edits reach every window; `setup` and `refresh` remove the links to themes and mods deleted from it |
-| gitview, Space Ports, usage-limits, codex-resets, Terminal IDs and the Power Tools mods | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons; `setup` and `refresh` remove any other folder in the profile's `mods/` that is neither a link nor a mod Herdr ships, such as a mod gone from the main home or a test-only mod |
+| gitview, Space Ports, usage-limits, codex-resets, Terminal IDs, the Power Tools mods and `file-icons` | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons; `setup` and `refresh` remove any other folder in the profile's `mods/` that is neither a link nor a mod Herdr ships, such as a mod gone from the main home or a test-only mod |
 | `layouts/main-copy.json` | copied from the main home with the sidebar block hidden and empty, since the sidebar records which terminal it shows in the layout |
 | `shared.json` (mod state and the window's layout), `view.json`, `window.json`, `data/` | the window's own; a new profile starts on `main-copy`, without Herdr's first-run welcome |
 | Machines (`hc machine ls` in the profile's session) | the main session's machines, each reached in a session of the profile's name there, so the profile's VM spaces are apart from the main window's |
