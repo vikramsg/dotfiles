@@ -75,6 +75,7 @@ class WorkerRuntime(Protocol):
     def stop(self, receipt_path: Path | None = None) -> dict[str, Any]: ...
     def interrupt(self, receipt_path: Path | None = None) -> list[str]: ...
     def wait(self, receipt_path: Path) -> WaitResult[OpenCodeWorkerRef] | WaitResult[AgyWorkerRef]: ...
+    def relocate(self, directory: Path) -> dict[str, Any]: ...
     def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]: ...
 
 
@@ -367,15 +368,19 @@ class OpenCodeWorker(FrozenModel):
                 )
             self.timing.pause(self.timing.interval)
 
+    def relocate(self, directory: Path) -> dict[str, Any]:
+        """Keep the session in `directory` so it outlives the worktree; subagents still in the worktree follow it."""
+        self.commands.api("post", f"/api/session/{self.ref.session_id}/move", {"directory": str(directory)})
+        return {"session_kept": self.ref.session_id, "session_directory": str(directory)}
+
     def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]:
-        self.commands.api("delete", f"/api/session/{self.ref.session_id}")
         if receipt_path is not None:
             results = receipt_path.with_suffix(".results")
             if results.exists():
                 for path in results.iterdir():
                     path.unlink()
                 results.rmdir()
-        return {"session_deleted": self.ref.session_id}
+        return {}
 
 
 class AgyWorker(FrozenModel):
@@ -749,6 +754,10 @@ class AgyWorker(FrozenModel):
                     worker=self.ref, error=str(error), evidence=receipt.message.to_json() if receipt else {}
                 )
             self.timing.pause(self.timing.interval)
+
+    def relocate(self, directory: Path) -> dict[str, Any]:
+        """Nothing to move: the conversation lives in the agy process and its archive, not in the worktree."""
+        return {}
 
     def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]:
         deleted = []

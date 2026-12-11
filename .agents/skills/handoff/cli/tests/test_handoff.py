@@ -523,8 +523,20 @@ def test_remove_copies_notes_and_removes_everything(world: World) -> None:
     assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") != 0
     assert world.git_status("show-ref", "--verify", "--quiet", "refs/remotes/origin/task") != 0
     assert world.run("diagnose", "task").returncode == 1
-    assert removed["session_deleted"] == opened["worker_session_id"]
-    assert list(world.state("opencode")["sessions"]) == ["ses_coordinator"]
+    worker = opened["worker_session_id"]
+    assert removed["session_kept"] == worker
+    assert removed["session_directory"] == str(world.checkout)
+    sessions = world.state("opencode")["sessions"]
+    assert sessions[worker]["location"] == {"directory": str(world.checkout)}
+    assert sessions["ses_reviewer"]["location"] == {"directory": str(world.checkout)}
+    calls = world.calls()
+    # The last move: `open` moved the session into the worktree.
+    move = max(i for i, call in enumerate(calls) if call[2:4] == ["post", f"/api/session/{worker}/move"])
+    assert json.loads(calls[move][5]) == {"directory": str(world.checkout)}
+    # The pane closes right before `git worktree remove`, which the fakes do not record.
+    first_kill = next(i for i, call in enumerate(calls) if call[:2] == ["hc", "kill"])
+    assert move < first_kill
+    assert not any(call[:3] == ["opencode", "api", "delete"] and call[3].startswith("/api/session/") for call in calls)
 
 
 def test_remove_closes_the_rex_tab(world: World) -> None:
@@ -585,6 +597,27 @@ def test_remove_refused_after_the_interrupt_leaves_the_worker_as_stop_does(world
     assert opened["worker_session_id"] in world.state("opencode")["sessions"]
 
 
+def test_remove_refused_when_the_session_cannot_move_keeps_the_worktree(world: World) -> None:
+    # GIVEN
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
+    worktree = Path(opened["worktree"])
+    _write(worktree / ".agents/plans/task.md", "plan")
+    world.write_state("opencode", {**world.state("opencode"), "move_error": "move refused"})
+
+    # WHEN
+    result = world.run("remove", "task")
+
+    # THEN
+    assert result.returncode == 1
+    assert "move refused" in result.stderr
+    assert worktree.exists()
+    assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") == 0
+    assert (world.common_dir / "handoff/task.json").exists()
+    assert world.state("hc")["terminals"][opened["terminal"]]["state"] == "live"
+    assert not (world.checkout / ".agents/plans/task.md").exists()
+    assert opened["worker_session_id"] in world.state("opencode")["sessions"]
+
+
 @pytest.mark.parametrize("worker", ["opencode", "agy"])
 def test_remove_closes_a_rex_tab_with_extra_panes(world: World, worker: str) -> None:
     env = world.agy_env("rex") if worker == "agy" else world.rex_env()
@@ -605,8 +638,9 @@ def test_remove_closes_a_rex_tab_with_extra_panes(world: World, worker: str) -> 
     assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") != 0
     assert not (world.common_dir / "handoff/task.json").exists()
     if worker == "opencode":
-        assert removed["session_deleted"] == opened["worker_session_id"]
-        assert list(world.state("opencode")["sessions"]) == ["ses_coordinator"]
+        assert removed["session_kept"] == opened["worker_session_id"]
+        session = world.state("opencode")["sessions"][opened["worker_session_id"]]
+        assert session["location"] == {"directory": str(world.checkout)}
     else:
         assert not world.task_files.directory.exists()
 
@@ -638,8 +672,9 @@ def test_remove_closes_a_herdr_space_and_all_its_terminals(world: World, worker:
     assert world.git_status("show-ref", "--verify", "--quiet", "refs/heads/task") != 0
     assert not (world.common_dir / "handoff/task.json").exists()
     if worker == "opencode":
-        assert removed["session_deleted"] == opened["worker_session_id"]
-        assert list(world.state("opencode")["sessions"]) == ["ses_coordinator"]
+        assert removed["session_kept"] == opened["worker_session_id"]
+        session = world.state("opencode")["sessions"][opened["worker_session_id"]]
+        assert session["location"] == {"directory": str(world.checkout)}
     else:
         assert not world.task_files.directory.exists()
 
@@ -959,10 +994,12 @@ class World(FrozenModel):
         return addresses
 
     def add_subagent(self, parent_id: str, session_id: str, fields: dict[str, Any]) -> None:
+        """Add a child session that, like a real one, starts in its parent's folder unless `fields` sets one."""
         opencode = self.state("opencode")
         opencode["sessions"][session_id] = {
             "title": "reviewer",
             "parentID": parent_id,
+            "location": opencode["sessions"][parent_id]["location"],
             "time": {"created": 2},
             **fields,
         }
@@ -1121,7 +1158,7 @@ def test_agy_opencode_send_diagnose_stop_remove_use_api(world: World, backend: s
     assert world.run_ok("diagnose", "task", env=env)["status"] == "idle"
     world.update_session(opened["worker_session_id"], {"running": True})
     assert world.run_ok("stop", "task", env=env)["interrupted"] is True
-    assert world.run_ok("remove", "task", env=env)["session_deleted"] == opened["worker_session_id"]
+    assert world.run_ok("remove", "task", env=env)["session_kept"] == opened["worker_session_id"]
     assert not world.task_files.directory.exists()
     assert not any(call[0] == "agy" or call[1:2] in (["send"], ["send-key"], ["keys"]) for call in world.calls())
     assert not any("automation" in " ".join(call) for call in world.calls())
