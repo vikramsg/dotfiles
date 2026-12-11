@@ -2,15 +2,18 @@
   "description": "Tests must verify meaningful behavior and invariants rather than acting as change-detection tests or implementation notes.",
   "members": [
     {
-      "path": "AGENTS.md",
-      "section": "Testing",
-      "role": "states the repository-wide rule against change-detection tests"
+      "path": ".agents/skills/coding/SKILL.md",
+      "section": "Core Principles",
+      "starting_at": "- **P4 Behaviour-first testing.**",
+      "role": "states the repository-wide rule against change-detection tests",
+      "key": "AGENTS.md#Testing"
     },
     {
       "path": "REVIEW.md",
       "section": "Review focus",
-      "starting_at": "- Tests:",
-      "role": "checks during review that tests verify behaviour rather than recently changed text"
+      "starting_at": "- Coding:",
+      "role": "checks during review that tests verify behaviour rather than recently changed text",
+      "key": "REVIEW.md#Review focus@- Tests:"
     },
     {
       "path": "bin/macflow/AGENTS.md",
