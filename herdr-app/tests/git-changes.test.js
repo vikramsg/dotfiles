@@ -1,5 +1,5 @@
 // git-changes: what git's output says changed and what each scope compares with (changes.js),
-// the tree and its keys (tree.js), and the base picker (bases.js).
+// the tree and its keys (tree.js), the picker (picker.js), and the panel's keys (keys.js).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -8,10 +8,12 @@ import { mkdtempSync, rmSync, unlinkSync, writeFileSync, mkdirSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  BRANCHES_ARGS, STATUS_ARGS, UNTRACKED_ARGS, automaticBase, baseRef, nameStatusArgs, parseNameStatus, parseStatus, sidebarDiff,
+  BRANCHES_ARGS, LOG_ARGS, STATUS_ARGS, UNTRACKED_ARGS, automaticBase, baseRef, branchRows, commitFilesArgs, commitRows,
+  followsWorkingTree, nameStatusArgs, parseLog, parseNameStatus, parseStatus, sidebarDiff,
 } from "../mods/git-changes/changes.js";
 import { ChangeTree } from "../mods/git-changes/tree.js";
-import { BasePicker } from "../mods/git-changes/bases.js";
+import { Picker } from "../mods/git-changes/picker.js";
+import { SHORTCUTS, helpRow, panelKey } from "../mods/git-changes/keys.js";
 
 test("git status marks: added, untracked, modified, deleted and conflicts", () => {
   const out = ["A  new.txt", "?? sp ace.txt", " M a/b.js", "MM c.js", "D  gone.txt", " D a/old.js", "UU x", "AA y", ""].join("\0");
@@ -33,10 +35,25 @@ test("Automatic is origin/HEAD's branch, else the first fallback that exists, as
   assert.equal(baseRef({ kind: "automatic" }, "main"), "main");
 });
 
-test("a file's diff goes to the sidebar against HEAD, or after the base in the branch scope", () => {
+const commit = { sha: "0123456789abcdef0123456789abcdef01234567", short: "0123456", subject: "fix: a | b: ç" };
+const commitScope = { kind: "commit", on: null, root: "/r", commit };
+
+test("a file's diff goes to the sidebar against HEAD, after the base in the branch scope, or as the commit's", () => {
   const file = { path: "a/b:c.js", status: "M" };
   assert.equal(sidebarDiff("/r", file, { kind: "uncommitted" }, "main"), "app-sidebar.diff:/r/a/b:c.js");
   assert.equal(sidebarDiff("/r/", file, { kind: "branch" }, "origin/main"), "app-sidebar.diff:origin/main:/r/a/b:c.js");
+  assert.equal(sidebarDiff("/r", file, commitScope, "main"), `app-sidebar.commit:${commit.sha}:/r/a/b:c.js`);
+});
+
+test("only a commit's scope stops following the working tree", () => {
+  assert.ok(followsWorkingTree({ kind: "uncommitted" }));
+  assert.ok(followsWorkingTree({ kind: "branch" }));
+  assert.ok(!followsWorkingTree(commitScope));
+});
+
+test("git log lines split into hash, short hash and subject", () => {
+  const out = `${commit.sha}\x1f${commit.short}\x1f${commit.subject}\nfff\x1ff\x1f\n`;
+  assert.deepEqual(parseLog(out), [commit, { sha: "fff", short: "f", subject: "" }]);
 });
 
 const files = (...paths) => paths.map((path) => ({ path, status: "M" }));
@@ -82,8 +99,8 @@ test("a refresh keeps closed folders and the selection that still hold changes",
   assert.equal(tree.selected, null);
 });
 
-test("the picker starts on the worktree's choice, filters ignoring case and keeps Automatic first", () => {
-  const picker = new BasePicker(["main", "feat/Login", "dev"], { kind: "chosen", ref: "dev" });
+test("the base picker starts on the worktree's choice, filters ignoring case and keeps Automatic first", () => {
+  const picker = new Picker(branchRows(["main", "feat/Login", "dev"], { kind: "chosen", ref: "dev" }));
   assert.equal(picker.current().label, "dev");
   picker.filter("LOG");
   assert.deepEqual(picker.rows().map((r) => r.label), ["feat/Login"]);
@@ -93,7 +110,43 @@ test("the picker starts on the worktree's choice, filters ignoring case and keep
   assert.equal(picker.selected, 0);
   picker.move(10);
   assert.equal(picker.current().label, "dev");
-  assert.equal(new BasePicker([], { kind: "chosen", ref: "gone" }).current().label, "Automatic");
+  assert.deepEqual(new Picker(branchRows([], { kind: "chosen", ref: "gone" })).current().value, { kind: "automatic" });
+  picker.filter("nothing");
+  assert.equal(picker.current(), null);
+});
+
+test("the commit picker starts on the commit shown, else the newest, and filters by hash or subject", () => {
+  const older = { sha: "a".repeat(40), short: "aaaaaaa", subject: "Add Login" };
+  assert.equal(new Picker(commitRows([commit, older], { kind: "uncommitted" })).current().value, commit);
+  const picker = new Picker(commitRows([commit, older], { ...commitScope, commit: older }));
+  assert.equal(picker.current().value, older);
+  picker.filter("login");
+  assert.deepEqual(picker.rows().map((r) => r.value), [older]);
+  picker.filter("0123");
+  assert.deepEqual(picker.rows().map((r) => r.value), [commit]);
+});
+
+const key = (k, extra = {}) => ({ key: k, key_char: k.length === 1 ? k : null, modifiers: {}, ...extra });
+
+test("in the tree, u, w, g and ? pick a scope, a picker or the menu, Esc leaves and arrows move", () => {
+  assert.deepEqual(panelKey("tree", key("u")), { kind: "uncommitted" });
+  assert.deepEqual(panelKey("tree", key("w")), { kind: "pick", what: "base" });
+  assert.deepEqual(panelKey("tree", key("g")), { kind: "pick", what: "commit" });
+  assert.deepEqual(panelKey("tree", key("/", { key_char: "?", modifiers: { shift: true } })), { kind: "help", open: true });
+  assert.deepEqual(panelKey("tree", key("escape")), { kind: "leave" });
+  assert.deepEqual(panelKey("tree", key("down")), { kind: "tree", key: "down" });
+  assert.equal(panelKey("tree", key("b")), null);
+  assert.equal(panelKey("tree", key("left", { modifiers: { platform: true, alt: true } })), null);
+});
+
+test("in the menu, ? and Esc close it, arrows scroll it, u, w and g still act and Enter does nothing", () => {
+  assert.deepEqual(panelKey("help", key("/", { key_char: "?" })), { kind: "help", open: false });
+  assert.deepEqual(panelKey("help", key("escape")), { kind: "help", open: false });
+  assert.deepEqual(panelKey("help", key("down")), { kind: "scroll", delta: 1 });
+  assert.deepEqual(panelKey("help", key("enter")), { kind: "none" });
+  assert.deepEqual(panelKey("help", key("g")), { kind: "pick", what: "commit" });
+  assert.equal(helpRow(0, -1), 0);
+  assert.equal(helpRow(SHORTCUTS.length - 1, 1), SHORTCUTS.length - 1);
 });
 
 test("on a real repository, each scope's git commands list what changed", () => {
@@ -118,6 +171,34 @@ test("on a real repository, each scope's git commands list what changed", () => 
     const mb = git("merge-base", "main", "HEAD").trim();
     assert.deepEqual(sorted(parseNameStatus(git(...nameStatusArgs(mb)), git(...UNTRACKED_ARGS))), ["A new.txt", "D gone.txt", "M a.txt", "M d/b.txt", "M staged.txt"]);
     assert.deepEqual(git(...BRANCHES_ARGS).split("\n").filter(Boolean), ["feat", "main"]);
+    assert.deepEqual(parseLog(git(...LOG_ARGS)).map((c) => c.subject), ["two", "one"]);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("on a real repository, a commit lists its own files: a root's all, a merge's against its first parent", () => {
+  const dir = mkdtempSync(join(tmpdir(), "git-changes-"));
+  const git = (...args) => execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", ...args], { cwd: dir, encoding: "utf8" });
+  const files = (rev) => parseNameStatus(git(...commitFilesArgs(git("rev-parse", rev).trim())), "").map((f) => `${f.status} ${f.path}`);
+  try {
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(dir, "a.txt"), "1\n");
+    writeFileSync(join(dir, "gone.txt"), "1\n");
+    git("add", ".");
+    git("commit", "-qm", "root");
+    git("checkout", "-qb", "feat");
+    writeFileSync(join(dir, "b.txt"), "1\n");
+    git("add", ".");
+    git("commit", "-qm", "feat");
+    git("checkout", "-q", "main");
+    writeFileSync(join(dir, "a.txt"), "2\n");
+    git("rm", "-q", "gone.txt");
+    git("commit", "-qam", "two");
+    git("merge", "-q", "--no-edit", "feat");
+    assert.deepEqual(files("HEAD~1"), ["M a.txt", "D gone.txt"]);
+    assert.deepEqual(files("HEAD"), ["A b.txt"]);
+    assert.deepEqual(files("HEAD~2"), ["A a.txt", "A gone.txt"]);
   } finally {
     rmSync(dir, { recursive: true });
   }

@@ -16,8 +16,9 @@
 // opens a file in the tab's sidebar nvim, through the socket each app is given
 // as $APP_SIDEBAR_SOCK, on the tab's machine. `app-sidebar.preview:<path>`
 // (file-tree's click and arrows) shows the file in a leaf the tab runs only
-// while it previews, and `app-sidebar.diff:[<base>:]<path>` (git-changes')
-// shows its changes in `leaf diff` in that same leaf; both leave the keyboard
+// while it previews, and `app-sidebar.diff:[<base>:]<path>`
+// and `app-sidebar.commit:<sha>:<path>` (git-changes') show its changes, or a
+// commit's, in `leaf diff` in that same leaf; all leave the keyboard
 // where it is. `app-sidebar.hide` (zone-nav's Cmd+W in the sidebar) hides the
 // sidebar, and `app-sidebar.hide:preview` (files-panel, changes-panel) hides only a preview;
 // either ends a preview's leaf. Moving the keyboard in and out of the sidebar
@@ -25,7 +26,7 @@
 
 import { View, div } from "gpui-kit";
 import { checking, exec, focused, hc, layout, nextCommand, notify, props, run, spaces, terminals } from "herdr";
-import { APPS, diffCommand, previewCommand } from "./apps.js";
+import { APPS, commitDiffCommand, diffCommand, previewCommand } from "./apps.js";
 import { SidebarState, parseCommand } from "./state.js";
 
 const ID = "app-sidebar";
@@ -162,6 +163,7 @@ export default class AppSidebar extends View {
     else if (command.verb === "open") await this.openFile(command.target, where, cx);
     else if (command.verb === "preview") await this.preview(command.path, previewCommand(command.path), where, cx);
     else if (command.verb === "diff") await this.preview(command.path, diffCommand(command.path, command.base), where, cx);
+    else if (command.verb === "commit") await this.preview(command.path, commitDiffCommand(command.path, command.sha), where, cx);
     else if (command.verb === "hide") await this.hide(where, command.what);
   }
 

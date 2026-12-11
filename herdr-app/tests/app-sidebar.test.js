@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { diffCommand, previewCommand } from "../mods/app-sidebar/apps.js";
+import { commitDiffCommand, diffCommand, previewCommand } from "../mods/app-sidebar/apps.js";
 import { SidebarState, TabState, parseCommand } from "../mods/app-sidebar/state.js";
 
 test("open takes a path alone, or after a line, or after a line and column", () => {
@@ -27,8 +27,14 @@ test("diff takes a path alone, or after a base branch; a path alone keeps its co
   assert.deepEqual(parseCommand("diff:origin/main:/r/x:y/a.js"), { verb: "diff", path: "/r/x:y/a.js", base: "origin/main" });
 });
 
+test("commit takes a SHA-1 or SHA-256 hash, full or abbreviated, then a path that keeps its colons", () => {
+  const sha256 = "Ab".repeat(32);
+  assert.deepEqual(parseCommand("commit:0123abc:/r/x:y/a.js"), { verb: "commit", path: "/r/x:y/a.js", sha: "0123abc" });
+  assert.deepEqual(parseCommand(`commit:${sha256}:/r/a.js`), { verb: "commit", path: "/r/a.js", sha: sha256 });
+});
+
 test("relative paths, unknown apps and verbs are refused", () => {
-  for (const raw of ["open:a/b.js", "open:12:a.js", "preview:a.md", "diff:a.js", "diff:main:a.js", "diff:", "diff::/a", "toggle:leaf", "toggle:", "go:left", "hide:nvim", "hide:", "close:/a"]) {
+  for (const raw of ["commit:0123ab:/a", "commit:main:/a", "commit:0123abc:a.js", "commit:/a", `commit:${"a".repeat(65)}:/a`, "open:a/b.js", "open:12:a.js", "preview:a.md", "diff:a.js", "diff:main:a.js", "diff:", "diff::/a", "toggle:leaf", "toggle:", "go:left", "hide:nvim", "hide:", "close:/a"]) {
     assert.throws(() => parseCommand(raw), Error, raw);
   }
 });
@@ -125,6 +131,44 @@ test("a deleted file's diff is git's patch against HEAD, or against the merge ba
       assert.match(out, /deleted file mode/);
       assert.match(out, /^-old$/m);
     }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("a commit's diff is its own patch: a change, a file it deleted, a root commit's and a merge's first-parent side", () => {
+  const dir = mkdtempSync(join(tmpdir(), "app-sidebar-"));
+  const git = (...args) => execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", ...args], { cwd: join(dir, "repo"), encoding: "utf8" });
+  try {
+    mkdirSync(join(dir, "bin"));
+    mkdirSync(join(dir, "repo/sub"), { recursive: true });
+    fakeLeaf(join(dir, "bin"));
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(dir, "repo/sub/a.txt"), "one\n");
+    writeFileSync(join(dir, "repo/gone.txt"), "old\n");
+    git("add", ".");
+    git("commit", "-qm", "root");
+    git("checkout", "-qb", "feat");
+    writeFileSync(join(dir, "repo/b.txt"), "bee\n");
+    git("add", ".");
+    git("commit", "-qm", "feat");
+    git("checkout", "-q", "main");
+    writeFileSync(join(dir, "repo/sub/a.txt"), "two\n");
+    git("rm", "-q", "gone.txt");
+    git("commit", "-qam", "two");
+    git("merge", "-q", "--no-edit", "feat");
+    writeFileSync(join(dir, "repo/sub/a.txt"), "three\n"); // the working tree is not the commit
+    const run = (rev, file) => execFileSync("zsh", ["-fc", commitDiffCommand(join(dir, "repo", file), git("rev-parse", rev).trim())], { env: { PATH: `${dir}/bin:/usr/bin:/bin` }, encoding: "utf8" });
+    const changed = run("HEAD~1", "sub/a.txt");
+    assert.ok(changed.startsWith("1|diff|--patch|"), changed);
+    assert.match(changed, /^-one$/m);
+    assert.match(changed, /^\+two$/m);
+    assert.doesNotMatch(changed, /three/);
+    assert.match(run("HEAD~1", "gone.txt"), /^-old$/m);
+    assert.match(run("HEAD~2", "sub/a.txt"), /new file mode[\s\S]*^\+one$/m);
+    const merge = run("HEAD", "b.txt");
+    assert.match(merge, /^\+bee$/m);
+    assert.doesNotMatch(merge, /^\+\+\+ b\/sub/m);
   } finally {
     rmSync(dir, { recursive: true });
   }
