@@ -34,4 +34,18 @@ export function diffCommand(path, base) {
   ].join("\n");
 }
 
+// The command that shows a commit's changes to `path` (`app-sidebar.commit:<sha>:<path>`), for
+// `zsh -lc`: git's patch of the commit, a merge's against its first parent, given to leaf as a
+// temporary file that zsh removes when leaf quits. A patch, not leaf's own diff of the path:
+// the path may be gone from the working tree, and the commit may be a root or a merge.
+export function commitDiffCommand(path, sha) {
+  const p = quote(path);
+  return [
+    "export KONSOLE_VERSION=1",
+    // The nearest folder that still exists, for git to find the repository from.
+    `d=${p}; ` + 'd=${d:h}; while [ ! -d "$d" ]; do d=${d:h}; done',
+    `leaf diff --patch =(git --no-optional-locks -C "$d" show --first-parent -m --format= --no-ext-diff --no-textconv --no-color ${quote(sha)} -- ${p})`,
+  ].join("\n");
+}
+
 const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`;

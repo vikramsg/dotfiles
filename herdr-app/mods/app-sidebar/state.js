@@ -6,12 +6,14 @@
 //   { verb: "open", target: FileTarget }  open:[<line>[:<column>]:]<absolute path>
 //   { verb: "preview", path }             preview:<absolute path>
 //   { verb: "diff", path, base }          diff:[<base>:]<absolute path>, base a branch or null
+//   { verb: "commit", path, sha }         commit:<sha>:<absolute path>, the commit's changes to it
 //   { verb: "hide", what: "any" }         hide, whatever the tab's sidebar shows
 //   { verb: "hide", what: "preview" }     hide:preview, only a preview
 // FileTarget: { path, line, column }, line and column 1-based or null; a column only with a line.
 // The senders (file-tree, git-changes) only send absolute paths, so a leading number is never
 // part of the path, and a path may hold colons. A git branch name holds no colon and does not
-// start with a slash, so it never takes part of the path either.
+// start with a slash, so it never takes part of the path either, nor does a commit's hash, 7 to
+// 64 hex digits (SHA-1 or SHA-256, full or abbreviated).
 //
 // ShownState, what a tab's sidebar shows while the tab is focused:
 //   { kind: "hidden" } | { kind: "app", app } | { kind: "preview", path }
@@ -41,6 +43,11 @@ export function parseCommand(raw) {
     const m = /^([^/:][^:]*):(\/.*)$/.exec(arg);
     if (!m) throw new Error(`app-sidebar.diff takes [<base>:]<absolute path>, not "${arg}".`);
     return { verb, path: m[2], base: m[1] };
+  }
+  if (verb === "commit") {
+    const m = /^([0-9a-fA-F]{7,64}):(\/.*)$/.exec(arg);
+    if (!m) throw new Error(`app-sidebar.commit takes <commit hash>:<absolute path>, not "${arg}".`);
+    return { verb, path: m[2], sha: m[1] };
   }
   if (verb === "hide" && at < 0) return { verb, what: "any" };
   if (verb === "hide" && arg === "preview") return { verb, what: "preview" };
