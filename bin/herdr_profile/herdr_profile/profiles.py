@@ -79,6 +79,13 @@ def sync_profile_files(profile: Profile, sources: ProfileSources) -> None:
         if mod.is_symlink() or not mod.is_dir() or mod.name in shipped:
             continue
         subprocess.run(["rsync", "-a", "--delete", f"{mod}/", f"{home / 'mods' / mod.name}/"], check=True)
+    # A copied mod removed from the main home goes from the profile too. So does any other folder
+    # put in the profile's mods by hand, such as a test-only mod.
+    for mod in sorted((home / "mods").iterdir()):
+        if mod.is_symlink() or not mod.is_dir() or mod.name in shipped:
+            continue
+        if not (sources.main_home / "mods" / mod.name).exists():
+            shutil.rmtree(mod)
 
     copy_profile_layout(main_layout, home / "layouts/main-copy.json")
     # shared.json is the window's own mod state. A new profile starts on main-copy, with Herdr's

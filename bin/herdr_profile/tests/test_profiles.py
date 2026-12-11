@@ -106,6 +106,34 @@ def test_setup_again_mirrors_changed_and_deleted_mod_files(sources, work):
     assert (work.home / "mods/gitview/init.lua").read_text() == "v2"
 
 
+def test_setup_again_removes_copied_mods_gone_from_the_main_home(sources, work):
+    (sources.main_home / "mods/old").mkdir()
+    (sources.main_home / "mods/old/mod.json").write_text("{}")
+    setup_profile(work, sources, local=True)
+    assert (work.home / "mods/old/mod.json").exists()
+    (sources.main_home / "mods/old/mod.json").unlink()
+    (sources.main_home / "mods/old").rmdir()
+
+    setup_profile(work, sources, local=True)
+
+    assert not (work.home / "mods/old").exists()
+    assert (work.home / "mods/gitview/icons/branch.svg").exists()
+
+
+def test_setup_again_keeps_shipped_mods_and_links_in_the_profile(sources, work, tmp_path):
+    setup_profile(work, sources, local=True)
+    # The app writes its shipped mods into the profile's own home.
+    (work.home / "mods/shipped").mkdir()
+    (tmp_path / "elsewhere").mkdir()
+    (work.home / "mods/linked").symlink_to(tmp_path / "elsewhere")
+
+    setup_profile(work, sources, local=True)
+
+    assert (work.home / "mods/shipped").is_dir()
+    assert (work.home / "mods/linked").is_symlink()
+    assert (work.home / "mods/own").resolve() == sources.repo_config / "mods/own"
+
+
 def test_setup_keeps_the_profiles_own_state(sources, work):
     setup_profile(work, sources, local=True)
     (work.home / "shared.json").write_text('{"layout": "main"}')

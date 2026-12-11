@@ -1,6 +1,7 @@
 // The Files panel on a key, as the tab bar's Files button does it: shows the
 // panel on Files, or hides it when Files is already showing. A key runs one
-// command and this takes two. Opened with `mod.open:files-panel`; this copy
+// command and this takes two. Hiding the panel also hides app-sidebar's leaf
+// preview, when it shows one. Opened with `mod.open:files-panel`; this copy
 // acts, then closes itself.
 
 import { View, div } from "gpui-kit";
@@ -20,8 +21,11 @@ export default class FilesPanel extends View {
     if (checking()) return;
     const root = layout();
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    if (panel && !panel.hidden && body?.active === "files") run("layout.hide", { id: "panel" });
-    else {
+    if (panel && !panel.hidden && body?.active === "files") {
+      run("layout.hide", { id: "panel" });
+      // The sidebar's preview of a file clicked in the panel goes with it.
+      run("app-sidebar.hide:preview");
+    } else {
       run("layout.select", { stack: "panel-body", child: "files" });
       run("layout.show", { id: "panel" });
     }

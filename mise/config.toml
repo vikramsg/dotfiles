@@ -12,7 +12,7 @@ gh = { version = "latest", auto_update = true }
 # Azure CLI (az) on the Linux VM; mise's registry installs it from PyPI.
 azure-cli = { version = "2.94.0", os = ["linux"] }
 "github:simoarpe/ziggity" = "0.73.0"
-# Terminal document reader the Herdr app's Leaf tab (prefix+v) runs.
+# Terminal document reader the Herdr app's sidebar previews files in (herdr-app/mods/app-sidebar).
 "github:DeepanshuMishraa/leaf" = "0.20.2"
 # uv runs the repo's Python tools and installs them with `uv tool install`. mise's auto_update
 # fails for uv (it calls `uv __tool-update`), so `mise up uv` moves it to a newer release.

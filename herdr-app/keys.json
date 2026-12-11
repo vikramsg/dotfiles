@@ -135,17 +135,6 @@
         ]
       }
     },
-    "ctrl-space v": {
-      "command": "tab.new",
-      "args": {
-        "name": "Leaf",
-        "argv": [
-          "zsh",
-          "-lc",
-          "exec env KONSOLE_VERSION=1 leaf"
-        ]
-      }
-    },
     "ctrl-space 1": "tab.select:1",
     "ctrl-space 2": "tab.select:2",
     "ctrl-space 3": "tab.select:3",
@@ -164,67 +153,12 @@
     "cmd-shift-f": "mod.open:mux-split-fork",
     "cmd-o": "mod.open:go-to-file",
     "cmd-z": "file-explorer.undo",
-    "cmd-shift-s": "project-search.toggle",
-    "f4": "project-search.next",
-    "shift-f4": "project-search.prev",
     "cmd-shift-left": "back-and-forward.back",
     "cmd-shift-right": "back-and-forward.forward"
-  },
-  "mod:file-editor": {
-    "cmd-s": "file-editor.save",
-    "ctrl-w": "file-editor.close",
-    "cmd-w": "file-editor.close",
-    "cmd-f": "file-editor.find",
-    "cmd-alt-f": "file-editor.replace",
-    "cmd-g": "file-editor.find-next",
-    "cmd-shift-g": "file-editor.find-prev",
-    "escape": "file-editor.escape",
-    "cmd-shift-v": "file-editor.preview",
-    "ctrl-shift-v": "file-editor.preview",
-    "cmd-b": "file-editor.bold",
-    "cmd-i": "file-editor.italic",
-    "cmd-e": "file-editor.code",
-    "cmd-k": "file-editor.link",
-    "cmd-shift-x": "file-editor.strike",
-    "cmd-shift-8": "file-editor.bullets",
-    "cmd-shift-7": "file-editor.numbers",
-    "cmd-shift-9": "file-editor.tasks",
-    "cmd-/": "file-editor.comment",
-    "alt-up": "file-editor.line-up",
-    "alt-down": "file-editor.line-down",
-    "cmd-shift-d": "file-editor.duplicate",
-    "cmd-d": "file-editor.next-same",
-    "alt-f3": "file-editor.next-change",
-    "alt-shift-f3": "file-editor.prev-change",
-    "cmd-\\": "file-editor.split-right",
-    "cmd-alt-\\": "file-editor.other-side",
-    "cmd-shift-s": "file-editor.search-project",
-    "cmd-shift-b": "file-editor.open-browser"
-  },
-  "mod:file-editor > Input": {
-    "cmd-f": "file-editor.find",
-    "ctrl-w": "file-editor.close",
-    "cmd-w": "file-editor.close",
-    "cmd-shift-v": "file-editor.preview",
-    "ctrl-shift-v": "file-editor.preview",
-    "cmd-\\": "file-editor.split-right",
-    "cmd-alt-\\": "file-editor.other-side",
-    "cmd-shift-s": "file-editor.search-project",
-    "cmd-shift-b": "file-editor.open-browser"
   },
   "mod:go-to-file > Input": {
     "up": "go-to-file.up",
     "down": "go-to-file.down"
-  },
-  "mod:project-search": {
-    "alt-up": "project-search.older",
-    "alt-down": "project-search.newer"
-  },
-  "mod:project-search > Input": {
-    "cmd-shift-s": "project-search.toggle",
-    "down": "project-search.list",
-    "tab": "project-search.tab",
-    "shift-tab": "project-search.back-tab"
   },
   "terminal": {
     "cmd-f": "terminal.search",
