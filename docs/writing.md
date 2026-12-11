@@ -77,15 +77,13 @@ The order, the reason a project is missing and the keys each get their own place
 
 **Before:** The README, the setup guide and a code comment each explain how failed uploads back off before retrying, and the copies disagree after one is edited.
 
-**After:** The comment beside the retry loop explains the backoff. The README says only: "Failed uploads retry automatically."
+**After:** The comment beside the retry loop explains the backoff. The README says only: "Failed uploads retry automatically." The setup guide links to the README.
 
 ### W-3: implementation notes in a user doc
 
 **Before:** "The picker now handles ↓ in `on_key_down` and increments `selectedIndex` without blurring the input."
 
 **After:** "Press ↓ to select the next result. Keep typing to refine your search."
-
-What survives is what the reader does and sees; "now", the handler and the state go.
 
 ### W-8: an unconfirmed cause
 
