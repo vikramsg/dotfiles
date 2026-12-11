@@ -1,26 +1,39 @@
-## Install instructions
+Configuration and custom tools for the Mac and the Linux VM `vm-us`. Each tool's config is symlinked from this repository into its config location, so edit it here.
 
-First we need to install the basic stuff so we need instructions on that.
+## Install
 
-### just
+1. Install `just`: on the Mac, install [Homebrew](https://brew.sh) and run `brew install just`; on Linux, run `sudo apt install just`.
+2. Run the recipes in order:
 
-```bash
-sudo apt install just
-```
+   ```bash
+   just brew   # Homebrew (Linuxbrew on Linux) and the Brewfile's tools
+   just mise   # mise and the tools in mise/config.toml, such as gh, uv, lazygit, leaf and agy
+   just all    # links most tools' config and installs the custom tools (Mac only, see below)
+   just git    # global git config
+   just ssh    # shared VM SSH config
+   ```
 
-### Utilities
+`just git` needs the private identity file described in [git/README.md](git/README.md); [ssh/README.md](ssh/README.md) covers the VM SSH aliases.
 
-All utilities required are part of the `Brewfile`.
+`just all` fails on Linux, because its `macflow` step needs macOS. There, run the other recipes `just --show all` lists one by one; `herdr-app` skips itself on Linux. `just all` also leaves out `brew`, `git`, `ssh` and `principles`. `just` with no arguments lists every recipe.
 
-```bash
-just brew
-```
+## Map
 
-Then do the following to setup dotfiles. 
-
-```bash
-just all
-```
+| Folder | What it holds |
+| --- | --- |
+| [herdr-app/](herdr-app/README.md) | Herdr desktop app settings, keys, themes and mods (Mac) |
+| [herdr-core/](herdr-core/README.md) | Herdr core (`hc`) config; the core runs the app's terminals on both machines |
+| [rex/](rex/README.md) | Rex terminal config |
+| [ghostty/](ghostty/README.md) | Ghostty terminal config |
+| [nvim/](nvim/README.md) | Neovim config |
+| [opencode/](opencode/README.md) | [OpenCode](https://github.com/anomalyco/opencode) config, agents and commands |
+| [skills/](skills/README.md) | Global OpenCode skills, linked into `~/.config/opencode/skills/` |
+| [zsh/](zsh/README.md), [git/](git/README.md), [ssh/](ssh/README.md) | Shell, git and SSH config |
+| [mac/](mac/README.md) | macOS screenshot settings |
+| [lch/](lch/README.md), [macflow/](macflow/README.md), [pax/](pax/README.md), [agy/](agy/README.md) | Config for the services lch runs, Macflow, Pax and Antigravity CLI |
+| `leaf/`, `reviewr/`, `lazygit/`, `ziggity/`, `mise/` | Config files only, linked by the recipe of the same name |
+| [bin/](bin/README.md) | Custom tools and scripts |
+| [docs/](docs/writing.md) | Writing rules and coding anti-patterns |
 
 ## Custom tools
 
@@ -46,9 +59,3 @@ VM: program opens a URL
 - Mac: `just opener-tunnel` installs the listener and the `lch-opener-tunnel` service that keeps the SSH tunnel up.
 - VM: `just bin` installs the `xdg-open` wrapper; `reviewr/config.toml` points Reviewr's `url_opener` at it.
 - Details: `bin/opener_tunnel/README.md` (listener), `bin/README.md` (wrapper), `ssh/README.md` (SSH side), `opener_tunnel/config.toml` (settings).
-
-## Troubleshooting
-
-1. When initially installing on a machine, prefer first installing
-    - `just brew`
-    - `opencode` - `npm install -g @opencode-ai/cli@beta`

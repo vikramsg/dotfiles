@@ -3,9 +3,9 @@
   "format_first_release": "0.0.4",
   "principle_id": "docs-and-comments",
   "status": "completed",
-  "map_version": "42ce25e49a9452790630992c0707d30722e0b810639ebc6c7843aafe2db7fa2f",
-  "base_commit": "f659d7381ac13da9bd81659c1eb06bf3440cf0fc",
-  "audited_at": "2026-12-06T18:07:58Z",
+  "map_version": "4971ca70c296d68f9b22112b2acc868da6a5d6e3ec6911386d178fd3a6113693",
+  "base_commit": "875bdf872e5ad83e7f97e19aab047dc03ee6164e",
+  "audited_at": "2026-12-11T19:29:34Z",
   "members": {
     ".agents/skills/writing/SKILL.md$.description": {
       "sha256": "6b98b2aca7b57121f72ba3043d34cc8c8e707450e5f8fa18a13b0d4aeab7be27",
@@ -28,24 +28,25 @@
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
-    "AGENTS.md@Before writing a README": {
-      "sha256": "a2f422fa97a4fb97dc20866b35e9fc32ac32d2593e3845753c074c029dc41df3",
+    "AGENTS.md@Load the `writing` skill before planning or writing prose": {
+      "sha256": "676ea12a49eb621322c21b9b5255391f512335ab26d5508326f10fd2caf95550",
+      "key": "AGENTS.md@Before writing a README",
       "assessment": {
-        "assessed_at": "2026-12-05T13:25:30Z",
-        "observed_at": "2026-12-05T13:25:30Z",
-        "assessment": "An always-loaded line that says when (before writing a doc, skill, comment or PR description) and what to do (load the writing skill), and that new text follows the rules even where surrounding text does not. Short and actionable.",
+        "assessed_at": "2026-12-11T19:29:34Z",
+        "observed_at": "2026-12-11T19:29:34Z",
+        "assessment": "The line used to send a writer to the writing skill before writing a README, doc, skill, comment or PR description. It now says to load the skill before planning or writing any prose for the repository or its PRs, including agent guidance, and to follow docs/writing.md even where surrounding text does not. The rule is widened to the planning step and to agent guidance, which keeps it in line with the writing skill's own trigger. Two sentences in a root AGENTS.md that loads every session; it earns that cost because every task here can end in a doc or PR description.",
         "delivery": "observed",
-        "observation": "This session received the line in its instructions after PR 519 deployed. Not seen yet: a write that followed it, since the line arrived at the end of the work.",
+        "observation": "In this session the line arrived in context from AGENTS.md at session start, and the agent loaded the writing skill before editing README.md and AGENTS.md. Not seen: a session where an agent skipped it.",
         "evidence": [
           {
             "path": "AGENTS.md",
-            "starting_at": "Before writing a README"
+            "starting_at": "Load the `writing` skill before planning or writing prose"
           }
         ],
         "evidence_sha256": [
-          "a2f422fa97a4fb97dc20866b35e9fc32ac32d2593e3845753c074c029dc41df3"
+          "676ea12a49eb621322c21b9b5255391f512335ab26d5508326f10fd2caf95550"
         ],
-        "entry_sha256": "91fe0e89dffe9e4e52d0fab2cf1a425785678f0b8b8bcf8e4bc0c3259f504141",
+        "entry_sha256": "c45ab039fc973e63cf2c6a7f416bfef59b9a437d9708a7dfb9c9484b69c64f5f",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
