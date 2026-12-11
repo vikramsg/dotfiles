@@ -1,0 +1,7 @@
+# leaf's settings, linked to ~/.config/leaf/config.toml by `just leaf`. Every key leaf reads, and
+# its defaults: `leaf config keys`.
+
+[diff]
+# The Herdr app's Changes panel shows a file's diff in the narrow app sidebar.
+layout = "inline"
+wrap = true

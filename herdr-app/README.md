@@ -85,7 +85,7 @@ Mods' keys:
 | `Cmd+Shift+R` | Reopen OpenCode sessions in terminals restored after a restart |
 | `Cmd+Shift+N` | New copy of the focused pane's agent (OpenCode or agy, with its flags), or a shell, in a pane to its right ([mux-split-new](#mux-split-new-and-mux-split-fork)) |
 | `Cmd+Shift+F` | Fork the focused pane's OpenCode session into a pane to its right ([mux-split-fork](#mux-split-new-and-mux-split-fork)) |
-| `Cmd+Shift+G` / `Cmd+G` | gitview in the Changes panel / in a tab of its own |
+| `Cmd+Shift+G` | Show the Changes panel with the keyboard in it, or hide it and give the keyboard back ([git-changes](#git-changes)); hiding it also hides a diff or leaf preview |
 | `Cmd+O` | Search the project's files in the Files panel ([file-tree](#file-tree)) |
 
 ## Our mods
@@ -100,7 +100,6 @@ A full-height sidebar between the panes and the right panel, showing one termina
 - `Cmd+W` while the sidebar has the keyboard hides it and gives the keyboard back to the pane. A preview ends; nvim or reviewr keeps running, and its key shows it again as it was.
 - Hiding the sidebar leaves nvim or reviewr running. Switching tabs shows that tab's app or preview, or hides the sidebar if the tab has none open.
 - The apps are in `mods/app-sidebar/apps.js`. To add one, add it there and bind a key to `app-sidebar.toggle:<name>`.
-- While the sidebar shows nvim on this Mac, gitview's Enter opens files in it. On the VM, gitview opens its own nvim.
 - reviewr comes from mise. `just reviewr` links its settings, [`reviewr/config.toml`](../reviewr/config.toml), on each machine.
 - Quitting the app it shows (`:q` in nvim, `q` in leaf) hides the sidebar.
 - Its edge turns the accent colour while it has the keyboard, as a focused pane's does.
@@ -108,8 +107,9 @@ A full-height sidebar between the panes and the right panel, showing one termina
 Previews:
 
 - A click on a file in [file-tree](#file-tree), or an arrow key that stops on one, previews it in [leaf](https://github.com/DeepanshuMishraa/leaf), installed by mise, on the tab's machine. The keyboard stays where it was.
+- A file picked the same way in [git-changes](#git-changes) shows its changes in `leaf diff` instead, as the same preview. `just leaf` links [`leaf/config.toml`](../leaf/config.toml) on each machine, which opens diffs inline and wrapped.
 - Each click replaces the tab's preview, so a tab runs at most one leaf. Switching to another tab and back shows the preview again.
-- `Cmd+E` on a preview opens the previewed file in the tab's nvim. `prefix+r` shows reviewr. Either ends the preview, and so does hiding the Files panel with `Cmd+Shift+E`, which also hides the sidebar.
+- `Cmd+E` on a preview opens the previewed file in the tab's nvim. `prefix+r` shows reviewr. Either ends the preview, and so does hiding the panel with `Cmd+Shift+E` or `Cmd+Shift+G`, which also hides the sidebar.
 - leaf runs with `KONSOLE_VERSION=1`, which turns off ratatui-image's kitty and Sixel probes, so images are drawn with half blocks. Without it, herdr-core sends leaf's kitty graphics query through the attached view, the replies come back out of order, and leaf reads them as keys: it starts reading aloud, changes speed and so on.
 
 Width:
@@ -146,6 +146,16 @@ Search lists every file of the project the folder is in: the whole repository, o
 - The best match is selected. `Enter` opens the selected file in the sidebar's nvim and ends the search.
 - `Up` / `Down` move through the results and preview the file once the selection rests for 150 ms; typing previews nothing. A click previews and a double-click opens.
 - `Esc` ends the search and goes back to the tree.
+
+### git-changes
+
+The panel's Changes tab, in place of Herdr's own Changes: the files changed in the focused pane's repository as a tree, on this Mac or the VM. Its [README](mods/git-changes/README.md) has every state and key.
+
+- `Uncommitted` lists what changed against `HEAD`, staged or not, and untracked files. `vs <base>` (`w`) lists what changed since `HEAD`'s merge base with a base branch, which `b` picks from the repository's local branches; each worktree keeps its choice.
+- Picking a file shows its diff in the [app-sidebar](#app-sidebar) in `leaf diff`, as file-tree's previews do, and leaves the keyboard in the panel. Its keys are leaf's; `Cmd+Alt+Left` moves into it. `Enter` or a double-click opens the file in the sidebar's nvim.
+- leaf's `y` copies the cursor's line or `V` selection as a quote for an agent: the file and lines, then the diff around them.
+- `Cmd+Shift+G` (changes-panel) shows the panel on Changes with the keyboard in it, or hides it and the preview, as files-panel does for Files.
+- It changes nothing in the repository: no staging, discarding or commits.
 
 ### files-panel
 
@@ -232,7 +242,7 @@ Herdr's `workspace-status` draws both ends in one block and cannot leave one out
 - Right from the rightmost pane goes to the sidebar, and right again to the panel. Left goes back the same way, to the pane you left.
 - From the panel, left goes to the sidebar, or to the pane when the sidebar is hidden.
 - In `main-copy`, `Cmd+W` goes to zone-nav too (`keys.json`'s `layout:main-copy` section; other layouts have no zone-nav and keep `pane.close`): Herdr's `pane.close` does nothing while the sidebar has the keyboard, so zone-nav hides the sidebar there through [app-sidebar](#app-sidebar) and closes the focused pane anywhere else. With Files focused, Herdr still counts the pane behind it as focused, so `Cmd+W` closes that pane.
-- `keys.json` binds the same keys in `mod:file-tree` and `mod:gitview`, which is how zone-nav knows that the panel has the keyboard. A copy of gitview in a tab of its own (`Cmd+G`) moves as a pane.
+- `keys.json` binds the same keys, ending in `:panel`, in `mod:file-tree` and `mod:git-changes`, which is how zone-nav knows that the panel has the keyboard. zone-nav names no panel mod: it gives the keyboard to the mod the layout shows in the panel.
 - `just herdr-app` adds it to `main-copy` as a floating block that draws nothing, so it hears its keys.
 
 ### worktree-new
@@ -251,29 +261,6 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 ## Pinned mods
 
 `herdr-app/justfile` installs these at pinned versions.
-
-### gitview
-
-[herdr-gitview](https://github.com/ChmaraX/herdr-gitview): diffs, staging, commits and review notes for agents in the Changes panel.
-
-- It is pinned to the commit of a release (`gitview_commit`) and built from that source: `gitview-source` fetches it, applies the tree, vim, base-picker, wrapping and focus patches and builds its engine with the Rust toolchain `gitview_rust` names, which mise installs where it is missing. Then gitview's own installer copies its mods and engine into the app.
-- `gitview.toml` is its config, linked to `~/.config/herdr/plugins/config/chmarax.gitview/config.toml`. It sets the diff pane to 35% of the tab (`view_width_percent = 35`).
-- Long diff lines wrap to the pane's width through `patches/gitview-diff-wrap.patch`. Continuations keep the original line's highlighting; line numbers, review selections and notes count source lines, not continuations.
-- PageUp/Down and Space move by a viewport, including within a tall source line; vim's Ctrl+D/U move by half a viewport. Wrapping keeps grapheme clusters together across syntax spans through the [unicode-segmenter](https://github.com/cometkim/unicode-segmenter) runtime pinned and SHA-512-checked in `justfile`.
-- Enter opens the file in nvim in the diff pane's place, and `:q` brings the diff back, as upstream does.
-- The diff pane starts with vim motions on, through `patches/gitview-vim.patch`; upstream starts with them off and has no setting for them. They are the only way to copy from the diff: select lines with `v` or a drag, then `y` copies them without the `+`/`-` markers.
-  - `V` or the footer's `vim` switch turns them off or on, and gitview remembers the choice in the app's shared state. A window where they were turned off stays off until `V` is pressed again.
-  - Their keys are in upstream's [Vim motions](https://github.com/ChmaraX/herdr-gitview#vim-motions-opt-in) table.
-- Opening the Changes panel gives its list the keyboard also when the app sidebar or another layout terminal block has it, through `patches/gitview-focus-from-block.patch`.
-- The Changes list starts as a tree, through `patches/gitview-tree.patch`. Its list button switches to a flat list, and gitview remembers the choice.
-- `b` in the Changes list, or a click on its title (`uncommitted` or `vs <base>`), picks the branch that `w`'s branch view compares with, through `patches/gitview-base.patch`:
-  - The picker lists Automatic (gitview's own guess), then the repository's local branches (`refs/heads/`) as they are on the repository's machine, also on the VM. Remote-tracking branches such as `origin/main` are not listed. Nothing is fetched, checked out or changed.
-  - The picker opens with the keyboard in its search field, which takes ordinary editing and pasting and keeps the branches whose name holds what it says, ignoring case. The arrows and `Ctrl+N` / `Ctrl+P` move, Enter compares with the selected branch, and Esc leaves everything as it was.
-  - A worktree that chose a remote-tracking branch before it was left out keeps comparing with it. The picker then starts on Automatic, and choosing Automatic or a local branch replaces it.
-  - Choosing a branch shows the branch view at once: the changes since the branch's merge-base with HEAD. `w` still switches between it and the uncommitted changes.
-  - Each worktree keeps its own choice in the app's shared state, also after a restart, and every tab showing that worktree compares with it. Automatic forgets it.
-  - The Changes panel keeps a gitview per tab, so an open picker and its search stay in their tab when you switch away and back.
-- Its installer adds its keys only where they are free, and replaces the `keys.json` symlink with a file while doing so. `just herdr-app` copies that file back to `herdr-app/keys.json` and relinks it, so its keys show up as a change to commit.
 
 ### Space Ports
 
@@ -325,7 +312,7 @@ The [Material Icon Theme](https://github.com/material-extensions/vscode-material
 
 #### Git Diff
 
-[Git Diff](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/git-diff.md): a diff pane beside the terminals. Upstream opens it from File Explorer's Open Diff, which is not installed, so no key or menu here opens it. gitview stays the Changes panel.
+[Git Diff](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/git-diff.md): a diff pane beside the terminals. Upstream opens it from File Explorer's Open Diff, which is not installed, so no key or menu here opens it. [git-changes](#git-changes) is the Changes panel.
 
 #### Back and Forward
 
@@ -341,28 +328,27 @@ The [Material Icon Theme](https://github.com/material-extensions/vscode-material
 
 ```sh
 just --justfile herdr-app/justfile install    # reinstall the pinned versions
-just --justfile herdr-app/justfile uninstall  # stock Changes panel again
 just --justfile herdr-app/justfile test       # test our mods, and the usage patches on the pinned sources (fetches them)
-just --justfile herdr-app/justfile test-gitview  # test gitview's patches on its pinned source (fetches and builds it)
 ```
 
-To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`gitview_commit`, `space_ports_commit`, `usage_limits_commit`, `codex_usage_commit`, `terminal_ids_commit` or `powertools_commit`) and run `just herdr-app`, with the app open.
+To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`space_ports_commit`, `usage_limits_commit`, `codex_usage_commit`, `terminal_ids_commit` or `powertools_commit`) and run `just herdr-app`, with the app open.
 
 Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, usage-limits, codex-resets, Terminal IDs, the Power Tools mods and `file-icons` are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
 
 The installers all change `main-copy`, in this order:
 
-1. gitview's installer clones Herdr's `main` layout as `main-copy`, since Herdr's own layouts are read-only.
-2. Space Ports' step puts it in place of `main-copy`'s spaces list.
-3. The app sidebar's step adds its block, hidden, and the floating copy of the mod that takes its keys.
-4. space-history's step adds its floating block.
-5. zone-nav's step adds its floating block.
-6. pane-equalize's step adds its floating block.
-7. quiet-toast's step makes it the mod that shows notifications.
-8. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
-9. Terminal IDs' step puts its header on the panes.
-10. file-tree's step copies `file-icons` and puts file-tree in the Files tab.
-11. Power Tools' step adds Back and Forward's `back-forward` block at the status bar's right end as upstream's layout has them. It removes Project Search's `search` panel tab and `search-keys` block, and `editor-links` from the link handlers. usage-limits' step keeps the status bar it made with that block after it.
+1. `install` clones Herdr's `main` layout as `main-copy` where the home has none (`herdr-app do layout.clone`), since Herdr's own layouts are read-only.
+2. git-changes' step puts it in the Changes tab and removes gitview's mods, which it replaced.
+3. Space Ports' step puts it in place of `main-copy`'s spaces list.
+4. The app sidebar's step adds its block, hidden, and the floating copy of the mod that takes its keys.
+5. space-history's step adds its floating block.
+6. zone-nav's step adds its floating block.
+7. pane-equalize's step adds its floating block.
+8. quiet-toast's step makes it the mod that shows notifications.
+9. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
+10. Terminal IDs' step puts its header on the panes.
+11. file-tree's step copies `file-icons` and puts file-tree in the Files tab.
+12. Power Tools' step adds Back and Forward's `back-forward` block at the status bar's right end as upstream's layout has them. It removes Project Search's `search` panel tab and `search-keys` block, and `editor-links` from the link handlers. usage-limits' step keeps the status bar it made with that block after it.
 
 ## Profiles
 
@@ -393,7 +379,7 @@ The profile's home gets the main home's setup:
 | Item | In the profile's home |
 | --- | --- |
 | `settings.json`, `keys.json`, `themes/`, the mods in `herdr-app/mods/` | linked to this repository, so edits reach every window; `setup` and `refresh` remove the links to themes and mods deleted from it |
-| gitview, Space Ports, usage-limits, codex-resets, Terminal IDs, the Power Tools mods and `file-icons` | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons; `setup` and `refresh` remove any other folder in the profile's `mods/` that is neither a link nor a mod Herdr ships, such as a mod gone from the main home or a test-only mod |
+| Space Ports, usage-limits, codex-resets, Terminal IDs, the Power Tools mods and `file-icons` | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons; `setup` and `refresh` remove any other folder in the profile's `mods/` that is neither a link nor a mod Herdr ships, such as a mod gone from the main home or a test-only mod |
 | `layouts/main-copy.json` | copied from the main home with the sidebar block hidden and empty, since the sidebar records which terminal it shows in the layout |
 | `shared.json` (mod state and the window's layout), `view.json`, `window.json`, `data/` | the window's own; a new profile starts on `main-copy`, without Herdr's first-run welcome |
 | Machines (`hc machine ls` in the profile's session) | the main session's machines, each reached in a session of the profile's name there, so the profile's VM spaces are apart from the main window's |

@@ -7,7 +7,7 @@ Every mod and layout change in `herdr-app` keeps these. When a design or impleme
 - **One focus at a time:** never leave two panes, blocks or panels looking focused, and never let GPUI keyboard focus sit in one zone while Herdr's pane focus sits in another.
 - **Shortcut parity:** a mod that adds a zone outside the panes, such as `app-sidebar` or a right panel, checks up front what every global pane binding in `keys.json` does while that zone has the keyboard, such as `zone-nav.go`, `pane.close` and `pane.resize`.
 - **Real input:** a searchable list handles arrow keys and Escape from real keystrokes, and still does after `keys.json` reloads. Every scrollable view, previews included, scrolls from the keyboard.
-- **Full-stack check:** a layout, focus or key change is checked in `main-copy` with its full mod set active (`gitview`, `app-sidebar`, `file-tree`, `pane-equalize`, `zone-nav`), not only beside blank terminal panes.
+- **Full-stack check:** a layout, focus or key change is checked in `main-copy` with its full mod set active (`git-changes`, `app-sidebar`, `file-tree`, `pane-equalize`, `zone-nav`), not only beside blank terminal panes.
 
 ## Mod state
 
