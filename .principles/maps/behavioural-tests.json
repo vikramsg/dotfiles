@@ -12,7 +12,7 @@
       "path": "REVIEW.md",
       "section": "Review focus",
       "starting_at": "- Coding:",
-      "role": "checks during review that tests verify behaviour rather than recently changed text",
+      "role": "sends reviewers to check changed tests against the coding skill's P4 behaviour-first testing rule",
       "key": "REVIEW.md#Review focus@- Tests:"
     },
     {
