@@ -7,50 +7,76 @@ description: "Work on the Herdr desktop app's setup in this repo: herdr-app/ set
 
 The Herdr desktop app (`herdr-app`) is set up from `herdr-app/` in this repo; `herdr-app/README.md` describes what each file and mod does and how `just herdr-app` installs it. The app's API reference is `~/.config/herdr-app/AGENTS.md` and `~/.config/herdr-app/herdr.d.ts`.
 
-## Test in another profile, never the user's window
+## Terms
 
-The user works in the main window (`~/.config/herdr-app`, herdr-core session `default`). Opening tabs, spaces, overlays or panels there, switching its layout, or editing its `layouts/main-copy.json` takes over their screen and can move or close what they are working in. End-to-end tests of mods and layouts go in a separate profile: a window of its own with the same setup, whose spaces and terminals live in their own herdr-core session on this Mac and on the VM.
+- **Main window**: the user's window, with its **main home** `~/.config/herdr-app` and herdr-core session `default`.
+- **Test profile**: a disposable profile made by `herdr-profile`, named in kebab-case for the task, such as `agent-<task>`. It has a **profile home** `~/.config/herdr-app-<name>`, a **profile session** `HC_SESSION=<name>` (with a matching session on `vm-us` unless set up with `--local`) and a **profile window**.
+- **Profile-only copy**: a real file or folder, not a symlink, put in the profile home in place of a linked mod or config file, so that edits and installers there cannot write through the link into the checkout.
+- **Check script**: a short script, such as `/tmp/herdr-test-<name>.sh`, that runs one batched end-to-end pass against the test profile.
+- **Floating mod**: a mod mounted in `main-copy.json`'s `floating` array.
 
-1. Create or refresh the profile; it copies the main home's third-party mods and `main-copy`, links the repo's settings, keys, themes and own mods, and points every machine at a session of the profile's name:
+## Unit tests
+
+While iterating on one of the repo's mods, run its suite directly: `node --test herdr-app/tests/<name>.test.js`. `usage-limits.test.js` needs the upstream sources that `just --justfile herdr-app/justfile test` stages, and the gitview suites need `just --justfile herdr-app/justfile test-gitview`. Run `just --justfile herdr-app/justfile test` for the full check.
+
+## Test in a test profile, never the main window
+
+Opening tabs, spaces, overlays or panels in the main window, switching its layout, or editing the main home's `layouts/main-copy.json` takes over the user's screen and can move or close what they are working in. End-to-end tests of mods and layouts go in a test profile, whose spaces and terminals live in the profile session on this Mac and, unless `--local`, on `vm-us`. Leave `~/.config/herdr-app` and `~/.local/bin` untouched.
+
+1. Create or refresh the test profile. It copies the main home's third-party mods and `main-copy`, links the repo's settings, keys, themes and own mods, and, without `--local`, points `vm-us` at the profile session. Use `--local` when the test needs no VM:
 
    ```sh
-   herdr-profile setup agent-test
+   herdr-profile setup agent-<task> [--local]
    ```
 
-2. Open its window in the background. `herdr-profile open agent-test` brings it to the front, and the user's typing then goes into the test window:
+2. Before patching a linked mod or `keys.json` in the profile home, or running an installer that rewrites one, replace it with a profile-only copy:
 
    ```sh
-   open -g -n -a /Applications/Herdr.app --env HERDR_APP_HOME="$HOME/.config/herdr-app-agent-test" --env HC_SESSION=agent-test
+   p="$HOME/.config/herdr-app-agent-<task>/mods/<mod>"   # or …/keys.json
+   cp -RL "$p" "$p.tmp" && rm "$p" && mv "$p.tmp" "$p"
    ```
 
-3. Drive and inspect that window only, by giving every command the profile's home and session:
+   `herdr-profile setup` then refuses to run on that profile (`exists and is not a link; move it first`) until the copy is removed.
+
+3. Open the profile window in the background. `herdr-profile open` brings it to the front, and the user's typing then goes into the test window:
 
    ```sh
-   export HERDR_APP_HOME="$HOME/.config/herdr-app-agent-test" HC_SESSION=agent-test
+   open -g -n -a /Applications/Herdr.app --env HERDR_APP_HOME="$HOME/.config/herdr-app-agent-<task>" --env HC_SESSION=agent-<task>
+   ```
+
+4. Write one check script per cohesive verification pass and run it. The script exports `HERDR_APP_HOME` and `HC_SESSION` for the test profile, drives the window with `herdr-app do` and `herdr-core` (also installed as `hc`), asserts state through `herdr-app status`, `herdr-core` (including the `doc.get` RPC over `hc connect` for the `herdr-app` layout document), or `herdr-app shot`, and exits non-zero with the state it saw when an assertion fails. A failing check gets single interactive commands only to diagnose it; fold the fixed check back into the script and rerun the whole pass. The commands a script builds on:
+
+   ```sh
+   export HERDR_APP_HOME="$HOME/.config/herdr-app-agent-<task>" HC_SESSION=agent-<task>
    herdr-app status
    herdr-app do space.new '{"name":"t","machine":"vm-us","folder":"/home/vikram_orbio_earth/personal/dotfiles"}'
-   herdr-app shot /tmp/agent-test.png
+   herdr-app shot /tmp/agent-<task>.png
    herdr-core ls --json
    ```
 
-   Install a mod or change a layout under test in `$HERDR_APP_HOME` (`mods/`, `layouts/main-copy.json`), not in `~/.config/herdr-app`. Only once it works there, put it in the repo and the `just herdr-app` steps.
+   Install a mod or change a layout under test in the profile home (`mods/`, `layouts/main-copy.json`). Only once it works there, put it in the repo and the `just herdr-app` steps.
 
-4. Clean up when done:
+5. After editing a mod, reload it before rerunning the check script:
+   - Re-create a linked mod's symlink (`rm` it, then `ln -s` it again) and run `herdr-app check <mod folder>`.
+   - A floating mod, or another already-running copy that keeps its old code, needs the profile window restarted: quit it with `HERDR_APP_HOME="$HOME/.config/herdr-app-agent-<task>" HC_SESSION=agent-<task> herdr-app do app.quit` (without them, `app.quit` quits the main window) and reopen it as in step 3. `app.restart` quits a profile window without opening it again.
+
+6. Clean up when done:
 
    ```sh
-   for a in $(HC_SESSION=agent-test herdr-core ls --json --all | jq -r '.terminals[].address'); do HC_SESSION=agent-test herdr-core kill "$a"; done
-   # quit the window (its process has HERDR_APP_HOME=~/.config/herdr-app-agent-test in its environment)
-   HC_SESSION=agent-test herdr-core server stop
-   ssh vm-us 'HC_SESSION=agent-test ~/.local/bin/herdr-core server stop; rm -rf ~/.local/state/herdr-core/agent-test'
-   herdr-profile remove agent-test
-   rm -rf ~/.local/state/herdr-core/agent-test
+   for a in $(HC_SESSION=agent-<task> herdr-core ls --json --all | jq -r '.terminals[].address'); do HC_SESSION=agent-<task> herdr-core kill "$a"; done
+   HERDR_APP_HOME="$HOME/.config/herdr-app-agent-<task>" HC_SESSION=agent-<task> herdr-app do app.quit
+   HC_SESSION=agent-<task> herdr-core server stop
+   ssh vm-us 'HC_SESSION=agent-<task> ~/.local/bin/herdr-core server stop; rm -rf ~/.local/state/herdr-core/agent-<task>'
+   herdr-profile remove agent-<task>
+   rm -rf ~/.local/state/herdr-core/agent-<task> /tmp/herdr-test-agent-<task>.sh /tmp/agent-<task>.png
    ```
 
-Mods in `herdr-app/mods/` are linked into every home, the main one included, so editing them changes the user's window as well; keep such edits small and reload them in the profile to test.
+   With `--local`, skip the `ssh vm-us` line. `herdr-profile remove` deletes the profile home, profile-only copies included.
+
+Mods in `herdr-app/mods/` are linked into every home, the main one included, so editing them changes the main window as well; keep such edits small and reload them in the test profile.
 
 ## Things that are easy to get wrong
 
-- The app may not reload a mod whose folder is a symlink when its files change. Re-create the link (`rm` it, then `ln -s` it again) and run `herdr-app check <mod folder>`.
 - Mods that ship icons, or that draw blank when linked, are copied, not linked (see the README).
 - Installers such as gitview's replace the `keys.json` symlink with a plain file; `just herdr-app` copies it back into the repo and relinks it.
 - `herdr-app status` lists errors, but a mod's toast is only visible in `herdr-app shot`.
