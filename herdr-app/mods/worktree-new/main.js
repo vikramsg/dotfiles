@@ -15,12 +15,14 @@
 // - Ours: `base()` fetches origin's default branch into refs/remotes/origin/<branch> and new
 //   branches start from that exact commit with --no-track; the dialog shows the commit; a failed
 //   fetch blocks Enter; the space and folder come from the focus when the dialog opens;
-//   `space.new` starts `opencode` and `arrange()` splits, sizes and opens reviewr.
+//   `space.new` starts `opencode` and `arrange()` splits, sizes and asks the app-sidebar to show
+//   reviewr (sidebar-show.js).
 // - Not copied: the Open and Remove actions, submodule checks, and the `tab` and `argv` props.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, props, closeOverlay, theme, spaces, panes, terminals, focused, layout, notify, exec, hc, home, appHome, readTextFile } from "herdr";
+import { run, props, closeOverlay, theme, spaces, panes, focused, shared, notify, exec, hc, home, appHome, readTextFile } from "herdr";
+import { showInSidebar } from "./sidebar-show.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s, all = panes()) {
@@ -111,7 +113,8 @@ async function rowsWhen(cx, what, read, done) {
 // A new worktree's first tab: OpenCode (space.new's argv) on top at 70% of the
 // height, a shell below it, reviewr in the app-sidebar on the right, and the
 // keyboard on OpenCode. `before`: the space ids from before space.new, so an
-// older space on the same folder is left alone.
+// older space on the same folder is left alone. Throws what went wrong, for the
+// caller's warning; a tab the user left before reviewr showed is not an error.
 async function arrange(path, machine, before, cx) {
   const top = await until(cx, "the new space", () => {
     const s = spaces().find((s) => !before.has(s.id) && (s.machine ?? null) === machine && s.folder === path);
@@ -137,17 +140,11 @@ async function arrange(path, machine, before, cx) {
     rowPx = px / Math.abs(now - before);
   }
 
-  // The sidebar starts reviewr for the focused tab, in its focused pane's folder.
-  run("pane.focus", { pane: top.pane });
-  run("app-sidebar.toggle:reviewr");
-  const reviewr = await until(cx, "reviewr", () =>
-    terminals().find((t) => t.state === "live" && t.labels?.["app-sidebar.tab"] === top.tab && t.labels?.["app-sidebar.app"] === "reviewr"),
-  );
-  // The sidebar focuses reviewr once it shows it; take the keyboard back after that.
-  const shown = (node) => node?.id === "app-sidebar" ? !node.hidden && node.content?.terminal === reviewr.address : (node?.children ?? []).some(shown);
-  await until(cx, "the sidebar to show reviewr", () => shown(layout()));
-  await cx.sleep(200);
-  run("pane.focus", { pane: top.pane });
+  // The keyboard goes to OpenCode once, unless the user has moved to another tab; showing
+  // reviewr leaves it wherever it is by then.
+  if (focused()?.tab === top.tab) run("pane.focus", { pane: top.pane });
+  const outcome = await showInSidebar({ tab: top.tab, app: "reviewr", cwd: path }, { run, shared, sleep: (ms) => cx.sleep(ms) });
+  if (outcome.kind === "failed") throw new Error(`reviewr: ${outcome.reason}`);
 }
 
 export default class WorktreeNew extends View {

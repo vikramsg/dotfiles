@@ -22,11 +22,13 @@
 // where it is. `app-sidebar.hide` (zone-nav's Cmd+W in the sidebar) hides the
 // sidebar, and `app-sidebar.hide:preview` (files-panel, changes-panel) hides only a preview;
 // either ends a preview's leaf. Moving the keyboard in and out of the sidebar
-// is zone-nav's.
+// is zone-nav's. `app-sidebar.show:<request>` (worktree-new) shows an app in a
+// tab without moving the keyboard and answers in shared state (show.js).
 
 import { View, div } from "gpui-kit";
-import { checking, exec, focused, hc, layout, nextCommand, notify, props, run, spaces, terminals } from "herdr";
+import { checking, exec, focused, hc, layout, nextCommand, notify, props, run, setShared, shared, spaces, terminals } from "herdr";
 import { APPS, commitDiffCommand, diffCommand, previewCommand } from "./apps.js";
+import { RESULTS_KEY, recordOutcome, showApp } from "./show.js";
 import { SidebarState, parseCommand } from "./state.js";
 
 const ID = "app-sidebar";
@@ -156,6 +158,7 @@ export default class AppSidebar extends View {
   }
 
   async dispatch(command, cx) {
+    if (command.verb === "show") return this.answer(command.request, cx);
     const f = focused();
     if (!f?.tab) throw new Error("Open a tab first.");
     const where = { tab: f.tab, cwd: f.cwd, machine: spaces().find((s) => s.id === f.space)?.machine ?? null, state: this.state.tab(f.tab) };
@@ -201,6 +204,40 @@ export default class AppSidebar extends View {
       this.show(address, where.state.ratio, true);
       await this.endPreview(where.tab);
     }
+  }
+
+  // Runs a show request (show.js) with this view's effects, and writes its answer.
+  async answer(request, cx) {
+    const outcome = await showApp(request, {
+      now: Date.now,
+      focusedTab: () => focused()?.tab ?? null,
+      shownApp: (tab) => {
+        const t = shownTerminal();
+        return t?.state === "live" && t.labels?.[TAB] === tab ? t.labels[APP] : null;
+      },
+      instance: (tab, app) => instance(tab, app)?.address ?? null,
+      start: async ({ tab, app, cwd }) => {
+        const machine = spaces().find((s) => s.tabs.some((t) => t.id === tab))?.machine ?? null;
+        await this.sweep(machine);
+        return this.start({ tab, cwd, machine }, app, APPS[app]);
+      },
+      listed: (address) => this.listed(address, cx),
+      display: async (tab, address) => {
+        // An app that already exited must not replace what the sidebar shows.
+        if (!terminals().some((t) => t.address === address && t.state === "live")) return false;
+        this.show(address, this.state.tab(tab).ratio, false);
+        // The layout commands apply by the next turn of the script.
+        await cx.sleep(0);
+        const t = shownTerminal();
+        return t?.address === address && t.state === "live";
+      },
+      record: async (tab, app) => {
+        this.state.tab(tab).shown = { kind: "app", app };
+        await this.endPreview(tab);
+      },
+      kill: async (address) => (await hc(["kill", address])).code === 0,
+    });
+    setShared(RESULTS_KEY, recordOutcome(shared(RESULTS_KEY), request, outcome, Date.now()));
   }
 
   // Opens the target in the tab's sidebar nvim (starting it first), in its editor
@@ -272,9 +309,11 @@ export default class AppSidebar extends View {
     return address;
   }
 
-  // The block can only show a terminal the app has listed, a moment after `hc run`.
+  // The block can only show a terminal the app has listed, a moment after `hc run`. Whether it
+  // was listed within 5 s.
   async listed(address, cx) {
     for (let i = 0; i < 50 && !terminals().some((t) => t.address === address); i++) await cx.sleep(100);
+    return terminals().some((t) => t.address === address);
   }
 
   // `ratio`: the sidebar's weight against the panes at 1. The app rewrites both weights
