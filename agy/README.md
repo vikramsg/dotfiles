@@ -42,20 +42,28 @@ Removing a managed rule does not revoke its installed entry, because the merger 
 
 ## Status line
 
-The status line is `agy`'s built-in one with a 5-hour quota line stacked below it. [settings.json](settings.json) turns on all three built-in `usageIndicators`:
+The status line is one row below the prompt divider, printed by [statusline.sh](statusline.sh) in place of `agy`'s built-in row:
 
-- `context`: context usage at the end of the prompt divider, such as `ctx 420k/1M`.
-- `quota`: the active model's remaining quota as a bar and percentage on the built-in status line. It shows the bucket that runs out first, often the weekly one rather than the 5-hour one; run `agy usage` to see every bucket.
-- `reset`: time until that quota resets, beside the percentage, on personal accounts.
+```text
+─────────────────────────────────────────────── ctx 191.3k/1M ──
+Gemini 4 Neon (High) · wk 46%(2d) · 5h ██████████▒···· 70% 4h5m
+```
 
-The `statusLine` command, [statusline.sh](statusline.sh), does two things:
+[settings.json](settings.json) keeps one built-in `usageIndicators` entry, `context`, which shows context usage at the end of the divider and stays visible when the command replaces the built-in row. The built-in `quota` and `reset` indicators appear only on the built-in row, so they are not enabled.
 
-- It prints the active model family's 5-hour remaining quota (`3p-5h` for Claude/GPT models, otherwise `gemini-5h`, otherwise the first `*-5h` bucket) as a bar with its reset countdown. When the payload has no 5-hour bucket, it prints nothing.
-- It publishes the conversation for [terminal resume](#terminal-resume).
+The row has up to three parts, joined by ` · `:
 
-It requires `jq` (installed via [Brewfile](../Brewfile)). `stack_with_default: true` stacks the command's output below the built-in status line; without it, the command's output replaces the built-in line and its quota indicators. Because `~/.gemini/antigravity-cli/statusline.sh` is a symlink to [statusline.sh](statusline.sh), edits take effect without rerunning `just agy`.
+1. Model: the model's display name, or its ID when the name is empty.
+2. Weekly quota: `wk`, the remaining percentage and, in parentheses, the time until it resets in whole days, hours or minutes (`2d`, `5h`, `45m`, `<1m`).
+3. 5-hour quota: `5h`, a 15-segment bar, the remaining percentage and the time until it resets (`4h5m`, `4h`, `45m`, `<1m`).
 
-`--settings` replaces the whole `statusLine` object, so a temporary settings file that sets `statusLine` must repeat `command` and `stack_with_default`.
+Each quota part shows the active model family's bucket: `3p-weekly` and `3p-5h` for Claude and GPT models, otherwise `gemini-weekly` and `gemini-5h`, otherwise the first `*-weekly` or `*-5h` bucket. A part the payload lacks is left out, and the reset time is left out at 100% or when the payload has none. Run `agy usage` to see every bucket. When none of the three parts is present, the script prints nothing.
+
+The script also publishes the conversation for [terminal resume](#terminal-resume). It requires `jq` (installed via [Brewfile](../Brewfile)). Because `~/.gemini/antigravity-cli/statusline.sh` is a symlink to [statusline.sh](statusline.sh), edits to it take effect without rerunning `just agy`.
+
+[settings.json](settings.json) sets `stack_with_default: false` explicitly rather than omitting it: the merge never deletes installed keys, so an omitted key would leave an installed `true` in place, which stacks the command's output below the built-in row. Rerun `just agy` after changing it.
+
+`--settings` replaces the whole `statusLine` object, so a temporary settings file that sets `statusLine` must repeat `command`.
 
 ## Tests
 
