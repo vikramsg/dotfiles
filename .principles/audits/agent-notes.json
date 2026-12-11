@@ -42,7 +42,7 @@
       ]
     },
     "docs/agent-notes.md": {
-      "sha256": "97224ddb2f23d8dbc0ab0b09bd638118739d9d10daa964cbcceee89fb4edf8d1",
+      "sha256": "2737b4f8c4ea9faf206d3e90012dfcc14ac6f64b3fb6aa504455c4507396603d",
       "assessment": {
         "assessed_at": "2026-12-05T14:07:48Z",
         "observed_at": "2026-12-05T14:07:48Z",
@@ -123,6 +123,17 @@
           "commit": "f86f629782d4536a0c1dec8747f615abd22b0b46",
           "reason": "Only a log row was added in the existing column format; the definition of agent instructions and the row format are unchanged",
           "acknowledged_at": "2026-12-11T16:38:59Z",
+          "deferred_findings": [],
+          "accepted_findings": [
+            "F1"
+          ]
+        },
+        {
+          "from_sha256": "97224ddb2f23d8dbc0ab0b09bd638118739d9d10daa964cbcceee89fb4edf8d1",
+          "to_sha256": "2737b4f8c4ea9faf206d3e90012dfcc14ac6f64b3fb6aa504455c4507396603d",
+          "commit": "4e4cf72edf6b813bc1d1c26618c0e3f4b5942c2f",
+          "reason": "Only one log row was added in the existing column format; the definition of agent instructions and the row format are unchanged",
+          "acknowledged_at": "2026-12-11T16:48:03Z",
           "deferred_findings": [],
           "accepted_findings": [
             "F1"
