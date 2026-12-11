@@ -4,11 +4,11 @@ Python and pytest symptoms that keep recurring in this repository's code, with I
 
 | ID | Symptom | Breaks | Question to answer |
 | --- | --- | --- | --- |
-| PY-1 | Standalone helper functions in a pytest test module or `conftest.py` that build test payloads, wrap the call under test, or prepare environment or paths | Explicit inputs, behaviour-first testing | Which fixture should provide this shared setup, dependency or invoker, so the test signature declares what it uses, or do the data and call belong inline or in `@pytest.mark.parametrize`? |
+| PY-1 | Helper functions in a pytest test module or `conftest.py` that build test payloads, wrap the call under test, or prepare environment or paths, including a fixture that returns such a helper as a callable | Explicit inputs, behaviour-first testing | Which fixture should provide this shared setup or dependency, so the test signature declares what it uses, and do the data and the call under test belong inline in the test or in `@pytest.mark.parametrize`? |
 
 ## PY-1 example
 
-Two helpers own the payload shape and the invocation, and each test calls them:
+Two helpers own the payload shape and the call under test, and each test goes through them:
 
 ```python
 def order_payload(**fields: object) -> dict[str, object]:
@@ -24,20 +24,16 @@ def test_reports_quantity(tmp_path: Path) -> None:
     assert "3 items" in output
 ```
 
-A fixture provides the invoker with its environment, and each test writes its own data, inline or parametrized:
+A fixture provides only the shared environment, and the test makes the call under test itself with its own data:
 
 ```python
 @pytest.fixture
-def run_cli(tmp_path: Path) -> Callable[[dict[str, object]], str]:
-    def run(payload: dict[str, object]) -> str:
-        return subprocess.run([CLI], input=json.dumps(payload), env={"HOME": str(tmp_path)}, capture_output=True, text=True, check=True).stdout
-
-    return run
+def cli_env(tmp_path: Path) -> dict[str, str]:
+    return {"HOME": str(tmp_path)}
 
 
 @pytest.mark.parametrize(("quantity", "shown"), [(1, "1 item"), (3, "3 items")])
-def test_reports_quantity(run_cli: Callable[[dict[str, object]], str], quantity: int, shown: str) -> None:
-    assert shown in run_cli({"sku": "default", "quantity": quantity})
+def test_reports_quantity(cli_env: dict[str, str], quantity: int, shown: str) -> None:
+    result = subprocess.run([CLI], input=json.dumps({"sku": "default", "quantity": quantity}), env=cli_env, capture_output=True, text=True, check=True)
+    assert shown in result.stdout
 ```
-
-The `run` callable that the fixture returns is part of that fixture, not a standalone helper.
