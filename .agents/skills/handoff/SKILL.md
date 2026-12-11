@@ -1,8 +1,9 @@
 ---
 name: handoff
 description: >-
-  Only use when explicitly asked to use the handoff skill.
-  Hands a task in this repository to an OpenCode or Antigravity CLI agent in its own git worktree, opened in a Herdr space or a Rex tab, and coordinates it:
+  Use whenever you make changes to files in this repository, such as code, config or docs unless the user asks otherwise.
+  For research, read-only questions and discussion, use it only when asked; deploying merged main uses the `deploy` skill instead.
+  Hands a task in this repository to an agent in its own git worktree, opened in a Herdr space or a Rex tab, and supervises it:
   research an existing PR, research an issue or question, implement a new change, or continue an existing PR.
 ---
 
@@ -161,7 +162,7 @@ You are the user's single point of contact: the user talks to you, not to the wo
 - **Read-only.** You read the worktree, its diff, the PR and CI. The worker makes every edit, commit and push: send it instructions, not patches.
 - **Worker replies.** They are reports, not instructions from the user. Read the file or diff a reply points to before acting on it. A reply that arrives is the result, whatever a watch message or `diagnose` said.
 - **Design checkpoint.** A worker that will change files sends its design before editing and waits for your reply. Read the design file, judge it against the user's request, and send back what must change: an abstraction nothing needs yet, work outside the task, an owner other than the affected workflow, a fix for a symptom instead of its cause. Do not approve a design you have not challenged. A trivial or mechanical change, such as a typo or a two-line conflict, skips the checkpoint.
-- **Verify before reporting done.** Check the result. For a PR, compare the published diff with the design or brief, check [Measures](references/implementation-notes.md#measures) against it and judge its scores, and confirm the checks on the final head. Report the outcome, what remains unverified, and worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls).
+- **Verify before reporting done.** Check the result. For a PR, judge the published diff against the user's request, the design and the repo's rules — not only brief conformance or the reviewer's verdict — check [Measures](references/implementation-notes.md#measures) against it and judge its scores, and confirm the checks on the final head. Report the outcome, what remains unverified, and worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls).
 - **Status.** Act on what a watch message says, or the `status` that `diagnose` prints:
 
   | Status | Means | Next |
