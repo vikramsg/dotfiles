@@ -552,9 +552,10 @@ def test_remove_interrupts_a_running_worker_and_its_running_subagents_before_the
     opened = world.run_ok("open", "--recipe", "new-change", "task")
     worker = opened["worker_session_id"]
     world.update_session(worker, {"running": True})
-    world.add_subagent(worker, "ses_reviewer", {"running": True})
-    world.add_subagent("ses_reviewer", "ses_nested", {"running": True})
     world.add_subagent(worker, "ses_idle", {})
+    # An idle subagent that its running subagent's cancellation report wakes.
+    world.add_subagent(worker, "ses_reviewer", {})
+    world.add_subagent("ses_reviewer", "ses_nested", {"running": True})
 
     # WHEN
     removed = world.run_ok("remove", "task")
@@ -568,6 +569,8 @@ def test_remove_interrupts_a_running_worker_and_its_running_subagents_before_the
     assert [calls[i][3] for i in stops] == [
         "/api/session/ses_nested/interrupt",
         "/api/experimental/session/ses_nested/wait",
+        "/api/session/ses_idle/interrupt",
+        "/api/experimental/session/ses_idle/wait",
         "/api/session/ses_reviewer/interrupt",
         "/api/experimental/session/ses_reviewer/wait",
         f"/api/session/{worker}/interrupt",

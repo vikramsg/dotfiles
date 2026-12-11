@@ -182,8 +182,6 @@ You are the user's single point of contact: the user talks to you, not to the wo
 
 ### Clean up
 
-[The CLI README](cli/README.md#remove) says what `remove` preserves and deletes.
-
 1. Run `remove <b>` from your checkout.
 2. When it refuses, nothing was removed. Tell the user what it says and ask:
    - **Commits would be lost:** `<b>` has commits that are neither on origin nor the head of a merged PR.
