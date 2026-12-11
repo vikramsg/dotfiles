@@ -4,8 +4,8 @@
   "principle_id": "docs-and-comments",
   "status": "completed",
   "map_version": "4971ca70c296d68f9b22112b2acc868da6a5d6e3ec6911386d178fd3a6113693",
-  "base_commit": "38918618336b8f07db149b992d11f27c69fa616f",
-  "audited_at": "2026-12-11T22:31:18Z",
+  "base_commit": "5e8936d8eeb3473eb2e9e684bafead86b2d54cd9",
+  "audited_at": "2026-12-11T22:35:08Z",
   "members": {
     ".agents/skills/writing/SKILL.md$.description": {
       "sha256": "6b98b2aca7b57121f72ba3043d34cc8c8e707450e5f8fa18a13b0d4aeab7be27",
@@ -110,21 +110,21 @@
       }
     },
     "docs/writing.md": {
-      "sha256": "d5465cc446f31b762b812cde5c7287ba252fef6ee10fc56e1b83ebb0b0faacc3",
+      "sha256": "43b644eb9f085c90cce648b666988e23ed54dc2cb35576d3cc4c60b8a9d9ed7c",
       "assessment": {
-        "assessed_at": "2026-12-11T22:31:18Z",
-        "observed_at": "2026-12-11T22:31:18Z",
-        "assessment": "W-3 is widened: besides narrating a change, a doc that gives implementation notes (internal states, test steps) where the reader needs observable behaviour is the symptom, under WP1 and WP5, with a second question asking whether the intended reader's action or expectation would change if the detail were removed. This states the principle's 'not storing implementation notes' directly in the shared rules and gives a reviewer a test that catches present-tense implementation detail the history check missed. It keeps the history question, and WP2 and W-6 still protect steps and facts a reader acts on, so the new question does not license cutting them. The file is opened on demand through the writing skill, so the one-row change adds negligible context cost. The rest of the file is unchanged and still carries the principle.",
+        "assessed_at": "2026-12-11T22:35:08Z",
+        "observed_at": "2026-12-11T22:35:08Z",
+        "assessment": "Only the Examples section changed; principles, the content table and the anti-pattern rows are unchanged. Each example is a short bold Before / After pair for one or two entries: W-1 and W-4 with a generic project switcher, W-2 with a backoff rule explained in three places and one owner, a standalone W-3 pair that turns implementation notes into what the reader does and sees, W-8 with a generic unconfirmed cause, and W-9 with its reason-giving comment. The examples now show the principle's 'concise, operational, no implementation notes' directly and can be scanned in a few lines each. The long README block no longer teaches four entries at once, but its points (separate reader questions, ordered steps, no history, no function names) are each covered by a focused pair. The file is opened on demand, so the shorter examples lower its context cost.",
         "delivery": "observed",
-        "observation": "In this session the writing skill sent the agent to docs/writing.md before it drafted the doc rows, and the agent read it whole. Not seen: a review citing the widened W-3.",
+        "observation": "In this session the writing skill sent the agent to docs/writing.md before it edited the examples, and the agent read it whole. Not seen: a later review citing the new examples.",
         "evidence": [
           {
             "path": "docs/writing.md",
-            "starting_at": "| W-3 | A doc narrates a change"
+            "heading": "Examples"
           }
         ],
         "evidence_sha256": [
-          "27c90f725aa57ae248dac0c2548f7e6ed46c8983b9ca1b23e16d306c14793fce"
+          "379e74792a0444429f2f88870814cfea2ab73eb8a8dab00fff72e297de747825"
         ],
         "entry_sha256": "d5f8097eb70cca79ee818d659c36dccb455b83cf554381c88a15d45b36054631",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
