@@ -8,8 +8,8 @@
     // (15%) waits until ~850k on 1M models, and answers degrade well before that.
     "buffer": "60%"
   },
-  // This built-in plugin caps the GPT input window for ChatGPT sign-ins (e.g. 272k instead of 922k), so the same
-  // buffer compacted those sessions far earlier than Azure ones. Disabling it gives them the full window.
+  // OpenCode caps the input window for ChatGPT sign-ins, so the same percentage buffer triggers compaction earlier
+  // than on Azure. Disabling this built-in plugin gives them the full window.
   // https://opencode.ai/docs/providers#context-limits
   "plugins": ["-opencode.provider.openai-context-caps"],
   "permissions": [
