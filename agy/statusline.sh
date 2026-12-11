@@ -1,9 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-# Prints the active model family's 5-hour quota bar below agy's built-in status line
-# (statusLine.stack_with_default), and publishes {conversation_id, cwd} to AGY_OSC7577_STATE,
-# which the OSC 7577 wrapper sets and watches. Prints nothing when the payload has no 5-hour bucket.
+# Replaces agy's built-in status line with one row: the model, the active model family's weekly
+# quota and its 5-hour quota bar, joined by " · " and leaving out any part the payload lacks.
+# Also publishes {conversation_id, cwd} to AGY_OSC7577_STATE, which the OSC 7577 wrapper sets and watches.
+# Prints nothing when the payload is not a JSON object or has none of the three parts.
 
 # Bash reads the entire payload without a cat process, including JSON without a final newline.
 PAYLOAD=""
@@ -22,31 +23,66 @@ if [ -n "${AGY_OSC7577_STATE:-}" ]; then
   ) 2>/dev/null || :
 fi
 
-# ─── 5-hour bucket: 3p-5h for Claude/GPT, gemini-5h otherwise, else the first *-5h ──
-QUOTA_5H=$(
+# ─── Display fields, joined by \x1f so empty fields survive read ─────────────
+# Buckets: 3p-<period> for Claude/GPT, gemini-<period> otherwise, else the first *-<period>.
+# Reset text is empty at 100% or when reset_in_seconds is missing or not positive.
+FIELDS=$(
   jq -r '
-    (.quota // {}) as $q
-    | ((.model.display_name // .model.id // "") | ascii_downcase) as $m
-    | if ($m | test("claude|gpt")) and (($q["3p-5h"].remaining_fraction | type) == "number") then
-        $q["3p-5h"]
-      elif (($q["gemini-5h"].remaining_fraction | type) == "number") then
-        $q["gemini-5h"]
-      else
-        ($q | to_entries | map(select((.key | endswith("-5h")) and ((.value.remaining_fraction | type) == "number"))) | .[0].value // empty)
-      end
-    | "\(.remaining_fraction * 100) \(if (.reset_in_seconds | type) == "number" then (.reset_in_seconds | floor) else 0 end)"
+    def name:
+      if (.model.display_name | type) == "string" and .model.display_name != "" then .model.display_name
+      elif (.model.id | type) == "string" then .model.id
+      else "" end;
+    def usable: (.remaining_fraction | type) == "number";
+    def pick($period):
+      (.quota // {}) as $q
+      | if (name | ascii_downcase | test("claude|gpt")) and ($q["3p-" + $period] | usable) then $q["3p-" + $period]
+        elif ($q["gemini-" + $period] | usable) then $q["gemini-" + $period]
+        else ($q | to_entries | map(select((.key | endswith("-" + $period)) and (.value | usable))) | .[0].value) end;
+    def pct: .remaining_fraction * 100 | round;
+    def reset_secs:
+      if pct < 100 and (.reset_in_seconds | type) == "number" and .reset_in_seconds > 0 then .reset_in_seconds | floor else null end;
+    def weekly_reset:
+      reset_secs
+      | if . == null then ""
+        elif . >= 86400 then "\(. / 86400 | floor)d"
+        elif . >= 3600 then "\(. / 3600 | floor)h"
+        elif . >= 60 then "\(. / 60 | floor)m"
+        else "<1m" end;
+    def five_hour_reset:
+      reset_secs
+      | if . == null then ""
+        else (. / 3600 | floor) as $h | (. % 3600 / 60 | floor) as $m
+          | if $h > 0 and $m > 0 then "\($h)h\($m)m"
+            elif $h > 0 then "\($h)h"
+            elif $m > 0 then "\($m)m"
+            else "<1m" end
+        end;
+    pick("weekly") as $wk
+    | pick("5h") as $h5
+    | [name, ($wk | if . then pct else "" end), ($wk | if . then weekly_reset else "" end),
+       ($h5 | if . then pct else "" end), ($h5 | if . then five_hour_reset else "" end)]
+    | map(tostring) | join("\u001f")
   ' <<< "$PAYLOAD" 2>/dev/null
 ) || exit 0
-[ -n "$QUOTA_5H" ] || exit 0
-read -r QUOTA_5H_PCT QUOTA_5H_RESET_SECS <<< "$QUOTA_5H"
+IFS=$'\x1f' read -r MODEL WK_PCT WK_RESET H5_PCT H5_RESET <<< "$FIELDS" || :
 
 # ─── ANSI Helpers (Standard 16-color palette only) ───────────────────────────
-R="\033[0m"
-B="\033[1m"
-FG_GRAY="\033[90m"
-FG_BRIGHT_RED="\033[91m"
-FG_BRIGHT_YELLOW="\033[93m"
-FG_BRIGHT_WHITE="\033[97m"
+R=$'\033[0m'
+B=$'\033[1m'
+FG_GRAY=$'\033[90m'
+FG_BRIGHT_RED=$'\033[91m'
+FG_BRIGHT_YELLOW=$'\033[93m'
+FG_BRIGHT_WHITE=$'\033[97m'
+
+quota_color() {
+  if [ "$1" -le 10 ]; then
+    printf "%s" "$FG_BRIGHT_RED"
+  elif [ "$1" -le 40 ]; then
+    printf "%s" "$FG_BRIGHT_YELLOW"
+  else
+    printf "%s" "$FG_BRIGHT_WHITE"
+  fi
+}
 
 # ─── Bar Renderer (15 segments, fine-grain Unicode) ──────────────────────────
 render_bar() {
@@ -83,31 +119,34 @@ render_bar() {
   printf "%s" "$bar"
 }
 
-# ─── 5-Hour Quota Bar (remaining %) ──────────────────────────────────────────
-# Use LC_NUMERIC=C to prevent bash printf errors in locales that use commas for decimals
-Q5H_INT=$(LC_NUMERIC=C printf "%.0f" "$QUOTA_5H_PCT")
-if [ "$Q5H_INT" -le 10 ]; then
-  Q5H_BAR_COLOR="$FG_BRIGHT_RED"
-elif [ "$Q5H_INT" -le 40 ]; then
-  Q5H_BAR_COLOR="$FG_BRIGHT_YELLOW"
-else
-  Q5H_BAR_COLOR="$FG_BRIGHT_WHITE"
-fi
-Q5H_BAR=$(render_bar "$Q5H_INT")
-
-Q5H_RESET=""
-if [ "$QUOTA_5H_RESET_SECS" -gt 0 ] && [ "$Q5H_INT" -lt 100 ]; then
-  Q5H_HRS=$((QUOTA_5H_RESET_SECS / 3600))
-  Q5H_MINS=$(( (QUOTA_5H_RESET_SECS % 3600) / 60 ))
-  if [ "$Q5H_HRS" -gt 0 ] && [ "$Q5H_MINS" -gt 0 ]; then
-    Q5H_RESET=" ${FG_GRAY}${Q5H_HRS}h${Q5H_MINS}m${R}"
-  elif [ "$Q5H_HRS" -gt 0 ]; then
-    Q5H_RESET=" ${FG_GRAY}${Q5H_HRS}h${R}"
-  elif [ "$Q5H_MINS" -gt 0 ]; then
-    Q5H_RESET=" ${FG_GRAY}${Q5H_MINS}m${R}"
-  else
-    Q5H_RESET=" ${FG_GRAY}<1m${R}"
+# ─── Parts ───────────────────────────────────────────────────────────────────
+LINE=""
+append() {
+  if [ -n "$LINE" ]; then
+    LINE="${LINE}${FG_GRAY} · ${R}"
   fi
+  LINE="${LINE}$1"
+}
+
+if [ -n "$MODEL" ]; then
+  append "${FG_BRIGHT_WHITE}${MODEL}${R}"
 fi
 
-echo -e "${FG_GRAY}5h ${Q5H_BAR_COLOR}${Q5H_BAR} ${FG_BRIGHT_WHITE}${B}${Q5H_INT}%${R}${Q5H_RESET}"
+if [ -n "$WK_PCT" ]; then
+  WK_PART="${FG_GRAY}wk $(quota_color "$WK_PCT")${B}${WK_PCT}%${R}"
+  if [ -n "$WK_RESET" ]; then
+    WK_PART="${WK_PART}${FG_GRAY}(${WK_RESET})${R}"
+  fi
+  append "$WK_PART"
+fi
+
+if [ -n "$H5_PCT" ]; then
+  H5_PART="${FG_GRAY}5h $(quota_color "$H5_PCT")$(render_bar "$H5_PCT") ${FG_BRIGHT_WHITE}${B}${H5_PCT}%${R}"
+  if [ -n "$H5_RESET" ]; then
+    H5_PART="${H5_PART} ${FG_GRAY}${H5_RESET}${R}"
+  fi
+  append "$H5_PART"
+fi
+
+[ -n "$LINE" ] || exit 0
+printf '%s\n' "$LINE"

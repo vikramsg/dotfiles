@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -10,15 +11,15 @@ import merge_settings
 import pytest
 
 
+@pytest.fixture
 def statusline_script() -> Path:
     return Path(__file__).resolve().parents[3] / "agy" / "statusline.sh"
 
 
-def statusline_env(target: Path | None = None) -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items() if key != "AGY_OSC7577_STATE"}
-    if target is not None:
-        env["AGY_OSC7577_STATE"] = str(target)
-    return env
+@pytest.fixture
+def statusline_env() -> dict[str, str]:
+    """The test process environment without AGY_OSC7577_STATE; publishing tests add it."""
+    return {key: value for key, value in os.environ.items() if key != "AGY_OSC7577_STATE"}
 
 
 def write_json(path: Path, data: object) -> Path:
@@ -381,59 +382,128 @@ def test_repository_permissions_install_and_repeat_without_clobbering_local_stat
 
 
 @pytest.mark.parametrize(
-    ("model_name", "expected_pct", "expected_reset", "other_pct"),
+    ("model_name", "expected"),
     [
-        ("Gemini 4 Neon (High)", "89%", "4h31m", "42%"),
-        ("Claude Sonnet 5.5", "42%", "1h30m", "89%"),
-        ("GPT-6", "42%", "1h30m", "89%"),
+        ("Gemini 4 Neon (High)", "Gemini 4 Neon (High) · wk 46%(2d) · 5h ██████████▒···· 70% 4h5m"),
+        ("Claude Sonnet 5.5", "Claude Sonnet 5.5 · wk 25%(2h) · 5h ██████░········ 42% 1h30m"),
+        ("GPT-6", "GPT-6 · wk 25%(2h) · 5h ██████░········ 42% 1h30m"),
     ],
 )
-def test_statusline_selects_active_model_5h_quota_bucket(
-    model_name: str, expected_pct: str, expected_reset: str, other_pct: str
+def test_statusline_selects_active_model_family_buckets(
+    statusline_script: Path, statusline_env: dict[str, str], model_name: str, expected: str
 ) -> None:
     payload = {
         "model": {"display_name": model_name},
         "quota": {
-            "gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260},
+            "gemini-weekly": {"remaining_fraction": 0.46, "reset_in_seconds": 180000},
+            "gemini-5h": {"remaining_fraction": 0.70, "reset_in_seconds": 14700},
+            "3p-weekly": {"remaining_fraction": 0.25, "reset_in_seconds": 7200},
             "3p-5h": {"remaining_fraction": 0.42, "reset_in_seconds": 5400},
-            "gemini-weekly": {"remaining_fraction": 0.25, "reset_in_seconds": 560580},
         },
     }
 
-    result = subprocess.run([str(statusline_script())], input=json.dumps(payload), text=True, capture_output=True, env=statusline_env())
+    result = subprocess.run([str(statusline_script)], input=json.dumps(payload), text=True, capture_output=True, env=statusline_env)
 
     assert result.returncode == 0, result.stderr
-    assert expected_pct in result.stdout
-    assert expected_reset in result.stdout
-    assert other_pct not in result.stdout
-    assert "25%" not in result.stdout
-    assert result.stdout.count("\n") == 1
+    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == expected + "\n"
 
 
-def test_statusline_falls_back_to_first_5h_bucket() -> None:
+def test_statusline_falls_back_to_first_weekly_and_5h_buckets(statusline_script: Path, statusline_env: dict[str, str]) -> None:
     payload = {
         "model": {"display_name": "Unknown Model"},
-        "quota": {"other-weekly": {"remaining_fraction": 0.2}, "other-5h": {"remaining_fraction": 0.63}},
+        "quota": {
+            "other-weekly": {"remaining_fraction": 0.2, "reset_in_seconds": 3000},
+            "other-5h": {"remaining_fraction": 0.63},
+        },
     }
 
-    result = subprocess.run([str(statusline_script())], input=json.dumps(payload), text=True, capture_output=True, env=statusline_env())
+    result = subprocess.run([str(statusline_script)], input=json.dumps(payload), text=True, capture_output=True, env=statusline_env)
 
     assert result.returncode == 0, result.stderr
-    assert "63%" in result.stdout
+    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == "Unknown Model · wk 20%(50m) · 5h █████████░····· 63%\n"
+
+
+def test_statusline_falls_back_to_model_id(statusline_script: Path, statusline_env: dict[str, str]) -> None:
+    payload = {"model": {"display_name": "", "id": "gemini-4-neon"}}
+
+    result = subprocess.run([str(statusline_script)], input=json.dumps(payload), text=True, capture_output=True, env=statusline_env)
+
+    assert result.returncode == 0, result.stderr
+    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == "gemini-4-neon\n"
+
+
+def test_statusline_prints_model_name_without_escape_expansion(statusline_script: Path, statusline_env: dict[str, str]) -> None:
+    payload = {"model": {"display_name": r"Model \n \033[31m %s"}}
+
+    result = subprocess.run([str(statusline_script)], input=json.dumps(payload), text=True, capture_output=True, env=statusline_env)
+
+    assert result.returncode == 0, result.stderr
+    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == "Model \\n \\033[31m %s\n"
 
 
 @pytest.mark.parametrize(
-    ("bucket", "expected_pct"),
+    ("bucket", "expected"),
     [
-        ({"remaining_fraction": 1.0, "reset_in_seconds": 16260}, "100%"),
-        ({"remaining_fraction": 0.5}, "50%"),
+        ({"remaining_fraction": 0.46, "reset_in_seconds": 2 * 86400 + 100}, "M · wk 46%(2d)"),
+        ({"remaining_fraction": 0.46, "reset_in_seconds": 5 * 3600 + 5}, "M · wk 46%(5h)"),
+        ({"remaining_fraction": 0.46, "reset_in_seconds": 45 * 60}, "M · wk 46%(45m)"),
+        ({"remaining_fraction": 0.46, "reset_in_seconds": 30}, "M · wk 46%(<1m)"),
+        ({"remaining_fraction": 1.0, "reset_in_seconds": 86400}, "M · wk 100%"),
+        ({"remaining_fraction": 0.46}, "M · wk 46%"),
+        ({"remaining_fraction": 0.46, "reset_in_seconds": 0}, "M · wk 46%"),
     ],
 )
-def test_statusline_omits_reset_when_full_or_unknown(bucket: dict[str, float], expected_pct: str) -> None:
-    result = subprocess.run([str(statusline_script())], input=json.dumps({"model": {"display_name": "Gemini 4 Neon (High)"}, "quota": {"gemini-5h": bucket}}), text=True, capture_output=True, env=statusline_env())
+def test_statusline_formats_weekly_reset(
+    statusline_script: Path, statusline_env: dict[str, str], bucket: dict[str, float], expected: str
+) -> None:
+    payload = {"model": {"display_name": "M"}, "quota": {"gemini-weekly": bucket}}
+
+    result = subprocess.run([str(statusline_script)], input=json.dumps(payload), text=True, capture_output=True, env=statusline_env)
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.rstrip().endswith(f"{expected_pct}\x1b[0m")
+    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == expected + "\n"
+
+
+@pytest.mark.parametrize(
+    ("bucket", "expected"),
+    [
+        ({"remaining_fraction": 0.7, "reset_in_seconds": 14700}, "5h ██████████▒···· 70% 4h5m"),
+        ({"remaining_fraction": 0.7, "reset_in_seconds": 14400}, "5h ██████████▒···· 70% 4h"),
+        ({"remaining_fraction": 0.7, "reset_in_seconds": 2700}, "5h ██████████▒···· 70% 45m"),
+        ({"remaining_fraction": 0.7, "reset_in_seconds": 30}, "5h ██████████▒···· 70% <1m"),
+        ({"remaining_fraction": 1.0, "reset_in_seconds": 14700}, "5h ███████████████ 100%"),
+        ({"remaining_fraction": 0.7}, "5h ██████████▒···· 70%"),
+    ],
+)
+def test_statusline_formats_5h_reset(
+    statusline_script: Path, statusline_env: dict[str, str], bucket: dict[str, float], expected: str
+) -> None:
+    result = subprocess.run([str(statusline_script)], input=json.dumps({"quota": {"gemini-5h": bucket}}), text=True, capture_output=True, env=statusline_env)
+
+    assert result.returncode == 0, result.stderr
+    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == expected + "\n"
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"model": {"display_name": "M"}}, "M"),
+        ({"quota": {"gemini-weekly": {"remaining_fraction": 0.46, "reset_in_seconds": 180000}}}, "wk 46%(2d)"),
+        ({"quota": {"gemini-5h": {"remaining_fraction": 0.7}}}, "5h ██████████▒···· 70%"),
+        ({"model": {"display_name": "M"}, "quota": {"gemini-5h": {"remaining_fraction": 0.7}}}, "M · 5h ██████████▒···· 70%"),
+        (
+            {"quota": {"gemini-weekly": {"remaining_fraction": 0.46}, "gemini-5h": {"remaining_fraction": 0.7}}},
+            "wk 46% · 5h ██████████▒···· 70%",
+        ),
+    ],
+)
+def test_statusline_joins_present_sections_only(
+    statusline_script: Path, statusline_env: dict[str, str], payload: dict, expected: str
+) -> None:
+    result = subprocess.run([str(statusline_script)], input=json.dumps(payload), text=True, capture_output=True, env=statusline_env)
+
+    assert result.returncode == 0, result.stderr
+    assert re.sub(r"\x1b\[[0-9;]*m", "", result.stdout) == expected + "\n"
 
 
 @pytest.mark.parametrize(
@@ -441,25 +511,27 @@ def test_statusline_omits_reset_when_full_or_unknown(bucket: dict[str, float], e
     [
         "not-json",
         "{}",
-        json.dumps({"model": {"display_name": "Gemini 4 Neon (High)"}, "quota": {"gemini-weekly": {"remaining_fraction": 0.5, "reset_in_seconds": 60}}}),
-        json.dumps({"model": {"display_name": "Gemini 4 Neon (High)"}, "quota": {"gemini-5h": {"remaining_fraction": "0.5"}}}),
+        "[]",
+        json.dumps({"quota": {"gemini-5h": {"remaining_fraction": "0.5"}, "gemini-weekly": {"reset_in_seconds": 60}}}),
     ],
 )
-def test_statusline_prints_nothing_without_5h_quota(payload: str) -> None:
-    result = subprocess.run([str(statusline_script())], input=payload, text=True, capture_output=True, env=statusline_env())
+def test_statusline_prints_nothing_without_sections(statusline_script: Path, statusline_env: dict[str, str], payload: str) -> None:
+    result = subprocess.run([str(statusline_script)], input=payload, text=True, capture_output=True, env=statusline_env)
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == ""
 
 
-def test_statusline_publishes_only_resume_fields_atomically_with_private_permissions(tmp_path: Path) -> None:
+def test_statusline_publishes_only_resume_fields_atomically_with_private_permissions(
+    tmp_path: Path, statusline_script: Path, statusline_env: dict[str, str]
+) -> None:
     target = tmp_path / "state.json"
     target.write_text("initial", encoding="utf-8")
     previous_inode = target.stat().st_ino
-    env = statusline_env(target)
+    env = statusline_env | {"AGY_OSC7577_STATE": str(target)}
     for conversation_id in ["first", "second", ""]:
         payload = {"conversation_id": conversation_id, "cwd": "/work", "email": "private", "quota": {"gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260}}}
-        result = subprocess.run([str(statusline_script())], input=json.dumps(payload), text=True, capture_output=True, env=env)
+        result = subprocess.run([str(statusline_script)], input=json.dumps(payload), text=True, capture_output=True, env=env)
         assert result.returncode == 0, result.stderr
         assert "89%" in result.stdout
         assert json.loads(target.read_text(encoding="utf-8")) == {"conversation_id": conversation_id, "cwd": "/work"}
@@ -469,34 +541,38 @@ def test_statusline_publishes_only_resume_fields_atomically_with_private_permiss
         assert list(tmp_path.iterdir()) == [target]
 
 
-def test_statusline_unset_state_path_skips_publication_processes(tmp_path: Path) -> None:
+def test_statusline_unset_state_path_skips_publication_processes(
+    tmp_path: Path, statusline_script: Path, statusline_env: dict[str, str]
+) -> None:
     for command in ["mktemp", "mv", "rm", "cat"]:
         sentinel = tmp_path / command
         sentinel.write_text('#!/bin/sh\nprintf "%s\\n" "$0" >> "$OSC7577_PROCESS_LOG"\nexit 99\n', encoding="utf-8")
         sentinel.chmod(0o755)
-    env = statusline_env()
-    env["PATH"] = str(tmp_path) + ":" + env["PATH"]
-    env["OSC7577_PROCESS_LOG"] = str(tmp_path / "called")
-    result = subprocess.run([str(statusline_script())], input=json.dumps({"conversation_id": "c", "cwd": "/work", "quota": {"gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260}}}), text=True, capture_output=True, env=env)
+    env = statusline_env | {"PATH": str(tmp_path) + ":" + statusline_env["PATH"], "OSC7577_PROCESS_LOG": str(tmp_path / "called")}
+    result = subprocess.run([str(statusline_script)], input=json.dumps({"conversation_id": "c", "cwd": "/work", "quota": {"gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260}}}), text=True, capture_output=True, env=env)
     assert result.returncode == 0, result.stderr
     assert "89%" in result.stdout
     assert len(list(tmp_path.iterdir())) == 4
 
 
 @pytest.mark.parametrize("payload", ["not-json", "{}", '{"conversation_id":1,"cwd":"/work"}'])
-def test_statusline_bad_publication_payload_preserves_state(tmp_path: Path, payload: str) -> None:
+def test_statusline_bad_publication_payload_preserves_state(
+    tmp_path: Path, statusline_script: Path, statusline_env: dict[str, str], payload: str
+) -> None:
     target = tmp_path / "state.json"
     target.write_text("previous", encoding="utf-8")
-    result = subprocess.run([str(statusline_script())], input=payload, text=True, capture_output=True, env=statusline_env(target))
+    result = subprocess.run([str(statusline_script)], input=payload, text=True, capture_output=True, env=statusline_env | {"AGY_OSC7577_STATE": str(target)})
     assert result.returncode == 0, result.stderr
     assert result.stdout == ""
     assert target.read_text(encoding="utf-8") == "previous"
     assert list(tmp_path.iterdir()) == [target]
 
 
-def test_statusline_publication_failure_does_not_break_rendering(tmp_path: Path) -> None:
-    env = statusline_env(tmp_path / "missing" / "state.json")
-    result = subprocess.run([str(statusline_script())], input=json.dumps({"conversation_id": "c", "cwd": "/work", "quota": {"gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260}}}), text=True, capture_output=True, env=env)
+def test_statusline_publication_failure_does_not_break_rendering(
+    tmp_path: Path, statusline_script: Path, statusline_env: dict[str, str]
+) -> None:
+    env = statusline_env | {"AGY_OSC7577_STATE": str(tmp_path / "missing" / "state.json")}
+    result = subprocess.run([str(statusline_script)], input=json.dumps({"conversation_id": "c", "cwd": "/work", "quota": {"gemini-5h": {"remaining_fraction": 0.89, "reset_in_seconds": 16260}}}), text=True, capture_output=True, env=env)
     assert result.returncode == 0, result.stderr
     assert "89%" in result.stdout
     assert "4h31m" in result.stdout
