@@ -9,12 +9,6 @@ metadata:
 
 # Coding
 
-## Workflow
-
-1. Read [Core Principles](#core-principles) and [Scope](#scope).
-2. Read the anti-patterns for the change from [Anti-patterns](#anti-patterns).
-3. Before handing the change to review, check changed code and tests against the principles and every table read.
-
 ## Core Principles
 
 - **P1 Ownership.** Every value, rule and responsibility has one owner: a model, a function, the settings or a layer. Find the existing owner before adding one. No layers that only forward, no abstractions nothing needs yet, and no timeout, cache or retry without a stated requirement named next to it.

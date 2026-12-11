@@ -1,9 +1,9 @@
 ---
 name: handoff
 description: >-
-  Use whenever you make changes to files in this repository, such as code, config or docs, so the work happens in a dedicated git worktree instead of the live checkout, unless you already are a handoff worker in your own worktree.
+  Use whenever you make changes to files in this repository, such as code, config or docs unless the user asks otherwise.
   For research, read-only questions and discussion, use it only when asked; deploying merged main uses the `deploy` skill instead.
-  Hands a task in this repository to an OpenCode or Antigravity CLI agent in its own git worktree, opened in a Herdr space or a Rex tab, and coordinates it:
+  Hands a task in this repository to an agent in its own git worktree, opened in a Herdr space or a Rex tab, and supervises it:
   research an existing PR, research an issue or question, implement a new change, or continue an existing PR.
 ---
 
