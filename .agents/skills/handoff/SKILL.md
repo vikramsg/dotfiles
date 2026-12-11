@@ -34,7 +34,7 @@ Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it fr
 | `wait <b>` | For agy coordinators: blocks until completion, a pending answer/confirmation, failure or exit; run as a background command |
 | `diagnose <b>` | Prints the status, session state and subagents of the worker, and its screen |
 | `stop <b>` | Stops an OpenCode watch and interrupts work; closes nothing |
-| `remove <b> [--force]` | Interrupts work, preserves notes, closes the space or tab, deletes handoff resources and the handoff's row in the tracking issue; OpenCode sessions move to your checkout and, like agy conversation archives, remain |
+| `remove <b> [--force]` | Ends the handoff and cleans up after it; see [Clean up](#clean-up) |
 
 You are the only coordinator and the task gets one worker.
 
@@ -182,9 +182,9 @@ You are the user's single point of contact: the user talks to you, not to the wo
 
 ### Clean up
 
-`remove <b>` closes the worker's Herdr space or Rex tab and deletes its worktree and branch. It keeps an OpenCode worker's session and its subagents' sessions, moved to your checkout, where you can still read, export, fork or attach them; agy conversation archives also remain.
+[The CLI README](cli/README.md#remove) says what `remove` preserves and deletes.
 
-1. Run `remove <b>` from your checkout. It interrupts the worker, moves its OpenCode session to your checkout, copies its notes under `.agents/` into your checkout and deletes its row in the tracking issue; a note that differs from the one already there is copied as `<name>.<b>.md`.
+1. Run `remove <b>` from your checkout.
 2. When it refuses, nothing was removed. Tell the user what it says and ask:
    - **Commits would be lost:** `<b>` has commits that are neither on origin nor the head of a merged PR.
    - **Changes or untracked files** in the worktree: rerun with `--force` only when the user confirms discarding them.
