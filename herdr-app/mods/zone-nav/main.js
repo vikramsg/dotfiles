@@ -4,7 +4,7 @@
 // but not the sidebar's terminal block, and does nothing while that block has the keyboard.
 //
 // Shown in main-copy as a floating block that draws nothing, so it always hears its keys
-// (`zone-nav.go:<direction>[:files|:changes]`, `zone-nav.find-file`, `zone-nav.close`). It
+// (`zone-nav.go:<direction>[:panel]`, `zone-nav.find-file`, `zone-nav.close`). It
 // also records each tab's last focused pane, for leaving the sidebar.
 //
 // `close` (Cmd+W) closes the focused pane, as Herdr's pane.close does, but while the sidebar has
@@ -28,13 +28,15 @@ function find(node, id) {
   return null;
 }
 
-// What the layout shows now: the sidebar's terminal (null while hidden or empty) and the panel.
+// What the layout shows now: the sidebar's terminal (null while hidden or empty) and the panel's
+// PanelState (zones.js), the mod in panel-body's shown child.
 function shown() {
   const root = layout();
-  const sidebar = find(root, "app-sidebar"), panel = find(root, "panel");
+  const sidebar = find(root, "app-sidebar"), panel = find(root, "panel"), body = find(root, "panel-body");
+  const active = body ? find(body, body.active) : null;
   return {
     sidebarTerminal: sidebar && !sidebar.hidden ? (sidebar.content?.terminal ?? null) : null,
-    panel: { shown: Boolean(panel && !panel.hidden), active: find(root, "panel-body")?.active ?? null },
+    panel: { mod: panel && !panel.hidden ? (active?.content?.mod ?? null) : null },
   };
 }
 
@@ -70,14 +72,13 @@ export default class ZoneNav extends View {
     return f?.pane ?? (f?.tab ? this.lastPane.get(f.tab) : null) ?? panes().find((p) => p.tab === f?.tab)?.pane ?? null;
   }
 
-  async go({ direction, claim }, cx) {
+  async go({ direction, fromPanel }, cx) {
     this.record();
     const f = focused();
     const { sidebarTerminal, panel } = shown();
-    const paneMod = f?.pane ? panes().find((p) => p.pane === f.pane)?.mod : undefined;
-    const from = zoneOf({ claim, panel, sidebarTerminal, focused: f, paneMod });
+    const from = zoneOf({ fromPanel, panel, sidebarTerminal, focused: f });
     if (!from) return;
-    const step = plan({ from, direction, sidebar: Boolean(sidebarTerminal), panel: panel.shown ? panel.active : null });
+    const step = plan({ from, direction, sidebar: Boolean(sidebarTerminal), panel });
     if (step.kind === "native") run("pane.go", { direction });
     else if (step.kind === "sidebar") run("pane.focus", { terminal: sidebarTerminal });
     else if (step.kind === "pane") {
@@ -101,7 +102,7 @@ export default class ZoneNav extends View {
   // an app running.
   close() {
     this.record();
-    const zone = zoneOf({ claim: null, ...shown(), focused: focused() });
+    const zone = zoneOf({ fromPanel: false, ...shown(), focused: focused() });
     if (zone !== "sidebar") {
       run("pane.close");
       return;
@@ -111,12 +112,14 @@ export default class ZoneNav extends View {
     run("app-sidebar.hide");
   }
 
-  // Cmd+O: shows the panel's Files tab and opens its search. A Files copy hears the command
-  // in the turn the panel shows it, also when it is drawn for the first time.
+  // Cmd+O: shows the panel's Files tab and opens the search of the mod it holds. A Files copy
+  // hears the command in the turn the panel shows it, also when it is drawn for the first time.
   findFile() {
+    const mod = find(layout(), "files")?.content?.mod;
+    if (!mod) throw new Error("This layout has no Files tab in its panel.");
     run("layout.select", { stack: "panel-body", child: "files" });
     run("layout.show", { id: "panel" });
-    run("file-tree.search");
+    run(`${mod}.search`);
   }
 
   render() {

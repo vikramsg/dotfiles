@@ -12,20 +12,20 @@
 //   block if the tab has none open.
 // - none: the block itself before any app is put in it; draws nothing.
 //
-// gitview's Enter opens files in an nvim a layout block shows (this computer
-// only), so it uses the sidebar's nvim while it shows. `app-sidebar.open:...`
-// (file-tree's double-click and Enter) opens a file in the tab's sidebar nvim,
-// through the socket each app is given as $APP_SIDEBAR_SOCK, on the tab's
-// machine. `app-sidebar.preview:<path>` (file-tree's click and arrows) shows the
-// file in a leaf the tab runs only while it previews, and leaves the keyboard
+// `app-sidebar.open:...` (file-tree's and git-changes' double-click and Enter)
+// opens a file in the tab's sidebar nvim, through the socket each app is given
+// as $APP_SIDEBAR_SOCK, on the tab's machine. `app-sidebar.preview:<path>`
+// (file-tree's click and arrows) shows the file in a leaf the tab runs only
+// while it previews, and `app-sidebar.diff:[<base>:]<path>` (git-changes')
+// shows its changes in `leaf diff` in that same leaf; both leave the keyboard
 // where it is. `app-sidebar.hide` (zone-nav's Cmd+W in the sidebar) hides the
-// sidebar, and `app-sidebar.hide:preview` (files-panel) hides only a preview;
+// sidebar, and `app-sidebar.hide:preview` (files-panel, changes-panel) hides only a preview;
 // either ends a preview's leaf. Moving the keyboard in and out of the sidebar
 // is zone-nav's.
 
 import { View, div } from "gpui-kit";
 import { checking, exec, focused, hc, layout, nextCommand, notify, props, run, spaces, terminals } from "herdr";
-import { APPS, previewCommand } from "./apps.js";
+import { APPS, diffCommand, previewCommand } from "./apps.js";
 import { SidebarState, parseCommand } from "./state.js";
 
 const ID = "app-sidebar";
@@ -160,7 +160,8 @@ export default class AppSidebar extends View {
     const where = { tab: f.tab, cwd: f.cwd, machine: spaces().find((s) => s.id === f.space)?.machine ?? null, state: this.state.tab(f.tab) };
     if (command.verb === "toggle") await this.toggle(command.app, where, cx);
     else if (command.verb === "open") await this.openFile(command.target, where, cx);
-    else if (command.verb === "preview") await this.preview(command.path, where, cx);
+    else if (command.verb === "preview") await this.preview(command.path, previewCommand(command.path), where, cx);
+    else if (command.verb === "diff") await this.preview(command.path, diffCommand(command.path, command.base), where, cx);
     else if (command.verb === "hide") await this.hide(where, command.what);
   }
 
@@ -221,10 +222,11 @@ export default class AppSidebar extends View {
     await this.endPreview(where.tab);
   }
 
-  // Shows `path` in a new leaf in place of the tab's last one, keeping the keyboard where it is.
-  async preview(path, where, cx) {
+  // Runs `command`, a leaf showing `path` or its changes, in place of the tab's last leaf,
+  // keeping the keyboard where it is.
+  async preview(path, command, where, cx) {
     await this.sweep(where.machine);
-    const address = await this.start(where, "leaf", previewCommand(path));
+    const address = await this.start(where, "leaf", command);
     await this.listed(address, cx);
     where.state.shown = { kind: "preview", path };
     this.show(address, where.state.ratio, false);

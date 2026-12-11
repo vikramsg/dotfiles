@@ -16,13 +16,13 @@ The Herdr desktop app (`herdr-app`) is set up from `herdr-app/` in this repo; `h
 
 ## Unit tests
 
-While iterating on one of the repo's mods, run its suite directly: `node --test herdr-app/tests/<name>.test.js`. `usage-limits.test.js` needs the upstream sources that `just --justfile herdr-app/justfile test` stages, and the gitview suites need `just --justfile herdr-app/justfile test-gitview`. Run `just --justfile herdr-app/justfile test` for the full check.
+While iterating on one of the repo's mods, run its suite directly: `node --test herdr-app/tests/<name>.test.js`. `usage-limits.test.js` needs the upstream sources that `just --justfile herdr-app/justfile test` stages. Run `just --justfile herdr-app/justfile test` for the full check.
 
 ## What each check verifies
 
 `herdr-app do` runs a command inside the app. It bypasses `keys.json`, `cx.bind_keys`, the keys an `Input` swallows, and real focus and blur events, so it does not verify real keyboard or pointer input. Synthetic mouse and key events are dropped as well (no Accessibility permission).
 
-- **Background test profile:** checks logic, layout and screenshots. For a layout, focus or key change, run it in `main-copy` with the full mod set active: `gitview`, `app-sidebar`, `file-tree`, `pane-equalize` and `zone-nav`.
+- **Background test profile:** checks logic, layout and screenshots. For a layout, focus or key change, run it in `main-copy` with the full mod set active: `git-changes`, `app-sidebar`, `file-tree`, `pane-equalize` and `zone-nav`.
 - **Real-input pass:** required before merge whenever the change touches `keys.json`, `cx.bind_keys`, an `Input`, `Textarea` or `Editor`, `on_key_down`, or focus. Either ask the user once for a short pass with the test window in front, or give the user a pre-merge check of at most 3 items to confirm before they merge. A real-input check left for after deploy does not count.
 
 ## Test in a test profile, never the main window
@@ -80,7 +80,6 @@ Mods in `herdr-app/mods/` are linked into every home, the main one included, so 
 ## Things that are easy to get wrong
 
 - Mods that ship icons, or that draw blank when linked, are copied, not linked (see the README).
-- Installers such as gitview's replace the `keys.json` symlink with a plain file; `just herdr-app` copies it back into the repo and relinks it.
 - `herdr-app status` lists errors, but a mod's toast is only visible in `herdr-app shot`.
 - A background window on another macOS Space doesn't redraw, and terminals only take a new pane size on a redraw (`hc get <t> --json` rows stay put). While a test depends on sizes, keep the window drawing with `herdr-app shot` every 250 ms.
 - In a background window, a text input's `focus` and `blur` events did not fire. `FocusHandle.is_focused()`, layout `focus` borders and `focused()` worked there.
