@@ -6,7 +6,6 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
-import apps
 import git_ops
 import workers
 from models import (
@@ -35,15 +34,15 @@ from models import (
     TrackerSynced,
     TrackerUnset,
 )
-from processes import Commands
+from services import Services
 from workers import WaitTiming
 
 
-def check(env: Environment, commands: Commands, backend_flag: Backend | None) -> Coordinator:
+def check(env: Environment, services: Services, backend_flag: Backend | None) -> Coordinator:
     backend = env.backend(backend_flag)
     if env.opencode_session_id is not None:
         try:
-            commands.api("get", f"/api/session/{env.opencode_session_id}")
+            services.opencode.session(env.opencode_session_id)
         except SessionNotFoundError as error:
             raise HandoffError(
                 f"OPENCODE_SESSION_ID {env.opencode_session_id} is not a session of this service"
@@ -56,7 +55,7 @@ def check(env: Environment, commands: Commands, backend_flag: Backend | None) ->
 
 def open_worker(
     env: Environment,
-    commands: Commands,
+    services: Services,
     backend_flag: Backend | None,
     target: str | int,
     title: str,
@@ -71,19 +70,19 @@ def open_worker(
         if isinstance(target, int):
             raise HandoffError(f"{recipe} starts a new branch: use open <branch>, not --pr")
         raise HandoffError(f"{recipe} opens an existing PR: use open --pr <n>")
-    coordinator = check(env, commands, backend_flag)
+    coordinator = check(env, services, backend_flag)
     match worker_kind:
         case "opencode":
             launch: workers.WorkerLaunch = workers.OpenCodeLaunch.validated(
-                commands, coordinator.opencode_target(), raw_model
+                services.opencode, coordinator.opencode_target(), raw_model
             )
         case "agy":
             if not isinstance(coordinator, AgyCoordinator):
                 raise HandoffError(
                     "agy workers require an agy coordinator; OpenCode coordinators use --worker opencode"
                 )
-            launch = workers.AgyLaunch.validated(commands, env.home, raw_model)
-    head = git_ops.pr_head(commands, env.checkout, target) if isinstance(target, int) else None
+            launch = workers.AgyLaunch.validated(services.agy, env.home, raw_model)
+    head = git_ops.pr_head(services.github, target) if isinstance(target, int) else None
     branch = head.branch if head else str(target)
     entry = TrackerEntry.started(branch, recipe, target if isinstance(target, int) else None, issue, None, today)
     path = env.handle_path(branch)
@@ -92,6 +91,7 @@ def open_worker(
     worktree = env.worktree_for(branch)
     if worktree.exists():
         raise HandoffError(f"{worktree} already exists")
+    commands = services.commands
     branch_existed = git_ops.ref_exists(commands, env.checkout, f"refs/heads/{branch}")
     start = (
         git_ops.prepare_pr_branch(commands, env.checkout, head)
@@ -104,7 +104,7 @@ def open_worker(
         commands.run(["git", "-C", str(env.checkout), "worktree", "add", "--quiet", str(worktree), branch])
         created.append(f"worktree {worktree}")
         prepared = launch.prepare(worktree, title or branch, path, created)
-        app = apps.open_pane(commands, env, coordinator.backend, worktree, branch, prepared.argv)
+        app = services.open_pane(coordinator.backend, worktree, branch, prepared.argv)
         created.append(f"pane {app.placement}")
         match coordinator:
             case OpenCodeCoordinator():
@@ -118,7 +118,7 @@ def open_worker(
     except (HandoffError, OSError) as error:
         raise HandoffError(f"{error}. Already created and kept: {'; '.join(created) or 'nothing'}") from error
     # A tracking-issue failure is reported, not raised: the worker and its resources are already running.
-    tracker = sync_tracker(env, commands, lambda board: board.upsert(entry))
+    tracker = sync_tracker(env, services, lambda board: board.upsert(entry))
     result: dict[str, Any] = {
         "backend": coordinator.backend,
         "branch": branch,
@@ -139,10 +139,10 @@ def open_worker(
     return result
 
 
-def send(env: Environment, commands: Commands, timing: WaitTiming, branch: str, text: str) -> dict[str, Any]:
+def send(env: Environment, services: Services, timing: WaitTiming, branch: str, text: str) -> dict[str, Any]:
     handle = git_ops.load_handle(env, branch)
-    app = apps.for_placement(commands, handle.placement)
-    worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
+    app = services.app(handle.placement)
+    worker = workers.for_ref(handle.worker, services.opencode, env.home, app, timing)
     receipt_path = (
         HandoffFiles(handle_path=env.handle_path(branch)).receipt_path
         if isinstance(handle.ownership, ExternalWorker)
@@ -151,7 +151,7 @@ def send(env: Environment, commands: Commands, timing: WaitTiming, branch: str, 
     return worker.send(text, receipt_path)
 
 
-def watch(env: Environment, commands: Commands, branch: str) -> dict[str, Any]:
+def watch(env: Environment, services: Services, branch: str) -> dict[str, Any]:
     handle = git_ops.load_handle(env, branch)
     match handle.ownership:
         case ExternalWorker():
@@ -159,68 +159,66 @@ def watch(env: Environment, commands: Commands, branch: str) -> dict[str, Any]:
         case NativeWorker(coordinator=coordinator):
             session_id = coordinator.session_id
     name = f"handoff watch {env.handle_path(branch)}"
-    existing = watches(commands, name)
+    existing = watches(services, name)
     if existing:
         return {"automation_id": existing[0]}
     command = (
         f"cd {shlex.quote(str(env.checkout))} && uv run --no-project --script "
         f"{shlex.quote(str(env.cli_path))} notify {shlex.quote(branch)}"
     )
-    automation = commands.api(
-        "post",
-        "/api/experimental/automation",
+    automation_id = services.opencode.create_automation(
         {
             "sessionID": session_id,
             "name": name,
             "trigger": {"type": "every", "every": "5 minutes"},
             "action": {"type": "shell", "command": command},
-        },
+        }
     )
-    return {"automation_id": automation["data"]["id"]}
+    return {"automation_id": automation_id}
 
 
-def unwatch(env: Environment, commands: Commands, branch: str) -> dict[str, Any]:
+def unwatch(env: Environment, services: Services, branch: str) -> dict[str, Any]:
     path = env.handle_path(branch)
     if path.exists() and isinstance(git_ops.load_handle(env, branch).ownership, ExternalWorker):
         return {"deleted_watches": []}
-    return {"deleted_watches": delete_watches(commands, path)}
+    return {"deleted_watches": delete_watches(services, path)}
 
 
-def notify(env: Environment, commands: Commands, timing: WaitTiming, branch: str) -> dict[str, Any]:
+def notify(env: Environment, services: Services, timing: WaitTiming, branch: str) -> dict[str, Any]:
     path = env.handle_path(branch)
     if not path.exists():
-        return {"deleted_watches": delete_watches(commands, path)}
+        return {"deleted_watches": delete_watches(services, path)}
     handle = git_ops.load_handle(env, branch)
     match handle.ownership:
         case ExternalWorker():
             raise HandoffError("agy coordinators use background `wait`, not OpenCode watch notifications")
         case NativeWorker(coordinator=coordinator, worker=ref):
-            snapshot: OpenCodeSnapshot = workers.OpenCodeWorker(commands=commands, ref=ref, timing=timing).snapshot()
+            snapshot: OpenCodeSnapshot = workers.OpenCodeWorker(
+                opencode=services.opencode, ref=ref, timing=timing
+            ).snapshot()
     status_path = path.with_suffix(".watch-status")
     previous = status_path.read_text() if status_path.exists() else None
     step = snapshot.watch_step(branch, previous)
     if step.message is not None:
-        commands.api(
-            "post", f"/api/session/{coordinator.session_id}/prompt", {"text": step.message, "delivery": "steer"}
-        )
+        services.opencode.steer(coordinator.session_id, step.message)
     if step.keep != previous:
         status_path.write_text(step.keep)
     return {"status": snapshot.status(), "reported": step.message is not None}
 
 
-def wait(env: Environment, commands: Commands, timing: WaitTiming, branch: str) -> dict[str, Any]:
+def wait(env: Environment, services: Services, timing: WaitTiming, branch: str) -> dict[str, Any]:
     handle = git_ops.load_handle(env, branch)
     if not isinstance(handle.ownership, ExternalWorker):
         raise HandoffError("OpenCode coordinators receive native background results; `wait` is for agy coordinators")
-    app = apps.for_placement(commands, handle.placement)
-    worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
+    app = services.app(handle.placement)
+    worker = workers.for_ref(handle.worker, services.opencode, env.home, app, timing)
     return {"branch": branch, **worker.wait(HandoffFiles(handle_path=env.handle_path(branch)).receipt_path).to_json()}
 
 
-def diagnose(env: Environment, commands: Commands, timing: WaitTiming, branch: str) -> dict[str, Any]:
+def diagnose(env: Environment, services: Services, timing: WaitTiming, branch: str) -> dict[str, Any]:
     handle = git_ops.load_handle(env, branch)
-    app = apps.for_placement(commands, handle.placement)
-    worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
+    app = services.app(handle.placement)
+    worker = workers.for_ref(handle.worker, services.opencode, env.home, app, timing)
     result = worker.diagnose()
     return {
         **result,
@@ -229,11 +227,11 @@ def diagnose(env: Environment, commands: Commands, timing: WaitTiming, branch: s
     }
 
 
-def stop(env: Environment, commands: Commands, timing: WaitTiming, branch: str) -> dict[str, Any]:
+def stop(env: Environment, services: Services, timing: WaitTiming, branch: str) -> dict[str, Any]:
     handle = git_ops.load_handle(env, branch)
-    app = apps.for_placement(commands, handle.placement)
-    worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
-    deleted = unwatch(env, commands, branch)["deleted_watches"]
+    app = services.app(handle.placement)
+    worker = workers.for_ref(handle.worker, services.opencode, env.home, app, timing)
+    deleted = unwatch(env, services, branch)["deleted_watches"]
     receipt = (
         HandoffFiles(handle_path=env.handle_path(branch)).receipt_path
         if isinstance(handle.ownership, ExternalWorker)
@@ -242,18 +240,19 @@ def stop(env: Environment, commands: Commands, timing: WaitTiming, branch: str) 
     return {**worker.stop(receipt), "deleted_watches": deleted}
 
 
-def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str, force: bool) -> dict[str, Any]:
+def remove(env: Environment, services: Services, timing: WaitTiming, branch: str, force: bool) -> dict[str, Any]:
     handle = git_ops.load_handle(env, branch)
-    app = apps.for_placement(commands, handle.placement)
-    worker = workers.for_ref(handle.worker, commands, env.home, app, timing)
-    deleted = unwatch(env, commands, branch)["deleted_watches"]
+    app = services.app(handle.placement)
+    worker = workers.for_ref(handle.worker, services.opencode, env.home, app, timing)
+    deleted = unwatch(env, services, branch)["deleted_watches"]
     receipt = (
         HandoffFiles(handle_path=env.handle_path(branch)).receipt_path
         if isinstance(handle.ownership, ExternalWorker)
         else None
     )
     interrupted = worker.interrupt(receipt)
-    on_origin = git_ops.check_nothing_lost(commands, env.checkout, branch)
+    commands = services.commands
+    on_origin = git_ops.check_nothing_lost(commands, services.github, env.checkout, branch)
     if not force:
         changes = commands.run(["git", "-C", str(handle.worktree), "status", "--porcelain"])
         if changes:
@@ -285,7 +284,7 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
     files = HandoffFiles(handle_path=path)
     if files.directory.is_dir():
         files.directory.rmdir()
-    tracker = sync_tracker(env, commands, lambda board: board.remove(branch))
+    tracker = sync_tracker(env, services, lambda board: board.remove(branch))
     return {
         "worktree": str(handle.worktree),
         "interrupted": interrupted,
@@ -303,7 +302,7 @@ def remove(env: Environment, commands: Commands, timing: WaitTiming, branch: str
 
 def track(
     env: Environment,
-    commands: Commands,
+    services: Services,
     today: date,
     branch: str,
     recipe: HandoffRecipe | None,
@@ -324,7 +323,7 @@ def track(
         case TrackerInvalid(error=error):
             raise HandoffError(error)
         case TrackerIssue(issue=number):
-            board = git_ops.load_tracker_board(commands, env.checkout, number)
+            board = TrackerBoard.from_issue_body(services.github.issue_body(number))
             current = board.entry_for(branch)
             if current is not None:
                 entry = current.updated_with(recipe, pr, issue, stage, today)
@@ -332,7 +331,7 @@ def track(
                 raise HandoffError(f"issue #{number} has no row for {branch}; pass --recipe to add it")
             else:
                 entry = TrackerEntry.started(branch, recipe, pr, issue, stage, today)
-            git_ops.save_tracker_board(commands, env.checkout, number, board.upsert(entry))
+            services.github.set_issue_body(number, board.upsert(entry).render())
             return {
                 "branch": branch,
                 "tracker": TrackerSynced(issue=number).model_dump(mode="json"),
@@ -340,7 +339,7 @@ def track(
             }
 
 
-def sync_tracker(env: Environment, commands: Commands, change: Callable[[TrackerBoard], TrackerBoard]) -> TrackerSync:
+def sync_tracker(env: Environment, services: Services, change: Callable[[TrackerBoard], TrackerBoard]) -> TrackerSync:
     """Apply `change` to the tracking issue, reporting an invalid setting or a GitHub failure instead of raising it.
 
     An unchanged board is not written back, so the issue is edited only when a row changes.
@@ -352,24 +351,23 @@ def sync_tracker(env: Environment, commands: Commands, change: Callable[[Tracker
             return TrackerFailed(error=error)
         case TrackerIssue(issue=number):
             try:
-                board = git_ops.load_tracker_board(commands, env.checkout, number)
+                board = TrackerBoard.from_issue_body(services.github.issue_body(number))
                 changed = change(board)
                 if changed != board:
-                    git_ops.save_tracker_board(commands, env.checkout, number, changed)
+                    services.github.set_issue_body(number, changed.render())
             except HandoffError as error:
                 return TrackerFailed(error=str(error))
             return TrackerSynced(issue=number)
 
 
-def watches(commands: Commands, name: str) -> list[str]:
+def watches(services: Services, name: str) -> list[str]:
     # An automation can belong to a different project; the shared handle path identifies this repository's watch.
-    automations = commands.api("get", "/api/experimental/automation")["data"]
-    return [automation["id"] for automation in automations if automation["name"] == name]
+    return [automation["id"] for automation in services.opencode.automations() if automation["name"] == name]
 
 
-def delete_watches(commands: Commands, path: Path) -> list[str]:
-    deleted = watches(commands, f"handoff watch {path}")
+def delete_watches(services: Services, path: Path) -> list[str]:
+    deleted = watches(services, f"handoff watch {path}")
     for automation_id in deleted:
-        commands.api("delete", f"/api/experimental/automation/{automation_id}")
+        services.opencode.delete_automation(automation_id)
     path.with_suffix(".watch-status").unlink(missing_ok=True)
     return deleted

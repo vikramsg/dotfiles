@@ -3,7 +3,7 @@ default:
 
 # Format check, lint, type check and tests of the handoff CLI
 check:
-    uv run --directory "{{justfile_directory()}}" --frozen ruff format --check . tests/fakes/agy tests/fakes/gh tests/fakes/hc tests/fakes/opencode tests/fakes/rex
-    uv run --directory "{{justfile_directory()}}" --frozen ruff check . tests/fakes/agy tests/fakes/gh tests/fakes/hc tests/fakes/opencode tests/fakes/rex
-    uv run --directory "{{justfile_directory()}}" --frozen ty check --extra-search-path . --extra-search-path tests/fakes . tests/fakes/agy tests/fakes/gh tests/fakes/hc tests/fakes/opencode tests/fakes/rex
+    uv run --directory "{{justfile_directory()}}" --frozen ruff format --check . tests/fakes/gh tests/fakes/hc tests/fakes/opencode
+    uv run --directory "{{justfile_directory()}}" --frozen ruff check . tests/fakes/gh tests/fakes/hc tests/fakes/opencode
+    uv run --directory "{{justfile_directory()}}" --frozen ty check --extra-search-path . --extra-search-path tests/fakes --extra-search-path tests . tests/fakes/gh tests/fakes/hc tests/fakes/opencode
     uv run --directory "{{justfile_directory()}}" --frozen pytest
