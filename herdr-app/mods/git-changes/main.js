@@ -1,7 +1,7 @@
 // The panel's Changes tab: the files changed in the focused pane's repository as a tree, on this
-// Mac or the space's machine. A file's diff shows in the tab's sidebar (app-sidebar) in
-// `leaf diff`, and Enter opens the file in the sidebar's nvim. It changes nothing in the
-// repository.
+// Mac or the space's machine, or in another worktree of it picked with `w`. A file's diff shows
+// in the tab's sidebar (app-sidebar) in `leaf diff`, and Enter opens the file in the sidebar's
+// nvim. It changes nothing in the repository.
 //
 // Scopes, bases and picker rows are changes.js's, the tree tree.js's, the picker picker.js's and
 // the tree's keys and shortcuts menu keys.js's; this view runs git and wires them to the app.
@@ -17,9 +17,9 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { checking, exec, focused, nextCommand, panes, run, setShared, shared, spaces, theme, watchFolder, window } from "herdr";
 import {
-  BRANCHES_ARGS, FALLBACK_BASES, LOG_ARGS, ORIGIN_HEAD_ARGS, STATUS_ARGS, UNTRACKED_ARGS, automaticBase, baseRef, branchRows,
-  commitFilesArgs, commitRows, followsWorkingTree, nameStatusArgs, parseLog, parseNameStatus, parseStatus, sameBase,
-  scopeLabel, sidebarDiff, worktreeKey,
+  BRANCHES_ARGS, FALLBACK_BASES, LOG_ARGS, ORIGIN_HEAD_ARGS, STATUS_ARGS, UNTRACKED_ARGS, WORKTREES_ARGS, automaticBase,
+  baseRef, branchRows, commitFilesArgs, commitRows, followsWorkingTree, nameStatusArgs, parseLog, parseNameStatus,
+  parseStatus, parseWorktrees, reviewed, sameBase, scopeLabel, sidebarDiff, worktreeKey, worktreeName, worktreeRows,
 } from "./changes.js";
 import { ChangeTree } from "./tree.js";
 import { Picker } from "./picker.js";
@@ -54,7 +54,7 @@ export default class GitChanges extends View {
     this.place = null; // see visit()
     // What the panel shows below its header, one at a time:
     //   { kind: "tree" } | { kind: "help", row } (the shortcuts menu, row its highlighted one)
-    //   | { kind: "picker", what: "base" | "commit", list: Picker }
+    //   | { kind: "picker", what: "base" | "commit" | "worktree", list: Picker }
     this.body = { kind: "tree" };
     this.pickerTurn = 0; // the listing that may open a picker; closePicker moves it on
     this.pickerLoading = false;
@@ -98,14 +98,21 @@ export default class GitChanges extends View {
     this.visit(location(), cx);
   }
 
-  // Place, what the panel shows for one location: { key, cwd, on, root, files, error, loading,
-  // dirty: the watch saw a change, watchAt, pollAt, watch, turn: the refresh that may write it,
-  // base: the branch scope's ref, null when there is none, undefined until resolved }.
-  visit(where, cx) {
+  // Place, what the panel shows for one location: { key, cwd: the folder git runs in, on, root,
+  // files, error, loading, dirty: the watch saw a change, watchAt, pollAt, watch, turn: the
+  // refresh that may write it, base: the branch scope's ref, null when there is none, undefined
+  // until resolved, worktree: the Worktree picked with `w`, null for the pane's own, home: the
+  // pane's own worktree's root, null until refresh finds it }.
+  // A Worktree is reviewed in place of the pane's folder until the location's key changes; home
+  // is then the pane's own, carried over from the place it was picked in.
+  visit(where, cx, worktree = null, home = null) {
     this.place?.watch?.cancel();
     this.cancelPreview();
     this.closePicker(false);
-    this.place = { ...where, root: null, files: [], error: null, loading: false, dirty: false, watchAt: 0, pollAt: 0, watch: null, turn: 0, base: undefined };
+    this.place = {
+      ...where, cwd: worktree?.path ?? where.cwd, root: null, files: [], error: null, loading: false, dirty: false,
+      watchAt: 0, pollAt: 0, watch: null, turn: 0, base: undefined, worktree, home,
+    };
     this.tree = new ChangeTree();
     this.note = null;
     // A commit is shown only in its own repository; refresh checks the repository it finds.
@@ -165,6 +172,7 @@ export default class GitChanges extends View {
         const root = top.code === 0 ? top.stdout.trim() : null;
         // The commit scope shows a commit of another repository, or of none, no longer.
         if (scope.kind === "commit" && (scope.root !== root || scope.on !== place.on)) scope = this.scope = UNCOMMITTED;
+        if (!place.worktree) place.home = root;
         if (root === null) {
           Object.assign(place, { root: null, files: [], error: "Not a git repository" });
           this.tree.setFiles([]);
@@ -232,9 +240,9 @@ export default class GitChanges extends View {
 
   // The files changed since HEAD's merge base with `ref`.
   async branch(ref, root, git) {
-    if (!ref) throw new Error("No base branch: no origin/HEAD, origin/main, origin/master, main or master. Press w to pick one.");
+    if (!ref) throw new Error("No base branch: no origin/HEAD, origin/main, origin/master, main or master. Press b to pick one.");
     const mb = await git(["merge-base", ref, "HEAD"], root);
-    if (mb.code !== 0) throw new Error(`No merge base with ${ref}. Press w to pick another branch.`);
+    if (mb.code !== 0) throw new Error(`No merge base with ${ref}. Press b to pick another branch.`);
     const [diff, untracked] = await Promise.all([git(nameStatusArgs(mb.stdout.trim()), root), git(UNTRACKED_ARGS, root)]);
     if (diff.code !== 0) throw new Error(diff.stderr.trim() || "git diff failed");
     if (untracked.code !== 0) throw new Error(untracked.stderr.trim() || "git ls-files failed");
@@ -360,21 +368,23 @@ export default class GitChanges extends View {
     cx.notify();
   }
 
-  // `w` (what "base"): lists the local branches; `g` (what "commit"): the latest commits on
-  // HEAD. Both on the repository's machine, then the picker opens on what the panel shows now.
+  // `b` (what "base"): lists the local branches; `g` (what "commit"): the latest commits on
+  // HEAD; `w` (what "worktree"): the repository's worktrees. All on the repository's machine,
+  // then the picker opens on what the panel shows now. `w` lists from the pane's own worktree,
+  // which every worktree of the repository lists the same: a picked one may be gone.
   // Its field's Up, Down, Ctrl+P, Ctrl+N and Esc are bound on every open: Herdr drops a script's
   // bindings whenever keys.json reloads, and nothing tells the mod.
   openPicker(what, cx) {
-    const place = this.place;
-    if (!place?.root || this.pickerLoading) return;
+    const place = this.place, cwd = what === "worktree" ? place?.home : place?.root;
+    if (!cwd || this.pickerLoading) return;
     const turn = ++this.pickerTurn;
     this.pickerLoading = true;
     cx.bind_keys(Object.entries(Picker.KEYS).map(([keystroke, to]) => ({ keystroke, action: `git-changes.picker:${to}`, context: GitChanges.PICKER_CONTEXT })));
-    const git = (args) => exec("git", args, { cwd: place.root, on: place.on });
+    const git = (args) => exec("git", args, { cwd, on: place.on });
     cx.spawn(async (cx) => {
       let r;
       try {
-        r = await git(what === "base" ? BRANCHES_ARGS : LOG_ARGS);
+        r = await git(what === "base" ? BRANCHES_ARGS : what === "commit" ? LOG_ARGS : WORKTREES_ARGS);
         // git log fails on a repository with no commits; say so rather than git's words.
         if (r.code !== 0 && what === "commit" && (await git(["rev-parse", "--verify", "--quiet", "HEAD"])).code !== 0) {
           r = { code: 1, stderr: "No commits yet" };
@@ -386,10 +396,11 @@ export default class GitChanges extends View {
       if (this.place !== place || this.pickerTurn !== turn) return;
       this.pickerLoading = false;
       if (r.code !== 0) {
-        this.note = r.stderr.trim() || (what === "base" ? "The branches could not be listed" : "The commits could not be listed");
+        this.note = r.stderr.trim() || `The ${what === "base" ? "branches" : what === "commit" ? "commits" : "worktrees"} could not be listed`;
       } else {
-        const lines = r.stdout.split("\n").filter(Boolean);
-        const rows = what === "base" ? branchRows(lines, this.baseOf(place)) : commitRows(parseLog(r.stdout), this.scope);
+        const rows = what === "base" ? branchRows(r.stdout.split("\n").filter(Boolean), this.baseOf(place))
+          : what === "commit" ? commitRows(parseLog(r.stdout), this.scope)
+          : worktreeRows(parseWorktrees(r.stdout), place.root, place.home);
         // Emptied first: the field's change, with a picker open, selects the first row.
         this.query.set_value("");
         this.body = { kind: "picker", what, list: new Picker(rows) };
@@ -411,11 +422,18 @@ export default class GitChanges extends View {
   }
 
   // Enter in a picker. A base: the worktree compares with it from now on (Automatic forgets the
-  // choice), and the panel shows the branch scope. A commit: the panel shows its changes.
+  // choice), and the panel shows the branch scope. A commit: the panel shows its changes. A
+  // worktree: the panel reviews it in the same scope, the pane's own forgetting the pick.
   choose(cx) {
     if (this.body.kind !== "picker") return;
     const { what, list } = this.body, row = list.current(), place = this.place;
-    if (!row || !place?.root) return;
+    if (!row) return;
+    if (what === "worktree") {
+      this.closePicker();
+      this.visit(location(), cx, reviewed(row.value, place.home), place.home);
+      return;
+    }
+    if (!place?.root) return;
     if (what === "base") {
       place.base = undefined; // the header says "vs …" until refresh resolves the new one
       const all = { ...(shared(BASES) ?? {}) }, key = worktreeKey(place.on, place.root);
@@ -429,10 +447,13 @@ export default class GitChanges extends View {
     this.setScope(what === "base" ? { kind: "branch" } : { kind: "commit", on: place.on, root: place.root, commit: row.value }, cx);
   }
 
+  // The scope, the worktree picked with `w` when it is not the pane's own, and the file count.
   header(t) {
     const place = this.place;
     return h_flex().h(32).flex_none().px(8).gap(6).items_center().border_b(1).border_color(t.border)
       .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().child(scopeLabel(this.scope, place?.base)))
+      .when(Boolean(place?.worktree), (el) => el.child(div().flex_none().max_w(120).truncate().text_size(11).text_color(t.accent)
+        .child(`⎇ ${worktreeName(place.worktree.path)}`)))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(`${place?.files.length ?? 0} files`));
   }
 
@@ -449,7 +470,8 @@ export default class GitChanges extends View {
           .on_click((_e, cx) => { list.selected = i; this.choose(cx); cx.notify(); })
           .child(div().flex_1().min_w(0).truncate().child(row.label)))))
       .child(div().flex_none().px(12).py(6).text_size(11).text_color(t.dim)
-        .child(what === "base" ? "Enter compares with it · Esc cancels" : "Enter shows its changes · Esc cancels"));
+        .child(what === "base" ? "Enter compares with it · Esc cancels" : what === "commit" ? "Enter shows its changes · Esc cancels"
+          : "Enter reviews it · Esc cancels"));
   }
 
   helpView(t) {
