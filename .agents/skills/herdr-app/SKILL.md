@@ -58,7 +58,7 @@ Opening tabs, spaces, overlays or panels in the main window, switching its layou
 
 5. After editing a mod, reload it before rerunning the check script:
    - Re-create a linked mod's symlink (`rm` it, then `ln -s` it again) and run `herdr-app check <mod folder>`.
-   - A floating mod, or another already-running copy that keeps its old code, needs the profile window restarted: quit it with `herdr-app do app.quit` and reopen it as in step 3. `app.restart` quits a profile window without opening it again.
+   - A floating mod, or another already-running copy that keeps its old code, needs the profile window restarted: quit it with `HERDR_APP_HOME="$HOME/.config/herdr-app-agent-<task>" HC_SESSION=agent-<task> herdr-app do app.quit` (without them, `app.quit` quits the main window) and reopen it as in step 3. `app.restart` quits a profile window without opening it again.
 
 6. Clean up when done:
 
