@@ -42,22 +42,34 @@ Removing a managed rule does not revoke its installed entry, because the merger 
 
 ## Status line
 
-The status line is one row below the prompt divider, printed by [statusline.sh](statusline.sh) in place of `agy`'s built-in row:
+The status line is one row below the prompt divider, printed by [statusline.sh](statusline.sh) in place of `agy`'s built-in row. It looks and sits like the built-in row with the `quota` and `reset` indicators, and adds the 5-hour quota meter:
 
 ```text
-─────────────────────────────────────────────── ctx 191.3k/1M ──
-Gemini 4 Neon (High) · wk 46%(2d) · 5h ██████████▒···· 70% 4h5m
+──────────────────────────────────────────────────────────────────────────────────── ctx 0/1M ──
+? for shortcuts                        auto · Gemini 4 Neon · high · ▄ 41%(2d) · 5h ▅ 51%(3h15m)
 ```
 
 [settings.json](settings.json) keeps one built-in `usageIndicators` entry, `context`, which shows context usage at the end of the divider and stays visible when the command replaces the built-in row. The built-in `quota` and `reset` indicators appear only on the built-in row, so they are not enabled.
 
-The row has up to three parts, joined by ` · `:
+### Parts
 
-1. Model: the model's display name, or its ID when the name is empty.
-2. Weekly quota: `wk`, the remaining percentage and, in parentheses, the time until it resets in whole days, hours or minutes (`2d`, `5h`, `45m`, `<1m`).
-3. 5-hour quota: `5h`, a 15-segment bar, the remaining percentage and the time until it resets (`4h5m`, `4h`, `45m`, `<1m`).
+`? for shortcuts` sits on the left. The other parts are joined by ` · ` and end at the right edge of the terminal:
 
-Each quota part shows the active model family's bucket: `3p-weekly` and `3p-5h` for Claude and GPT models, otherwise `gemini-weekly` and `gemini-5h`, otherwise the first `*-weekly` or `*-5h` bucket. A part the payload lacks is left out, and the reset time is left out at 100% or when the payload has none. Run `agy usage` to see every bucket. When none of the three parts is present, the script prints nothing.
+1. Mode: `auto`, `plan` or `accept-edits`; left out in the default mode.
+2. Model: the model's display name, or its ID when the name is empty, without a trailing ` (<effort>)`.
+3. Effort: the model's reasoning effort, such as `high`.
+4. Weekly quota meter: a block from `▁` to `█` (one step per 12.5%, rounded up), the remaining percentage and, in parentheses, the time until it resets in whole days, hours or minutes (`2d`, `5h`, `45m`, `<1m`).
+5. 5-hour quota meter: `5h`, then the same block and percentage, and the time until it resets (`4h5m`, `4h`, `45m`, `<1m`).
+
+Each meter shows the active model family's bucket: `3p-weekly` and `3p-5h` for Claude and GPT models, otherwise `gemini-weekly` and `gemini-5h`, otherwise the first `*-weekly` or `*-5h` bucket. A part the payload lacks is left out, and the reset time is left out at 100% or when the payload has none. Run `agy usage` to see every bucket. When none of the right-hand parts is present, the script prints nothing.
+
+Colours follow the built-in row: the hint grey, the mode yellow, the model, effort and separators dim, and each meter green above 50%, yellow from 21% to 50% and red at 20% or below.
+
+### Width
+
+The row fills exactly `terminal_width` columns from the payload. When it does not fit, the script leaves out the hint, then the effort, the mode and the model, in that order. The two meters stay: if even they do not fit, `agy` cuts the row at the right edge rather than wrapping it. A row without meters that does not fit prints nothing. Without a numeric `terminal_width`, the row has no hint or padding.
+
+### Install and settings
 
 The script also publishes the conversation for [terminal resume](#terminal-resume). It requires `jq` (installed via [Brewfile](../Brewfile)). Because `~/.gemini/antigravity-cli/statusline.sh` is a symlink to [statusline.sh](statusline.sh), edits to it take effect without rerunning `just agy`.
 

@@ -1,10 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 
-# Replaces agy's built-in status line with one row: the model, the active model family's weekly
-# quota and its 5-hour quota bar, joined by " · " and leaving out any part the payload lacks.
+# Replaces agy's built-in status line with one row in the built-in row's colours and placement:
+# "? for shortcuts" on the left and, flush with the right edge, the mode, model, effort and the
+# active model family's weekly and 5-hour quota meters, joined by " · " and leaving out any part
+# the payload lacks.
 # Also publishes {conversation_id, cwd} to AGY_OSC7577_STATE, which the OSC 7577 wrapper sets and watches.
-# Prints nothing when the payload is not a JSON object or has none of the three parts.
+# Prints nothing when the payload is not a JSON object or has none of the right-hand parts.
 
 # Bash reads the entire payload without a cat process, including JSON without a final newline.
 PAYLOAD=""
@@ -23,15 +25,23 @@ if [ -n "${AGY_OSC7577_STATE:-}" ]; then
   ) 2>/dev/null || :
 fi
 
-# ─── Display fields, joined by \x1f so empty fields survive read ─────────────
+# ─── Row ─────────────────────────────────────────────────────────────────────
+# jq builds the whole row because fitting it to terminal_width needs every part's width, and jq
+# counts code points whatever locale agy runs the script under.
 # Buckets: 3p-<period> for Claude/GPT, gemini-<period> otherwise, else the first *-<period>.
 # Reset text is empty at 100% or when reset_in_seconds is missing or not positive.
-FIELDS=$(
+# Colours are the built-in row's: hint 90, mode 33, model, effort and separators dim, and each
+# meter green above 50%, yellow above 20%, red otherwise.
+# When the row is wider than terminal_width, it drops the hint, then effort, mode and model; the
+# meters stay, and agy truncates them if even they do not fit. A row without meters that does
+# not fit prints nothing.
+LINE=$(
   jq -r '
     def name:
       if (.model.display_name | type) == "string" and .model.display_name != "" then .model.display_name
       elif (.model.id | type) == "string" then .model.id
       else "" end;
+    def text_field: if type == "string" then . else "" end;
     def usable: (.remaining_fraction | type) == "number";
     def pick($period):
       (.quota // {}) as $q
@@ -57,96 +67,48 @@ FIELDS=$(
             elif $m > 0 then "\($m)m"
             else "<1m" end
         end;
-    pick("weekly") as $wk
+    def sgr($codes): "\u001b[\($codes)m\(.)\u001b[m";
+    # One eighth-block per 12.5%, rounded up; the index is clamped so 0% and below show the
+    # lowest block and 100% the full one.
+    def meter($reset):
+      pct as $p
+      | ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"][[[($p * 8 / 100 | ceil) - 1, 0] | max, 7] | min]
+      | "\(.) \($p)%" + (if $reset == "" then "" else "(\($reset))" end)
+      | {text: ., styled: sgr(if $p > 50 then "32" elif $p > 20 then "33" else "31" end)};
+    # drop: the order parts leave a row that is too wide; meters never leave.
+    def part($drop; $codes): {text: ., styled: sgr($codes), drop: $drop};
+    def width: if . == [] then 0 else map(.text | length) | add + 3 * (length - 1) end;
+    def spaces: [range(0; .)] | map(" ") | join("");
+
+    (.model.effort | text_field) as $effort
+    | (name | if $effort != "" and (ascii_downcase | endswith(" (" + ($effort | ascii_downcase) + ")"))
+              then .[0:length - ($effort | length) - 3] else . end) as $model
+    | pick("weekly") as $wk
     | pick("5h") as $h5
-    | [name, ($wk | if . then pct else "" end), ($wk | if . then weekly_reset else "" end),
-       ($h5 | if . then pct else "" end), ($h5 | if . then five_hour_reset else "" end)]
-    | map(tostring) | join("\u001f")
+    | [
+        (.cycle_mode | text_field | select(. != "") | part(3; "33")),
+        ($model | select(. != "") | part(4; "2")),
+        ($effort | select(. != "") | part(2; "2")),
+        ($wk | select(.) | meter(weekly_reset) + {drop: 5}),
+        ($h5 | select(.) | meter(five_hour_reset) | {text: ("5h " + .text), styled: ("5h" | sgr("2")) + " " + .styled, drop: 5})
+      ] as $parts
+    | select($parts != [])
+    | "? for shortcuts" as $hint
+    | .terminal_width as $columns
+    | if ($columns | type) != "number" then {hint: false, parts: $parts, gap: 0}
+      else first(
+        (range(0; 5) as $level
+          | {hint: ($level == 0), parts: ($parts | map(select(.drop > $level)))}
+          | select((if .hint then ($hint | length) + 2 else 0 end) + (.parts | width) <= $columns)),
+        {hint: false, parts: ($parts | map(select(.drop == 5)))}
+      )
+      | .gap = $columns - (.parts | width) - (if .hint then $hint | length else 0 end) end
+    | select(.parts != [])
+    | (if .hint then ($hint | sgr("90")) else "" end)
+      + ([.gap, 0] | max | spaces)
+      + (.parts | map(.styled) | join(" · " | sgr("2")))
   ' <<< "$PAYLOAD" 2>/dev/null
 ) || exit 0
-IFS=$'\x1f' read -r MODEL WK_PCT WK_RESET H5_PCT H5_RESET <<< "$FIELDS" || :
-
-# ─── ANSI Helpers (Standard 16-color palette only) ───────────────────────────
-R=$'\033[0m'
-B=$'\033[1m'
-FG_GRAY=$'\033[90m'
-FG_BRIGHT_RED=$'\033[91m'
-FG_BRIGHT_YELLOW=$'\033[93m'
-FG_BRIGHT_WHITE=$'\033[97m'
-
-quota_color() {
-  if [ "$1" -le 10 ]; then
-    printf "%s" "$FG_BRIGHT_RED"
-  elif [ "$1" -le 40 ]; then
-    printf "%s" "$FG_BRIGHT_YELLOW"
-  else
-    printf "%s" "$FG_BRIGHT_WHITE"
-  fi
-}
-
-# ─── Bar Renderer (15 segments, fine-grain Unicode) ──────────────────────────
-render_bar() {
-  local pct_int="$1"
-  local bar_len=15
-  local filled remainder bar i
-
-  if [ "$pct_int" -lt 0 ]; then
-    pct_int=0
-  elif [ "$pct_int" -gt 100 ]; then
-    pct_int=100
-  fi
-
-  filled=$((pct_int * bar_len / 100))
-  remainder=$(( (pct_int * bar_len) % 100 ))
-  bar=""
-  for ((i = 0; i < bar_len; i++)); do
-    if [ "$i" -lt "$filled" ]; then
-      bar="${bar}█"
-    elif [ "$i" -eq "$filled" ]; then
-      if [ "$remainder" -ge 75 ]; then
-        bar="${bar}▓"
-      elif [ "$remainder" -ge 50 ]; then
-        bar="${bar}▒"
-      elif [ "$remainder" -ge 25 ]; then
-        bar="${bar}░"
-      else
-        bar="${bar}·"
-      fi
-    else
-      bar="${bar}·"
-    fi
-  done
-  printf "%s" "$bar"
-}
-
-# ─── Parts ───────────────────────────────────────────────────────────────────
-LINE=""
-append() {
-  if [ -n "$LINE" ]; then
-    LINE="${LINE}${FG_GRAY} · ${R}"
-  fi
-  LINE="${LINE}$1"
-}
-
-if [ -n "$MODEL" ]; then
-  append "${FG_BRIGHT_WHITE}${MODEL}${R}"
-fi
-
-if [ -n "$WK_PCT" ]; then
-  WK_PART="${FG_GRAY}wk $(quota_color "$WK_PCT")${B}${WK_PCT}%${R}"
-  if [ -n "$WK_RESET" ]; then
-    WK_PART="${WK_PART}${FG_GRAY}(${WK_RESET})${R}"
-  fi
-  append "$WK_PART"
-fi
-
-if [ -n "$H5_PCT" ]; then
-  H5_PART="${FG_GRAY}5h $(quota_color "$H5_PCT")$(render_bar "$H5_PCT") ${FG_BRIGHT_WHITE}${B}${H5_PCT}%${R}"
-  if [ -n "$H5_RESET" ]; then
-    H5_PART="${H5_PART} ${FG_GRAY}${H5_RESET}${R}"
-  fi
-  append "$H5_PART"
-fi
 
 [ -n "$LINE" ] || exit 0
 printf '%s\n' "$LINE"
