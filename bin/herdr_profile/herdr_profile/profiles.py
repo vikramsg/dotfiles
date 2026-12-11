@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict
@@ -65,9 +66,22 @@ def sync_profile_files(profile: Profile, sources: ProfileSources) -> None:
         (home / folder).mkdir(parents=True, exist_ok=True)
 
     link_config(sources.repo_config / "settings.json", home / "settings.json")
-    link_config(sources.repo_config / "keys.json", home / "keys.json")
     themes = sources.repo_config / "themes"
     link_repo_entries(themes, sorted(themes.glob("*.json")), home / "themes")
+    # Herdr drops the keys of mods missing from mods/ when it loads keys.json, so mods go first.
+    sync_profile_mods(home, sources)
+    refresh_keys(sources.repo_config / "keys.json", home / "keys.json")
+
+    copy_profile_layout(main_layout, home / "layouts/main-copy.json")
+    # shared.json is the window's own mod state. A new profile starts on main-copy, with Herdr's
+    # first-run welcome recorded as skipped so the window doesn't open on it.
+    shared = home / "shared.json"
+    if not shared.exists():
+        shared.write_text('{"layout": "main-copy", "frame.welcomed": "skipped"}\n')
+
+
+def sync_profile_mods(home: Path, sources: ProfileSources) -> None:
+    """Link the repository's mods into home/mods and mirror the main home's third-party mods there."""
     # A folder without mod.json is left behind by a deleted mod: Herdr writes gitignored files into linked mods.
     mods = sources.repo_config / "mods"
     link_repo_entries(mods, sorted(path for path in mods.iterdir() if (path / "mod.json").is_file()), home / "mods")
@@ -87,12 +101,17 @@ def sync_profile_files(profile: Profile, sources: ProfileSources) -> None:
         if not (sources.main_home / "mods" / mod.name).exists():
             shutil.rmtree(mod)
 
-    copy_profile_layout(main_layout, home / "layouts/main-copy.json")
-    # shared.json is the window's own mod state. A new profile starts on main-copy, with Herdr's
-    # first-run welcome recorded as skipped so the window doesn't open on it.
-    shared = home / "shared.json"
-    if not shared.exists():
-        shared.write_text('{"layout": "main-copy", "frame.welcomed": "skipped"}\n')
+
+def refresh_keys(source: Path, link: Path) -> None:
+    """Advance source's mtime, leaving its contents alone, then link it at link.
+
+    A running window loads keys.json again only when the mtime of the file it links to changes,
+    and that mtime is shared by every home linking source, so each of their windows reloads.
+    """
+    stat = source.stat()
+    # time_ns() is microsecond-grained on macOS: + 1 makes refreshes within one tick still advance it.
+    os.utime(source, ns=(stat.st_atime_ns, max(time.time_ns(), stat.st_mtime_ns + 1)))
+    link_config(source, link)
 
 
 def link_repo_entries(repo_folder: Path, sources: list[Path], folder: Path) -> None:

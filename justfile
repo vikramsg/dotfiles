@@ -101,6 +101,7 @@ herdr-core:
         fi; \
         echo "herdr-core config symlinked at $TARGET -> $SOURCE"
 
+# keys.json is touched and relinked last: windows drop the keys of mods not yet in mods/ and reload keys only on a new mtime.
 # Link the Herdr desktop app's settings and keys, then install its pinned mods
 herdr-app: mux-split
     @if [ "$(uname)" != "Darwin" ]; then \
@@ -113,7 +114,7 @@ herdr-app: mux-split
         exit 1; \
     fi; \
     mkdir -p "$APP_HOME/mods"; \
-    NAMES="settings.json keys.json"; \
+    NAMES="settings.json"; \
     for MOD in "{{justfile_directory()}}"/herdr-app/mods/*/; do \
         [ -f "$MOD/mod.json" ] && NAMES="$NAMES mods/$(basename "$MOD")"; \
     done; \
@@ -121,6 +122,7 @@ herdr-app: mux-split
     for THEME in "{{justfile_directory()}}"/herdr-app/themes/*.json; do \
         [ -f "$THEME" ] && NAMES="$NAMES themes/$(basename "$THEME")"; \
     done; \
+    NAMES="$NAMES keys.json"; \
     for NAME in $NAMES; do \
         SOURCE="{{justfile_directory()}}/herdr-app/$NAME"; \
         TARGET="$APP_HOME/$NAME"; \
@@ -152,7 +154,9 @@ herdr-app: mux-split
     if [ -f "$TARGET" ] && [ ! -L "$TARGET" ]; then \
         cp "$TARGET" "$SOURCE" && rm "$TARGET" && ln -s "$SOURCE" "$TARGET"; \
         echo "Herdr app keys.json: kept the installers' keys in $SOURCE and relinked it"; \
-    fi
+    fi; \
+    touch "$SOURCE" && ln -sfn "$SOURCE" "$TARGET"; \
+    echo "Herdr app keys.json: reloaded by running windows now that every mod is in place"
 
 # Set up Opencode symlink
 opencode: npm-global-bin mux-split

@@ -1,0 +1,1 @@
+Herdr drops `keys.json` bindings for mods missing from the home's `mods/` without an error, and reloads `keys.json` only when the file it links to gets a new mtime, so a refresh puts every mod in place before advancing that mtime and relinking `keys.json`.
