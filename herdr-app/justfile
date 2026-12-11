@@ -44,6 +44,7 @@ install: && space-ports app-sidebar space-history zone-nav quiet-toast usage-lim
 # tree until the person switches to the list; gitview-vim.patch turns the diff pane's vim motions on
 # until the person turns them off; gitview-base.patch adds the base-branch picker (`b`).
 # gitview-diff-wrap.patch wraps source rows and pages by their measured heights.
+# gitview-focus-from-block.patch gives the Changes list the keyboard when a layout block has it.
 # Writes nothing outside `dir` but mise's toolchain and cargo's download cache.
 gitview-source dir:
     #!/usr/bin/env bash
@@ -64,10 +65,12 @@ gitview-source dir:
     tar -xzf "$dir/unicode-segmenter.tgz" --strip-components=1 -C "$dir/herdr-app/mods/gitview-diff/unicode-segmenter" \
         package/grapheme.js package/core.js package/_grapheme_data.js package/LICENSE
     git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-diff-wrap.patch"
+    git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-focus-from-block.patch"
     (cd "$dir" && mise exec rust@{{gitview_rust}} -- cargo build --release --locked --quiet)
 
 # Test gitview at its pin with this repository's patches: upstream's engine and mod tests, then
-# the base-picker engine/file-list tests and the wrapping renderer/paging tests.
+# the base-picker engine/file-list tests, the panel's keyboard tests and the wrapping
+# renderer/paging tests.
 # Fetches and builds gitview, so it is not part of `test`.
 test-gitview:
     #!/usr/bin/env bash
@@ -78,6 +81,7 @@ test-gitview:
     (cd "$src" && mise exec rust@{{gitview_rust}} -- cargo test --release --locked --quiet)
     node --test "$src/herdr-app/test/"*.test.mjs
     GITVIEW="$src" node --test "{{justfile_directory()}}/tests/gitview-base.test.mjs"
+    GITVIEW="$src" node --test "{{justfile_directory()}}/tests/gitview-focus.test.mjs"
     mkdir -p "$src/baseline"
     cp -RL "$src/herdr-app" "$src/baseline/"
     git -C "$src" apply --reverse --directory=baseline "{{justfile_directory()}}/patches/gitview-diff-wrap.patch"
