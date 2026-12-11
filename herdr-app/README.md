@@ -80,7 +80,7 @@ Mods' keys:
 | --- | --- |
 | `Cmd+P` | Go to a session ([session-picker](#session-picker)) |
 | `Cmd+E` / `prefix+r` | Show or hide the tab's nvim / reviewr in the sidebar; on a leaf preview, `Cmd+E` opens the previewed file in nvim ([app-sidebar](#app-sidebar)) |
-| `Cmd+Shift+E` | Show or hide the Files panel ([file-tree](#file-tree)); hiding it also hides a leaf preview |
+| `Cmd+Shift+E` | Show the Files panel with the keyboard in it, or hide it and give the keyboard back ([file-tree](#file-tree)); hiding it also hides a leaf preview |
 | `Ctrl+Cmd+F` | Enter or leave full screen |
 | `Cmd+Shift+R` | Reopen OpenCode sessions in terminals restored after a restart |
 | `Cmd+Shift+N` | New copy of the focused pane's agent (OpenCode or agy, with its flags), or a shell, in a pane to its right ([mux-split-new](#mux-split-new-and-mux-split-fork)) |
@@ -102,6 +102,7 @@ A full-height sidebar between the panes and the right panel, showing one termina
 - While the sidebar shows nvim on this Mac, gitview's Enter opens files in it. On the VM, gitview opens its own nvim.
 - reviewr comes from mise. `just reviewr` links its settings, [`reviewr/config.toml`](../reviewr/config.toml), on each machine.
 - Quitting the app it shows (`:q` in nvim, `q` in leaf) hides the sidebar.
+- Its edge turns the accent colour while it has the keyboard, as a focused pane's does.
 
 Previews:
 
@@ -121,6 +122,7 @@ The panel's Files tab: the focused pane's folder as a tree, on this Mac or the V
 
 - A file's git status shows beside it: `A` added or untracked, `M` modified, `D` deleted, `U` in conflict. A folder with a change under it shows a dot, and what git ignores is faded.
 - It follows the folder of the pane Herdr has focused, so going into the sidebar's nvim can switch it to nvim's folder.
+- Its edge turns the accent colour while the tree or the search field has the keyboard, as a focused pane's does.
 - It lists at most 500 entries a folder. On this Mac it refreshes when a file changes; on the VM, every 10 seconds, or less often in a repository where git is slow.
 
 Mouse and keys in the tree:
@@ -146,7 +148,7 @@ Search lists every file of the project the folder is in: the whole repository, o
 
 ### files-panel
 
-The Files panel on a key, as the tab bar's Files button opens it. Hiding it also ends the sidebar's leaf preview (see [app-sidebar](#app-sidebar)).
+The Files panel on a key, as the tab bar's Files button opens it. Showing it gives Files the keyboard; hiding it gives the keyboard back to the pane or sidebar it came from, and ends the sidebar's leaf preview (see [app-sidebar](#app-sidebar)).
 
 ### fullscreen
 
