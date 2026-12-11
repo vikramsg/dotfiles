@@ -3,13 +3,13 @@
 // `leaf diff`, and Enter opens the file in the sidebar's nvim. It changes nothing in the
 // repository.
 //
-// Scopes and bases are changes.js's, the tree tree.js's and the base picker bases.js's; this
-// view runs git and wires them to the app. Its location and its watch-and-poll refresh are
-// file-tree's.
+// Scopes, bases and picker rows are changes.js's, the tree tree.js's, the picker picker.js's and
+// the tree's keys and shortcuts menu keys.js's; this view runs git and wires them to the app.
+// Its location and its watch-and-poll refresh are file-tree's.
 //
 // Commands (`git-changes.<command>`): focus (changes-panel's show, zone-nav's landing), leave
-// (changes-panel's hide), and picker:up, picker:down, picker:escape from the base picker's
-// search field (bound on each open, see openPicker).
+// (changes-panel's hide), and picker:up, picker:down, picker:escape from the picker's search
+// field (bound on each open, see openPicker).
 //
 // Its edge is accent while the tree or the picker has the keyboard, like a focused pane's.
 
@@ -17,11 +17,13 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { checking, exec, focused, nextCommand, panes, run, setShared, shared, spaces, theme, watchFolder, window } from "herdr";
 import {
-  BRANCHES_ARGS, FALLBACK_BASES, ORIGIN_HEAD_ARGS, STATUS_ARGS, UNTRACKED_ARGS, automaticBase, baseRef, nameStatusArgs,
-  parseNameStatus, parseStatus, sidebarDiff, worktreeKey,
+  BRANCHES_ARGS, FALLBACK_BASES, LOG_ARGS, ORIGIN_HEAD_ARGS, STATUS_ARGS, UNTRACKED_ARGS, automaticBase, baseRef, branchRows,
+  commitFilesArgs, commitRows, followsWorkingTree, nameStatusArgs, parseLog, parseNameStatus, parseStatus, sameBase,
+  scopeLabel, sidebarDiff, worktreeKey,
 } from "./changes.js";
 import { ChangeTree } from "./tree.js";
-import { BasePicker, sameBase } from "./bases.js";
+import { Picker } from "./picker.js";
+import { SHORTCUTS, helpRow, panelKey } from "./keys.js";
 
 // Where the changes are: the focused pane's folder and its space's machine; for the sidebar's
 // terminal (no pane), its folder and the machine in its address. As file-tree's.
@@ -34,32 +36,38 @@ function location() {
 }
 
 const BASES = "git-changes.base"; // shared: worktreeKey -> chosen branch name
+const UNCOMMITTED = { kind: "uncommitted" };
 const under = (root, path) => `${root.endsWith("/") ? root : `${root}/`}${path}`;
 
 export default class GitChanges extends View {
   // How long the selection must rest before an arrow shows its diff, as file-tree's preview.
   static PREVIEW_AFTER = 150;
-  static PICKER_CONTEXT = "mod == git-changes > GitChangesBases > Input";
+  static PICKER_CONTEXT = "mod == git-changes > GitChangesPicker > Input";
   // How often the view checks whether it still has the keyboard (see init).
   static FOCUS_CHECK = 100;
 
   init(_props, cx) {
     this.handle = cx.focus_handle();
     this.scroll = ScrollHandle.new();
-    this.scope = { kind: "uncommitted" };
+    this.scope = UNCOMMITTED; // a Scope (changes.js)
     this.tree = new ChangeTree();
     this.place = null; // see visit()
-    this.picker = null; // BasePicker while open
-    this.pickerTurn = 0; // the branch listing that may open the picker; closePicker moves it on
+    // What the panel shows below its header, one at a time:
+    //   { kind: "tree" } | { kind: "help", row } (the shortcuts menu, row its highlighted one)
+    //   | { kind: "picker", what: "base" | "commit", list: Picker }
+    this.body = { kind: "tree" };
+    this.pickerTurn = 0; // the listing that may open a picker; closePicker moves it on
     this.pickerLoading = false;
     this.pickerScroll = ScrollHandle.new();
+    this.helpScroll = ScrollHandle.new();
     this.note = null; // a line about the last action, such as a deleted file's Enter
     this.previewTurn = 0;
-    this.query = InputState.new({ placeholder: "Filter branches" });
+    // One field for both pickers: InputState's placeholder is fixed when it is made.
+    this.query = InputState.new({ placeholder: "Type to filter" });
     this.queryFocused = false; // InputState has no is_focused(); its focus and blur events keep this
     this.query.on("change", (_e, cx) => {
-      if (!this.picker) return;
-      this.picker.filter(this.query.value());
+      if (this.body.kind !== "picker") return;
+      this.body.list.filter(this.query.value());
       this.pickerScroll.scroll_to_item(0);
       cx.notify();
     });
@@ -70,11 +78,11 @@ export default class GitChanges extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (c === "focus") (this.picker ? this.query : this.handle).focus();
+        if (c === "focus") (this.body.kind === "picker" ? this.query : this.handle).focus();
         else if (c === "leave") this.leave();
-        else if ((c === "picker:up" || c === "picker:down") && this.picker) {
-          this.picker.move(c === "picker:up" ? -1 : 1);
-          this.pickerScroll.scroll_to_item(this.picker.selected);
+        else if ((c === "picker:up" || c === "picker:down") && this.body.kind === "picker") {
+          this.body.list.move(c === "picker:up" ? -1 : 1);
+          this.pickerScroll.scroll_to_item(this.body.list.selected);
         }
         else if (c === "picker:escape") this.closePicker();
         cx.notify();
@@ -100,7 +108,11 @@ export default class GitChanges extends View {
     this.place = { ...where, root: null, files: [], error: null, loading: false, dirty: false, watchAt: 0, pollAt: 0, watch: null, turn: 0, base: undefined };
     this.tree = new ChangeTree();
     this.note = null;
-    if (!where.cwd) return;
+    // A commit is shown only in its own repository; refresh checks the repository it finds.
+    if (!where.cwd) {
+      if (this.scope.kind === "commit") this.scope = UNCOMMITTED;
+      return;
+    }
     this.watch(this.place, cx);
     this.refresh(cx);
   }
@@ -109,7 +121,7 @@ export default class GitChanges extends View {
     const where = location();
     if (where.key !== this.place?.key) return this.visit(where, cx);
     const place = this.place, now = Date.now();
-    if (!place.cwd || place.loading || window()?.active === false) return;
+    if (!place.cwd || place.loading || window()?.active === false || !followsWorkingTree(this.scope)) return;
     if ((place.dirty && now >= place.watchAt) || now >= place.pollAt) this.refresh(cx);
   }
 
@@ -135,10 +147,12 @@ export default class GitChanges extends View {
   }
 
   // Asks git for the scope's files. git runs again after 10 s, or after a change once five
-  // times as long as it took has passed (file-tree's timing). A refresh started later, or for
-  // another scope or base, wins: an earlier one's answer is dropped.
+  // times as long as it took has passed (file-tree's timing), except in the commit scope (see
+  // tick). A refresh started later, or for another scope or base, wins: an earlier one's answer
+  // is dropped.
   refresh(cx) {
-    const place = this.place, turn = ++place.turn, scope = this.scope;
+    const place = this.place, turn = ++place.turn;
+    let scope = this.scope;
     const git = (args, cwd) => exec("git", args, { cwd, on: place.on });
     const current = () => this.place === place && place.turn === turn;
     place.loading = true;
@@ -148,17 +162,25 @@ export default class GitChanges extends View {
       try {
         const top = await git(["rev-parse", "--show-toplevel"], place.cwd);
         if (!current()) return;
-        if (top.code !== 0) {
+        const root = top.code === 0 ? top.stdout.trim() : null;
+        // The commit scope shows a commit of another repository, or of none, no longer.
+        if (scope.kind === "commit" && (scope.root !== root || scope.on !== place.on)) scope = this.scope = UNCOMMITTED;
+        if (root === null) {
           Object.assign(place, { root: null, files: [], error: "Not a git repository" });
+          this.tree.setFiles([]);
           return;
         }
-        const root = top.stdout.trim();
         place.root = root;
         const started = Date.now();
-        const base = scope.kind === "branch" || place.base === undefined ? await this.resolveBase(place, root, git) : place.base;
-        if (!current()) return;
-        place.base = base;
-        const files = scope.kind === "uncommitted" ? await this.uncommitted(root, git) : await this.branch(base, root, git);
+        let files;
+        if (scope.kind === "uncommitted") files = await this.uncommitted(root, git);
+        else if (scope.kind === "commit") files = await this.commitFiles(scope.commit.sha, root, git);
+        else {
+          const base = await this.resolveBase(place, root, git);
+          if (!current()) return;
+          place.base = base;
+          files = await this.branch(base, root, git);
+        }
         delay = Date.now() - started < 500 ? 0 : Math.min(60000, 5 * (Date.now() - started));
         if (!current()) return;
         place.files = files;
@@ -210,20 +232,25 @@ export default class GitChanges extends View {
 
   // The files changed since HEAD's merge base with `ref`.
   async branch(ref, root, git) {
-    if (!ref) throw new Error("No base branch: no origin/HEAD, origin/main, origin/master, main or master. Press b to pick one.");
+    if (!ref) throw new Error("No base branch: no origin/HEAD, origin/main, origin/master, main or master. Press w to pick one.");
     const mb = await git(["merge-base", ref, "HEAD"], root);
-    if (mb.code !== 0) throw new Error(`No merge base with ${ref}. Press b to pick another branch.`);
+    if (mb.code !== 0) throw new Error(`No merge base with ${ref}. Press w to pick another branch.`);
     const [diff, untracked] = await Promise.all([git(nameStatusArgs(mb.stdout.trim()), root), git(UNTRACKED_ARGS, root)]);
     if (diff.code !== 0) throw new Error(diff.stderr.trim() || "git diff failed");
     if (untracked.code !== 0) throw new Error(untracked.stderr.trim() || "git ls-files failed");
     return parseNameStatus(diff.stdout, untracked.stdout);
   }
 
-  // `w`: the other scope, listed at once.
-  switchScope(cx) {
+  async commitFiles(sha, root, git) {
+    const r = await git(commitFilesArgs(sha), root);
+    if (r.code !== 0) throw new Error(r.stderr.trim() || "git show failed");
+    return parseNameStatus(r.stdout, "");
+  }
+
+  // Shows `scope`, listed at once.
+  setScope(scope, cx) {
     this.cancelPreview();
-    this.closePicker();
-    this.scope = this.scope.kind === "uncommitted" ? { kind: "branch" } : { kind: "uncommitted" };
+    this.scope = scope;
     this.note = null;
     if (this.place?.cwd) this.refresh(cx);
   }
@@ -270,6 +297,7 @@ export default class GitChanges extends View {
   leave() {
     this.cancelPreview();
     this.closePicker(false);
+    if (this.body.kind === "help") this.body = { kind: "tree" };
     const f = focused();
     if (f?.pane) run("pane.focus", { pane: f.pane });
     else if (f?.terminal) run("pane.focus", { terminal: f.terminal });
@@ -281,20 +309,38 @@ export default class GitChanges extends View {
   }
 
   treeKey(e, cx) {
-    if (this.picker || !this.handle.is_focused()) return;
-    const m = e.modifiers ?? {};
-    if (m.control || m.alt || m.platform || m.function) return;
-    if (e.key === "escape") this.leave();
-    else if (e.key_char === "w") this.switchScope(cx);
-    else if (e.key_char === "b") this.openPicker(cx);
-    else if (["up", "down", "left", "right", "enter"].includes(e.key)) {
+    if (this.body.kind === "picker" || !this.handle.is_focused()) return;
+    const action = panelKey(this.body.kind, e);
+    if (!action) return;
+    if (action.kind === "leave") this.leave();
+    else if (action.kind === "help") this.body = action.open ? { kind: "help", row: 0 } : { kind: "tree" };
+    else if (action.kind === "scroll") {
+      this.body = { kind: "help", row: helpRow(this.body.row, action.delta) };
+      // The menu's first child is its title: row 0 scrolls back to it.
+      this.helpScroll.scroll_to_item(this.body.row === 0 ? 0 : this.body.row + 1);
+    }
+    else if (action.kind === "uncommitted") {
+      this.body = { kind: "tree" };
+      this.setScope(UNCOMMITTED, cx);
+    } else if (action.kind === "pick") {
+      this.body = { kind: "tree" };
+      this.openPicker(action.what, cx);
+    } else if (action.kind === "tree") {
       this.cancelPreview();
       this.note = null;
-      this.act(this.tree.key(e.key), cx);
+      this.act(this.tree.key(action.key), cx);
       const at = this.tree.rows().findIndex((r) => r.path === this.tree.selected);
       if (at >= 0) this.scroll.scroll_to_item(at);
-    } else return;
+    }
     cx.stop_propagation();
+    cx.notify();
+  }
+
+  // The footer's `?`: the menu opens or closes, and the tree takes the keyboard so that `?` and
+  // Esc close it.
+  clickHelp(cx) {
+    this.handle.focus();
+    this.body = this.body.kind === "help" ? { kind: "tree" } : { kind: "help", row: 0 };
     cx.notify();
   }
 
@@ -310,33 +356,42 @@ export default class GitChanges extends View {
     cx.notify();
   }
 
-  // `b`: lists the local branches on the repository's machine and opens the picker on the
-  // worktree's choice. Its field's Up, Down, Ctrl+P, Ctrl+N and Esc are bound on every open:
-  // Herdr drops a script's bindings whenever keys.json reloads, and nothing tells the mod.
-  openPicker(cx) {
+  // `w` (what "base"): lists the local branches; `g` (what "commit"): the latest commits on
+  // HEAD. Both on the repository's machine, then the picker opens on what the panel shows now.
+  // Its field's Up, Down, Ctrl+P, Ctrl+N and Esc are bound on every open: Herdr drops a script's
+  // bindings whenever keys.json reloads, and nothing tells the mod.
+  openPicker(what, cx) {
     const place = this.place;
-    if (!place?.root || this.picker || this.pickerLoading) return;
+    if (!place?.root || this.pickerLoading) return;
     const turn = ++this.pickerTurn;
     this.pickerLoading = true;
-    cx.bind_keys(Object.entries(BasePicker.KEYS).map(([keystroke, to]) => ({ keystroke, action: `git-changes.picker:${to}`, context: GitChanges.PICKER_CONTEXT })));
+    cx.bind_keys(Object.entries(Picker.KEYS).map(([keystroke, to]) => ({ keystroke, action: `git-changes.picker:${to}`, context: GitChanges.PICKER_CONTEXT })));
+    const git = (args) => exec("git", args, { cwd: place.root, on: place.on });
     cx.spawn(async (cx) => {
       let r;
       try {
-        r = await exec("git", BRANCHES_ARGS, { cwd: place.root, on: place.on });
+        r = await git(what === "base" ? BRANCHES_ARGS : LOG_ARGS);
+        // git log fails on a repository with no commits; say so rather than git's words.
+        if (r.code !== 0 && what === "commit" && (await git(["rev-parse", "--verify", "--quiet", "HEAD"])).code !== 0) {
+          r = { code: 1, stderr: "No commits yet" };
+        }
       } catch (e) {
         r = { code: -1, stderr: String(e?.message ?? e) };
       }
-      // Esc, leaving the panel or another folder since `b` cancelled it.
+      // Esc, leaving the panel or another folder since the key cancelled it.
       if (this.place !== place || this.pickerTurn !== turn) return;
       this.pickerLoading = false;
       if (r.code !== 0) {
-        this.note = r.stderr.trim() || "The branches could not be listed";
+        this.note = r.stderr.trim() || (what === "base" ? "The branches could not be listed" : "The commits could not be listed");
       } else {
+        const lines = r.stdout.split("\n").filter(Boolean);
+        const rows = what === "base" ? branchRows(lines, this.baseOf(place)) : commitRows(parseLog(r.stdout), this.scope);
         // Emptied first: the field's change, with a picker open, selects the first row.
         this.query.set_value("");
-        this.picker = new BasePicker(r.stdout.split("\n").filter(Boolean), this.baseOf(place));
+        this.body = { kind: "picker", what, list: new Picker(rows) };
+        this.note = null;
         this.query.focus();
-        this.pickerScroll.scroll_to_item(this.picker.selected);
+        this.pickerScroll.scroll_to_item(this.body.list.selected);
       }
       cx.notify();
     });
@@ -346,58 +401,72 @@ export default class GitChanges extends View {
   closePicker(focus = true) {
     this.pickerTurn++;
     this.pickerLoading = false;
-    if (!this.picker) return;
-    this.picker = null;
+    if (this.body.kind !== "picker") return;
+    this.body = { kind: "tree" };
     if (focus) this.handle.focus();
   }
 
-  // Enter in the picker: the worktree compares with the selected branch from now on, and the
-  // panel shows the branch scope. Automatic forgets the choice.
+  // Enter in a picker. A base: the worktree compares with it from now on (Automatic forgets the
+  // choice), and the panel shows the branch scope. A commit: the panel shows its changes.
   choose(cx) {
-    const row = this.picker?.current(), place = this.place;
+    if (this.body.kind !== "picker") return;
+    const { what, list } = this.body, row = list.current(), place = this.place;
     if (!row || !place?.root) return;
-    const all = { ...(shared(BASES) ?? {}) }, key = worktreeKey(place.on, place.root);
-    if (!sameBase(row.base, this.baseOf(place))) {
-      if (row.base.kind === "chosen") all[key] = row.base.ref;
-      else delete all[key];
-      setShared(BASES, all);
+    if (what === "base") {
+      place.base = undefined; // the header says "vs …" until refresh resolves the new one
+      const all = { ...(shared(BASES) ?? {}) }, key = worktreeKey(place.on, place.root);
+      if (!sameBase(row.value, this.baseOf(place))) {
+        if (row.value.kind === "chosen") all[key] = row.value.ref;
+        else delete all[key];
+        setShared(BASES, all);
+      }
     }
     this.closePicker();
-    this.cancelPreview();
-    this.scope = { kind: "branch" };
-    this.refresh(cx);
-  }
-
-  chip(label, active, t, onClick) {
-    return div().id(`gc-chip-${label}`).px(6).py(1).rounded(5).border_1().text_size(11).cursor_pointer()
-      .border_color(active ? t.accent : t.border).text_color(active ? t.foreground : t.dim).hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => { onClick(cx); cx.notify(); })
-      .child(label);
+    this.setScope(what === "base" ? { kind: "branch" } : { kind: "commit", on: place.on, root: place.root, commit: row.value }, cx);
   }
 
   header(t) {
-    const place = this.place, branch = this.scope.kind === "branch";
-    const vs = place?.base ? `vs ${place.base}` : "vs …";
+    const place = this.place;
     return h_flex().h(32).flex_none().px(8).gap(6).items_center().border_b(1).border_color(t.border)
-      .child(this.chip("Uncommitted", !branch, t, (cx) => { if (branch) this.switchScope(cx); }))
-      .child(this.chip(vs, branch, t, (cx) => { if (!branch) this.switchScope(cx); else this.openPicker(cx); }))
-      .child(div().flex_1())
-      .child(div().text_size(11).text_color(t.dim).child(`${place?.files.length ?? 0} files`));
+      .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().child(scopeLabel(this.scope, place?.base)))
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(`${place?.files.length ?? 0} files`));
   }
 
   pickerView(t) {
-    const picker = this.picker;
-    return v_flex().key_context("GitChangesBases").flex_1().min_h(0)
+    const { what, list } = this.body;
+    return v_flex().key_context("GitChangesPicker").flex_1().min_h(0)
       .child(h_flex().h(32).flex_none().mx(6).mt(6).px(8).items_center().rounded(7).border_1().border_color(t.accent).bg(t.background)
         .child(Input.new(this.query).flex_1().h_full().text_size(12.5).text_color(t.foreground)))
-      .child(v_flex().id("gc-bases").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.pickerScroll).p(6).children(picker.rows().map((row, i) =>
-        h_flex().id(`gc-base-${i}`).h(26).flex_none().px(8).items_center().rounded(6).cursor_pointer()
-          .when(i === picker.selected, (el) => el.bg(t.selected))
-          .when(sameBase(row.base, picker.chosen), (el) => el.font_semibold())
+      .child(v_flex().id("gc-picker").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.pickerScroll).p(6).children(list.rows().map((row, i) =>
+        h_flex().id(`gc-pick-${i}`).h(26).flex_none().px(8).items_center().rounded(6).cursor_pointer()
+          .when(i === list.selected, (el) => el.bg(t.selected))
+          .when(row.current, (el) => el.font_semibold())
           .hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => { picker.selected = i; this.choose(cx); cx.notify(); })
+          .on_click((_e, cx) => { list.selected = i; this.choose(cx); cx.notify(); })
           .child(div().flex_1().min_w(0).truncate().child(row.label)))))
-      .child(div().flex_none().px(12).py(6).text_size(11).text_color(t.dim).child("Enter compares with it · Esc cancels"));
+      .child(div().flex_none().px(12).py(6).text_size(11).text_color(t.dim)
+        .child(what === "base" ? "Enter compares with it · Esc cancels" : "Enter shows its changes · Esc cancels"));
+  }
+
+  helpView(t) {
+    return v_flex().id("gc-help").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.helpScroll).p(8).gap(4)
+      .child(div().pb(4).text_size(11).text_color(t.dim).child("Shortcuts · ? or Esc closes"))
+      .children(SHORTCUTS.map(({ keys, what }, i) => h_flex().px(4).py(1).gap(8).items_start().rounded(5)
+        .when(i === this.body.row, (el) => el.bg(t.selected))
+        .child(div().w(72).flex_none().text_size(11.5).font_semibold().child(keys))
+        .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child(what))));
+  }
+
+  // The bottom bar: the last action's note, and the `?` that opens the shortcuts menu. A picker
+  // has a bar of its own instead.
+  footer(t) {
+    const help = this.body.kind === "help";
+    return h_flex().h(24).flex_none().px(8).gap(6).items_center().border_t(1).border_color(t.border)
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.blocked).child(this.note ?? ""))
+      .child(div().id("gc-help-toggle").flex_none().px(6).rounded(5).border_1().text_size(11).cursor_pointer()
+        .border_color(help ? t.accent : t.border).text_color(help ? t.foreground : t.dim).hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => this.clickHelp(cx))
+        .child("?"));
   }
 
   treeRow(row, t, focusedHere) {
@@ -424,8 +493,10 @@ export default class GitChanges extends View {
     const t = theme(), place = this.place;
     const focusedHere = (this.drawnFocused = this.focusedHere());
     const rows = this.tree.rows();
-    const empty = place?.error || (place?.loading ? "Loading changes…" : !place?.cwd ? "No folder" : this.scope.kind === "branch" ? "No changes on this branch" : "No uncommitted changes");
-    const body = this.picker ? this.pickerView(t)
+    const empty = place?.error || (place?.loading ? "Loading changes…" : !place?.cwd ? "No folder"
+      : this.scope.kind === "branch" ? "No changes on this branch" : this.scope.kind === "commit" ? "No changes in this commit" : "No uncommitted changes");
+    const picking = this.body.kind === "picker";
+    const body = picking ? this.pickerView(t) : this.body.kind === "help" ? this.helpView(t)
       : v_flex().id("gc-rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).p(6)
         .children(rows.map((r) => this.treeRow(r, t, focusedHere)))
         .when(!rows.length, (el) => el.child(this.message(empty, t, place?.error ? t.blocked : null)));
@@ -434,6 +505,6 @@ export default class GitChanges extends View {
       .on_key_down((e, cx) => this.treeKey(e, cx))
       .child(this.header(t))
       .child(body)
-      .when(Boolean(this.note), (el) => el.child(this.message(this.note, t, t.blocked)));
+      .when(!picking, (el) => el.child(this.footer(t)));
   }
 }
