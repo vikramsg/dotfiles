@@ -88,11 +88,12 @@ test("a show request for a tab that is not focused, or delivered after its deadl
   assert.deepEqual(planShow(request, { current: "t1", shownApp: "reviewr", now: 1001 }), { kind: "superseded" });
 });
 
-test("after a tab change or the deadline during the start, only an instance the request started is released", () => {
-  assert.deepEqual(afterStart(request, { current: "t1", now: 1000, startedNew: true }), { kind: "display" });
-  assert.deepEqual(afterStart(request, { current: "t2", now: 0, startedNew: true }), { kind: "superseded", release: true });
-  assert.deepEqual(afterStart(request, { current: "t2", now: 0, startedNew: false }), { kind: "superseded", release: false });
-  assert.deepEqual(afterStart(request, { current: "t1", now: 1001, startedNew: false }), { kind: "superseded", release: false });
+test("after the start, a tab change or the deadline supersedes the request, even when the app was never listed", () => {
+  assert.deepEqual(afterStart(request, { current: "t1", now: 1000, listed: true }), { kind: "display" });
+  assert.deepEqual(afterStart(request, { current: "t1", now: 0, listed: false }), { kind: "unlisted" });
+  assert.deepEqual(afterStart(request, { current: "t2", now: 0, listed: true }), { kind: "superseded" });
+  assert.deepEqual(afterStart(request, { current: "t2", now: 0, listed: false }), { kind: "superseded" });
+  assert.deepEqual(afterStart(request, { current: "t1", now: 1001, listed: false }), { kind: "superseded" });
 });
 
 test("recording an answer drops earlier answers whose deadline has passed, and keeps its own", () => {

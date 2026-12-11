@@ -243,9 +243,10 @@ export default class AppSidebar extends View {
       if (started) await hc(["kill", address]);
       return outcome;
     };
-    if (started && !(await this.listed(address, cx))) return unless({ kind: "failed", reason: `${app} started but Herdr did not list it within 5 s.` });
-    const next = afterStart(request, { current: focused()?.tab ?? null, now: Date.now(), startedNew: started });
+    const listed = started ? await this.listed(address, cx) : true;
+    const next = afterStart(request, { current: focused()?.tab ?? null, now: Date.now(), listed });
     if (next.kind === "superseded") return unless({ kind: "superseded" });
+    if (next.kind === "unlisted") return unless({ kind: "failed", reason: `${app} started but Herdr did not list it within 5 s.` });
     if (!terminals().some((t) => t.address === address && t.state === "live")) return unless({ kind: "failed", reason: `${app} is not running.` });
     let reason = null;
     try {

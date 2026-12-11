@@ -9,7 +9,9 @@ import { showInSidebar } from "../mods/worktree-new/sidebar-show.js";
 
 // A sidebar that takes each request `delay` ms after it is sent (as when commands queue ahead of
 // it), plans it with state.js, and starts an app with `start(request)`: "ok", "slow" (the focus
-// moves to `movesTo` during the start) or a failure reason. `shown` is the tab's app on screen.
+// moves to `movesTo` during the start), "unlisted" (Herdr never lists it, and the focus moves to
+// `movesTo` meanwhile, if given) or a failure reason. Like main.js, an app it started and did not
+// show is released. `shown` is the tab's app on screen.
 function fakeHerdr({ current = "t1", delay = 0, start = () => "ok", movesTo = null } = {}) {
   const h = { now: 0, store: {}, current, shown: null, started: [], released: [], requests: [], pending: [] };
   const take = (request) => {
@@ -17,17 +19,17 @@ function fakeHerdr({ current = "t1", delay = 0, start = () => "ok", movesTo = nu
     let outcome = plan;
     if (plan.kind === "start") {
       const result = start(request);
-      if (result !== "ok" && result !== "slow") outcome = { kind: "failed", reason: result };
+      if (!["ok", "slow", "unlisted"].includes(result)) outcome = { kind: "failed", reason: result };
       else {
         h.started.push(request.id);
-        if (result === "slow") h.current = movesTo;
-        const next = afterStart(request, { current: h.current, now: h.now, startedNew: true });
-        if (next.kind === "superseded") {
-          if (next.release) h.released.push(request.id);
-          outcome = { kind: "superseded" };
-        } else {
+        if (result !== "ok" && movesTo) h.current = movesTo;
+        const next = afterStart(request, { current: h.current, now: h.now, listed: result !== "unlisted" });
+        if (next.kind === "display") {
           h.shown = request.app;
           outcome = { kind: "shown" };
+        } else {
+          h.released.push(request.id);
+          outcome = next.kind === "superseded" ? next : { kind: "failed", reason: "not listed" };
         }
       }
     }
@@ -96,6 +98,19 @@ test("a tab change during the start supersedes the request and releases what it 
   assert.deepEqual(await h.show(), { kind: "superseded" });
   assert.deepEqual(h.released, h.started);
   assert.equal(h.shown, null);
+});
+
+test("an app Herdr never lists fails the request and is released", async () => {
+  const h = fakeHerdr({ start: () => "unlisted" });
+  assert.equal((await h.show()).kind, "failed");
+  assert.deepEqual(h.released, h.started);
+  assert.equal(h.shown, null);
+});
+
+test("a tab change while Herdr has not listed the app supersedes the request, without a failure", async () => {
+  const h = fakeHerdr({ start: () => "unlisted", movesTo: "t2" });
+  assert.deepEqual(await h.show(), { kind: "superseded" });
+  assert.deepEqual(h.released, h.started);
 });
 
 test("a sidebar that never answers fails the request once the wait is over", async () => {

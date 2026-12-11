@@ -95,12 +95,12 @@ export function planShow(request, { current, shownApp, now }) {
   return { kind: "start" };
 }
 
-// Whether a show request may still display the instance it found or started. `startedNew`: this
-// request started it, so it is released when not displayed; a reused instance is never released.
-// { kind: "display" } | { kind: "superseded", release }
-export function afterStart(request, { current, now, startedNew }) {
-  if (now > request.deadline || request.tab !== current) return { kind: "superseded", release: startedNew };
-  return { kind: "display" };
+// Whether a show request may still display the instance it found or started, once Herdr has had
+// its time to list it (`listed`). A tab change or a passed deadline wins over a missing listing.
+// { kind: "display" } | { kind: "superseded" } | { kind: "unlisted" }
+export function afterStart(request, { current, now, listed }) {
+  if (now > request.deadline || request.tab !== current) return { kind: "superseded" };
+  return listed ? { kind: "display" } : { kind: "unlisted" };
 }
 
 // The answers to keep in shared(RESULTS_KEY) with `outcome` added for `request`: an earlier
