@@ -4,10 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { previewCommand } from "../mods/app-sidebar/apps.js";
+import { diffCommand, previewCommand } from "../mods/app-sidebar/apps.js";
 import { SidebarState, TabState, parseCommand } from "../mods/app-sidebar/state.js";
 
 test("open takes a path alone, or after a line, or after a line and column", () => {
@@ -21,8 +21,14 @@ test("a path keeps its colons and leading digits after the first slash", () => {
   assert.deepEqual(parseCommand("preview:/x/1:2"), { verb: "preview", path: "/x/1:2" });
 });
 
+test("diff takes a path alone, or after a base branch; a path alone keeps its colons", () => {
+  assert.deepEqual(parseCommand("diff:/r/a.js"), { verb: "diff", path: "/r/a.js", base: null });
+  assert.deepEqual(parseCommand("diff:/r/x:y/a.js"), { verb: "diff", path: "/r/x:y/a.js", base: null });
+  assert.deepEqual(parseCommand("diff:origin/main:/r/x:y/a.js"), { verb: "diff", path: "/r/x:y/a.js", base: "origin/main" });
+});
+
 test("relative paths, unknown apps and verbs are refused", () => {
-  for (const raw of ["open:a/b.js", "open:12:a.js", "preview:a.md", "toggle:leaf", "toggle:", "go:left", "hide:nvim", "hide:", "close:/a"]) {
+  for (const raw of ["open:a/b.js", "open:12:a.js", "preview:a.md", "diff:a.js", "diff:main:a.js", "diff:", "diff::/a", "toggle:leaf", "toggle:", "go:left", "hide:nvim", "hide:", "close:/a"]) {
     assert.throws(() => parseCommand(raw), Error, raw);
   }
 });
@@ -75,5 +81,51 @@ test("leaf gets the path as one argument, quotes and spaces included, with KONSO
     assert.equal(out, `1|1|${path}`);
   } finally {
     rmSync(bin, { recursive: true });
+  }
+});
+
+// A leaf that prints its arguments, and the patch file it was given, if any.
+function fakeLeaf(bin) {
+  writeFileSync(join(bin, "leaf"), '#!/bin/sh\nprintf "%s|" "$KONSOLE_VERSION" "$@"\n[ "$2" = --patch ] && cat "$3"\nexit 0\n');
+  chmodSync(join(bin, "leaf"), 0o755);
+}
+
+test("leaf diff gets an existing path as one argument, after --base when there is a base", () => {
+  const bin = mkdtempSync(join(tmpdir(), "app-sidebar-"));
+  try {
+    fakeLeaf(bin);
+    const path = join(bin, "it's a $file.md");
+    writeFileSync(path, "x");
+    const run = (base) => execFileSync("zsh", ["-fc", diffCommand(path, base)], { env: { PATH: `${bin}:/usr/bin:/bin` }, encoding: "utf8" });
+    assert.equal(run(null), `1|diff|--|${path}|`);
+    assert.equal(run("feat/x"), `1|diff|--base|feat/x|--|${path}|`);
+  } finally {
+    rmSync(bin, { recursive: true });
+  }
+});
+
+test("a deleted file's diff is git's patch against HEAD, or against the merge base with the base", () => {
+  const dir = mkdtempSync(join(tmpdir(), "app-sidebar-"));
+  const git = (...args) => execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", ...args], { cwd: join(dir, "repo"), encoding: "utf8" });
+  try {
+    mkdirSync(join(dir, "bin"));
+    mkdirSync(join(dir, "repo/sub"), { recursive: true });
+    fakeLeaf(join(dir, "bin"));
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(dir, "repo/sub/gone.txt"), "old\n");
+    git("add", ".");
+    git("commit", "-qm", "one");
+    git("checkout", "-qb", "feat");
+    unlinkSync(join(dir, "repo/sub/gone.txt"));
+    const path = join(dir, "repo/sub/gone.txt");
+    const run = (base) => execFileSync("zsh", ["-fc", diffCommand(path, base)], { env: { PATH: `${dir}/bin:/usr/bin:/bin` }, encoding: "utf8" });
+    for (const base of [null, "main"]) {
+      const out = run(base);
+      assert.ok(out.startsWith("1|diff|--patch|"), out);
+      assert.match(out, /deleted file mode/);
+      assert.match(out, /^-old$/m);
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
   }
 });

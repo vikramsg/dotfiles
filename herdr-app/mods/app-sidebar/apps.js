@@ -14,5 +14,24 @@ export const APPS = {
 // with half blocks: herdr-core sends the kitty graphics query through the attached view, the
 // replies come back out of order, and leaf reads them as keys (it starts reading aloud).
 export function previewCommand(path) {
-  return `KONSOLE_VERSION=1 exec leaf '${path.replaceAll("'", "'\\''")}'`;
+  return `KONSOLE_VERSION=1 exec leaf ${quote(path)}`;
 }
+
+// The command that shows `path`'s changes in `leaf diff` (`app-sidebar.diff:[<base>:]<path>`),
+// for `zsh -lc`: against HEAD, or, with `base`, against HEAD's merge base with it. leaf takes
+// only a path that exists, so a deleted file's diff is git's, given to leaf as a patch in a
+// temporary file that zsh removes when leaf quits. leaf's own diff of a path follows edits.
+export function diffCommand(path, base) {
+  const p = quote(path);
+  const rev = base === null ? "rev=HEAD" : `rev=$(git -C "$d" merge-base ${quote(base)} HEAD) || exit`;
+  return [
+    "export KONSOLE_VERSION=1",
+    `if [ -e ${p} ]; then exec leaf diff ${base === null ? "" : `--base ${quote(base)} `}-- ${p}; fi`,
+    // The nearest folder that still exists, for git to find the repository from.
+    `d=${p}; ` + 'd=${d:h}; while [ ! -d "$d" ]; do d=${d:h}; done',
+    rev,
+    `leaf diff --patch =(git -C "$d" diff --no-ext-diff --no-textconv --no-color "$rev" -- ${p})`,
+  ].join("\n");
+}
+
+const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`;

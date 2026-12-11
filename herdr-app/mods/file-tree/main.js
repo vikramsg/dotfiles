@@ -42,6 +42,8 @@ export default class FileTree extends View {
   // How long the selection must rest before an arrow previews it, so holding an arrow starts one
   // leaf rather than one per row.
   static PREVIEW_AFTER = 150;
+  // How often the view checks whether it still has the keyboard (see init).
+  static FOCUS_CHECK = 100;
 
   init(_props, cx) {
     this.handle = cx.focus_handle();
@@ -79,6 +81,12 @@ export default class FileTree extends View {
       }
     });
     cx.timer.every(500, (cx) => this.tick(cx));
+    // GPUI tells a script nothing when its FocusHandle loses the keyboard, and Herdr redraws a
+    // mod only when Herdr's own state changes. A move to the terminal Herdr already has focused,
+    // such as zone-nav's from the panel back to the sidebar, changes none of it, and the accent
+    // edge stayed beside the sidebar's. So the view looks, and redraws when it changed.
+    this.drawnFocused = false;
+    cx.timer.every(FileTree.FOCUS_CHECK, (cx) => { if (this.focusedHere() !== this.drawnFocused) cx.notify(); });
     this.visit(location(), cx);
   }
 
@@ -222,6 +230,11 @@ export default class FileTree extends View {
     this.cancelPreview();
     const at = line ? `${line}:${column ? `${column}:` : ""}` : "";
     run(`app-sidebar.open:${at}${path}`);
+  }
+
+  // Whether the tree or the search field has the keyboard.
+  focusedHere() {
+    return this.handle.is_focused() || this.inputFocused;
   }
 
   // Gives the keyboard back to where Herdr has its focus: the tab's pane, or the sidebar.
@@ -389,7 +402,7 @@ export default class FileTree extends View {
       if (JSON.stringify(keys() ?? []) !== this.fieldKeys) cx.spawn(async (cx) => { await cx.sleep(0); this.bindFieldKeys(cx); });
     }
     const t = theme(), place = this.place, mode = this.mode;
-    const focusedHere = this.handle.is_focused() || this.inputFocused;
+    const focusedHere = (this.drawnFocused = this.focusedHere());
     const rows = place?.tree.rows() ?? [];
     const search = h_flex().h(32).flex_none().mx(6).mt(6).px(8).gap(6).items_center().rounded(7).border_1()
       .border_color(mode.kind === "search" ? t.accent : t.border).bg(t.background)

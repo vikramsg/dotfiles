@@ -69,6 +69,21 @@ mise:
     fi
     mise install
 
+# Link leaf's config; mise installs leaf, which the Herdr app's sidebar runs on every machine
+leaf: mise
+    @SOURCE="{{justfile_directory()}}/leaf/config.toml"; \
+        TARGET="$HOME/.config/leaf/config.toml"; \
+        mkdir -p "$(dirname "$TARGET")"; \
+        if [ -L "$TARGET" ] && [ "$(readlink "$TARGET")" = "$SOURCE" ]; then \
+            :; \
+        elif [ -e "$TARGET" ] || [ -L "$TARGET" ]; then \
+            echo "ERROR: $TARGET exists and is not the managed symlink. Move or migrate it manually first."; \
+            exit 1; \
+        else \
+            ln -s "$SOURCE" "$TARGET"; \
+        fi; \
+        echo "leaf config symlinked at $TARGET -> $SOURCE"
+
 # Link reviewr's config; mise installs reviewr, which the Herdr app's sidebar runs on every machine
 reviewr: mise
     @SOURCE="{{justfile_directory()}}/reviewr/config.toml"; \
@@ -136,25 +151,9 @@ herdr-app: mux-split
         fi; \
         echo "Herdr app $NAME symlinked at $TARGET -> $SOURCE"; \
     done; \
-    SOURCE="{{justfile_directory()}}/herdr-app/gitview.toml"; \
-    TARGET="$HOME/.config/herdr/plugins/config/chmarax.gitview/config.toml"; \
-    mkdir -p "$(dirname "$TARGET")"; \
-    if [ -L "$TARGET" ] && [ "$(readlink "$TARGET")" = "$SOURCE" ]; then \
-        :; \
-    elif [ -e "$TARGET" ] || [ -L "$TARGET" ]; then \
-        echo "ERROR: $TARGET exists and is not the managed symlink. Move or migrate it manually first."; \
-        exit 1; \
-    else \
-        ln -s "$SOURCE" "$TARGET"; \
-    fi; \
-    echo "gitview config symlinked at $TARGET -> $SOURCE"; \
     just --justfile "{{justfile_directory()}}/herdr-app/justfile" install; \
     SOURCE="{{justfile_directory()}}/herdr-app/keys.json"; \
     TARGET="$APP_HOME/keys.json"; \
-    if [ -f "$TARGET" ] && [ ! -L "$TARGET" ]; then \
-        cp "$TARGET" "$SOURCE" && rm "$TARGET" && ln -s "$SOURCE" "$TARGET"; \
-        echo "Herdr app keys.json: kept the installers' keys in $SOURCE and relinked it"; \
-    fi; \
     touch "$SOURCE" && ln -sfn "$SOURCE" "$TARGET"; \
     echo "Herdr app keys.json: reloaded by running windows now that every mod is in place"
 
@@ -469,7 +468,7 @@ principles:
     echo "OpenCode principles skill symlinked at ~/.config/opencode/skills/principles -> {{justfile_directory()}}/skills/principles"
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax agy mux-split
+all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax agy mux-split
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests

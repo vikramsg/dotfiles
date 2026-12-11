@@ -1,19 +1,8 @@
-# Mods for the Herdr app, pinned like the tools in mise/config.toml.
-#
-# gitview is built from its source at a pinned commit and installed by its own
-# installer into the running app, so run these with the app open. It adds its
-# keys to keys.json only where free; the mods themselves stay in
-# ~/.config/herdr-app/mods, outside this repository. Re-running `install`
-# reinstalls the pinned version; bump it here to upgrade.
+# Mods for the Herdr app, pinned like the tools in mise/config.toml. The installers copy them
+# into the running app, so run these with the app open; the mods themselves stay in
+# ~/.config/herdr-app/mods, outside this repository. Re-running `install` reinstalls the pinned
+# versions; bump a pin here to upgrade.
 
-# ChmaraX/herdr-gitview: the v0.7.0 release's commit.
-gitview_commit := "0d72b22a492416395e5bee6e0b4174acc63a7603"
-# The Rust toolchain that builds gitview's engine, through mise, which installs it where it is
-# missing; the pinned commit's dependencies need 1.88 or newer.
-gitview_rust := "1.93"
-# unicode-segmenter: Herdr's native host has no Intl.Segmenter.
-gitview_segmenter_version := "0.17.3"
-gitview_segmenter_integrity := "hKZwqBjJDmqNrq1+LjDxck1qLzJFcLLJM2Xq92ORRHOuau6GSHeELmn+uyk6zNH1CK9mogrUJGP9WJCJUQXMAw=="
 # teknologist/herdr-space-ports has no releases; pin a commit.
 space_ports_commit := "b4c4e00d3efd48b9d070896d598421177818641a"
 # nozikov/herdr-usage-limits: no releases either.
@@ -27,66 +16,26 @@ terminal_ids_commit := "1b7eaff0fb9af82793a6a20ca0b96d907f580003"
 powertools_commit := "c2f56b4b7f3f50f8c847cc31ec705238d22fda75"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
-# Install or upgrade the pinned mods into the running app; gitview first, as it makes main-copy.
-# gitview runs its own installer from the patched source: it copies every mod (the shared files
-# with the patches in them) and the engine built there, checks each mod, adds its keys and puts
-# it in main-copy's Changes slot.
-install: && space-ports app-sidebar space-history zone-nav pane-equalize quiet-toast usage-limits terminal-ids file-tree powertools
+# Make main-copy where the app has none, then install or upgrade the pinned mods into the running
+# app and put this repository's mods in main-copy. main-copy is Herdr's `main` layout cloned by
+# the app itself (`layout.clone`), since Herdr's own layouts are read-only; the clone also shows
+# it in the window. HERDR_APP_HOME names the window, so a profile's install clones in its own.
+install: && git-changes space-ports app-sidebar space-history zone-nav pane-equalize quiet-toast usage-limits terminal-ids file-tree powertools
     #!/usr/bin/env bash
     set -euo pipefail
-    src="$(mktemp -d)"
-    trap 'rm -rf "$src"' EXIT
-    just --justfile "{{justfile()}}" gitview-source "$src"
-    GITVIEW_BIN="$src/target/release/herdr-gitview" HERDR_APP_HOME="{{app_home}}" bash "$src/herdr-app/install.sh"
+    [ -f "{{app_home}}/layouts/main-copy.json" ] || HERDR_APP_HOME="{{app_home}}" herdr-app do layout.clone '{"name":"main","as":"main-copy"}'
 
-# Fetch gitview at its pin into the empty or new folder `dir`, apply this repository's patches and
-# build its engine there (`target/release/herdr-gitview`). gitview-tree.patch lists changes as a
-# tree until the person switches to the list; gitview-vim.patch turns the diff pane's vim motions on
-# until the person turns them off; gitview-base.patch adds the base-branch picker (`b`).
-# gitview-diff-wrap.patch wraps source rows and pages by their measured heights.
-# gitview-focus-from-block.patch gives the Changes list the keyboard when a layout block has it.
-# Writes nothing outside `dir` but mise's toolchain and cargo's download cache.
-gitview-source dir:
+# Show git-changes in main-copy's Changes tab, and remove gitview, which it replaces, from the
+# app's mods.
+git-changes:
     #!/usr/bin/env bash
     set -euo pipefail
-    dir="{{dir}}"
-    [ -z "$(ls -A "$dir" 2>/dev/null)" ] || { echo "gitview-source: $dir is not empty" >&2; exit 1; }
-    mkdir -p "$dir"
-    git -C "$dir" init -q
-    git -C "$dir" fetch -q --depth 1 https://github.com/ChmaraX/herdr-gitview.git "{{gitview_commit}}"
-    git -C "$dir" checkout -q FETCH_HEAD
-    git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-tree.patch"
-    git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-vim.patch"
-    git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-base.patch"
-    curl -fsSL "https://registry.npmjs.org/unicode-segmenter/-/unicode-segmenter-{{gitview_segmenter_version}}.tgz" -o "$dir/unicode-segmenter.tgz"
-    integrity="$(openssl dgst -sha512 -binary "$dir/unicode-segmenter.tgz" | openssl base64 -A)"
-    [ "$integrity" = "{{gitview_segmenter_integrity}}" ] || { echo "gitview-source: unicode-segmenter integrity mismatch" >&2; exit 1; }
-    mkdir -p "$dir/herdr-app/mods/gitview-diff/unicode-segmenter"
-    tar -xzf "$dir/unicode-segmenter.tgz" --strip-components=1 -C "$dir/herdr-app/mods/gitview-diff/unicode-segmenter" \
-        package/grapheme.js package/core.js package/_grapheme_data.js package/LICENSE
-    git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-diff-wrap.patch"
-    git -C "$dir" apply "{{justfile_directory()}}/patches/gitview-focus-from-block.patch"
-    (cd "$dir" && mise exec rust@{{gitview_rust}} -- cargo build --release --locked --quiet)
-
-# Test gitview at its pin with this repository's patches: upstream's engine and mod tests, then
-# the base-picker engine/file-list tests, the panel's keyboard tests and the wrapping
-# renderer/paging tests.
-# Fetches and builds gitview, so it is not part of `test`.
-test-gitview:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    src="$(mktemp -d)"
-    trap 'rm -rf "$src"' EXIT
-    just --justfile "{{justfile()}}" gitview-source "$src"
-    (cd "$src" && mise exec rust@{{gitview_rust}} -- cargo test --release --locked --quiet)
-    node --test "$src/herdr-app/test/"*.test.mjs
-    GITVIEW="$src" node --test "{{justfile_directory()}}/tests/gitview-base.test.mjs"
-    GITVIEW="$src" node --test "{{justfile_directory()}}/tests/gitview-focus.test.mjs"
-    mkdir -p "$src/baseline"
-    cp -RL "$src/herdr-app" "$src/baseline/"
-    git -C "$src" apply --reverse --directory=baseline "{{justfile_directory()}}/patches/gitview-diff-wrap.patch"
-    GITVIEW_DIFF="$src/herdr-app/mods/gitview-diff" GITVIEW_BASELINE="$src/baseline/herdr-app/mods/gitview-diff" \
-        GITVIEW_STUB="$src/herdr-app/test/stub.mjs" node --test "{{justfile_directory()}}/tests/gitview-diff-wrap.test.mjs"
+    rm -rf "{{app_home}}"/mods/gitview "{{app_home}}"/mods/gitview-*
+    layout="{{app_home}}/layouts/main-copy.json"
+    [ -f "$layout" ] || { echo "git-changes: no main-copy layout yet; run install first"; exit 0; }
+    jq '(.. | objects | select(.id? == "changes") | .content) = {mod: "git-changes"}' "$layout" > "$layout.tmp"
+    mv "$layout.tmp" "$layout"
+    echo "git-changes: in main-copy's Changes tab"
 
 # Copy Space Ports (Herdr's spaces list, with worktrees and branches, plus each space's
 # listening ports; a VM port is forwarded over ssh when clicked) into the app, and show
@@ -102,7 +51,7 @@ space-ports:
     rsync -a --delete "$src/mods/spaces-ports/" "{{app_home}}/mods/spaces-ports/"
     herdr-app check "{{app_home}}/mods/spaces-ports"
     layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "space-ports: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    [ -f "$layout" ] || { echo "space-ports: no main-copy layout yet; run install first"; exit 0; }
     jq '(.. | objects | select(.id? == "spaces") | .content.mod) = "spaces-ports"' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
     echo "space-ports: shown in place of the spaces list in main-copy"
@@ -114,7 +63,7 @@ app-sidebar:
     #!/usr/bin/env bash
     set -euo pipefail
     layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "app-sidebar: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    [ -f "$layout" ] || { echo "app-sidebar: no main-copy layout yet; run install first"; exit 0; }
     jq '
       def focus: {border: {width: 1, color: "accent"}};
       def block: {id: "app-sidebar", type: "block", hidden: true, size: {weight: 0.6667}, min: 320,
@@ -137,7 +86,7 @@ space-history:
     #!/usr/bin/env bash
     set -euo pipefail
     layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "space-history: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    [ -f "$layout" ] || { echo "space-history: no main-copy layout yet; run install first"; exit 0; }
     jq '
       def block: {id: "space-history", content: {mod: "space-history"}, edge: "bottom", align: "start"};
       if any(.floating[]?; .id == "space-history") then . else .floating = ((.floating // []) + [block]) end
@@ -151,7 +100,7 @@ quiet-toast:
     #!/usr/bin/env bash
     set -euo pipefail
     layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "quiet-toast: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    [ -f "$layout" ] || { echo "quiet-toast: no main-copy layout yet; run install first"; exit 0; }
     jq '.toast = "quiet-toast"' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
     echo "quiet-toast: shows main-copy's notifications"
@@ -164,7 +113,7 @@ usage-limits:
     #!/usr/bin/env bash
     set -euo pipefail
     layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "usage-limits: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    [ -f "$layout" ] || { echo "usage-limits: no main-copy layout yet; run install first"; exit 0; }
     [ -f "{{app_home}}/mods/status-side/main.js" ] || { echo "usage-limits: status-side is not in {{app_home}}/mods; run just herdr-app" >&2; exit 1; }
     stage="$(mktemp -d)"
     trap 'rm -rf "$stage"' EXIT
@@ -242,7 +191,7 @@ terminal-ids:
     rsync -a --delete "$src/mods/terminal-ids/" "$mod/"
     herdr-app check "$mod"
     layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "terminal-ids: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    [ -f "$layout" ] || { echo "terminal-ids: no main-copy layout yet; run install first"; exit 0; }
     # Only the header's content: its height, position and reveal stay main-copy's.
     jq '(.. | objects | select(.content.tab? == "active") | .content.pane.header.content) = {mod: "terminal-ids", props: {role: "pane"}}' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
@@ -271,7 +220,7 @@ file-tree:
     node --input-type=module -e 'const m = await import(process.argv[1]); process.stdout.write(JSON.stringify(m));' "$icons/map.js" > "$mod/map.json.tmp"
     mv "$mod/map.json.tmp" "$mod/map.json"
     layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "file-tree: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    [ -f "$layout" ] || { echo "file-tree: no main-copy layout yet; run install first"; exit 0; }
     jq '(.. | objects | select(.id? == "files") | .content) = {mod: "file-tree"}' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
     echo "file-tree: in main-copy's Files tab, with file-icons"
@@ -298,7 +247,7 @@ powertools:
     done
     rm -rf "{{app_home}}"/mods/{file-explorer,go-to-file,file-editor,editor-links,project-search}
     layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "powertools: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    [ -f "$layout" ] || { echo "powertools: no main-copy layout yet; run install first"; exit 0; }
     jq --slurpfile upstream "$src/layouts/herdr-powertools.json" '
       def block($id): first($upstream[0] | .. | objects | select(.id? == $id));
       def add($parent; $id):
@@ -320,7 +269,7 @@ zone-nav:
     #!/usr/bin/env bash
     set -euo pipefail
     layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "zone-nav: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    [ -f "$layout" ] || { echo "zone-nav: no main-copy layout yet; run install first"; exit 0; }
     jq '
       def block: {id: "zone-nav", content: {mod: "zone-nav"}, edge: "bottom", align: "start"};
       if any(.floating[]?; .id == "zone-nav") then . else .floating = ((.floating // []) + [block]) end
@@ -334,20 +283,10 @@ pane-equalize:
     #!/usr/bin/env bash
     set -euo pipefail
     layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "pane-equalize: no main-copy layout yet; install gitview first, then rerun"; exit 0; }
+    [ -f "$layout" ] || { echo "pane-equalize: no main-copy layout yet; run install first"; exit 0; }
     jq '
       def block: {id: "pane-equalize", content: {mod: "pane-equalize"}, edge: "bottom", align: "start"};
       if any(.floating[]?; .id == "pane-equalize") then . else .floating = ((.floating // []) + [block]) end
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
     echo "pane-equalize: floating in main-copy"
-
-# Remove gitview with its own installer, from its source at the pin; the stock Changes panel
-# comes back.
-uninstall:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    src="$(mktemp -d)"
-    trap 'rm -rf "$src"' EXIT
-    just --justfile "{{justfile()}}" gitview-source "$src"
-    GITVIEW_BIN="$src/target/release/herdr-gitview" HERDR_APP_HOME="{{app_home}}" bash "$src/herdr-app/install.sh" --uninstall
