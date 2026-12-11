@@ -223,6 +223,8 @@ export default class AppSidebar extends View {
       },
       listed: (address) => this.listed(address, cx),
       display: async (tab, address) => {
+        // An app that already exited must not replace what the sidebar shows.
+        if (!terminals().some((t) => t.address === address && t.state === "live")) return false;
         this.show(address, this.state.tab(tab).ratio, false);
         // The layout commands apply by the next turn of the script.
         await cx.sleep(0);
