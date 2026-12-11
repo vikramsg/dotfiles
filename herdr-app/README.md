@@ -49,7 +49,7 @@ Closing:
 
 | Keys | Action |
 | --- | --- |
-| `Cmd+W` / `Cmd+Shift+W` | Close the focused pane; on a tab's last pane, close the tab |
+| `Cmd+W` / `Cmd+Shift+W` | Close the focused pane; on a tab's last pane, close the tab. In the app sidebar, `Cmd+W` hides it ([zone-nav](#zone-nav)) |
 | `Ctrl+Cmd+W` | Close the tab |
 
 Either key asks first when it would close a space's last tab, since that closes the space.
@@ -97,6 +97,7 @@ These are in `mods/`, and `just herdr-app` links them into the app. A mod is a f
 A full-height sidebar between the panes and the right panel, showing one terminal app at a time.
 
 - Each tab has its own instance of each app, started on the tab's machine in its focused pane's folder.
+- `Cmd+W` while the sidebar has the keyboard hides it and gives the keyboard back to the pane. A preview ends; nvim or reviewr keeps running, and its key shows it again as it was.
 - Hiding the sidebar leaves nvim or reviewr running. Switching tabs shows that tab's app or preview, or hides the sidebar if the tab has none open.
 - The apps are in `mods/app-sidebar/apps.js`. To add one, add it there and bind a key to `app-sidebar.toggle:<name>`.
 - While the sidebar shows nvim on this Mac, gitview's Enter opens files in it. On the VM, gitview opens its own nvim.
@@ -219,6 +220,7 @@ Herdr's `workspace-status` draws both ends in one block and cannot leave one out
 - Between panes, and up and down, they move as Herdr's own pane keys do.
 - Right from the rightmost pane goes to the sidebar, and right again to the panel. Left goes back the same way, to the pane you left.
 - From the panel, left goes to the sidebar, or to the pane when the sidebar is hidden.
+- In `main-copy`, `Cmd+W` goes to zone-nav too (`keys.json`'s `layout:main-copy` section; other layouts have no zone-nav and keep `pane.close`): Herdr's `pane.close` does nothing while the sidebar has the keyboard, so zone-nav hides the sidebar there through [app-sidebar](#app-sidebar) and closes the focused pane anywhere else. With Files focused, Herdr still counts the pane behind it as focused, so `Cmd+W` closes that pane.
 - `keys.json` binds the same keys in `mod:file-tree` and `mod:gitview`, which is how zone-nav knows that the panel has the keyboard. A copy of gitview in a tab of its own (`Cmd+G`) moves as a pane.
 - `just herdr-app` adds it to `main-copy` as a floating block that draws nothing, so it hears its keys.
 

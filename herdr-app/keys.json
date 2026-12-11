@@ -155,6 +155,9 @@
     "cmd-shift-left": "back-and-forward.back",
     "cmd-shift-right": "back-and-forward.forward"
   },
+  "layout:main-copy": {
+    "cmd-w": "zone-nav.close"
+  },
   "mod:file-tree": {
     "cmd-alt-left": "zone-nav.go:left:files",
     "cmd-alt-right": "zone-nav.go:right:files",

@@ -9,10 +9,11 @@ test("go takes a direction and, from a panel mod's keys, the panel tab", () => {
   assert.deepEqual(parseCommand("go:up:files"), { verb: "go", direction: "up", claim: "files" });
   assert.deepEqual(parseCommand("go:right:changes"), { verb: "go", direction: "right", claim: "changes" });
   assert.deepEqual(parseCommand("find-file"), { verb: "find-file" });
+  assert.deepEqual(parseCommand("close"), { verb: "close" });
 });
 
 test("unknown verbs, directions and panel tabs are refused", () => {
-  for (const raw of ["go:back", "go:left:search", "go:left:files:x", "go", "find-file:x", "jump:left"]) {
+  for (const raw of ["go:back", "go:left:search", "go:left:files:x", "go", "find-file:x", "close:pane", "jump:left"]) {
     assert.throws(() => parseCommand(raw), Error, raw);
   }
 });

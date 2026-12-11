@@ -22,7 +22,7 @@ test("a path keeps its colons and leading digits after the first slash", () => {
 });
 
 test("relative paths, unknown apps and verbs are refused", () => {
-  for (const raw of ["open:a/b.js", "open:12:a.js", "preview:a.md", "toggle:leaf", "toggle:", "go:left", "hide:nvim", "close:/a"]) {
+  for (const raw of ["open:a/b.js", "open:12:a.js", "preview:a.md", "toggle:leaf", "toggle:", "go:left", "hide:nvim", "hide:", "close:/a"]) {
     assert.throws(() => parseCommand(raw), Error, raw);
   }
 });
@@ -30,6 +30,7 @@ test("relative paths, unknown apps and verbs are refused", () => {
 test("the other commands parse into their parts", () => {
   assert.deepEqual(parseCommand("toggle:reviewr"), { verb: "toggle", app: "reviewr" });
   assert.deepEqual(parseCommand("hide:preview"), { verb: "hide", what: "preview" });
+  assert.deepEqual(parseCommand("hide"), { verb: "hide", what: "any" });
 });
 
 const tabShowing = (shown) => Object.assign(new TabState(), { shown });

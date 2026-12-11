@@ -18,7 +18,10 @@
 // through the socket each app is given as $APP_SIDEBAR_SOCK, on the tab's
 // machine. `app-sidebar.preview:<path>` (file-tree's click and arrows) shows the
 // file in a leaf the tab runs only while it previews, and leaves the keyboard
-// where it is. Moving the keyboard in and out of the sidebar is zone-nav's.
+// where it is. `app-sidebar.hide` (zone-nav's Cmd+W in the sidebar) hides the
+// sidebar, and `app-sidebar.hide:preview` (files-panel) hides only a preview;
+// either ends a preview's leaf. Moving the keyboard in and out of the sidebar
+// is zone-nav's.
 
 import { View, div } from "gpui-kit";
 import { checking, exec, focused, hc, layout, nextCommand, notify, props, run, spaces, terminals } from "herdr";
@@ -158,7 +161,7 @@ export default class AppSidebar extends View {
     if (command.verb === "toggle") await this.toggle(command.app, where, cx);
     else if (command.verb === "open") await this.openFile(command.target, where, cx);
     else if (command.verb === "preview") await this.preview(command.path, where, cx);
-    else if (command.verb === "hide") await this.hidePreview(where);
+    else if (command.verb === "hide") await this.hide(where, command.what);
   }
 
   // Keeps the ratio of the sidebar's width to the panes' that this.tab's sidebar has on
@@ -187,10 +190,8 @@ export default class AppSidebar extends View {
 
   async toggle(app, where, cx) {
     const action = where.state.toggle(app, shownTerminal()?.labels?.[TAB] === where.tab);
-    if (action.kind === "hide") {
-      where.state.shown = { kind: "hidden" };
-      run("layout.hide", { id: ID });
-    } else if (action.kind === "handoff") await this.openFile(action.target, where, cx);
+    if (action.kind === "hide") await this.hide(where, "any");
+    else if (action.kind === "handoff") await this.openFile(action.target, where, cx);
     else {
       const address = await this.ensureApp(where, app, cx);
       where.state.shown = { kind: "app", app };
@@ -230,9 +231,17 @@ export default class AppSidebar extends View {
     await this.endPreview(where.tab, address);
   }
 
-  // Hides the sidebar and ends its leaf when it shows a preview; an app it shows stays.
-  async hidePreview(where) {
-    if (where.state.shown.kind !== "preview" || shownTerminal()?.labels?.[TAB] !== where.tab) return;
+  // Hides the sidebar while it shows this tab's terminal: a preview's leaf ends, an app keeps
+  // running. `what` "preview" leaves an app on screen.
+  async hide(where, what) {
+    const { shown } = where.state;
+    if (shown.kind === "hidden" || shownTerminal()?.labels?.[TAB] !== where.tab) return;
+    if (shown.kind === "app") {
+      if (what !== "any") return;
+      where.state.shown = { kind: "hidden" };
+      run("layout.hide", { id: ID });
+      return;
+    }
     where.state.shown = { kind: "hidden" };
     // Emptied first: the app drops a block from the layout when the terminal it shows is killed.
     const tree = JSON.parse(JSON.stringify(layout()));
