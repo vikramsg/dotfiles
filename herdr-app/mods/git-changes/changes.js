@@ -27,7 +27,7 @@ export const BRANCHES_ARGS = [...READ, "for-each-ref", "--format=%(refname:short
 // The commits the commit picker offers: the latest on HEAD, one a line (see parseLog).
 export const LOG_ARGS = [...READ, "log", "-n", "200", "--format=%H%x1f%h%x1f%s", "HEAD"];
 // The worktrees the worktree picker offers (see parseWorktrees).
-export const WORKTREES_ARGS = [...READ, "worktree", "list", "--porcelain"];
+export const WORKTREES_ARGS = [...READ, "worktree", "list", "--porcelain", "-z"];
 export const ORIGIN_HEAD_ARGS = ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"];
 export const nameStatusArgs = (mergeBase) => [...READ, "diff", "--name-status", "-z", "--no-renames", mergeBase];
 // A commit's files, as parseNameStatus reads them. `-m --first-parent`: a merge's against its
@@ -85,8 +85,8 @@ export function commitRows(commits, scope) {
 // and a prunable worktree's folder is gone, so neither is one.
 export function parseWorktrees(stdout) {
   const out = [];
-  for (const block of stdout.split("\n\n")) {
-    const lines = block.split("\n").filter(Boolean);
+  for (const block of stdout.split("\0\0")) {
+    const lines = block.split("\0").filter(Boolean);
     const path = lines.find((l) => l.startsWith("worktree "))?.slice("worktree ".length);
     if (!path || lines.some((l) => l === "bare" || l === "prunable" || l.startsWith("prunable "))) continue;
     const ref = lines.find((l) => l.startsWith("branch "))?.slice("branch ".length);
@@ -107,6 +107,10 @@ export function worktreeRows(worktrees, root, home) {
     current: w.path === root,
   }));
 }
+
+// The worktree the panel reviews after `w` picks `picked`: null, the pane's own, when it is the
+// one at `home`, the pane's own worktree's root.
+export const reviewed = (picked, home) => (picked.path === home ? null : picked);
 
 export function sameBase(a, b) {
   return a.kind === b.kind && (a.kind === "automatic" || a.ref === b.ref);

@@ -19,7 +19,7 @@ import { checking, exec, focused, nextCommand, panes, run, setShared, shared, sp
 import {
   BRANCHES_ARGS, FALLBACK_BASES, LOG_ARGS, ORIGIN_HEAD_ARGS, STATUS_ARGS, UNTRACKED_ARGS, WORKTREES_ARGS, automaticBase,
   baseRef, branchRows, commitFilesArgs, commitRows, followsWorkingTree, nameStatusArgs, parseLog, parseNameStatus,
-  parseStatus, parseWorktrees, sameBase, scopeLabel, sidebarDiff, worktreeKey, worktreeName, worktreeRows,
+  parseStatus, parseWorktrees, reviewed, sameBase, scopeLabel, sidebarDiff, worktreeKey, worktreeName, worktreeRows,
 } from "./changes.js";
 import { ChangeTree } from "./tree.js";
 import { Picker } from "./picker.js";
@@ -430,8 +430,7 @@ export default class GitChanges extends View {
     if (!row) return;
     if (what === "worktree") {
       this.closePicker();
-      if (row.value.path === place.home) this.visit(location(), cx);
-      else this.visit(location(), cx, row.value, place.home);
+      this.visit(location(), cx, reviewed(row.value, place.home), place.home);
       return;
     }
     if (!place?.root) return;

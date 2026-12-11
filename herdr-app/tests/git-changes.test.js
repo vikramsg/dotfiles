@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BRANCHES_ARGS, LOG_ARGS, STATUS_ARGS, UNTRACKED_ARGS, WORKTREES_ARGS, automaticBase, baseRef, branchRows, commitFilesArgs,
-  commitRows, followsWorkingTree, nameStatusArgs, parseLog, parseNameStatus, parseStatus, parseWorktrees, sidebarDiff,
+  commitRows, followsWorkingTree, nameStatusArgs, parseLog, parseNameStatus, parseStatus, parseWorktrees, reviewed, sidebarDiff,
   worktreeName, worktreeRows,
 } from "../mods/git-changes/changes.js";
 import { ChangeTree } from "../mods/git-changes/tree.js";
@@ -129,26 +129,27 @@ test("the commit picker starts on the commit shown, else the newest, and filters
 
 test("git worktree list keeps worktrees with a branch or detached, and skips bare and prunable ones", () => {
   const out = [
-    "worktree /r/bare.git", "bare", "",
-    "worktree /r/main", "HEAD aaa", "branch refs/heads/main", "",
-    "worktree /r/wt/feat-x", "HEAD bbb", "branch refs/heads/feat/x", "locked", "",
-    "worktree /r/wt/gone", "HEAD ccc", "branch refs/heads/gone", "prunable gitdir file points to non-existent location", "",
-    "worktree /r/wt/old", "HEAD ddd", "detached", "prunable", "",
-    "worktree /r/wt/look", "HEAD eee", "detached", "",
-  ].join("\n");
+    ["worktree /r/bare.git", "bare"],
+    ["worktree /r/main", "HEAD aaa", "branch refs/heads/main"],
+    ["worktree /r/wt/feat\nx", "HEAD bbb", "branch refs/heads/feat/x", "locked"],
+    ["worktree /r/wt/gone", "HEAD ccc", "branch refs/heads/gone", "prunable gitdir file points to non-existent location"],
+    ["worktree /r/wt/old", "HEAD ddd", "detached", "prunable"],
+    ["worktree /r/wt/look", "HEAD eee", "detached"],
+  ].map((block) => `${block.join("\0")}\0`).join("\0");
   assert.deepEqual(parseWorktrees(out), [
     { path: "/r/main", branch: "main" },
-    { path: "/r/wt/feat-x", branch: "feat/x" },
+    { path: "/r/wt/feat\nx", branch: "feat/x" },
     { path: "/r/wt/look", branch: null },
   ]);
   assert.equal(worktreeName("/r/wt/feat-x/"), "feat-x");
 });
 
-test("the worktree picker starts on the worktree shown, marks the pane's own and filters by name or branch", () => {
+test("the worktree picker starts on the worktree shown and filters by name or branch; the pane's own drops the pick", () => {
   const worktrees = [{ path: "/r/main", branch: "main" }, { path: "/r/wt/feat-x", branch: "feat/x" }, { path: "/r/wt/look", branch: null }];
   const picker = new Picker(worktreeRows(worktrees, "/r/wt/feat-x", "/r/main"));
   assert.equal(picker.current().value, worktrees[1]);
-  assert.deepEqual(picker.rows().filter((r) => r.label.endsWith("(pane)")).map((r) => r.value), [worktrees[0]]);
+  assert.equal(reviewed(worktrees[1], "/r/main"), worktrees[1]);
+  assert.equal(reviewed(worktrees[0], "/r/main"), null);
   picker.filter("DETACHED");
   assert.deepEqual(picker.rows().map((r) => r.value), [worktrees[2]]);
   picker.filter("feat/");
