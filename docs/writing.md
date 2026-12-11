@@ -37,7 +37,7 @@ Each anti-pattern below names the question to answer, not a fix, because the fix
 | --- | --- | --- | --- |
 | W-1 | One paragraph or bullet answers several questions (what it is, how it behaves, why, how to maintain it), so a reader cannot find one answer without reading all of it | WP1, WP4 | Which questions does a reader look up on their own, and where does each answer start? |
 | W-2 | A doc repeats a code comment or another doc, or names functions and handlers, and the copies drift | WP3 | Which file owns this explanation, and what must the other say without the link? |
-| W-3 | A doc narrates a change: "now", "no longer", "is dropped", "was replaced", "after this PR" | WP5 | What is true of the system once the change is forgotten? |
+| W-3 | A doc narrates a change ("now", "no longer", "is dropped", "was replaced", "after this PR"), or reads like implementation notes in the present tense, such as a description of what a user sees that explains internal protocol states or test steps | WP5 | What is true of the system once the change is forgotten? Would the intended reader's action or expectation change if this detail were removed? Steps the reader takes stay. |
 | W-4 | Rules or an order packed into one sentence with nested brackets and semicolons | WP4 | Is this a list, a numbered order or a table? |
 | W-5 | Headings, tables or bullets with nothing to separate, compare or list | WP4 | Does this structure make the content easier to find? |
 | W-6 | Shortening drops a failure condition, scope, unit, number or step | WP2 | Can someone act correctly on the shortened text alone? |
