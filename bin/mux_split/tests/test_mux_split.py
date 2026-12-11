@@ -1079,17 +1079,19 @@ def test_herdr_fork_refuses_before_any_change(tmp_path):
     assert out.getvalue() == ""
 
 
-def herdr_fork_shell(server, *, admitted):
-    """t1 shows ses_parent; OpenCode forks it as ses_fork in /work and answers the wait
-    message with admitted."""
-    opencode = "/usr/local/bin/opencode"
+@pytest.mark.parametrize("server", [None, "http://host:1234/"])
+def test_a_terminal_forks_all_of_its_session_for_the_app_to_open(tmp_path, server):
     connection = ["--server", server] if server else []
-    shell = live_terminal(100, ["/bin/opencode"])
+    argv = ["opencode", "--auto", *connection, "--session", "ses_parent"]
+    words = {"100": record(100, argv, offset=10)}
+    file = saved_terminals(tmp_path, {"address": "t1", "resume": {"words": words}})
+    opencode = "/usr/local/bin/opencode"
+    api = (opencode, *connection, "api", "post")
     wait = (
         "You were forked from OpenCode session ses_parent in Herdr terminal t1. "
         "Stop and wait for instructions."
     )
-    api = (opencode, *connection, "api", "post")
+    shell = live_terminal(100, ["/bin/opencode"])
     shell.outputs.update(
         {
             (*api, "/api/session/ses_parent/fork", "--data", "{}"): [
@@ -1102,19 +1104,9 @@ def herdr_fork_shell(server, *, admitted):
                 "/api/session/ses_fork/prompt",
                 "--data",
                 json.dumps({"text": wait, "resume": True}),
-            ): [admitted],
+            ): [json.dumps({"data": {}})],
         }
     )
-    return shell
-
-
-@pytest.mark.parametrize("server", [None, "http://host:1234/"])
-def test_a_terminal_forks_all_of_its_session_for_the_app_to_open(tmp_path, server):
-    connection = ["--server", server] if server else []
-    argv = ["opencode", "--auto", *connection, "--session", "ses_parent"]
-    words = {"100": record(100, argv, offset=10)}
-    file = saved_terminals(tmp_path, {"address": "t1", "resume": {"words": words}})
-    shell = herdr_fork_shell(server, admitted=json.dumps({"data": {}}))
     out = io.StringIO()
 
     launch = cli.fork_in_herdr(
@@ -1140,8 +1132,27 @@ def test_a_terminal_forks_all_of_its_session_for_the_app_to_open(tmp_path, serve
 def test_in_herdr_a_fork_whose_wait_message_fails_still_reports_the_fork(tmp_path):
     words = {"100": record(100, "ses_parent", offset=10)}
     file = saved_terminals(tmp_path, {"address": "t1", "resume": {"words": words}})
-    failed = subprocess.CompletedProcess([], 1, stdout="", stderr="HTTP 500")
-    shell = herdr_fork_shell(None, admitted=failed)
+    api = ("/usr/local/bin/opencode", "api", "post")
+    wait = (
+        "You were forked from OpenCode session ses_parent in Herdr terminal t1. "
+        "Stop and wait for instructions."
+    )
+    shell = live_terminal(100, ["/bin/opencode"])
+    shell.outputs.update(
+        {
+            (*api, "/api/session/ses_parent/fork", "--data", "{}"): [
+                json.dumps(
+                    {"data": {"id": "ses_fork", "location": {"directory": "/work"}}}
+                )
+            ],
+            (
+                *api,
+                "/api/session/ses_fork/prompt",
+                "--data",
+                json.dumps({"text": wait, "resume": True}),
+            ): [subprocess.CompletedProcess([], 1, stdout="", stderr="HTTP 500")],
+        }
+    )
     out = io.StringIO()
 
     with pytest.raises(RuntimeError, match="HTTP 500"):

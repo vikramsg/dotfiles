@@ -29,12 +29,13 @@ export function shapeOf(doc) {
 }
 
 // The containers whose children to equalize: the parent of each pane added since `before`
-// (in `after`) and of each pane removed (in `before`), if it has two or more children now
-// and their number changed. A container new since `before` with two children is left
-// alone: Herdr splits a new container evenly, and a mod may resize it right after
-// (worktree-new's 70/30), which an equalize that reads the document late would undo. With
-// three or more children, it took several splits before a sync and is equalized.
-// Ancestors are never candidates, so a split or close leaves their ratios as they are.
+// (in `after`) and of each pane removed (in `before`), if it still has two or more
+// children. Their number may be unchanged: a split and a close in one row between two
+// syncs leave it uneven. A container new since `before` with two children is left alone:
+// Herdr splits a new container evenly, and a mod may resize it right after (worktree-new's
+// 70/30), which an equalize that reads the document late would undo. With three or more
+// children, it took several splits before a sync and is equalized. Ancestors are never
+// candidates, so a split or close leaves their ratios as they are.
 export function affected(before, after) {
   const touched = new Set();
   for (const [pane, parent] of after.parents) if (!before.parents.has(pane) && parent !== null) touched.add(parent);
@@ -43,8 +44,7 @@ export function affected(before, after) {
   for (const id of touched) {
     const now = after.counts.get(id);
     if (now === undefined || now < 2) continue;
-    const was = before.counts.get(id);
-    if (was === undefined ? now >= 3 : was !== now) ids.add(id);
+    if (before.counts.has(id) || now >= 3) ids.add(id);
   }
   return ids;
 }

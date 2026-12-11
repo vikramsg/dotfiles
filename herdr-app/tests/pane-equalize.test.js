@@ -56,6 +56,14 @@ test("a close in a row of three equalizes the two left", () => {
   assert.deepEqual(weights(step(before, after).doc.spaces[0].tabs[0].root), [1, 1]);
 });
 
+test("a split and a close in one row between two syncs still equalize it", () => {
+  const before = doc(row("r1", [pane("a", 0.5), pane("b", 0.5)]));
+  // a split (a and n at 0.25), then b closed, its weight going to n.
+  const after = doc(row("r1", [pane("a", 0.25), pane("n", 0.75)]));
+
+  assert.deepEqual(weights(step(before, after).doc.spaces[0].tabs[0].root), [1, 1]);
+});
+
 test("a close that collapses a container changes nothing, and its parent keeps its ratio", () => {
   const before = doc(row("r1", [pane("a", 0.6), column("c1", [pane("b"), pane("c")], 0.4)]));
   // The column's last pane takes the column's place and size.
