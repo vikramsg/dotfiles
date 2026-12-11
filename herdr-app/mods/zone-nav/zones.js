@@ -7,6 +7,7 @@
 // ZoneCommand, from `zone-nav.<command>`:
 //   { verb: "go", direction, claim }   go:left|right|up|down[:files|:changes]
 //   { verb: "find-file" }              find-file
+//   { verb: "close" }                  close
 // `claim` is the panel tab the key came from: keys.json's `mod:file-tree` section sends
 // `:files` and `mod:gitview` sends `:changes`, as Herdr says nowhere else that a panel mod
 // has the keyboard. The global keys send none.
@@ -30,7 +31,7 @@ export const PANEL_MODS = { files: "file-tree", changes: "gitview" };
 
 export function parseCommand(raw) {
   const [verb, direction, claim, ...rest] = raw.split(":");
-  if (verb === "find-file" && direction === undefined) return { verb };
+  if ((verb === "find-file" || verb === "close") && direction === undefined) return { verb };
   if (verb !== "go" || rest.length) throw new Error(`Unknown zone-nav command "${raw}".`);
   if (!DIRECTIONS.includes(direction)) throw new Error(`No direction "${direction}" for zone-nav.go.`);
   if (claim !== undefined && !Object.hasOwn(PANEL_MODS, claim)) throw new Error(`No panel tab "${claim}" for zone-nav.go.`);
