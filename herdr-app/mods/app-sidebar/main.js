@@ -23,11 +23,15 @@
 // sidebar, and `app-sidebar.hide:preview` (files-panel, changes-panel) hides only a preview;
 // either ends a preview's leaf. Moving the keyboard in and out of the sidebar
 // is zone-nav's.
+//
+// `app-sidebar.show:<request>` (worktree-new) shows an app in a given tab without moving the
+// keyboard and answers in shared state; state.js describes the request and its answers.
+// `toggle:<app>` is the keyboard's: it shows and focuses the app, or hides it.
 
 import { View, div } from "gpui-kit";
-import { checking, exec, focused, hc, layout, nextCommand, notify, props, run, spaces, terminals } from "herdr";
+import { checking, exec, focused, hc, layout, nextCommand, notify, props, run, setShared, shared, spaces, terminals } from "herdr";
 import { APPS, commitDiffCommand, diffCommand, previewCommand } from "./apps.js";
-import { SidebarState, parseCommand } from "./state.js";
+import { RESULTS_KEY, SidebarState, afterStart, parseCommand, planShow, recordOutcome } from "./state.js";
 
 const ID = "app-sidebar";
 const TAB = "app-sidebar.tab";
@@ -156,6 +160,7 @@ export default class AppSidebar extends View {
   }
 
   async dispatch(command, cx) {
+    if (command.verb === "show") return this.answer(command.request, cx);
     const f = focused();
     if (!f?.tab) throw new Error("Open a tab first.");
     const where = { tab: f.tab, cwd: f.cwd, machine: spaces().find((s) => s.id === f.space)?.machine ?? null, state: this.state.tab(f.tab) };
@@ -195,12 +200,52 @@ export default class AppSidebar extends View {
     const action = where.state.toggle(app, shownTerminal()?.labels?.[TAB] === where.tab);
     if (action.kind === "hide") await this.hide(where, "any");
     else if (action.kind === "handoff") await this.openFile(action.target, where, cx);
-    else {
-      const address = await this.ensureApp(where, app, cx);
-      where.state.shown = { kind: "app", app };
-      this.show(address, where.state.ratio, true);
-      await this.endPreview(where.tab);
+    else await this.present(where, app, await this.ensureApp(where, app, cx), true);
+  }
+
+  // Shows the tab's `app`, at `address`, in place of whatever the sidebar showed.
+  async present(where, app, address, focus) {
+    where.state.shown = { kind: "app", app };
+    this.show(address, where.state.ratio, focus);
+    await this.endPreview(where.tab);
+  }
+
+  // Answers a show request in shared(RESULTS_KEY). Its failures go to the sender, which warns
+  // once, rather than to a toast of the sidebar's own.
+  async answer(request, cx) {
+    let outcome;
+    try {
+      outcome = await this.showFor(request, cx);
+    } catch (e) {
+      outcome = { kind: "failed", reason: String(e?.message ?? e) };
     }
+    setShared(RESULTS_KEY, recordOutcome(shared(RESULTS_KEY), request, outcome, Date.now()));
+  }
+
+  async showFor(request, cx) {
+    const { tab, app } = request;
+    const shown = shownTerminal();
+    const shownApp = shown?.state === "live" && shown.labels?.[TAB] === tab ? shown.labels[APP] : null;
+    const plan = planShow(request, { current: focused()?.tab ?? null, shownApp, now: Date.now() });
+    if (plan.kind !== "start") return plan;
+    const where = { tab, cwd: request.cwd, machine: spaces().find((s) => s.tabs.some((t) => t.id === tab))?.machine ?? null, state: this.state.tab(tab) };
+    const reused = instance(tab, app);
+    let address;
+    try {
+      address = await this.ensureApp(where, app, cx);
+    } catch (e) {
+      return { kind: "failed", reason: `${app} did not start: ${e?.message ?? e}` };
+    }
+    const next = afterStart(request, { current: focused()?.tab ?? null, now: Date.now(), startedNew: !reused });
+    if (next.kind === "superseded") {
+      if (next.release) await hc(["kill", address]);
+      return { kind: "superseded" };
+    }
+    if (!terminals().some((t) => t.address === address && t.state === "live")) return { kind: "failed", reason: `${app} started but is not running.` };
+    await this.present(where, app, address, false);
+    // The layout commands apply by the next turn of the script.
+    await cx.sleep(0);
+    return shownTerminal()?.address === address ? { kind: "shown" } : { kind: "failed", reason: `the sidebar did not show ${app}.` };
   }
 
   // Opens the target in the tab's sidebar nvim (starting it first), in its editor
@@ -219,9 +264,7 @@ export default class AppSidebar extends View {
       await cx.sleep(200);
     }
     if (r.code !== 0) throw new Error(before ? "This tab's nvim was started before it could take files; quit it and open it again." : r.stderr.trim() || "nvim did not take the file.");
-    where.state.shown = { kind: "app", app: "nvim" };
-    this.show(address, where.state.ratio, true);
-    await this.endPreview(where.tab);
+    await this.present(where, "nvim", address, true);
   }
 
   // Runs `command`, a leaf showing `path` or its changes, in place of the tab's last leaf,

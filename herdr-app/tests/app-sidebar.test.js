@@ -8,7 +8,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitDiffCommand, diffCommand, previewCommand } from "../mods/app-sidebar/apps.js";
-import { SidebarState, TabState, parseCommand } from "../mods/app-sidebar/state.js";
+import { SidebarState, TabState, afterStart, parseCommand, planShow, recordOutcome } from "../mods/app-sidebar/state.js";
 
 test("open takes a path alone, or after a line, or after a line and column", () => {
   assert.deepEqual(parseCommand("open:/a/b.js"), { verb: "open", target: { path: "/a/b.js", line: null, column: null } });
@@ -64,6 +64,42 @@ test("an app's key hides the app only while it is on screen", () => {
   assert.deepEqual(tab.toggle("nvim", false), { kind: "show", app: "nvim" });
   assert.deepEqual(tab.toggle("reviewr", true), { kind: "show", app: "reviewr" });
   assert.deepEqual(new TabState().toggle("nvim", false), { kind: "show", app: "nvim" });
+});
+
+const request = { id: "r1", tab: "t1", app: "reviewr", cwd: "/w", deadline: 1000 };
+
+test("show takes a request with an id, a tab, an app, an absolute cwd and a deadline", () => {
+  assert.deepEqual(parseCommand(`show:${JSON.stringify(request)}`), { verb: "show", request });
+  for (const bad of [{ ...request, id: "" }, { ...request, tab: undefined }, { ...request, app: "leaf" }, { ...request, cwd: "w" }, { ...request, cwd: null }, { ...request, deadline: "soon" }]) {
+    assert.throws(() => parseCommand(`show:${JSON.stringify(bad)}`), Error, JSON.stringify(bad));
+  }
+  assert.throws(() => parseCommand("show:{"), Error);
+});
+
+test("a show request for the focused tab starts the app unless its live terminal is already on screen", () => {
+  assert.deepEqual(planShow(request, { current: "t1", shownApp: null, now: 0 }), { kind: "start" });
+  assert.deepEqual(planShow(request, { current: "t1", shownApp: "nvim", now: 0 }), { kind: "start" });
+  assert.deepEqual(planShow(request, { current: "t1", shownApp: "reviewr", now: 0 }), { kind: "shown" });
+});
+
+test("a show request for a tab that is not focused, or delivered after its deadline, does nothing", () => {
+  assert.deepEqual(planShow(request, { current: "t2", shownApp: null, now: 0 }), { kind: "superseded" });
+  assert.deepEqual(planShow(request, { current: null, shownApp: null, now: 0 }), { kind: "superseded" });
+  assert.deepEqual(planShow(request, { current: "t1", shownApp: "reviewr", now: 1001 }), { kind: "superseded" });
+});
+
+test("after a tab change or the deadline during the start, only an instance the request started is released", () => {
+  assert.deepEqual(afterStart(request, { current: "t1", now: 1000, startedNew: true }), { kind: "display" });
+  assert.deepEqual(afterStart(request, { current: "t2", now: 0, startedNew: true }), { kind: "superseded", release: true });
+  assert.deepEqual(afterStart(request, { current: "t2", now: 0, startedNew: false }), { kind: "superseded", release: false });
+  assert.deepEqual(afterStart(request, { current: "t1", now: 1001, startedNew: false }), { kind: "superseded", release: false });
+});
+
+test("recording an answer drops earlier answers whose deadline has passed, and keeps its own", () => {
+  const old = { kind: "shown", deadline: 500 }, live = { kind: "superseded", deadline: 2000 };
+  const results = recordOutcome({ old, live, junk: "x" }, request, { kind: "shown" }, 1500);
+  assert.deepEqual(results, { live, r1: { kind: "shown", deadline: 1000 } });
+  assert.deepEqual(recordOutcome(null, request, { kind: "failed", reason: "no" }, 0), { r1: { kind: "failed", reason: "no", deadline: 1000 } });
 });
 
 test("each tab keeps its own width, a new one the default, until the tab closes", () => {
