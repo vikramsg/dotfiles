@@ -1,6 +1,6 @@
 # Anti-patterns
 
-Cross-language symptoms that keep recurring in this repository's code. New and changed code avoids them even where the surrounding code uses them; when that makes a change differ from its surroundings, cite the ID (for example `AP-3`) in the PR description.
+Cross-language symptoms that keep recurring in this repository's code, with IDs `AP-<n>`.
 
 Each entry names the principle it breaks and the question to answer, not a fix, because the fix depends on the design. The list is not the whole rule: code that breaks a principle is not acceptable because no entry names it. Add a new entry in its own PR.
 
