@@ -4,8 +4,8 @@
   "principle_id": "pr-descriptions",
   "status": "completed",
   "map_version": "e4168d4ca41993a8a07c5e3a27bb8eaa1cbf318aa942331bff39c4397e0cc9f3",
-  "base_commit": "d3a3dc77a0e7819ac87f493bd257198cb52a64f6",
-  "audited_at": "2026-12-05T13:25:30Z",
+  "base_commit": "3246eed7621e4e96d26a0109a5b476b49011cc33",
+  "audited_at": "2026-12-11T19:29:47Z",
   "members": {
     "REVIEW.md#Review focus@- Writing:": {
       "sha256": "7e316baaa741a178e48ebe351eb46cc0bff3389e63c77afc3597c6c2213781d6",
@@ -48,13 +48,13 @@
       }
     },
     "docs/writing.md#Where content goes": {
-      "sha256": "55af1f37ba1734ba95f279c3b110f705c0b4818ca4a6dcb20c7a6a9e7ce2f22a",
+      "sha256": "56a1111d425cc3755d989322bd3cd231499880e93b1beab9005e7e0e47e32c73",
       "assessment": {
-        "assessed_at": "2026-12-05T13:25:30Z",
-        "observed_at": "2026-12-05T13:25:30Z",
-        "assessment": "Says a PR description holds what a change does, why and what it leaves out, and sends checks and their results to implementation notes. States the rule for the whole repository and agrees with the macflow and /next members.",
+        "assessed_at": "2026-12-11T19:29:47Z",
+        "observed_at": "2026-12-11T19:29:47Z",
+        "assessment": "The PR description row is unchanged: it holds what a change does and why and what it leaves out, and the implementation-notes row still takes decisions, checks run and their results, and reviewer findings. The section's other edits fixed the Agent notes link to docs/agents/agent-notes.md and added an Agent retro row for findings from surveys of agent work, which gives retro content its own home and keeps it out of PR descriptions. The table is read through the writing skill when a PR description is being written, so its cost falls only on that task.",
         "delivery": "observed",
-        "observation": "After the PR 519 fix, the PR body's Checks section was removed and the checks went to implementation notes, as the table says.",
+        "observation": "In this session the writing skill sent the agent to docs/writing.md, and the agent read the Where content goes table before planning the PR description and implementation notes. Not yet seen: the PR description it produces.",
         "evidence": [
           {
             "path": "docs/writing.md",
@@ -62,7 +62,7 @@
           }
         ],
         "evidence_sha256": [
-          "55af1f37ba1734ba95f279c3b110f705c0b4818ca4a6dcb20c7a6a9e7ce2f22a"
+          "56a1111d425cc3755d989322bd3cd231499880e93b1beab9005e7e0e47e32c73"
         ],
         "entry_sha256": "b2f8609369157804a5f2d9968d1eb60434f933cef8159798093b08bdc8d5c2da",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
