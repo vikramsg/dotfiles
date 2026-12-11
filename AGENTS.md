@@ -6,13 +6,7 @@ When the user's correction of agent work leads you to change agent instructions,
 
 ## Config
 
-This repo contains all settings for
-
-1. NeoVim
-2. Ghostty
-3. OpenCode
-    - [OpenCode Github](https://github.com/anomalyco/opencode)
-
+This repo contains the settings for the tools in [README.md](README.md#map).
 
 The settings are symlinked to their required config locations.
 Prefer interacting with the settings file directly in this repo

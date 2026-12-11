@@ -3,27 +3,48 @@
   "format_first_release": "0.0.4",
   "principle_id": "tidy-first",
   "status": "completed",
-  "map_version": "c58949f82372082cfd57e1176f02454aa2236922efdda7e3792b4c5bea414ae7",
-  "base_commit": "f1f8bd5dce4c25ef262a8f243c51f9f8ea8e779b",
-  "audited_at": "2026-11-21T12:49:15Z",
+  "map_version": "b9ad2ee005e3aa2c6a2edc899537eacee09de4c5e384aeadb357e99270b3615a",
+  "base_commit": "99be48feaca9ae332c9038e4a286185721aa7418",
+  "audited_at": "2026-12-11T19:28:38Z",
   "members": {
-    "REVIEW.md#Review focus@- Simplicity:": {
-      "sha256": "4ad463d2d834bda72e11167f6989cba3c0f6271bb03e14eda5de435344d9cced",
+    ".agents/skills/coding/SKILL.md#Core Principles@- **P1 Ownership.**": {
+      "sha256": "8b22c1d2310dc0fb1035b72b88b195960a691380d8bdfc3072c3cff8c38eb61b",
       "assessment": {
-        "assessed_at": "2026-11-21T12:49:15Z",
-        "assessment": "Sharp 1-line review check asking whether a change reuses or refactors existing code instead of adding more and whether every abstraction is needed now. Loaded on demand during review (zero always-on cost). Compatible with code-review's REVIEW.md#Review focus.",
+        "assessed_at": "2026-12-11T19:28:38Z",
+        "assessment": "P1 states the repository-wide form of the principle: find the existing owner before adding one, no layers that only forward, no abstractions nothing needs yet, and no timeout, cache or retry without a stated requirement. That covers reuse before new code and the ban on speculative shims and over-defensive additions. One line in a skill loaded on demand for code work, so its context cost falls only on tasks that change code.",
+        "delivery": "not_observed",
+        "evidence": [
+          {
+            "path": ".agents/skills/coding/SKILL.md",
+            "heading": "Core Principles",
+            "starting_at": "- **P1 Ownership.**"
+          }
+        ],
+        "evidence_sha256": [
+          "8b22c1d2310dc0fb1035b72b88b195960a691380d8bdfc3072c3cff8c38eb61b"
+        ],
+        "entry_sha256": "727ccaf68c37d6af5c9ffbff9325749da6a46b612e192362c602b82eb68d03af",
+        "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
+      }
+    },
+    "REVIEW.md#Review focus@- Coding:": {
+      "sha256": "6890e9c04ade4e8ca16538bd04743be151a8e28ba0ce49b1178e8ab48eeb1996",
+      "key": "REVIEW.md#Review focus@- Simplicity:",
+      "assessment": {
+        "assessed_at": "2026-12-11T19:28:38Z",
+        "assessment": "The old Simplicity line asked the reviewer whether a change could reuse or refactor existing code and whether each abstraction is needed now. The Coding line now sends the reviewer to check changed code against the coding skill, whose P1 holds that question. The review still applies the principle, by reference, so the wording has one home; its role was updated to say so. One line in a file the reviewer reads every review.",
         "delivery": "not_observed",
         "evidence": [
           {
             "path": "REVIEW.md",
             "heading": "Review focus",
-            "starting_at": "- Simplicity:"
+            "starting_at": "- Coding:"
           }
         ],
         "evidence_sha256": [
-          "4ad463d2d834bda72e11167f6989cba3c0f6271bb03e14eda5de435344d9cced"
+          "6890e9c04ade4e8ca16538bd04743be151a8e28ba0ce49b1178e8ab48eeb1996"
         ],
-        "entry_sha256": "994c869b4a65ed0e381cbf1385ac355a5ee0408235afbad2f3ae010089e33080",
+        "entry_sha256": "9ac2208480b41650d391bc0b8e3772eea9731a65358c7499b6c9d0e90283925e",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },

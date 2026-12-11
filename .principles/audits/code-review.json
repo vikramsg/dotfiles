@@ -1,30 +1,29 @@
 {
-  "format": 5,
-  "format_first_release": "0.1.7",
+  "format": 1,
+  "format_first_release": "0.0.4",
   "principle_id": "code-review",
   "status": "completed",
-  "map_version": "7c3fffe0554aa4754ee4675b70e5cfbaebaaecc673f1000e680d1e4681a44fb4",
-  "base_commit": "4154dd20564f2e3a41134a802036b41a5696f505",
-  "audited_at": "2026-12-05T13:24:36Z",
+  "map_version": "7e2162ee72149c798a6a213c307c67e118543dbc61631bf13d3ee4df9e073464",
+  "base_commit": "9f8ba57b30b0a70c6de126e1e607518dd47f8f61",
+  "audited_at": "2026-12-11T19:29:05Z",
   "members": {
-    ".agents/skills/handoff/SKILL.md@- **Review before push.**": {
-      "sha256": "5e81390e7474814e79ecfde1ab6a6b00b3a78627b37b7a2c90dec4327437354c",
+    ".agents/skills/handoff/SKILL.md@- **Verify before reporting done.**": {
+      "sha256": "57388d2d2cc14c0e033fbb85136d853c824beeb634e97a553ef27064e1bd4ced",
+      "key": ".agents/skills/handoff/SKILL.md@- **Review before push.**",
       "assessment": {
-        "assessed_at": "2026-12-05T13:24:36Z",
-        "observed_at": "2026-12-05T13:24:36Z",
-        "assessment": "States that the coordinator reviews a worker's diff against REVIEW.md before telling it to push, for trivial changes too, and that only the user can skip it. Actionable, scoped to handoff coordination and consistent with rules.md and REVIEW.md. Loads only with the handoff skill, so it costs nothing elsewhere.",
-        "delivery": "observed",
-        "observation": "In this session I coordinated the mini-show-tools worker: it committed and waited, I read its diff against origin/main and only then told it to push (PR 517). Not seen: a worker whose diff I sent back.",
+        "assessed_at": "2026-12-11T19:29:05Z",
+        "assessment": "The member used to be 'Review before push': the coordinator reviewed the worker's diff against REVIEW.md before letting it push. It is now 'Verify before reporting done': after the worker publishes, the coordinator judges the published diff against the user's request, the design and the repo's rules, not only the reviewer's verdict, checks the Measures table and the checks on the final head. The independent background reviewer from .opencode/rules.md still runs before the PR, so the review is still independent and REVIEW.md-based; the coordinator's own check moved from before push to before reporting done and widened to the design and Measures. This matches the map's role. One bullet in a skill loaded only when coordinating a worker; its cost is small for that task.",
+        "delivery": "not_observed",
         "evidence": [
           {
             "path": ".agents/skills/handoff/SKILL.md",
-            "starting_at": "- **Review before push.**"
+            "starting_at": "- **Verify before reporting done.**"
           }
         ],
         "evidence_sha256": [
-          "5e81390e7474814e79ecfde1ab6a6b00b3a78627b37b7a2c90dec4327437354c"
+          "57388d2d2cc14c0e033fbb85136d853c824beeb634e97a553ef27064e1bd4ced"
         ],
-        "entry_sha256": "e503dfddf71405978362787f1a9505e22151cdf4afb3f83aafab769ad7e33f9e",
+        "entry_sha256": "f661087b547a587a7464d878ba10f112de4b13c6841c8eaa17c1d522d42deb6b",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
       }
     },
@@ -90,13 +89,11 @@
       }
     },
     "REVIEW.md#Review focus": {
-      "sha256": "684d561efa8d77793c6918afa7678b3c40e485a7bf7d82b2010fee7b5c6578f5",
+      "sha256": "ce6321a4e0473c5803bfc5b5e297d285540e5a0d3d600c6d09298d4fdac3f867",
       "assessment": {
-        "assessed_at": "2026-12-05T13:24:36Z",
-        "observed_at": "2026-12-05T13:24:36Z",
-        "assessment": "Unchanged text; the new reason matches its use as the one review checklist.",
-        "delivery": "observed",
-        "observation": "Reviewers for PRs 518 and 519 cited its Writing and Principles lines.",
+        "assessed_at": "2026-12-11T19:29:05Z",
+        "assessment": "Still the reviewer's single checklist. Simplicity, State, Boundaries, Resources and Tests collapsed into one Coding line that sends the reviewer to the coding skill and the anti-pattern docs, which hold those rules; Writing now names docs/writing.md; a Principles line asks the reviewer to check the change against mapped principles. Each line names where its rule lives, so a finding can cite a line or a linked rule, as the member's reason requires. Nine short lines, read once per review; cost is small.",
+        "delivery": "not_observed",
         "evidence": [
           {
             "path": "REVIEW.md",
@@ -104,7 +101,7 @@
           }
         ],
         "evidence_sha256": [
-          "684d561efa8d77793c6918afa7678b3c40e485a7bf7d82b2010fee7b5c6578f5"
+          "ce6321a4e0473c5803bfc5b5e297d285540e5a0d3d600c6d09298d4fdac3f867"
         ],
         "entry_sha256": "259f832cf242625c6f51eaa34f0ab6de3a00ea4512352875c0cf3de3d6b84a82",
         "loads_sha256": "46f6d1b671d3df14bd097b41f5481470a596ae50826e4a90657dc2874cc21e25"
@@ -112,27 +109,5 @@
     }
   },
   "findings": [],
-  "judged_against": "535597bbf282a048521622efed95af5d9b50ca21b17fa04d245159b5d8e6b4a6",
-  "resolved_prior_findings": [
-    {
-      "id": "F1",
-      "member_ids": [
-        ".opencode/rules.md#Review",
-        "REVIEW.md#Review focus"
-      ],
-      "problem": "The handoff skill states this principle for coordinators and workers (review the diff against REVIEW.md before push; the worker may launch the reviewer rules.md asks for) but is not a member of the map.",
-      "reason": "The handoff skill's Review before push item is now a member."
-    },
-    {
-      "id": "F2",
-      "member_ids": [
-        ".opencode/agents/reviewer.md",
-        ".opencode/opencode.jsonc",
-        ".opencode/rules.md#Review",
-        "REVIEW.md#Review focus"
-      ],
-      "problem": "Every member's reason is null.",
-      "reason": "Every member now has a reason; principles is pinned through mise so both machines read the format-5 map."
-    }
-  ]
+  "judged_against": "535597bbf282a048521622efed95af5d9b50ca21b17fa04d245159b5d8e6b4a6"
 }
