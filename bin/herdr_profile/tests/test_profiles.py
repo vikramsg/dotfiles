@@ -1,4 +1,6 @@
 import json
+import os
+import time
 
 import pytest
 from typer.testing import CliRunner
@@ -149,6 +151,43 @@ def test_new_profile_starts_on_main_copy_without_the_welcome(sources, work):
     setup_profile(work, sources, local=True)
 
     assert json.loads((work.home / "shared.json").read_text()) == {"layout": "main-copy", "frame.welcomed": "skipped"}
+
+
+def test_setup_advances_the_keys_target_mtime_without_changing_it(sources, work):
+    keys = sources.repo_config / "keys.json"
+    keys.write_text('{"bindings": []}')
+    os.utime(keys, ns=(0, 1_000_000_000))
+
+    setup_profile(work, sources, local=True)
+
+    assert keys.stat().st_mtime_ns > 1_000_000_000
+    assert keys.read_text() == '{"bindings": []}'
+    assert (work.home / "keys.json").resolve() == keys
+
+
+def test_each_setup_advances_the_keys_mtime_again(sources, work):
+    # A previous refresh within the same clock tick, or a skewed clock, leaves an mtime not behind now.
+    keys = sources.repo_config / "keys.json"
+    ahead = time.time_ns() + 60_000_000_000
+    os.utime(keys, ns=(ahead, ahead))
+
+    setup_profile(work, sources, local=True)
+    first = keys.stat().st_mtime_ns
+    setup_profile(work, sources, local=True)
+
+    assert ahead < first < keys.stat().st_mtime_ns
+
+
+def test_keys_link_is_made_after_the_mods_are_in_place(sources, work):
+    setup_profile(work, sources, local=True)
+
+    keys_link = (work.home / "keys.json").lstat().st_mtime_ns
+    keys_target = (sources.repo_config / "keys.json").stat().st_mtime_ns
+    # rsync runs between linking mods/own and keys.json, so their times differ even on a coarse clock.
+    assert keys_link > (work.home / "mods/own").lstat().st_mtime_ns
+    # The mods folder's mtime is when the copied gitview mod was created in it.
+    assert keys_link >= (work.home / "mods").stat().st_mtime_ns
+    assert keys_target >= (work.home / "mods").stat().st_mtime_ns
 
 
 def test_setup_refuses_to_replace_a_file_with_a_link(sources, work):
