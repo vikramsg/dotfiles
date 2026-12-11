@@ -97,7 +97,7 @@ just --justfile bin/osc7577/justfile test
 just --justfile bin/agy/justfile test
 ```
 
-The Node suite checks protocol fixtures/limits, reporter lifecycle and frame scheduling, launch parsing, token isolation, directory watching, and preflighted migration/verification. Stand-in children and explicit report sinks avoid the live tools and tty. Installer tests use disposable homes and exercise the managed Zsh startup files with PATH-prepending prompt/directory hooks. The Python suite covers settings merging and statusline publication.
+The Node suite checks protocol fixtures/limits, reporter lifecycle and frame scheduling, launch parsing, token isolation, directory watching, and preflighted migration/verification. Stand-in children and explicit report sinks avoid the live tools and tty. Installer tests use disposable homes and exercise the managed Zsh startup files with PATH-prepending prompt/directory hooks. The Python suite covers settings merging and statusline rendering/publication.
 
 With Rex installed:
 

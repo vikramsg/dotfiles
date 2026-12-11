@@ -224,8 +224,7 @@ export class Installation {
       log('Remove "./osc7577-opencode" from opencode/cli.json and its package link: ' + this.pluginLink());
       log(`Remove ${this.legacy} only after no legacy resume records remain.`);
     } else {
-      log("agy/statusline.sh only publishes AGY_OSC7577_STATE: remove it, its link step in root just agy, and statusLine from agy/settings.json.");
-      log("On each host, remove the ~/.gemini/antigravity-cli/statusline.sh symlink and statusLine from ~/.gemini/antigravity-cli/settings.json; the settings merge never deletes keys.");
+      log("Remove only the AGY_OSC7577_STATE publication hook from agy/statusline.sh; retain statusline rendering/settings.");
     }
     log(`Remove plugins/${plugin}/, its plugin-specific tests, root just ${plugin}'s install-${plugin} delegation, and ${path.join(this.bin, plugin)}.`);
     log("Keep core/, shared PATH/login blocks and the other plugin. Remove shared setup only after the last plugin retires.");

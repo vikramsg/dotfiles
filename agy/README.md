@@ -42,13 +42,18 @@ Removing a managed rule does not revoke its installed entry, because the merger 
 
 ## Status line
 
-The status line is `agy`'s built-in one. [settings.json](settings.json) turns on all three `usageIndicators`:
+The status line is `agy`'s built-in one with a 5-hour quota line stacked below it. [settings.json](settings.json) turns on all three built-in `usageIndicators`:
 
 - `context`: context usage at the end of the prompt divider, such as `ctx 420k/1M`.
 - `quota`: the active model's remaining quota as a bar and percentage on the built-in status line. It shows the bucket that runs out first, often the weekly one rather than the 5-hour one; run `agy usage` to see every bucket.
 - `reset`: time until that quota resets, beside the percentage, on personal accounts.
 
-The `statusLine` command, [statusline.sh](statusline.sh), only publishes the conversation for [terminal resume](#terminal-resume) and prints nothing. It requires `jq` (installed via [Brewfile](../Brewfile)). `stack_with_default: true` keeps the built-in status line visible below the command's output; without it, the empty output hides the built-in line and its quota indicators. Because `~/.gemini/antigravity-cli/statusline.sh` is a symlink to [statusline.sh](statusline.sh), edits take effect without rerunning `just agy`.
+The `statusLine` command, [statusline.sh](statusline.sh), does two things:
+
+- It prints the active model family's 5-hour remaining quota (`gemini-5h` for Gemini models, `3p-5h` for Claude/GPT models, otherwise the first `*-5h` bucket) as a bar with its reset countdown. When the payload has no 5-hour bucket, it prints nothing.
+- It publishes the conversation for [terminal resume](#terminal-resume).
+
+It requires `jq` (installed via [Brewfile](../Brewfile)). `stack_with_default: true` stacks the command's output below the built-in status line; without it, the command's output replaces the built-in line and its quota indicators. Because `~/.gemini/antigravity-cli/statusline.sh` is a symlink to [statusline.sh](statusline.sh), edits take effect without rerunning `just agy`.
 
 `--settings` replaces the whole `statusLine` object, so a temporary settings file that sets `statusLine` must repeat `command` and `stack_with_default`.
 
