@@ -26,7 +26,7 @@ function windowWith({ live = [], on = {} } = {}) {
     listed: async () => true,
     display: async (_tab, address) => w.live.has((w.shown = address)),
     record: async (tab, app) => void (w.recorded = { tab, app }),
-    kill: async (address) => void (w.killed.push(address), w.live.delete(address)),
+    kill: async (address) => (w.killed.push(address), w.live.delete(address)),
     ...on,
   };
   return w;
@@ -69,12 +69,13 @@ test("a start that throws fails, with nothing to end", async () => {
   assert.deepEqual(w.killed, []);
 });
 
-test("leaving the tab, before, during the start or listing, or while a start fails, supersedes the request", async () => {
+test("leaving the tab before, during the start, listing or display, or while a start fails, supersedes the request", async () => {
   const away = (w) => void (w.focused = "t2");
   const cases = [
     (w) => away(w),
     (w) => { const start = w.fx.start; w.fx.start = async (r) => (away(w), start(r)); },
     (w) => { w.fx.listed = async () => (away(w), false); },
+    (w) => { const display = w.fx.display; w.fx.display = async (t, a) => (away(w), display(t, a)); },
     (w) => { w.fx.start = async () => { away(w); throw new Error("ssh lost"); }; },
     (w) => { w.now = 1001; },
   ];
@@ -139,4 +140,11 @@ test("an answer drops earlier answers past their deadline, and an answer to anot
   const { host, store } = herdr(w, 200);
   store[RESULTS_KEY] = { other: { kind: "failed", reason: "x", deadline: 99_999 } };
   assert.deepEqual(await showInSidebar({ tab: "t1", app: "reviewr", cwd: "/w" }, host, () => w.now, "mine"), { kind: "shown" });
+});
+
+test("an app that cannot be ended after a superseded request turns the answer into a failure", async () => {
+  const w = windowWith();
+  w.fx.listed = async () => ((w.focused = "t2"), true);
+  w.fx.kill = async () => false;
+  assert.deepEqual(await showApp(request, w.fx), { kind: "failed", reason: "reviewr could not be ended after the request was superseded." });
 });

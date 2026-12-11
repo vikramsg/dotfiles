@@ -233,7 +233,7 @@ export default class AppSidebar extends View {
         this.state.tab(tab).shown = { kind: "app", app };
         await this.endPreview(tab);
       },
-      kill: (address) => hc(["kill", address]),
+      kill: async (address) => (await hc(["kill", address])).code === 0,
     });
     setShared(RESULTS_KEY, recordOutcome(shared(RESULTS_KEY), request, outcome, Date.now()));
   }

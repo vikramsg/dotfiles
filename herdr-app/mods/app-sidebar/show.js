@@ -15,30 +15,32 @@ export const RESULTS_KEY = "app-sidebar.shows";
 //   now(), focusedTab(), shownApp(tab): the app of the live terminal the block shows for `tab`,
 //   instance(tab, app): a live instance's address, start(request): a new one's address,
 //   listed(address): whether Herdr lists it within 5 s, display(tab, address): whether the block
-//   then shows it running, record(tab, app): note it as the tab's shown app, kill(address).
+//   then shows it running, record(tab, app): note it as the tab's shown app, kill(address):
+//   whether it was ended.
 // An instance this request started is ended unless it ends up shown; a reused one never is.
 export async function showApp(request, fx) {
   const { tab, app } = request;
   const wanted = () => fx.now() <= request.deadline && fx.focusedTab() === tab;
-  let uncommitted = null;
-  try {
+  let started = null; // an instance this request started and has not shown
+  const attempt = async () => {
     if (!wanted()) return { kind: "superseded" };
     if (fx.shownApp(tab) !== app) {
       const reused = fx.instance(tab, app);
-      const address = reused ?? (uncommitted = await fx.start(request));
+      const address = reused ?? (started = await fx.start(request));
       const listed = reused !== null || (await fx.listed(address));
       if (!wanted()) return { kind: "superseded" };
       if (!listed) throw new Error(`${app} started but Herdr did not list it within 5 s.`);
       if (!(await fx.display(tab, address))) throw new Error(`the sidebar did not show a running ${app}.`);
-      uncommitted = null;
+      // The sidebar follows the focused tab again if the user left during the display.
+      if (!wanted()) return { kind: "superseded" };
+      started = null;
     }
     await fx.record(tab, app);
     return { kind: "shown" };
-  } catch (e) {
-    return wanted() ? { kind: "failed", reason: String(e?.message ?? e) } : { kind: "superseded" };
-  } finally {
-    if (uncommitted !== null) await fx.kill(uncommitted);
-  }
+  };
+  const outcome = await attempt().catch((e) => (wanted() ? { kind: "failed", reason: String(e?.message ?? e) } : { kind: "superseded" }));
+  if (started === null || (await fx.kill(started))) return outcome;
+  return { kind: "failed", reason: `${app} could not be ended after the request was ${outcome.kind}.` };
 }
 
 // The answers to keep in shared(RESULTS_KEY) with `outcome` added for `request`: an earlier
