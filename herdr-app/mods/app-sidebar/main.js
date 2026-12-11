@@ -205,8 +205,8 @@ export default class AppSidebar extends View {
 
   // Shows the tab's `app`, at `address`, in place of whatever the sidebar showed.
   async present(where, app, address, focus) {
-    where.state.shown = { kind: "app", app };
     this.show(address, where.state.ratio, focus);
+    where.state.shown = { kind: "app", app };
     await this.endPreview(where.tab);
   }
 
@@ -242,10 +242,20 @@ export default class AppSidebar extends View {
       return { kind: "superseded" };
     }
     if (!terminals().some((t) => t.address === address && t.state === "live")) return { kind: "failed", reason: `${app} started but is not running.` };
-    await this.present(where, app, address, false);
-    // The layout commands apply by the next turn of the script.
-    await cx.sleep(0);
-    return shownTerminal()?.address === address ? { kind: "shown" } : { kind: "failed", reason: `the sidebar did not show ${app}.` };
+    let reason = null;
+    try {
+      await this.present(where, app, address, false);
+      // The layout commands apply by the next turn of the script.
+      await cx.sleep(0);
+      if (shownTerminal()?.address !== address) reason = `the sidebar did not show ${app}.`;
+    } catch (e) {
+      reason = `the sidebar did not show ${app}: ${e?.message ?? e}`;
+    }
+    if (reason === null) return { kind: "shown" };
+    // Not on screen: forget it as shown, and end it if this request started it.
+    if (where.state.shown.kind === "app" && where.state.shown.app === app) where.state.shown = { kind: "hidden" };
+    if (!reused) await hc(["kill", address]);
+    return { kind: "failed", reason };
   }
 
   // Opens the target in the tab's sidebar nvim (starting it first), in its editor
