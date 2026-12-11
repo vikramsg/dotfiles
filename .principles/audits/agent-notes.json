@@ -42,7 +42,7 @@
       ]
     },
     "docs/agent-notes.md": {
-      "sha256": "b2e74dfc4df98f0a87c382f02a48bbbe3979e4a27bf4bcdf5de804adaf62d0ff",
+      "sha256": "341b30fc442e6a8c0ed0ba3741b7bb918613b08ac92d458b2b6fcf6e6455a928",
       "assessment": {
         "assessed_at": "2026-12-05T14:07:48Z",
         "observed_at": "2026-12-05T14:07:48Z",
@@ -90,6 +90,17 @@
           "commit": "8ed464a0208a40b2a96f2036e1ef1e38ef82f742",
           "reason": "Only log rows were added in the existing column format; the definition of agent instructions and the row format are unchanged",
           "acknowledged_at": "2026-12-11T13:28:09Z",
+          "deferred_findings": [],
+          "accepted_findings": [
+            "F1"
+          ]
+        },
+        {
+          "from_sha256": "b2e74dfc4df98f0a87c382f02a48bbbe3979e4a27bf4bcdf5de804adaf62d0ff",
+          "to_sha256": "341b30fc442e6a8c0ed0ba3741b7bb918613b08ac92d458b2b6fcf6e6455a928",
+          "commit": "bbca12b72ddf61d4b40106b13f6696b387432029",
+          "reason": "Only a placeholder PR link in a log row was replaced with the real URL; the log's definition and row format are unchanged",
+          "acknowledged_at": "2026-12-11T13:29:39Z",
           "deferred_findings": [],
           "accepted_findings": [
             "F1"
