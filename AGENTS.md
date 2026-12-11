@@ -1,4 +1,4 @@
-Before writing code, read [docs/anti-patterns.md](docs/anti-patterns.md): new and changed code avoids those anti-patterns even where the surrounding code uses them.
+Load the `coding` skill before designing, writing, editing or reviewing code or tests in this repository.
 
 Load the `writing` skill before planning or writing prose for this repository or its PRs, including when writing agent guidance. Follow [docs/writing.md](docs/writing.md) even when the surrounding text does not.
 
@@ -27,13 +27,6 @@ Only interact with their default locations to debug if the config is not correct
 - Keep the root `justfile` limited to linking tool configuration and delegating build and installation to `bin/<tool>/justfile`.
 - `skills/` holds global OpenCode skills, linked into `~/.config/opencode/skills/` and used from any repository: keep them free of this repository's paths, tools and workflows. Skills for working on this repository go in `.agents/skills/`.
 - Run every Python script through uv: a standalone script starts with `#!/usr/bin/env -S uv run --no-project --script` and inline `# /// script` metadata; never `#!/usr/bin/env python3`.
-
-## Testing
-
-###  Avoid change-detection tests
-
-- Do not add tests that merely assert that recently changed text, labels, or presentation elements are present or absent. 
-- Test meaningful behavior and invariants instead. For copy-only or cosmetic changes, prefer existing tests and manual verification; adding no new test is acceptable.
 
 ## Justfile Variable Guardrail
 

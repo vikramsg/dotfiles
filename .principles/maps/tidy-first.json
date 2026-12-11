@@ -4,8 +4,9 @@
     {
       "path": "REVIEW.md",
       "section": "Review focus",
-      "starting_at": "- Simplicity:",
-      "role": "checks during review whether code reuses or refactors existing code and justifies every added abstraction"
+      "starting_at": "- Coding:",
+      "role": "checks during review whether code reuses or refactors existing code and justifies every added abstraction",
+      "key": "REVIEW.md#Review focus@- Simplicity:"
     },
     {
       "path": "bin/macflow/AGENTS.md",
