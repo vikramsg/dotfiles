@@ -159,7 +159,8 @@ macOS full screen on a key. The app's own commands only maximize the window.
 
 `Cmd+Shift+N` opens a pane right of the focused one and focuses it, running what the pane shows, new: OpenCode or agy with the flags it runs with, or a shell for anything else. `Cmd+Shift+F` forks the OpenCode session the pane shows into a pane to its right, keeping the focus.
 
-- Both run [`mux-split`](../bin/mux_split/README.md) on the pane's machine, so each machine needs it installed (`just mux-split`).
+- Both run [`mux-split`](../bin/mux_split/README.md) on the pane's machine, so each machine needs it installed (`just mux-split`), and open what it prints with Herdr's `terminal.open`, right of the pane.
+- If the pane closed while mux-split ran, nothing opens. A fork that fails after OpenCode made it names the fork's session in the toast.
 - The [mux-split README](../bin/mux_split/README.md#what-the-keys-do) lists what each key does for each kind of pane.
 - When the pane's state does not allow the action, a toast says why and no pane opens.
 

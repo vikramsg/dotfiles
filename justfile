@@ -159,7 +159,7 @@ herdr-app: mux-split
     echo "Herdr app keys.json: reloaded by running windows now that every mod is in place"
 
 # Set up Opencode symlink
-opencode: npm-global-bin mux-split
+opencode: npm-global-bin
     @echo "Setting up Opencode symlink..."
     NPM_CONFIG_PREFIX="$HOME/.local" npm i -g @opencode/cli
     mkdir -p ~/.config
@@ -218,7 +218,7 @@ herdr-profile:
 rex-profile:
     just --justfile "{{justfile_directory()}}/bin/rex_profile/justfile" install
 
-# Install mux-split, which Rex's and Herdr's split and fork keys and OpenCode's /split run on the pane's machine
+# Install mux-split, which Rex's and Herdr's split and fork keys run on the pane's machine
 mux-split:
     just --justfile "{{justfile_directory()}}/bin/mux_split/justfile" install
 

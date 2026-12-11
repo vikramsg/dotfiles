@@ -2,7 +2,6 @@
 and placing a new block right of it."""
 
 from pathlib import Path
-from typing import Any
 
 from pydantic import AliasPath, AnyUrl, BaseModel, ConfigDict, Field, model_validator
 
@@ -16,15 +15,6 @@ class RexPane(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     rex_block: str
-
-    @model_validator(mode="before")
-    @classmethod
-    def _not_inherited(cls, data: Any) -> Any:
-        # With both IDs, one was inherited from the outer app; TERM_PROGRAM names the
-        # inner one. With REX_BLOCK alone, it is Rex whatever TERM_PROGRAM says.
-        if data.get("hc_terminal_id") and data.get("term_program") != "rex":
-            raise ValueError("REX_BLOCK was inherited by a Herdr terminal")
-        return data
 
 
 class RexAPISupport(BaseModel):

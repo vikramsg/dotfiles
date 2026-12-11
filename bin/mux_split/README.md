@@ -1,13 +1,13 @@
 # mux-split
 
-The command behind **New Split** (`Cmd+Shift+N`) and **Fork Session** (`Cmd+Shift+F`) in Rex and Herdr, and behind OpenCode's `/split`. It reads what the focused pane shows and opens a pane immediately right of it, on the pane's machine.
+The command behind **New Split** (`Cmd+Shift+N`) and **Fork Session** (`Cmd+Shift+F`) in Rex and Herdr. It reads what the focused pane shows, on the pane's machine, and opens a pane immediately right of it: in Rex itself, in Herdr through the app's mods.
 
 ```sh
 just mux-split                                    # install or upgrade ~/.local/bin/mux-split
 just --justfile bin/mux_split/justfile test
 ```
 
-The install is a copy, not editable: pulling or editing this checkout does not change the installed command, so run the install again after updating it. Install it on every machine whose panes the keys act on; `just opencode`, `just agy`, `just rex` and `just herdr-app` run the same install.
+The install is a copy, not editable: pulling or editing this checkout does not change the installed command, so run the install again after updating it. Install it on every machine whose panes the keys act on; `just agy`, `just rex` and `just herdr-app` run the same install.
 
 ## What the keys do
 
@@ -19,7 +19,7 @@ What a pane shows is decided from its foreground process and the OSC 7577 report
 | `opencode --standalone` with a reported session | A new `opencode --standalone`, with its other flags, in the reported directory; focused | Refused: the standalone server is private, so the session cannot be forked |
 | agy with a reported conversation | A new `agy` in the reported directory, keeping `--model`, `--effort`, `--mode`, `--agent`, `--add-dir`, `--project`, `--sandbox`, `--dangerously-skip-permissions`, `--remote-agent` and `--remote-control` as spelled; focused | Refused: agy does not support forking conversations |
 | OpenCode or agy without a reported session, such as OpenCode's Home, `/clear`, OpenCode Mini, an OpenCode `--server` whose password is in the environment, or agy before its first message | A bare `opencode` or `agy` in the foreground's directory; focused | Refused: the app has no active session to fork. The launch command's session and stale reports are never used |
-| A shell or any other program, including a pane with a stale report left by an app that exited and a program other than OpenCode or agy that reports for itself | A shell in the foreground's directory, or the home directory when that cannot be read; focused | Refused, naming the foreground program |
+| A shell or any other program, including a pane with a stale report left by an app that exited and a program other than OpenCode or agy that reports for itself | A shell in the foreground's directory; when that cannot be read, Rex's default directory or, in Herdr, the focused pane's; focused | Refused, naming the foreground program |
 | A report from OpenCode or agy with an argument the keys do not know, a missing or repeated session, or a flag without its value; more than one live report; nothing running; a Rex anchor that is not a placed terminal | Fails with an error | Fails with an error |
 
 - A refusal or error happens before anything is created: no fork, no pane, no message.
@@ -47,16 +47,8 @@ The tests run against fake commands and a Lua/LuaJIT fixture for the actions in 
 
 ## Herdr
 
-`mux-split new|fork --terminal <id>` acts on Herdr terminal `<id>` on this machine, such as `t3`. The Herdr app's `mux-split-new` and `mux-split-fork` mods run it for the focused pane, on the pane's machine.
+`mux-split new|fork --terminal <id> --json` reads Herdr terminal `<id>` on this machine, such as `t3`, and prints what to open as one JSON line, `{"cwd": <directory or null>, "argv": [<program and flags>]}`. The Herdr app's `mux-split-new` and `mux-split-fork` mods run it for the focused pane, on the pane's machine, and open that right of the pane with `terminal.open`.
 
 - The report is read from herdr-core's state file, `$XDG_STATE_HOME/herdr-core/$HC_SESSION/terminals.json` (`~/.local/state` and `default` when unset). It is herdr-core's own format, not a public API: a herdr-core upgrade that changes it makes the keys fail with a validation error.
-- The new terminal starts with `hc run --keep`, where no pane shows it, and then appears right of the pane through an edit of the app's layout document. A terminal the layout does not show is ended.
-- `--json` prints the placement as one JSON line. Its `focus` field says whether the new pane should take the focus; the `mux-split-new` mod moves the focus once the app shows the pane, since mux-split itself cannot.
-
-## /split
-
-OpenCode's `/split` runs `mux-split split` in the session's shell. It forks the calling session before its `/split` message and opens the fork right of the pane OpenCode runs in, without moving the focus. See [`opencode/commands/README`](../../opencode/commands/README) for what the fork is told.
-
-- It reads the `/split` text from the file OpenCode's config names for the session's directory (`commands/split.md`), or from `OPENCODE_SPLIT_COMMAND` when that is set, not from this repository.
-- It finds the pane from the shell's environment: `REX_BLOCK` for Rex, `HC_TERMINAL_ID` for Herdr, and `TERM_PROGRAM=rex` picks Rex when both are set.
-- `/split` runs it as `mux-split split` on its own; inside another command, or more than once in one step, it refuses.
+- An empty `argv` opens the machine's login shell, and a `null` `cwd` opens in the focused pane's directory.
+- `fork` prints `Forked OpenCode session: <id>` first, then tells the fork which session and terminal it was forked from and to wait for instructions, then prints the JSON line. The fork is told before its pane exists, so it does not know its own terminal.
