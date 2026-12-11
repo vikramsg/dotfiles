@@ -6,7 +6,7 @@
     // Share of each model's input window kept free. Automatic compaction starts once the conversation fills the
     // rest, so "55%" compacts at 45% full: ~450k on 1M-context Claude models, ~415k on Azure GPT-6.x. The default
     // (15%) waits until ~850k on 1M models, and answers degrade well before that.
-    "buffer": "55%"
+    "buffer": "60%"
   },
   // This built-in plugin caps the GPT input window for ChatGPT sign-ins (e.g. 272k instead of 922k), so the same
   // buffer compacted those sessions far earlier than Azure ones. Disabling it gives them the full window.
