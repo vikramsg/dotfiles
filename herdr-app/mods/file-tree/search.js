@@ -15,6 +15,15 @@ export function parseQuery(text) {
   return { terms, line, column };
 }
 
+// How far a key in the search field moves the selected result: -1 for Up, 1 for Down, null for
+// any other key and for an arrow with a modifier held (zone-nav's Cmd+Alt+Arrows, Shift's
+// selection). e: a GPUI key event ({ key, modifiers }).
+export function resultStep(e) {
+  const m = e.modifiers ?? {};
+  if (m.shift || m.control || m.alt || m.platform || m.function) return null;
+  return e.key === "up" ? -1 : e.key === "down" ? 1 : null;
+}
+
 const starts = (s, i, from) => i === from || "/-_. ".includes(s[i - 1]);
 
 // How well `term` matches the lower-case path `s` whose name starts at `b`, or -1.
