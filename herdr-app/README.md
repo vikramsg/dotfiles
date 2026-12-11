@@ -147,7 +147,7 @@ Search lists every file of the project the folder is in: the whole repository, o
 - `Up` / `Down` move through the results and preview the file once the selection rests for 150 ms; typing previews nothing. A click previews and a double-click opens.
 - `Esc` ends the search and goes back to the tree.
 
-### git-changes and changes-panel
+### git-changes
 
 The panel's Changes tab, in place of Herdr's own Changes: the files changed in the focused pane's repository as a tree, on this Mac or the VM. Its [README](mods/git-changes/README.md) has every state and key.
 

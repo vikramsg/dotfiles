@@ -192,10 +192,18 @@ export default class GitChanges extends View {
     const base = this.baseOf(place);
     let automatic = null;
     if (base.kind === "automatic") {
+      // Each git call is a round trip to the repository's machine: stop at the first answer.
       const head = await git(ORIGIN_HEAD_ARGS, root);
-      const found = new Set();
-      for (const name of FALLBACK_BASES) if ((await git(["rev-parse", "--verify", "--quiet", `${name}^{commit}`], root)).code === 0) found.add(name);
-      automatic = automaticBase(head.code === 0 ? head.stdout.trim() : null, (name) => found.has(name));
+      let found = null;
+      if (head.code !== 0) {
+        for (const name of FALLBACK_BASES) {
+          if ((await git(["rev-parse", "--verify", "--quiet", `${name}^{commit}`], root)).code === 0) {
+            found = name;
+            break;
+          }
+        }
+      }
+      automatic = automaticBase(head.code === 0 ? head.stdout.trim() : null, (name) => name === found);
     }
     return baseRef(base, automatic);
   }
@@ -205,7 +213,7 @@ export default class GitChanges extends View {
     if (!ref) throw new Error("No base branch: no origin/HEAD, origin/main, origin/master, main or master. Press b to pick one.");
     const mb = await git(["merge-base", ref, "HEAD"], root);
     if (mb.code !== 0) throw new Error(`No merge base with ${ref}. Press b to pick another branch.`);
-    const [diff, untracked] = [await git(nameStatusArgs(mb.stdout.trim()), root), await git(UNTRACKED_ARGS, root)];
+    const [diff, untracked] = await Promise.all([git(nameStatusArgs(mb.stdout.trim()), root), git(UNTRACKED_ARGS, root)]);
     if (diff.code !== 0) throw new Error(diff.stderr.trim() || "git diff failed");
     if (untracked.code !== 0) throw new Error(untracked.stderr.trim() || "git ls-files failed");
     return parseNameStatus(diff.stdout, untracked.stdout);
@@ -214,6 +222,7 @@ export default class GitChanges extends View {
   // `w`: the other scope, listed at once.
   switchScope(cx) {
     this.cancelPreview();
+    this.closePicker();
     this.scope = this.scope.kind === "uncommitted" ? { kind: "branch" } : { kind: "uncommitted" };
     this.note = null;
     if (this.place?.cwd) this.refresh(cx);
