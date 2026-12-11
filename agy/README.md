@@ -67,7 +67,7 @@ Colours follow the built-in row: the hint grey, the mode yellow, the model, effo
 
 ### Width
 
-The row fills exactly `terminal_width` columns from the payload. When it does not fit, the script leaves out the hint, then the effort, the mode and the model, in that order. The two meters stay: if even they do not fit, `agy` cuts the row at the right edge rather than wrapping it. Without a numeric `terminal_width`, the row has no hint or padding.
+The row fills exactly `terminal_width` columns from the payload. When it does not fit, the script leaves out the hint, then the effort, the mode and the model, in that order. The two meters stay: if even they do not fit, `agy` cuts the row at the right edge rather than wrapping it. A row without meters that does not fit prints nothing. Without a numeric `terminal_width`, the row has no hint or padding.
 
 ### Install and settings
 

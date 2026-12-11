@@ -33,7 +33,8 @@ fi
 # Colours are the built-in row's: hint 90, mode 33, model, effort and separators dim, and each
 # meter green above 50%, yellow above 20%, red otherwise.
 # When the row is wider than terminal_width, it drops the hint, then effort, mode and model; the
-# meters stay, and agy truncates them if even they do not fit.
+# meters stay, and agy truncates them if even they do not fit. A row without meters that does
+# not fit prints nothing.
 LINE=$(
   jq -r '
     def name:
@@ -76,7 +77,7 @@ LINE=$(
       | {text: ., styled: sgr(if $p > 50 then "32" elif $p > 20 then "33" else "31" end)};
     # drop: the order parts leave a row that is too wide; meters never leave.
     def part($drop; $codes): {text: ., styled: sgr($codes), drop: $drop};
-    def width: map(.text | length) | add + 3 * (length - 1);
+    def width: if . == [] then 0 else map(.text | length) | add + 3 * (length - 1) end;
     def spaces: [range(0; .)] | map(" ") | join("");
 
     (.model.effort | text_field) as $effort
@@ -102,6 +103,7 @@ LINE=$(
         {hint: false, parts: ($parts | map(select(.drop == 5)))}
       )
       | .gap = $columns - (.parts | width) - (if .hint then $hint | length else 0 end) end
+    | select(.parts != [])
     | (if .hint then ($hint | sgr("90")) else "" end)
       + ([.gap, 0] | max | spaces)
       + (.parts | map(.styled) | join(" · " | sgr("2")))

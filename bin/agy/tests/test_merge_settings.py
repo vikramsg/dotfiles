@@ -613,6 +613,7 @@ def test_statusline_without_numeric_width_prints_right_parts_unpadded(
         "{}",
         "[]",
         json.dumps({"terminal_width": 100, "cycle_mode": None}),
+        json.dumps({"terminal_width": 10, "cycle_mode": "auto", "model": {"display_name": "Claude Sonnet 5.5", "effort": "high"}}),
         json.dumps({"quota": {"gemini-5h": {"remaining_fraction": "0.5"}, "gemini-weekly": {"reset_in_seconds": 60}}}),
     ],
 )
