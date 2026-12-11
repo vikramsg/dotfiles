@@ -137,7 +137,13 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
         case "post", "/move":
             if state.get("move_error"):
                 fake_state.fail(state["move_error"])
-            session["location"] = {"directory": body["directory"]}
+            # Like the real API, descendants still in the session's old folder move with it; others stay.
+            moving, old = {match.group(1)}, session["location"]
+            followers = {sid for sid, s in sessions.items() if s.get("location") == old}
+            while extra := {sid for sid in followers if sessions[sid].get("parentID") in moving} - moving:
+                moving |= extra
+            for sid in moving:
+                sessions[sid]["location"] = {"directory": body["directory"]}
             return None
         case "post", "/model":
             if state.get("model_error"):

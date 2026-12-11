@@ -12,6 +12,7 @@ A skill is read by an agent deciding what to do: whether to load the skill, whic
 - `SKILL.md` is the only file that holds the order of the work and routes into the references. Only it points to sections of a reference.
 - A reference stands on its own. It never sends its reader to the skill that loads it, a sibling reference or an `AGENTS.md`: no link to them, no "see the skill" and no step number of the skill's `SKILL.md`. A reader who opens only the reference can act on it. A reference about writing skills or `AGENTS.md` files still names them as its subject.
 - A workflow that combines steps of `SKILL.md` with sections of a reference is an ordered list in `SKILL.md`, with a link to each reference section it uses.
+- A skill that wraps a CLI or helper script says only when to run each command and how to act on its output and refusals. The CLI's own README owns what a command does inside: its steps, side effects and API calls. The skill links that README instead of repeating them.
 
 ## Other skills
 

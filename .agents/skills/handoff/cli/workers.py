@@ -75,6 +75,7 @@ class WorkerRuntime(Protocol):
     def stop(self, receipt_path: Path | None = None) -> dict[str, Any]: ...
     def interrupt(self, receipt_path: Path | None = None) -> list[str]: ...
     def wait(self, receipt_path: Path) -> WaitResult[OpenCodeWorkerRef] | WaitResult[AgyWorkerRef]: ...
+    def relocate(self, directory: Path) -> dict[str, Any]: ...
     def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]: ...
 
 
@@ -255,8 +256,28 @@ class OpenCodeWorker(FrozenModel):
         )
         return {"interrupted": interrupted}
 
+    def descendants(self) -> list[str]:
+        """Subagents at every depth, deepest first.
+
+        Interrupting them in this order stops each one after the subagents whose cancellation reports can wake it, so
+        an idle subagent is listed too.
+        """
+        found: list[str] = []
+        level = [self.ref.session_id]
+        while level:
+            level = [
+                child["id"]
+                for parent in level
+                for child in self.commands.api("get", f"/api/session?parentID={parent}")["data"]
+            ]
+            found = level + found
+        return found
+
     def interrupt(self, receipt_path: Path | None = None) -> list[str]:
-        """Stop subagents before their cancellation reports can wake the stopped worker."""
+        """Stop subagents at every depth before their cancellation reports can wake the stopped worker.
+
+        `remove` keeps the sessions, so a subagent left running would go on working after the worktree is gone.
+        """
         receipt = self.current_receipt(receipt_path)
         turn = receipt if isinstance(receipt, OpenCodeReceipt) else None
         snapshot = self.snapshot()
@@ -269,9 +290,8 @@ class OpenCodeWorker(FrozenModel):
             else:
                 cancelled = turn.message_id in snapshot.worker.inbox
                 self.commands.api("delete", f"/api/session/{self.ref.session_id}/inbox/{turn.message_id}")
-        running = [subagent.session_id for subagent in snapshot.subagents if subagent.running]
         interrupted = []
-        for session_id in [*running, self.ref.session_id]:
+        for session_id in [*self.descendants(), self.ref.session_id]:
             if self.commands.api("post", f"/api/session/{session_id}/interrupt")["interrupted"]:
                 interrupted.append(session_id)
             self.commands.api("post", f"/api/experimental/session/{session_id}/wait")
@@ -367,15 +387,19 @@ class OpenCodeWorker(FrozenModel):
                 )
             self.timing.pause(self.timing.interval)
 
+    def relocate(self, directory: Path) -> dict[str, Any]:
+        """Keep the session in `directory` so it outlives the worktree; subagents still in the worktree follow it."""
+        self.commands.api("post", f"/api/session/{self.ref.session_id}/move", {"directory": str(directory)})
+        return {"session_kept": self.ref.session_id, "session_directory": str(directory)}
+
     def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]:
-        self.commands.api("delete", f"/api/session/{self.ref.session_id}")
         if receipt_path is not None:
             results = receipt_path.with_suffix(".results")
             if results.exists():
                 for path in results.iterdir():
                     path.unlink()
                 results.rmdir()
-        return {"session_deleted": self.ref.session_id}
+        return {}
 
 
 class AgyWorker(FrozenModel):
@@ -749,6 +773,10 @@ class AgyWorker(FrozenModel):
                     worker=self.ref, error=str(error), evidence=receipt.message.to_json() if receipt else {}
                 )
             self.timing.pause(self.timing.interval)
+
+    def relocate(self, directory: Path) -> dict[str, Any]:
+        """Nothing to move: the conversation lives in the agy process and its archive, not in the worktree."""
+        return {}
 
     def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]:
         deleted = []
