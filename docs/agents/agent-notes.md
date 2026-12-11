@@ -4,6 +4,7 @@ Changes to agent instructions made because the user corrected an agent, one row 
 
 | Date | Pushback | Context files changed | Change | PR |
 | --- | --- | --- | --- | --- |
+| 2026-12-11 | An agent added standalone helper functions (`quota_payload`, `run_statusline`) to a pytest test file | `docs/python-anti-patterns.md`, `docs/anti-patterns.md`, `AGENTS.md`, `REVIEW.md` | Added a Python anti-patterns doc with PY-1, which replaces standalone helpers in pytest tests with fixtures or inline data, and sent agents and reviewers to it for Python code | https://github.com/vikramsg/dotfiles/pull/581 |
 | 2026-12-10 | A handoff test drove real key presses with Macflow, which took focus of the user's Mac | `bin/macflow/skills/macflow/SKILL.md` | The description limits Macflow to explicit user requests | https://github.com/vikramsg/dotfiles/pull/575 |
 | 2026-12-08 | An agent proposed a second home for an existing rule before checking the repository's writing guidance | `AGENTS.md` | Corrected the timing of that check | https://github.com/vikramsg/dotfiles/pull/573 |
 | 2026-12-08 | The `ocost` model table test used one parameterized case with different assertions for compact and verbose output | `docs/anti-patterns.md` | Added AP-14 and split the `ocost` test into named compact and verbose cases | https://github.com/vikramsg/dotfiles/pull/572 |
