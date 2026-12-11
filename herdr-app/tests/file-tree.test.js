@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitStatus, Tree } from "../mods/file-tree/tree.js";
-import { FileIndex, parseQuery } from "../mods/file-tree/search.js";
+import { FileIndex, parseQuery, resultStep } from "../mods/file-tree/search.js";
 import { IconTheme } from "../mods/file-tree/icons.js";
 
 // src/ (open, holding lib/ and main.js), docs/ (closed), README.md.
@@ -129,6 +129,25 @@ test("a query is its words, with a line and a column at its end", () => {
   assert.deepEqual(parseQuery("main.js:12"), { terms: ["main.js"], line: 12, column: null });
   assert.deepEqual(parseQuery("main.js:12:5"), { terms: ["main.js"], line: 12, column: 5 });
   assert.deepEqual(parseQuery("./src/main.js:"), { terms: ["src/main.js"], line: null, column: null });
+});
+
+const key = (key, held = {}) => ({ key, modifiers: { shift: false, control: false, alt: false, platform: false, function: false, ...held } });
+
+test("plain Up and Down in the search field move the selected result one row", () => {
+  assert.equal(resultStep(key("up")), -1);
+  assert.equal(resultStep(key("down")), 1);
+  assert.equal(resultStep({ ...key("down"), is_held: true }), 1);
+});
+
+test("an arrow with a modifier held is not a result move, so zone-nav and the field keep it", () => {
+  for (const held of ["shift", "control", "alt", "platform", "function"]) {
+    assert.equal(resultStep(key("down", { [held]: true })), null, held);
+  }
+  assert.equal(resultStep(key("left", { platform: true, alt: true })), null);
+});
+
+test("keys other than Up and Down do not move the selected result", () => {
+  for (const k of ["left", "right", "enter", "escape", "j", "/", "space"]) assert.equal(resultStep(key(k)), null, k);
 });
 
 test("the listing from a subfolder lists the whole repository, without .git or excluded names", () => {
