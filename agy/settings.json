@@ -16,6 +16,12 @@
   "statusLine": {
     "type": "command",
     "command": "~/.gemini/antigravity-cli/statusline.sh",
-    "enabled": true
-  }
+    "enabled": true,
+    "stack_with_default": true
+  },
+  "usageIndicators": [
+    "context",
+    "quota",
+    "reset"
+  ]
 }
