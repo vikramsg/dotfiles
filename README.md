@@ -2,16 +2,20 @@ Configuration and custom tools for the Mac and the Linux VM `vm-us`. Each tool's
 
 ## Install
 
-1. Install `just`: `brew install just` on the Mac, `sudo apt install just` on Linux.
-2. Run the recipes in order, on both machines:
+1. Install `just`: on the Mac, install [Homebrew](https://brew.sh) and run `brew install just`; on Linux, run `sudo apt install just`.
+2. Run the recipes in order:
 
    ```bash
    just brew   # Homebrew (Linuxbrew on Linux) and the Brewfile's tools
    just mise   # mise and the tools in mise/config.toml, such as gh, uv, lazygit, leaf and agy
-   just all    # links every tool's config and installs the custom tools
+   just all    # links most tools' config and installs the custom tools (Mac only, see below)
+   just git    # global git config
+   just ssh    # shared VM SSH config
    ```
 
-`just all` skips the Herdr app and the browser-opener tunnel on Linux, as both run only on the Mac. It does not run `just brew` or `just principles`; run those on their own. `just` with no arguments lists every recipe.
+`just git` needs the private identity file described in [git/README.md](git/README.md); [ssh/README.md](ssh/README.md) covers the VM SSH aliases.
+
+`just all` fails on Linux, because its `macflow` step needs macOS. There, run the other recipes `just --show all` lists one by one; `herdr-app` skips itself on Linux. `just all` also leaves out `brew`, `git`, `ssh` and `principles`. `just` with no arguments lists every recipe.
 
 ## Map
 
