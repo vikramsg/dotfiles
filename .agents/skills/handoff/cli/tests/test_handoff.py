@@ -703,12 +703,39 @@ def test_remove_failed_herdr_document_write_leaves_terminals_running(world: Worl
     assert (world.common_dir / "handoff/task.json").is_file()
 
 
-def test_remove_refuses_a_herdr_space_with_a_layout_node_it_does_not_know(world: World) -> None:
+def test_remove_closes_a_herdr_space_with_mod_blocks(world: World) -> None:
+    opened = world.run_ok("open", "--recipe", "new-change", "task")
+    extra = world.add_extra_panes(opened)
+    hc = world.state("hc")
+    [space] = hc["document"]["value"]["spaces"]
+    column = space["tabs"][0]["root"]["children"][0]
+    column["children"] += [
+        {"id": "p2", "type": "block", "content": {"mod": "gitview-diff", "props": {"tab": "tb1"}}},
+        {"id": "p3", "type": "block", "content": {"mod": "gitview"}},
+    ]
+    world.write_state("hc", hc)
+
+    world.run_ok("remove", "task")
+
+    assert world.state("hc")["document"]["value"]["spaces"] == []
+    assert [call for call in world.calls() if call[:2] in (["hc", "kill"], ["hc", "rm"])] == [
+        ["hc", command, terminal] for terminal in [opened["terminal"], *extra] for command in ("kill", "rm")
+    ]
+    assert not Path(opened["worktree"]).exists()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [{"browser": "https://example.com"}, {"mod": 7}, {"mod": "gitview", "terminal": 7}],
+)
+def test_remove_refuses_a_herdr_space_with_a_layout_node_it_does_not_know(
+    world: World, content: dict[str, Any]
+) -> None:
     opened = world.run_ok("open", "--recipe", "new-change", "task")
     hc = world.state("hc")
     [space] = hc["document"]["value"]["spaces"]
     column = space["tabs"][0]["root"]["children"][0]
-    column["children"].append({"id": "p2", "type": "block", "content": {"browser": "https://example.com"}})
+    column["children"].append({"id": "p2", "type": "block", "content": content})
     world.write_state("hc", hc)
 
     result = world.run("remove", "task")

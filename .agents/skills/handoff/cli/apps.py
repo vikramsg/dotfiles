@@ -230,8 +230,12 @@ def terminals(node: object) -> list[str]:
         if node.get("type") in ("row", "column") and isinstance(children, list):
             return [terminal for child in children for terminal in terminals(child)]
         content = node.get("content")
-        if node.get("type") == "block" and isinstance(content, dict) and isinstance(content.get("terminal"), str):
-            return [content["terminal"]]
+        if node.get("type") == "block" and isinstance(content, dict):
+            if isinstance(content.get("terminal"), str):
+                return [content["terminal"]]
+            # A mod block draws the mod's own view and holds no terminal of the space.
+            if "terminal" not in content and isinstance(content.get("mod"), str):
+                return []
     raise HandoffError(f"a herdr-app layout node has a shape this CLI does not know: {node!r}")
 
 
