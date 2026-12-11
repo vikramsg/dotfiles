@@ -22,7 +22,7 @@ Everything else in `~/.config/herdr-app/` is written by the app (its `AGENTS.md`
 
 Edits apply live. An invalid file leaves the last good version running and writes the reason to `settings.error` or `keys.error`.
 
-Where the next key goes across `main-copy`'s panes, app sidebar and explorer, and the known gaps, are in the [UX contract](UX-CONTRACT.md).
+Where the next key goes across `main-copy`'s panes, app sidebar and explorer, and the known limitations, are in the [UX contract](UX-CONTRACT.md).
 
 ## Settings
 

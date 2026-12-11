@@ -1,5 +1,7 @@
 # Herdr workspace UX contract
 
+The expected behaviour of the keyboard and focus across `main-copy`'s working areas.
+
 - **One edge.** Exactly one working area shows the accent edge: the one that receives the next key.
 - **One way to move.** `Cmd+Alt+Arrows`, or `Ctrl+Space` then an arrow, moves the keyboard and the edge between the tab's panes, the app sidebar (nvim, reviewr and file previews) and the explorer on the right (Files or Changes), including the explorer's search fields, pickers and menus.
 - **Excluded:** the Spaces/Agents sidebar on the left.
@@ -26,6 +28,4 @@
 
 ## Current limitations
 
-- **Files search keys (reported).** `Up` and `Down` in the Files search field were reported not to move the selection. Check them with real keys, also after `keys.json` reloads.
-- **`Cmd+W` in Files.** While Files has the keyboard, Herdr still counts the pane behind it as focused, so `Cmd+W` closes that pane.
-- **Changes' pickers and menu (unverified).** `Cmd+Alt+Arrows` out of a Changes picker's search field or its shortcuts menu has not been tried with real keys.
+- With Files focused, `Cmd+W` closes the pane behind Files.
