@@ -66,6 +66,16 @@ test("an app's key hides the app only while it is on screen", () => {
   assert.deepEqual(new TabState().toggle("nvim", false), { kind: "show", app: "nvim" });
 });
 
+const request = { id: "r1", tab: "t1", app: "reviewr", cwd: "/w", deadline: 1000 };
+
+test("show takes a request with an id, a tab, an app, an absolute cwd and a deadline", () => {
+  assert.deepEqual(parseCommand(`show:${JSON.stringify(request)}`), { verb: "show", request });
+  for (const bad of [{ ...request, id: "" }, { ...request, tab: undefined }, { ...request, app: "leaf" }, { ...request, cwd: "w" }, { ...request, cwd: null }, { ...request, deadline: "soon" }]) {
+    assert.throws(() => parseCommand(`show:${JSON.stringify(bad)}`), Error, JSON.stringify(bad));
+  }
+  assert.throws(() => parseCommand("show:{"), Error);
+});
+
 test("each tab keeps its own width, a new one the default, until the tab closes", () => {
   const state = new SidebarState();
   state.tab("a").ratio = 1.5;

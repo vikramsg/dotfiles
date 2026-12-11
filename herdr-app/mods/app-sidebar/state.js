@@ -9,6 +9,7 @@
 //   { verb: "commit", path, sha }         commit:<sha>:<absolute path>, the commit's changes to it
 //   { verb: "hide", what: "any" }         hide, whatever the tab's sidebar shows
 //   { verb: "hide", what: "preview" }     hide:preview, only a preview
+//   { verb: "show", request }           show:<JSON request>, from another mod (show.js)
 // FileTarget: { path, line, column }, line and column 1-based or null; a column only with a line.
 // The senders (file-tree, git-changes) only send absolute paths, so a leading number is never
 // part of the path, and a path may hold colons. A git branch name holds no colon and does not
@@ -51,7 +52,23 @@ export function parseCommand(raw) {
   }
   if (verb === "hide" && at < 0) return { verb, what: "any" };
   if (verb === "hide" && arg === "preview") return { verb, what: "preview" };
+  if (verb === "show") return { verb, request: parseShowRequest(arg) };
   throw new Error(`Unknown sidebar command "${raw}".`);
+}
+
+function parseShowRequest(arg) {
+  let r;
+  try {
+    r = JSON.parse(arg);
+  } catch {
+    throw new Error(`app-sidebar.show takes a JSON request, not "${arg}".`);
+  }
+  const text = (v) => typeof v === "string" && v !== "";
+  if (!text(r?.id) || !text(r.tab)) throw new Error("app-sidebar.show needs an id and a tab.");
+  if (!Object.hasOwn(APPS, r.app)) throw new Error(`No app "${r.app}" in app-sidebar/apps.js.`);
+  if (!(typeof r.cwd === "string" && r.cwd.startsWith("/"))) throw new Error(`app-sidebar.show takes an absolute cwd, not ${JSON.stringify(r.cwd)}.`);
+  if (!Number.isFinite(r.deadline)) throw new Error("app-sidebar.show needs a deadline.");
+  return { id: r.id, tab: r.tab, app: r.app, cwd: r.cwd, deadline: r.deadline };
 }
 
 export class TabState {
