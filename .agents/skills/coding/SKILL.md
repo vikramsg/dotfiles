@@ -3,6 +3,8 @@ name: coding
 description: >-
   Use by default before designing, writing, editing or reviewing code or tests in this repository that will be merged or deployed.
   Holds the core principles and scope, and routes to the cross-language (AP-*) and Python and pytest (PY-*) anti-patterns.
+metadata:
+  inspired_by: https://github.com/jamesward/skills/blob/main/skills/zen-of-james/SKILL.md
 ---
 
 # Coding
