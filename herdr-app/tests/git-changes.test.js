@@ -8,8 +8,9 @@ import { mkdtempSync, rmSync, unlinkSync, writeFileSync, mkdirSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  BRANCHES_ARGS, LOG_ARGS, STATUS_ARGS, UNTRACKED_ARGS, automaticBase, baseRef, branchRows, commitFilesArgs, commitRows,
-  followsWorkingTree, nameStatusArgs, parseLog, parseNameStatus, parseStatus, sidebarDiff,
+  BRANCHES_ARGS, LOG_ARGS, STATUS_ARGS, UNTRACKED_ARGS, WORKTREES_ARGS, automaticBase, baseRef, branchRows, commitFilesArgs,
+  commitRows, followsWorkingTree, nameStatusArgs, parseLog, parseNameStatus, parseStatus, parseWorktrees, sidebarDiff,
+  worktreeName, worktreeRows,
 } from "../mods/git-changes/changes.js";
 import { ChangeTree } from "../mods/git-changes/tree.js";
 import { Picker } from "../mods/git-changes/picker.js";
@@ -126,25 +127,55 @@ test("the commit picker starts on the commit shown, else the newest, and filters
   assert.deepEqual(picker.rows().map((r) => r.value), [commit]);
 });
 
+test("git worktree list keeps worktrees with a branch or detached, and skips bare and prunable ones", () => {
+  const out = [
+    "worktree /r/bare.git", "bare", "",
+    "worktree /r/main", "HEAD aaa", "branch refs/heads/main", "",
+    "worktree /r/wt/feat-x", "HEAD bbb", "branch refs/heads/feat/x", "locked", "",
+    "worktree /r/wt/gone", "HEAD ccc", "branch refs/heads/gone", "prunable gitdir file points to non-existent location", "",
+    "worktree /r/wt/old", "HEAD ddd", "detached", "prunable", "",
+    "worktree /r/wt/look", "HEAD eee", "detached", "",
+  ].join("\n");
+  assert.deepEqual(parseWorktrees(out), [
+    { path: "/r/main", branch: "main" },
+    { path: "/r/wt/feat-x", branch: "feat/x" },
+    { path: "/r/wt/look", branch: null },
+  ]);
+  assert.equal(worktreeName("/r/wt/feat-x/"), "feat-x");
+});
+
+test("the worktree picker starts on the worktree shown, marks the pane's own and filters by name or branch", () => {
+  const worktrees = [{ path: "/r/main", branch: "main" }, { path: "/r/wt/feat-x", branch: "feat/x" }, { path: "/r/wt/look", branch: null }];
+  const picker = new Picker(worktreeRows(worktrees, "/r/wt/feat-x", "/r/main"));
+  assert.equal(picker.current().value, worktrees[1]);
+  assert.deepEqual(picker.rows().filter((r) => r.label.endsWith("(pane)")).map((r) => r.value), [worktrees[0]]);
+  picker.filter("DETACHED");
+  assert.deepEqual(picker.rows().map((r) => r.value), [worktrees[2]]);
+  picker.filter("feat/");
+  assert.deepEqual(picker.rows().map((r) => r.value), [worktrees[1]]);
+});
+
 const key = (k, extra = {}) => ({ key: k, key_char: k.length === 1 ? k : null, modifiers: {}, ...extra });
 
-test("in the tree, u, w, g and ? pick a scope, a picker or the menu, Esc leaves and arrows move", () => {
+test("in the tree, u, b, g, w and ? pick a scope, a picker or the menu, Esc leaves and arrows move", () => {
   assert.deepEqual(panelKey("tree", key("u")), { kind: "uncommitted" });
-  assert.deepEqual(panelKey("tree", key("w")), { kind: "pick", what: "base" });
+  assert.deepEqual(panelKey("tree", key("b")), { kind: "pick", what: "base" });
   assert.deepEqual(panelKey("tree", key("g")), { kind: "pick", what: "commit" });
+  assert.deepEqual(panelKey("tree", key("w")), { kind: "pick", what: "worktree" });
   assert.deepEqual(panelKey("tree", key("/", { key_char: "?", modifiers: { shift: true } })), { kind: "help", open: true });
   assert.deepEqual(panelKey("tree", key("escape")), { kind: "leave" });
   assert.deepEqual(panelKey("tree", key("down")), { kind: "tree", key: "down" });
-  assert.equal(panelKey("tree", key("b")), null);
+  assert.equal(panelKey("tree", key("x")), null);
   assert.equal(panelKey("tree", key("left", { modifiers: { platform: true, alt: true } })), null);
 });
 
-test("in the menu, ? and Esc close it, arrows scroll it, u, w and g still act and Enter does nothing", () => {
+test("in the menu, ? and Esc close it, arrows scroll it, u, b, g and w still act and Enter does nothing", () => {
   assert.deepEqual(panelKey("help", key("/", { key_char: "?" })), { kind: "help", open: false });
   assert.deepEqual(panelKey("help", key("escape")), { kind: "help", open: false });
   assert.deepEqual(panelKey("help", key("down")), { kind: "scroll", delta: 1 });
   assert.deepEqual(panelKey("help", key("enter")), { kind: "none" });
   assert.deepEqual(panelKey("help", key("g")), { kind: "pick", what: "commit" });
+  assert.deepEqual(panelKey("help", key("w")), { kind: "pick", what: "worktree" });
   assert.equal(helpRow(0, -1), 0);
   assert.equal(helpRow(SHORTCUTS.length - 1, 1), SHORTCUTS.length - 1);
 });
@@ -201,5 +232,27 @@ test("on a real repository, a commit lists its own files: a root's all, a merge'
     assert.deepEqual(files("HEAD~2"), ["A a.txt", "A gone.txt"]);
   } finally {
     rmSync(dir, { recursive: true });
+  }
+});
+
+test("on a real repository, the worktree list holds the main and live worktrees, not a removed one's", () => {
+  const top = mkdtempSync(join(tmpdir(), "git-changes-"));
+  const dir = join(top, "main");
+  mkdirSync(dir);
+  const git = (...args) => execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", ...args], { cwd: dir, encoding: "utf8" });
+  try {
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(dir, "a.txt"), "1\n");
+    git("add", ".");
+    git("commit", "-qm", "one");
+    git("worktree", "add", "-q", join(top, "feat"), "-b", "feat");
+    git("worktree", "add", "-q", "--detach", join(top, "gone"));
+    rmSync(join(top, "gone"), { recursive: true });
+    const root = git("rev-parse", "--show-toplevel").trim();
+    const listed = parseWorktrees(git(...WORKTREES_ARGS));
+    assert.deepEqual(listed.map((w) => [worktreeName(w.path), w.branch]), [["main", "main"], ["feat", "feat"]]);
+    assert.equal(listed[0].path, root); // as rev-parse names it, so rows can match the panel's root
+  } finally {
+    rmSync(top, { recursive: true });
   }
 });

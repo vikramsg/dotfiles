@@ -12,6 +12,8 @@
 //   { kind: "automatic" }     the branch `leaf diff --branch` picks (automaticBase)
 //   { kind: "chosen", ref }   a local branch picked in the base picker
 // Commit: { sha, short, subject }, a commit `git log` listed.
+// Worktree: { path, branch }, a worktree `git worktree list` listed, branch its short name or
+// null when detached.
 // ChangedFile: { path, status: "A" | "M" | "D" | "U" }, path relative to the repository's top.
 
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie), as the
@@ -24,6 +26,8 @@ export const UNTRACKED_ARGS = [...READ, "ls-files", "--others", "--exclude-stand
 export const BRANCHES_ARGS = [...READ, "for-each-ref", "--format=%(refname:short)", "refs/heads/"];
 // The commits the commit picker offers: the latest on HEAD, one a line (see parseLog).
 export const LOG_ARGS = [...READ, "log", "-n", "200", "--format=%H%x1f%h%x1f%s", "HEAD"];
+// The worktrees the worktree picker offers (see parseWorktrees).
+export const WORKTREES_ARGS = [...READ, "worktree", "list", "--porcelain"];
 export const ORIGIN_HEAD_ARGS = ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"];
 export const nameStatusArgs = (mergeBase) => [...READ, "diff", "--name-status", "-z", "--no-renames", mergeBase];
 // A commit's files, as parseNameStatus reads them. `-m --first-parent`: a merge's against its
@@ -75,6 +79,33 @@ export function branchRows(branches, base) {
 // The commit picker's rows: each Commit as `<short> <subject>`; the one `scope` shows is current.
 export function commitRows(commits, scope) {
   return commits.map((commit) => ({ value: commit, label: `${commit.short} ${commit.subject}`, current: scope.kind === "commit" && scope.commit.sha === commit.sha }));
+}
+
+// WORKTREES_ARGS' output as Worktrees, in git's order. A bare repository has no files to list
+// and a prunable worktree's folder is gone, so neither is one.
+export function parseWorktrees(stdout) {
+  const out = [];
+  for (const block of stdout.split("\n\n")) {
+    const lines = block.split("\n").filter(Boolean);
+    const path = lines.find((l) => l.startsWith("worktree "))?.slice("worktree ".length);
+    if (!path || lines.some((l) => l === "bare" || l === "prunable" || l.startsWith("prunable "))) continue;
+    const ref = lines.find((l) => l.startsWith("branch "))?.slice("branch ".length);
+    out.push({ path, branch: ref ? ref.replace(/^refs\/heads\//, "") : null });
+  }
+  return out;
+}
+
+// A worktree's name: its folder's.
+export const worktreeName = (path) => path.replace(/\/+$/, "").split("/").pop();
+
+// The worktree picker's rows: each Worktree as `<name> · <branch>`; the one at `root`, the
+// panel's now, is current, and the one at `home`, the focused pane's own, says so.
+export function worktreeRows(worktrees, root, home) {
+  return worktrees.map((w) => ({
+    value: w,
+    label: `${worktreeName(w.path)} · ${w.branch ?? "detached"}${w.path === home ? " (pane)" : ""}`,
+    current: w.path === root,
+  }));
 }
 
 export function sameBase(a, b) {
