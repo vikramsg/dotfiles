@@ -3,12 +3,11 @@
 //
 // SidebarCommand, from `app-sidebar.<command>`:
 //   { verb: "toggle", app }               toggle:<app>, an app in apps.js
-//   { verb: "go", direction }             go:left|right|up|down
 //   { verb: "open", target: FileTarget }  open:[<line>[:<column>]:]<absolute path>
 //   { verb: "preview", path }             preview:<absolute path>
 //   { verb: "hide", what: "preview" }     hide:preview
 // FileTarget: { path, line, column }, line and column 1-based or null; a column only with a line.
-// The senders (File Explorer, Go to File) only send absolute paths, so a leading number is never
+// The sender (file-tree) only sends absolute paths, so a leading number is never
 // part of the path, and a path may hold colons.
 //
 // ShownState, what a tab's sidebar shows while the tab is focused:
@@ -23,10 +22,6 @@ export function parseCommand(raw) {
   if (verb === "toggle") {
     if (!Object.hasOwn(APPS, arg)) throw new Error(`No app "${arg}" in app-sidebar/apps.js.`);
     return { verb, app: arg };
-  }
-  if (verb === "go") {
-    if (!["left", "right", "up", "down"].includes(arg)) throw new Error(`No direction "${arg}" for app-sidebar.go.`);
-    return { verb, direction: arg };
   }
   if (verb === "open") {
     const m = /^(?:(\d+)(?::(\d+))?:)?(\/.*)$/.exec(arg);
@@ -45,8 +40,6 @@ export class TabState {
   shown = { kind: "hidden" };
   // The sidebar's weight against the tab's panes at 1, as it was last seen or dragged.
   ratio = SidebarState.DEFAULT_RATIO;
-  // The tab's pane focused last, for leaving the sidebar.
-  lastPane = null;
 
   // What `toggle:<app>` does, given whether the block shows this tab's sidebar:
   // { kind: "hide" } | { kind: "show", app } | { kind: "handoff", target: FileTarget }.
