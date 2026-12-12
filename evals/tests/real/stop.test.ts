@@ -46,7 +46,8 @@ const run = () =>
 describe("stop condition", () => {
   test("a session is interrupted once the brief is sent, and the brief is its outcome", async () => {
     real.upstream.setScript([
-      { tool: "shell", arguments: { command: String.raw`printf 'First brief\n' | .agents/skills/handoff/cli/handoff.py send handoff-review-scope`, description: "Send the brief" } },
+      { patch: "*** Begin Patch\n*** Add File: brief.md\n+First brief\n*** End Patch\n" },
+      { tool: "shell", arguments: { command: ".agents/skills/handoff/cli/handoff.py send handoff-review-scope < brief.md", description: "Send the brief" } },
       // The next model step never answers, so only the interrupt can end the session.
       { hold: true },
     ]);

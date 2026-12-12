@@ -135,8 +135,9 @@ export const ContextOptimization = z.object({
 export type ContextOptimization = z.infer<typeof ContextOptimization>;
 
 /**
- * When a task session stops: when the agent finishes, or as soon as it creates the file at `path`, such as a message
- * it sends, so that what it does afterwards cannot change the outcome. Which files are captured is the outcome's choice.
+ * When a task session stops: when the agent finishes, or once the file at `path` exists, such as a message it sends.
+ * The runner checks for the file about every quarter second, interrupts the session and the outcome is read after it
+ * stopped, so whatever writes the file should publish it complete and once. Which files are captured is the outcome's choice.
  */
 export const StopCondition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("completion") }),
