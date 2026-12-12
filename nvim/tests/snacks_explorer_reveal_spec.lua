@@ -174,11 +174,19 @@ function M.run()
 	picker = assert_reveals(plans_tracked, { hidden = true, ignored = true })
 	wait_for_ignored_listed(picker, plans_ignored)
 
-	-- `.` in the explorer list hides dotfiles and ignored files together.
+	-- `.` in the explorer list hides dotfiles and ignored files together; `.` again shows both.
+	local hidden_dir = repo .. "/.hidden_visible"
+	local ignored_dir = repo .. "/ignored"
+	wait_for_ignored_listed(picker, ignored_dir)
+	assert(listed_item(picker, hidden_dir), "precondition: a non-ignored dotfile should be listed")
 	vim.api.nvim_set_current_win(picker.list.win.win)
 	vim.api.nvim_feedkeys(".", "mx", false)
-	wait_for_unlisted(picker, plans_ignored)
-	assert(picker.opts.hidden == false and picker.opts.ignored == false, "`.` should hide hidden and ignored files")
+	wait_for_unlisted(picker, hidden_dir)
+	wait_for_unlisted(picker, ignored_dir)
+	vim.api.nvim_feedkeys(".", "mx", false)
+	wait_for_ignored_listed(picker, ignored_dir)
+	wait_for_ignored_listed(picker, plans_ignored)
+	assert(listed_item(picker, hidden_dir), "`.` again should list dotfiles")
 	close_explorer()
 
 	assert_reveals(hidden_visible, { hidden = true, ignored = true })

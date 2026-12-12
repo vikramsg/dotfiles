@@ -398,18 +398,17 @@ local function reveal_current_file_in_explorer()
 	local explorer = Snacks.picker.get({ source = "explorer" })[1]
 
 	if explorer then
-		local reveal_hidden = path_has_hidden_segment(file)
-		local reveal_ignored = path_is_git_ignored(file)
 		local filters_changed = false
 
 		-- Hidden and ignored are independent filters: an ignored file may not be dot-prefixed,
 		-- and hidden may already be enabled while ignored is still filtering the target out.
-		if reveal_hidden and not explorer.opts.hidden then
+		-- Options are checked first so `git check-ignore` runs only while ignored files are hidden.
+		if not explorer.opts.hidden and path_has_hidden_segment(file) then
 			set_snacks_explorer_hidden(explorer, true)
 			filters_changed = true
 		end
 
-		if reveal_ignored and not explorer.opts.ignored then
+		if not explorer.opts.ignored and path_is_git_ignored(file) then
 			set_snacks_explorer_ignored(explorer, true)
 			filters_changed = true
 		end
