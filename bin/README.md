@@ -84,3 +84,10 @@ Sets up Pax, which mise installs: `configure.py` turns off built-in plugins and 
 - Install and configure: `just pax`
 - Test: `just --justfile bin/pax/justfile test`
 - Docs: `pax/README.md`
+
+## eval_rex_writing
+
+Inspects and verifies the blind A/B comparison of the reader-focused writing and review guidance. Nothing is installed.
+
+- Check offline: `just --justfile bin/eval_rex_writing/justfile check`
+- Docs: `bin/eval_rex_writing/README.md`

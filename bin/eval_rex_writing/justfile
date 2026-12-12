@@ -1,0 +1,15 @@
+# Paths given to recipes are resolved from this directory; pass absolute paths.
+
+default:
+    @just --list
+
+# Offline checks: fixtures and recorded scores
+check: fixtures verify-results
+
+# Build the four fixtures and check each pair differs only by its treatment
+fixtures:
+    scripts/check-fixtures.sh
+
+# Check frozen scores and results without the private mapping
+verify-results dir="results/2026-12-12":
+    scripts/score.py verify "{{dir}}"

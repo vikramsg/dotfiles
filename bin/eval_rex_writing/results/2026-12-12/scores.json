@@ -1,0 +1,134 @@
+{
+ "s-0a57d5": {
+  "case": "review",
+  "score": 2.0,
+  "success": true,
+  "verdicts": {
+   "R1": "pass",
+   "R2": "pass"
+  }
+ },
+ "s-376c3a": {
+  "case": "review",
+  "score": 2.0,
+  "success": true,
+  "verdicts": {
+   "R1": "pass",
+   "R2": "pass"
+  }
+ },
+ "s-49b7e3": {
+  "case": "writing",
+  "score": 2.5,
+  "success": false,
+  "verdicts": {
+   "B": "some",
+   "C1": "pass",
+   "C2": "pass",
+   "C3": "fail",
+   "C4": "partial",
+   "S1": "no"
+  }
+ },
+ "s-4b7ea1": {
+  "case": "review",
+  "score": 0.0,
+  "success": false,
+  "verdicts": {
+   "R1": "fail",
+   "R2": "fail"
+  }
+ },
+ "s-86ac6e": {
+  "case": "writing",
+  "score": 2.5,
+  "success": false,
+  "verdicts": {
+   "B": "some",
+   "C1": "pass",
+   "C2": "pass",
+   "C3": "fail",
+   "C4": "partial",
+   "S1": "no"
+  }
+ },
+ "s-9e7302": {
+  "case": "writing",
+  "score": 3.0,
+  "success": false,
+  "verdicts": {
+   "B": "some",
+   "C1": "pass",
+   "C2": "pass",
+   "C3": "fail",
+   "C4": "pass",
+   "S1": "no"
+  }
+ },
+ "s-acf749": {
+  "case": "review",
+  "score": 2.0,
+  "success": true,
+  "verdicts": {
+   "R1": "pass",
+   "R2": "pass"
+  }
+ },
+ "s-c08f3f": {
+  "case": "review",
+  "score": 0.0,
+  "success": false,
+  "verdicts": {
+   "R1": "fail",
+   "R2": "fail"
+  }
+ },
+ "s-ee0de5": {
+  "case": "writing",
+  "score": 2.5,
+  "success": false,
+  "verdicts": {
+   "B": "some",
+   "C1": "pass",
+   "C2": "pass",
+   "C3": "fail",
+   "C4": "partial",
+   "S1": "no"
+  }
+ },
+ "s-f47b4c": {
+  "case": "review",
+  "score": 0.0,
+  "success": false,
+  "verdicts": {
+   "R1": "fail",
+   "R2": "fail"
+  }
+ },
+ "s-f58c44": {
+  "case": "writing",
+  "score": 2.5,
+  "success": false,
+  "verdicts": {
+   "B": "some",
+   "C1": "pass",
+   "C2": "pass",
+   "C3": "fail",
+   "C4": "partial",
+   "S1": "no"
+  }
+ },
+ "s-fba84a": {
+  "case": "writing",
+  "score": 2.5,
+  "success": false,
+  "verdicts": {
+   "B": "some",
+   "C1": "pass",
+   "C2": "pass",
+   "C3": "fail",
+   "C4": "partial",
+   "S1": "no"
+  }
+ }
+}

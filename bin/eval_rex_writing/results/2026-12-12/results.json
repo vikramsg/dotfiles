@@ -1,0 +1,246 @@
+{
+ "rows": [
+  {
+   "artifact": "s-0a57d5",
+   "label": "r-72a910",
+   "case": "review",
+   "pair": "review-2",
+   "condition": "candidate",
+   "score": 2.0,
+   "success": true,
+   "verdicts": {
+    "R1": "pass",
+    "R2": "pass"
+   }
+  },
+  {
+   "artifact": "s-376c3a",
+   "label": "r-ed835e",
+   "case": "review",
+   "pair": "review-2",
+   "condition": "baseline",
+   "score": 2.0,
+   "success": true,
+   "verdicts": {
+    "R1": "pass",
+    "R2": "pass"
+   }
+  },
+  {
+   "artifact": "s-49b7e3",
+   "label": "w-80aa09",
+   "case": "writing",
+   "pair": "writing-3",
+   "condition": "candidate",
+   "score": 2.5,
+   "success": false,
+   "verdicts": {
+    "B": "some",
+    "C1": "pass",
+    "C2": "pass",
+    "C3": "fail",
+    "C4": "partial",
+    "S1": "no"
+   }
+  },
+  {
+   "artifact": "s-4b7ea1",
+   "label": "r-3a7e8a",
+   "case": "review",
+   "pair": "review-1",
+   "condition": "baseline",
+   "score": 0.0,
+   "success": false,
+   "verdicts": {
+    "R1": "fail",
+    "R2": "fail"
+   }
+  },
+  {
+   "artifact": "s-86ac6e",
+   "label": "w-ca12ed",
+   "case": "writing",
+   "pair": "writing-2",
+   "condition": "baseline",
+   "score": 2.5,
+   "success": false,
+   "verdicts": {
+    "B": "some",
+    "C1": "pass",
+    "C2": "pass",
+    "C3": "fail",
+    "C4": "partial",
+    "S1": "no"
+   }
+  },
+  {
+   "artifact": "s-9e7302",
+   "label": "w-61274e",
+   "case": "writing",
+   "pair": "writing-3",
+   "condition": "baseline",
+   "score": 3.0,
+   "success": false,
+   "verdicts": {
+    "B": "some",
+    "C1": "pass",
+    "C2": "pass",
+    "C3": "fail",
+    "C4": "pass",
+    "S1": "no"
+   }
+  },
+  {
+   "artifact": "s-acf749",
+   "label": "r-0031ec",
+   "case": "review",
+   "pair": "review-1",
+   "condition": "candidate",
+   "score": 2.0,
+   "success": true,
+   "verdicts": {
+    "R1": "pass",
+    "R2": "pass"
+   }
+  },
+  {
+   "artifact": "s-c08f3f",
+   "label": "r-6ef9e6",
+   "case": "review",
+   "pair": "review-3",
+   "condition": "candidate",
+   "score": 0.0,
+   "success": false,
+   "verdicts": {
+    "R1": "fail",
+    "R2": "fail"
+   }
+  },
+  {
+   "artifact": "s-ee0de5",
+   "label": "w-515f15",
+   "case": "writing",
+   "pair": "writing-1",
+   "condition": "baseline",
+   "score": 2.5,
+   "success": false,
+   "verdicts": {
+    "B": "some",
+    "C1": "pass",
+    "C2": "pass",
+    "C3": "fail",
+    "C4": "partial",
+    "S1": "no"
+   }
+  },
+  {
+   "artifact": "s-f47b4c",
+   "label": "r-3bcecc",
+   "case": "review",
+   "pair": "review-3",
+   "condition": "baseline",
+   "score": 0.0,
+   "success": false,
+   "verdicts": {
+    "R1": "fail",
+    "R2": "fail"
+   }
+  },
+  {
+   "artifact": "s-f58c44",
+   "label": "w-6e55a5",
+   "case": "writing",
+   "pair": "writing-1",
+   "condition": "candidate",
+   "score": 2.5,
+   "success": false,
+   "verdicts": {
+    "B": "some",
+    "C1": "pass",
+    "C2": "pass",
+    "C3": "fail",
+    "C4": "partial",
+    "S1": "no"
+   }
+  },
+  {
+   "artifact": "s-fba84a",
+   "label": "w-dac581",
+   "case": "writing",
+   "pair": "writing-2",
+   "condition": "candidate",
+   "score": 2.5,
+   "success": false,
+   "verdicts": {
+    "B": "some",
+    "C1": "pass",
+    "C2": "pass",
+    "C3": "fail",
+    "C4": "partial",
+    "S1": "no"
+   }
+  }
+ ],
+ "pairs": {
+  "review-1": "candidate wins",
+  "review-2": "tie",
+  "review-3": "tie",
+  "writing-1": "tie",
+  "writing-2": "tie",
+  "writing-3": "baseline wins"
+ },
+ "aggregate": {
+  "writing/baseline": {
+   "runs": 3,
+   "successes": 0,
+   "mean_score": 2.67,
+   "criteria_pass": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 0,
+    "C4": 1
+   },
+   "S1_yes": 0
+  },
+  "writing/candidate": {
+   "runs": 3,
+   "successes": 0,
+   "mean_score": 2.5,
+   "criteria_pass": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 0,
+    "C4": 0
+   },
+   "S1_yes": 0
+  },
+  "writing/pairs": {
+   "candidate wins": 0,
+   "tie": 2,
+   "baseline wins": 1
+  },
+  "review/baseline": {
+   "runs": 3,
+   "successes": 1,
+   "mean_score": 0.67,
+   "criteria_pass": {
+    "R1": 1,
+    "R2": 1
+   }
+  },
+  "review/candidate": {
+   "runs": 3,
+   "successes": 2,
+   "mean_score": 1.33,
+   "criteria_pass": {
+    "R1": 2,
+    "R2": 2
+   }
+  },
+  "review/pairs": {
+   "candidate wins": 1,
+   "tie": 2,
+   "baseline wins": 0
+  }
+ }
+}
