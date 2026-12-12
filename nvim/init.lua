@@ -80,7 +80,7 @@
 -- | gitsigns.nvim                  | Git change signs against main, hunk navigation/preview    |
 -- | noice.nvim                     | Floating command line and messages                        |
 -- | nui.nvim                       | UI components used by noice.nvim                          |
--- | tokyonight.nvim                | Colorscheme (tokyonight-night)                            |
+-- | github-nvim-theme              | Colorscheme (github_dark_default, like Rex Merino Dark)   |
 -- | todo-comments.nvim             | Highlights TODO, FIXME, NOTE and similar in comments      |
 -- | plenary.nvim                   | Lua helpers used by todo-comments.nvim                    |
 -- | guess-indent.nvim              | Detects each file's indent width and style on open        |
@@ -936,19 +936,13 @@ require("lazy").setup({
 		opts = {},
 	},
 
-	-- Colorscheme - Look at kickstart.nvim/init.lua for more config help.
-	{ -- You can easily change to a different colorscheme.
-		"folke/tokyonight.nvim",
+	-- Colorscheme: GitHub Dark Default and Rex's Merino Dark terminal theme are both built on GitHub Primer Dark,
+	-- so they share the background, foreground and most ANSI colours. Its comments are not italic by default.
+	{
+		"projekt0n/github-nvim-theme",
 		priority = 1000, -- Make sure to load this before all the other start plugins.
 		config = function()
-			---@diagnostic disable-next-line: missing-fields
-			require("tokyonight").setup({
-				styles = {
-					comments = { italic = false }, -- Disable italics in comments
-				},
-			})
-
-			vim.cmd.colorscheme("tokyonight-night")
+			vim.cmd.colorscheme("github_dark_default")
 		end,
 	},
 
