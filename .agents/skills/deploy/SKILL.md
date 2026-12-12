@@ -23,6 +23,7 @@ When the user names a command to run, such as "do herdr profile refresh", run it
         - A new or removed mod folder in `herdr-app/mods/` or theme in `herdr-app/themes/`: first the matching `ln -s` or `rm` in `~/.config/herdr-app/` from the `herdr-app` recipe. Do not run all of `just herdr-app`; it reinstalls every pinned mod and needs the app open.
         - `herdr-app/justfile` or `herdr-app/patches/`: first `just herdr-app` with the Herdr app open.
     - `rex/`: `just --justfile rex/justfile reload` on each machine that has Rex, which reloads only the main server; then `rex --autostart=false -S <endpoint> config reload` for each running profile server's endpoint in `rex-profile list`.
+        - The `app-settings` recipe in `rex/justfile`, on the Mac: first `just --justfile rex/justfile app-settings`, which writes the Rex app's preferences, then ask the user to relaunch the running Rex apps, which read them only at launch.
 5. Clean up, below, then delete the merged PR's local branch if cleanup has not already deleted it. Git refuses to delete a branch that a worktree has checked out, so the branch goes after cleanup has removed its worktree.
 6. Check the running program, not just the file: `mise which`, `lch list` with `launchctl print`, OpenCode's `/api/config` or `/api/skill`. If OpenCode still has the old config, `POST /api/location/reload`.
 7. If something fails because of the repo, fix it in a new PR.
