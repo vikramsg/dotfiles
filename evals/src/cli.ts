@@ -112,15 +112,17 @@ async function main(print: (line: string) => void): Promise<void> {
   };
   const admit = () => !stop.signal.aborted && spentUSD <= budgetUSD;
 
-  const { model } = definition.environment;
-  await using relay = await startRelay({ upstream: new URL(model.upstream), model: model.id, apiKey: options.apiKey, maxRequestsPerToken: configuration.environment.model.maxRequestsPerSession });
+  // Sessions read their inputs from the resolved configuration, so run.json records what ran; only each task's rubric comes from `tasks`.
+  const { execution, judgment: judging } = configuration;
+  const { model } = configuration.environment;
+  await using relay = await startRelay({ upstream: new URL(model.upstream), model: model.id, apiKey: options.apiKey, maxRequestsPerToken: model.maxRequestsPerSession });
   const allowedHosts = [new URL(relay.url).host];
   await using sandbox = await openSandbox(allowedHosts);
   const sessionsRoot = await realpath(await mkdtemp(join(tmpdir(), "evals-sessions-")));
   const runtime = { node: await realpath(join(packageRoot, "node_modules", ".bin", "node")), packageRoot };
   const host: SessionHost = { model, sandbox, relay, allowedHosts, runtime, sessionsRoot };
   try {
-    const { fixture } = definition.execution;
+    const { fixture } = execution;
     const [base, change] = await Promise.all([readTree(git, fixture.baseCommit), readTree(git, fixture.changeCommit)]);
     for (const [id, task] of Object.entries(tasks)) {
       const dir = join(out, id);
@@ -142,10 +144,10 @@ async function main(print: (line: string) => void): Promise<void> {
                 trial,
                 {
                   prompt: task.execution.prompt,
-                  harness: definition.execution.harness,
+                  harness: execution.harness,
                   outcome: task.execution.outcome,
                   plan: plans[trial.variant],
-                  timeoutMs: configuration.execution.harness.sessionTimeoutMinutes * 60_000,
+                  timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000,
                 },
                 stop.signal,
               );
@@ -158,8 +160,8 @@ async function main(print: (line: string) => void): Promise<void> {
         judge: async (blindId, submission) => {
           const judgment: Judgment = !admit()
             ? { kind: "error", blindId, error: "not started: the run was stopped or the budget was spent" }
-            : await judgeOutcome(host, definition.judgment.harness, task.judgment, blindId, submission, {
-                timeoutMs: configuration.judgment.harness.judgmentTimeoutMinutes * 60_000,
+            : await judgeOutcome(host, judging.harness, task.judgment, blindId, submission, {
+                timeoutMs: judging.harness.judgmentTimeoutMinutes * 60_000,
                 signal: stop.signal,
               });
           if (judgment.kind === "scored") {
