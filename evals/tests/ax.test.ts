@@ -41,7 +41,7 @@ function fakeDeps(model: ReturnType<typeof fakeModel>, passes: (proposal: Propos
     taskPaths: ["bin/tool"],
     evaluate: async (proposal, slots): Promise<ContextScore> => {
       seen.evaluated.push({ id: proposal?.id ?? "starting", slots: [...slots] });
-      const feedback = slots.map((slot) => ({ trialId: `t${slot}`, passed: passes(proposal, slot), response: "A review.", reasons: ["It missed the point."] }));
+      const feedback = slots.map((slot) => ({ trialId: `t${slot}`, passed: passes(proposal, slot), response: "A review.", reasons: passes(proposal, slot) ? [] : ["It missed the point."] }));
       return { kind: "scored", feedback, costUSD: 0.5 };
     },
     ...overrides,
