@@ -17,20 +17,14 @@ See [record verification](../bin/osc7577/README.md#verification) and Rex's [resu
 
 ## Split and fork
 
-`Cmd+Shift+N` (**New Split** in the command palette) opens a pane to the right of the focused one and focuses it. It runs what the pane shows, new: OpenCode or agy with the flags the pane runs it with, or a shell for anything else.
+| Shortcut | Action |
+| --- | --- |
+| `Cmd+Shift+N` | Open a fresh instance of the current agent or a shell to the right, and focus it. |
+| `Cmd+Shift+F` | Fork the current OpenCode session to the right, keeping focus on the original. |
 
-`Cmd+Shift+F` (**Fork Session**) forks the OpenCode session the pane shows, including after an in-pane session switch, into a pane to the right, keeping the focus. It refuses agy, `opencode --standalone`, and a pane with no session, and then creates nothing.
+Run `just mux-split` on every machine where you use these shortcuts.
 
-Both are actions in [mux_split.lua](mux_split.lua). They run [`mux-split`](../bin/mux_split/README.md#rex) in the pane's Rex session, on the machine that session runs on, so a pane on another machine needs an up-to-date `mux-split` installed there. Rex starts it from that machine's login shell, whose PATH must find `mux-split`. The action passes the local Unix socket the session's server listens on first as `REX_SERVER`, which wins over a `REX_SERVER` that the login files set, so `mux-split` talks to that server.
-
-A failure shows mux-split's message in Rex's error toast, followed by the session ID of a fork OpenCode already made. mux-split is stopped after 25 s, which keeps that ID; Rex itself ends an action after 30 s, and if that happens first the output, fork ID included, is lost. Run from the CLI, `rex do mux_split_fork --json` prints `{"placement": …, "forked": "<id>"}` (`mux_split_new` prints only the placement), decoded from [mux-split's JSON lines](../bin/mux_split/README.md#rex). With an older `mux-split` installed, the toast shows its text as it printed it, and `forked` is missing.
-
-They have two version requirements:
-
-- The Rex server that runs the action needs `1.0.2-preview.1` or later, the first with `rex.exec.session`. For a pane on another machine, the Mac's server runs the action. An older server shows an error naming this version and starts nothing.
-- `mux-split` needs the Rex CLI and the pane's running Rex server on the pane's machine at stable `1.0.1`/API 31 or later.
-
-The [mux-split README](../bin/mux_split/README.md#what-the-keys-do) lists what each key does for each kind of pane.
+See [mux-split](../bin/mux_split/README.md) for supported applications, requirements and limitations.
 
 ## Right sidebar
 

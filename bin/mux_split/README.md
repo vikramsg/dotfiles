@@ -39,14 +39,19 @@ A report left behind by a program that crashed or was killed, or by one suspende
 
 ## Rex
 
-`mux-split new|fork --rex-block <block-id> --rex-session <session-id>` acts on that block. It reads the block's `process` and `program_resume_records` and splits with `rex split`; a forked block stays open after OpenCode exits. Rex's actions, in [`rex/mux_split.lua`](../../rex/mux_split.lua), capture both IDs from the focused pane and run `mux-split --json` with `rex.exec.session` in the pane's session, on the session's machine. They set `REX_SERVER` to the owning server's primary Unix socket, including a profile's, over whatever the login files set; mux-split checks that server owns the captured block and pins its endpoint for every read and placement. [Split and fork](../../rex/README.md#split-and-fork) lists the Rex versions the keys need.
+The shortcuts are the **New Split** and **Fork Session** actions in [`rex/mux_split.lua`](../../rex/mux_split.lua). They run mux-split on the machine of the focused pane's session.
 
-With `--json`, a Rex run prints one JSON object per line on stdout:
+They need:
+
+- Rex `1.0.2-preview.1` or later on the server that runs the action. For a pane on another machine, that is the Mac's server. An older server shows an error naming this version and starts nothing.
+- The Rex CLI and the pane's running Rex server at stable `1.0.1`/API 31 or later, on the pane's machine.
+
+If a fork fails after OpenCode made it, Rex's error shows the message first, then the fork's session ID; open it with `opencode --session <id>`. mux-split is stopped after 25 s so that the ID still shows. If Rex ends the action at its own 30 s limit first, the ID is lost.
+
+`mux-split new|fork --rex-block <block-id> --rex-session <session-id>` acts on that block of that session, through this machine's Rex server, and splits with `rex split`. A forked block stays open after OpenCode exits. With `--json`, it prints one JSON object per line on stdout:
 
 - `{"forked": "<id>"}` as soon as OpenCode has made the fork;
 - then the placement, `{"new": <block>, "anchor": <block>, "where": "<session> / <tab>"}`, or `{"error": "<message>"}` with exit status 1.
-
-Rex returns stdout and stderr as one stream, and the action shows the error first and the fork after it. A line that is not one of these objects, such as the shell's `command not found` or a traceback, is shown as text. The actions pass `--json`, so after updating this checkout run `just mux-split` on every machine whose panes the keys act on; [Split and fork](../../rex/README.md#split-and-fork) says what an older `mux-split` still reports.
 
 The Lua checks for the actions are in [`rex/tests/mux_split.lua`](../../rex/tests/mux_split.lua), run by `just --justfile rex/justfile test`; the tests here run against fake commands.
 
