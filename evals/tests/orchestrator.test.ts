@@ -99,13 +99,14 @@ describe("evaluateProposal", () => {
     const { steps, seen } = fakeSteps((trial) => trial.index === 1);
     const { judged, score } = await evaluateProposal(task, trials, steps);
     expect(seen.frozen).toEqual([judged.judgments]);
-    expect(score).toMatchObject({ kind: "scored", passes: 1, trials: 2, feedback: [{ trialId: "demo-search-p1-0", passed: false, response: "done" }, { trialId: "demo-search-p1-1", passed: true }] });
+    expect(score).toMatchObject({ kind: "scored", feedback: [{ trialId: "demo-search-p1-0", passed: false, response: "done" }, { trialId: "demo-search-p1-1", passed: true }] });
   });
 
-  test("reports a trial without an outcome as incomplete, not as a failure", async () => {
-    const { steps } = fakeSteps(() => true, "demo-search-p1-1");
+  test("reports a trial without an outcome as incomplete, not as a failure, and judges nothing", async () => {
+    const { steps, seen } = fakeSteps(() => true, "demo-search-p1-1");
     const { score } = await evaluateProposal(task, trials, steps);
-    expect(score).toMatchObject({ kind: "incomplete", errors: ["demo-search-p1-1: boom"] });
+    expect(score).toMatchObject({ kind: "incomplete", errors: ["demo-search-p1-0: not judged", "demo-search-p1-1: boom"] });
+    expect(seen.judged).toEqual([]);
   });
 });
 

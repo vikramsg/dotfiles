@@ -141,15 +141,21 @@ export type TokenPrice = z.infer<typeof TokenPrice>;
  * `trialsPerProposal` fresh trials; `model` writes the proposals and is billed at `price`. Search scores are never
  * evidence for a change: the selected change is evaluated afresh as an `Experiment`.
  */
-export const Optimization = z.object({
-  task: Task,
-  editablePaths: z.array(FixturePath).min(1),
-  model: ModelRef,
-  price: TokenPrice,
-  maxProposals: z.int().positive(),
-  // GEPA needs at least two examples, and each search trial slot is one.
-  trialsPerProposal: z.int().min(2),
-});
+export const Optimization = z
+  .object({
+    task: Task,
+    editablePaths: z.array(FixturePath).min(1),
+    model: ModelRef,
+    price: TokenPrice,
+    maxProposals: z.int().positive(),
+    // GEPA needs at least two examples, and each search trial slot is one.
+    trialsPerProposal: z.int().min(2),
+  })
+  // A proposal must not write the outcome it is scored on, nor a file the task withholds from the agent.
+  .refine(
+    ({ task, editablePaths }) => editablePaths.every((path) => !task.fixture.withheld.includes(path) && (task.outcome.kind === "response" || !task.outcome.paths.includes(path))),
+    "editable paths must not be the task's outcome files or withheld files",
+  );
 export type Optimization = z.infer<typeof Optimization>;
 
 /** A context change the optimizer generated, numbered in the order it was first evaluated. */
@@ -165,7 +171,7 @@ export type TrialFeedback = z.infer<typeof TrialFeedback>;
  * has no score and the search stops.
  */
 export const ContextScore = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("scored"), passes: z.int(), trials: z.int(), feedback: z.array(TrialFeedback), costUSD: z.number() }),
+  z.object({ kind: z.literal("scored"), feedback: z.array(TrialFeedback), costUSD: z.number() }),
   z.object({ kind: z.literal("incomplete"), errors: z.array(z.string()), costUSD: z.number() }),
 ]);
 export type ContextScore = z.infer<typeof ContextScore>;

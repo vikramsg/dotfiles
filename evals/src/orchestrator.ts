@@ -143,7 +143,7 @@ export function scoreProposal(task: Task, outcomes: ReadonlyArray<Outcome>, judg
       return [`${outcome.trialId}: ${outcome.error}`];
     }
     const judgment = byTrial.get(outcome.trialId);
-    return judgment?.kind === "scored" ? [] : [`${outcome.trialId}: ${judgment?.error ?? "no judgment"}`];
+    return judgment?.kind === "scored" ? [] : [`${outcome.trialId}: ${judgment?.error ?? "not judged"}`];
   });
   if (errors.length > 0) {
     return { kind: "incomplete", errors, costUSD };
@@ -154,12 +154,15 @@ export function scoreProposal(task: Task, outcomes: ReadonlyArray<Outcome>, judg
       ? [{ trialId: outcome.trialId, passed: passed(required, judgment), response: outcome.session.response, reasons: Object.values(judgment.checks).map((check) => check.reason) }]
       : [];
   });
-  return { kind: "scored", passes: feedback.filter((trial) => trial.passed).length, trials: feedback.length, feedback, costUSD };
+  return { kind: "scored", feedback, costUSD };
 }
 
-/** Runs one context's search trials, judges them blind and scores them. */
+/**
+ * Runs one context's search trials, judges them blind and scores them. A trial without an outcome already makes the
+ * score incomplete, so then nothing is judged.
+ */
 export async function evaluateProposal(task: Task, trials: ReadonlyArray<Trial>, steps: ExperimentSteps): Promise<{ outcomes: Array<Outcome>; judged: Judged; score: ContextScore }> {
   const outcomes = await mapConcurrently(trials, steps.concurrency, steps.runTrial);
-  const judged = await judgeBlind(outcomes, steps);
+  const judged = outcomes.some((outcome) => outcome.kind === "error") ? { assignment: {}, judgments: [] } : await judgeBlind(outcomes, steps);
   return { outcomes, judged, score: scoreProposal(task, outcomes, judged) };
 }

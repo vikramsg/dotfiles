@@ -55,7 +55,7 @@ The output directory gets one directory per experiment:
 
 ### Search for a context change
 
-A definition can declare an optimization instead of experiments: a task, the context files a change may edit, and a search budget of proposals and trials per proposal. [`rex-review-context-search`](experiments/rex-review-context-search/experiment.ts) is one. Running it:
+A definition can declare an optimization instead of experiments: a task, the context files a change may edit, and a search budget of proposals and trials per proposal. The editable files cannot be the task's outcome files or files it withholds, so a proposal cannot write the answer. [`rex-review-context-search`](experiments/rex-review-context-search/experiment.ts) is one. Running it:
 
 1. Runs the starting context's search trials, then lets [Ax](https://github.com/ax-llm/ax)'s GEPA optimizer propose new text for the editable files from the agents' responses and the blind judge's reasons. Each proposal runs on fresh search trials, judged blind like an experiment's.
 2. Selects the proposal with the highest search pass rate, the first generated on ties, even when the starting context scored higher. A proposal that names a file of the task's change is refused before it runs.

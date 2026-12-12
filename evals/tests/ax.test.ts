@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { optimizeContext } from "../src/ax.ts";
+import { startRelay } from "../src/relay.ts";
+import { startFakeUpstream } from "./real/fake-upstream.ts";
 import type { SearchDeps } from "../src/ax.ts";
 import type { ContextScore, Optimization, Proposal } from "../src/models.ts";
 
@@ -49,7 +51,7 @@ function fakeDeps(model: ReturnType<typeof fakeModel>, passes: (proposal: Propos
     evaluate: async (proposal, slots): Promise<ContextScore> => {
       seen.evaluated.push({ id: proposal?.id ?? "starting", slots: [...slots] });
       const feedback = slots.map((slot) => ({ trialId: `t${slot}`, passed: passes(proposal, slot), response: "A review.", reasons: ["It missed the point."] }));
-      return { kind: "scored", passes: feedback.filter((trial) => trial.passed).length, trials: slots.length, feedback, costUSD: 0.5 };
+      return { kind: "scored", feedback, costUSD: 0.5 };
     },
     ...overrides,
   };
@@ -95,7 +97,7 @@ describe("optimizeContext", () => {
     const { deps, seen } = fakeDeps(model, () => false, {
       evaluate: async (proposal, slots) => {
         seen.evaluated.push({ id: proposal?.id ?? "starting", slots: [...slots] });
-        return proposal ? { kind: "incomplete", errors: ["t1: the judge failed"], costUSD: 0.5 } : { kind: "scored", passes: 0, trials: 2, costUSD: 0.5, feedback: slots.map((slot) => ({ trialId: `t${slot}`, passed: false, response: "r", reasons: [] })) };
+        return proposal ? { kind: "incomplete", errors: ["t1: the judge failed"], costUSD: 0.5 } : { kind: "scored", costUSD: 0.5, feedback: slots.map((slot) => ({ trialId: `t${slot}`, passed: false, response: "r", reasons: [] })) };
       },
     });
     await expect(optimizeContext(optimization, contexts, deps)).rejects.toThrow(/incomplete: t1: the judge failed/);
@@ -112,7 +114,7 @@ describe("optimizeContext", () => {
         if (proposal) {
           throw new Error("could not write judgments.json");
         }
-        return { kind: "scored", passes: 0, trials: 2, costUSD: 0.5, feedback: slots.map((slot) => ({ trialId: `t${slot}`, passed: false, response: "r", reasons: [] })) };
+        return { kind: "scored", costUSD: 0.5, feedback: slots.map((slot) => ({ trialId: `t${slot}`, passed: false, response: "r", reasons: [] })) };
       },
     });
     await expect(optimizeContext(optimization, contexts, rejecting.deps)).rejects.toThrow(/could not write judgments.json/);
@@ -149,5 +151,23 @@ describe("optimizeContext", () => {
     // Two calls are admitted under the threshold; the third would start past it.
     expect(budgeted.calls.length).toBe(2);
     expect(overBudget.seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
+  });
+
+  test("optimizer model calls reach the model through the relay with the real key, a parsed answer and no sampling settings", async () => {
+    await using upstream = await startFakeUpstream(harness.model.id);
+    await using relay = await startRelay({ upstream: upstream.url, model: harness.model.id, apiKey: "real-key", maxRequestsPerToken: 10 });
+    upstream.setScript([{ text: "feedbackSummary: Reviews miss the point." }, { text: "newValue: - Coding\n- Name what to cut." }]);
+    const { deps } = fakeDeps(fakeModel([]), () => false, { model: { url: relay.url, token: relay.issueToken(), fetch } });
+    const result = await optimizeContext({ ...optimization, maxProposals: 1 }, contexts, deps);
+
+    expect(result.proposals.map(({ proposal }) => textOf(proposal))).toEqual(["- Coding\n- Name what to cut."]);
+    expect(upstream.requests.length).toBe(2);
+    for (const request of upstream.requests) {
+      expect(request.headers["api-key"]).toBe("real-key");
+      expect(request.headers.authorization).toBeUndefined();
+      expect(request.body).toMatchObject({ model: harness.model.id, stream: false, reasoning: { effort: "high" } });
+      expect(request.body).not.toHaveProperty("temperature");
+      expect(request.body).not.toHaveProperty("top_p");
+    }
   });
 });
