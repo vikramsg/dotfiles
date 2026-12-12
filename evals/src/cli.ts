@@ -94,7 +94,7 @@ export async function fixedExecution(execution: TaskExecution, search: (executio
 /** Steps that run a task's trials with the plan `planOf` picks and judge them blind, writing outcomes and judgments to `dir`. */
 function trialSteps(
   run: RunContext,
-  task: { execution: Pick<FixedExecution, "prompt" | "outcome">; judgment: Rubric },
+  task: { execution: Pick<FixedExecution, "prompt" | "outcome" | "stopCondition">; judgment: Rubric },
   configuration: RunConfiguration,
   dir: string,
   planOf: (trial: Trial) => FixturePlan,
@@ -111,7 +111,7 @@ function trialSteps(
             run.host,
             run.git,
             trial,
-            { prompt: task.execution.prompt, harness: execution.harness, outcome: task.execution.outcome, plan: planOf(trial), timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000 },
+            { prompt: task.execution.prompt, stopCondition: task.execution.stopCondition ?? { kind: "completion" }, harness: execution.harness, outcome: task.execution.outcome, plan: planOf(trial), timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000 },
             run.signal,
           );
       if (outcome.kind === "captured") {

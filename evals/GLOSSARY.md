@@ -11,6 +11,7 @@ Terms used across `evals/`. Each names one thing; the code's data models use the
 | Experiment | Scheduling a task's trials and judgments, comparing the variants' pass rates and deciding whether the candidate is accepted. |
 | Fixture | The task's starting filesystem: a repository with one commit and, when the task needs it, an uncommitted change. |
 | Context | The part of the fixture an experiment changes, such as an `AGENTS.md` paragraph or a `REVIEW.md` bullet. The baseline runs the starting context; the candidate runs it with one change applied. |
+| Stop condition | When a task session ends: when the agent finishes, or as soon as a named fixture file exists. What the judge sees is still the outcome the task names. |
 | Harness | The agent program held fixed across variants: OpenCode, its agent and its permissions. Execution and judgment each have one. |
 | Agent model | The model every task and judge session runs on, including its reasoning effort and settings. |
 | Sandbox environment | What exists for one session: a fresh workspace, home and state directory, and the runtime that starts OpenCode. |

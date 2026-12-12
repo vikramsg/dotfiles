@@ -7,10 +7,13 @@ const UpstreamBody = z.looseObject({ model: z.string().optional(), input: z.unkn
 export type UpstreamRequest = { path: string; headers: IncomingHttpHeaders; body: z.infer<typeof UpstreamBody> };
 
 type Json = string | number | boolean | null | Array<Json> | { [key: string]: Json };
-/** One scripted model turn: call a function tool with JSON arguments, apply a patch, or answer with text. */
-export type Turn = { tool: string; arguments: { [key: string]: Json } } | { patch: string } | { text: string };
+/**
+ * One scripted model turn: call a function tool with JSON arguments, apply a patch, or answer with text. `hold` starts
+ * a streamed response that never ends, so the session stays busy until it is interrupted.
+ */
+export type Turn = { tool: string; arguments: { [key: string]: Json } } | { patch: string } | { text: string } | { hold: true };
 
-function events(turn: Turn) {
+function events(turn: Exclude<Turn, { hold: true }>) {
   if ("patch" in turn) {
     const item = { type: "custom_tool_call", id: "ct_1", call_id: `call_${Math.random().toString(36).slice(2)}`, name: "patch", input: turn.patch, status: "completed" };
     const response = { id: "resp_1", object: "response", created_at: 1, model: "fake", status: "in_progress", output: [] as Array<object> };
@@ -61,6 +64,11 @@ export async function startFakeUpstream(taskModel: string) {
       requests.push({ path: request.url ?? "", headers: request.headers, body });
       const title = JSON.stringify(body.input).includes("You name conversations");
       const turn = body.model === taskModel && !title ? (script[next++] ?? { text: "Done." }) : { text: "Title" };
+      if ("hold" in turn) {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.flushHeaders();
+        return;
+      }
       if (body.stream === false) {
         // A non-streaming request gets the completed response the stream would end with.
         const completed = events(turn).at(-1);

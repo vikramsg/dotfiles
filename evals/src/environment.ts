@@ -7,7 +7,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionReport } from "./models.ts";
-import type { Model, PermissionRule, SandboxEnvironment, SessionRequest } from "./models.ts";
+import type { Model, PermissionRule, SandboxEnvironment, SessionRequest, StopCondition } from "./models.ts";
 import { sessionPolicy } from "./sandbox.ts";
 import type { Runtime, Sandbox } from "./sandbox.ts";
 
@@ -26,6 +26,7 @@ export type SessionJob = {
   agent: string;
   permissions: Array<PermissionRule>;
   prompt: string;
+  stopCondition: StopCondition;
   writableWorkspace: boolean;
   /** Fills the empty workspace before the session starts. */
   prepare(workspace: string): Promise<void>;
@@ -50,8 +51,9 @@ function openCodeConfig(model: Model, relayURL: string, token: string): SessionR
 }
 
 /**
- * Runs one session and passes its workspace and report to `capture` before the session's directories are removed.
- * Rejects when the sandboxed runner fails or writes no valid report; the directories and token are released either way.
+ * Runs one session until its stop condition and passes its workspace and report to `capture` before the session's
+ * directories are removed. Rejects when the sandboxed runner fails, writes no valid report, or the session ended by
+ * itself without succeeding; the directories and token are released either way.
  */
 export async function runSession<T>(
   host: SessionHost,
@@ -80,6 +82,7 @@ export async function runSession<T>(
       model: { providerID: host.model.providerID, id: host.model.id, variant: host.model.variant },
       permissions: job.permissions,
       prompt: job.prompt,
+      stopCondition: job.stopCondition,
     };
     const requestPath = join(environment.state, "request.json");
     await writeFile(requestPath, JSON.stringify(request));
@@ -106,8 +109,9 @@ export async function runSession<T>(
       throw new Error("the session wrote no report");
     }
     const report = SessionReport.parse(JSON.parse(reportText));
-    if (report.finish !== "succeeded") {
-      throw new Error(`session ended ${report.finish}`);
+    // A session the runner stopped for its stop file is a result; one that ended by itself must have succeeded.
+    if (report.end.kind === "finished" && report.end.outcome !== "succeeded") {
+      throw new Error(`session ended ${report.end.outcome}`);
     }
     return await capture(environment.workspace, report);
   } finally {

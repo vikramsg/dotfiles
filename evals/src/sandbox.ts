@@ -60,7 +60,13 @@ const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 /** Starts SRT's proxies for `allowedHosts`. Every policy passed to `run` must allow the same hosts. */
 export async function openSandbox(allowedHosts: ReadonlyArray<string>): Promise<Sandbox> {
   await SandboxManager.initialize({
-    network: { allowedDomains: [...allowedHosts], deniedDomains: [] },
+    network: {
+      allowedDomains: [...allowedHosts],
+      deniedDomains: [],
+      // uv reads the system proxy settings from configd when it starts and panics when it cannot, so a session could not
+      // run the repository's uv-backed scripts. Network access itself stays limited to `allowedHosts`.
+      allowMachLookup: ["com.apple.SystemConfiguration.configd"],
+    },
     filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
   });
   return {

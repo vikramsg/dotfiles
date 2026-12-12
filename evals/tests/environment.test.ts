@@ -38,7 +38,7 @@ const model: Model = {
 };
 const report: SessionReport = {
   response: "done",
-  finish: "succeeded",
+  end: { kind: "finished", outcome: "succeeded" },
   models: [{ providerID: "azure", id: "model", variant: "high" }],
   filesRead: [],
   costUSD: 0,
@@ -74,6 +74,7 @@ const job = (prepare: SessionJob["prepare"] = async () => {}): SessionJob => ({
   agent: "build",
   permissions: [],
   prompt: "Do it",
+  stopCondition: { kind: "completion" },
   writableWorkspace: true,
   prepare,
   timeoutMs: 10_000,
@@ -102,7 +103,7 @@ describe("runSession", () => {
     for (const behave of [
       async () => ({ exitCode: 1, stderr: "boom" }),
       async (request: SessionRequest) => {
-        await writeFile(join(request.state, "report.json"), JSON.stringify({ ...report, finish: "failed" }));
+        await writeFile(join(request.state, "report.json"), JSON.stringify({ ...report, end: { kind: "finished", outcome: "failed" } }));
         return { exitCode: 0, stderr: "" };
       },
     ]) {
@@ -111,6 +112,15 @@ describe("runSession", () => {
       expect(tokens.revoked).toEqual(tokens.issued);
       expect(await readdir(dir)).toEqual([]);
     }
+  });
+
+  test("captures a session the runner stopped for its stop file", async () => {
+    const stopped: SessionReport = { ...report, end: { kind: "stopped", path: "sent.md" } };
+    const { host } = fakeHost(async (request) => {
+      await writeFile(join(request.state, "report.json"), JSON.stringify(stopped));
+      return { exitCode: 0, stderr: "" };
+    });
+    expect(await runSession(host, { ...job(), stopCondition: { kind: "file-created", path: "sent.md" } }, async (_workspace, session) => session.end)).toEqual(stopped.end);
   });
 
   test("sends the relay URL and token to the session in place of any provider endpoint or key", async () => {
