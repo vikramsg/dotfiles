@@ -10,7 +10,7 @@ local specs = {
 	"tests.codediff_review_spec",
 	-- Verifies the ty LSP configuration and startup command for Python files.
 	"tests.lsp_ty_spec",
-	-- Verifies Snacks Explorer reveals hidden and ignored files with the required options.
+	-- Verifies Snacks Explorer lists hidden and ignored files by default and reveals them on demand.
 	"tests.snacks_explorer_reveal_spec",
 	-- Verifies the nvim-treesitter main API, parsers, queries, and file loading.
 	"tests.treesitter_main_spec",

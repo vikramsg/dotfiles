@@ -16,7 +16,7 @@ Start `nvim` for the first time, and `lazy` should automatically setup.
 
 ### Snacks Explorer
 
-- The file tree opens on the right and shows hidden files by default.
+- The file tree opens on the right and shows dotfiles and Git-ignored files by default.
 - `Space + e`: Toggle the file tree.
 - `Space + E`: Reveal the current file in the file tree.
 - `Enter` or `l`: Open the selected file and focus its editor window.
