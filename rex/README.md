@@ -21,7 +21,7 @@ See [record verification](../bin/osc7577/README.md#verification) and Rex's [resu
 
 `Cmd+Shift+F` (**Fork Session**) forks the OpenCode session the pane shows, including after an in-pane session switch, into a pane to the right, keeping the focus. It refuses agy, `opencode --standalone`, and a pane with no session, and then creates nothing.
 
-Both run [`mux-split`](../bin/mux_split/README.md) in the pane's Rex session, on the machine that session runs on, so a pane on another machine needs `mux-split` installed there. Rex starts it from that machine's login shell, whose PATH must find `mux-split`.
+Both run [`mux-split`](../bin/mux_split/README.md) in the pane's Rex session, on the machine that session runs on, so a pane on another machine needs `mux-split` installed there. Rex starts it from that machine's login shell, whose PATH must find `mux-split`. The action passes the local Unix socket the session's server listens on first as `REX_SERVER`, which wins over a `REX_SERVER` that the login files set, so `mux-split` talks to that server.
 
 They have two version requirements:
 

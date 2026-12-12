@@ -39,7 +39,7 @@ A report left behind by a program that crashed or was killed, or by one suspende
 
 ## Rex
 
-`mux-split new|fork --rex-block <block-id> --rex-session <session-id>` acts on that block. Rex's actions capture both IDs from the focused pane and run `mux-split` with `rex.exec.session` in the pane's session, on the session's machine; [Split and fork](../../rex/README.md#split-and-fork) lists the Rex versions the actions need. That terminal's `rex` reaches the server owning the session, including a profile's, and mux-split pins its endpoint for every read and placement. Rex returns the helper's output and errors as one stream, so a fork's `Forked OpenCode session: <id>` line comes first and the action shows it after the error.
+`mux-split new|fork --rex-block <block-id> --rex-session <session-id>` acts on that block. Rex's actions capture both IDs from the focused pane and run `mux-split` with `rex.exec.session` in the pane's session, on the session's machine; [Split and fork](../../rex/README.md#split-and-fork) lists the Rex versions the actions need. The action sets `REX_SERVER` to the owning server's primary Unix socket, including a profile's, over whatever the login files set; mux-split checks that server owns the captured block and pins its endpoint for every read and placement. Rex returns the helper's output and errors as one stream, so a fork's `Forked OpenCode session: <id>` line comes first and the action shows it after the error.
 
 The CLI and the pane's running Rex server need stable `1.0.1`/API revision 31 or later. mux-split reads the block's `process` and `program_resume_records` and splits with `rex split`; a forked block stays open after OpenCode exits.
 
