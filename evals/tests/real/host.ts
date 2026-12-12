@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Harness } from "../../src/models.ts";
 import { startRelay } from "../../src/relay.ts";
-import { openSandbox, type Runtime } from "../../src/sandbox.ts";
+import { openSandbox } from "../../src/sandbox.ts";
+import type { Runtime } from "../../src/sandbox.ts";
 import type { SessionHost } from "../../src/trial.ts";
 import { startFakeUpstream } from "./fake-upstream.ts";
 

@@ -7,7 +7,7 @@ describe("FixturePath", () => {
   });
 
   test("rejects paths that could leave the fixture", () => {
-    for (const path of ["../AGENTS.md", "/etc/passwd", "rex/../../x", "rex//README.md", "./AGENTS.md", "a\\b"]) {
+    for (const path of ["../AGENTS.md", "/etc/passwd", "rex/../../x", "rex//README.md", "./AGENTS.md", String.raw`a\b`]) {
       expect(FixturePath.safeParse(path).success).toBe(false);
     }
   });

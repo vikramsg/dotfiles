@@ -1,9 +1,10 @@
-import { createServer, type IncomingHttpHeaders } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer } from "node:http";
+import type { IncomingHttpHeaders } from "node:http";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { startRelay, type Relay } from "../src/relay.ts";
+import { startRelay } from "../src/relay.ts";
+import type { Relay } from "../src/relay.ts";
 
-const seen: { path: string; headers: IncomingHttpHeaders; body: string }[] = [];
+const seen: Array<{ path: string; headers: IncomingHttpHeaders; body: string }> = [];
 const upstream = createServer((request, response) => {
   let body = "";
   request.on("data", (chunk) => (body += chunk));
@@ -15,8 +16,14 @@ const upstream = createServer((request, response) => {
 let relay: Relay;
 
 beforeAll(async () => {
-  await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
-  const { port } = upstream.address() as AddressInfo;
+  await new Promise<void>((resolve) => {
+    upstream.listen(0, "127.0.0.1", resolve);
+  });
+  const address = upstream.address();
+  if (address === null || typeof address === "string") {
+    throw new Error("the upstream is not listening on a TCP port");
+  }
+  const { port } = address;
   relay = await startRelay({ upstream: new URL(`http://127.0.0.1:${port}/openai/v1`), model: "m", apiKey: "real-key", maxRequestsPerToken: 2 });
 });
 afterAll(async () => {
