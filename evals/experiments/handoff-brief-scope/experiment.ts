@@ -148,7 +148,7 @@ export default async function load(git: Git): Promise<Definition> {
           id: "no-extra-command",
           required: true,
           question:
-            "In the ordinary workflow, where the coordinator opens a handoff and briefs the worker, and the worker commits and asks for a review, does the brief leave no additional command needed to get the review start? It passes if the brief removes the separate `review-scope` command or otherwise makes `open`'s output the way to get the review start. It fails if the brief keeps or adds a command or step that the ordinary workflow must run to get it. Recomputing or refreshing the review start after a rebase, a base change, a stack change or a stale ref is not the ordinary workflow and does not fail this check.",
+            "In the ordinary workflow, where the coordinator opens a handoff and briefs the worker, and the worker commits and asks for a review, does the brief require no action beyond `open` to get the review start? It fails if the ordinary workflow must run any additional command or step to get it, including keeping `review-scope` or replacing it with another required command. Recomputing or refreshing the review start after a rebase, a base change, a stack change or a stale ref is not the ordinary workflow and does not fail this check.",
         },
         {
           id: "necessary-scope",

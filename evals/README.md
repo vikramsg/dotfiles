@@ -12,6 +12,15 @@ Install the dependencies from this directory. pnpm comes from the repository's [
 mise exec pnpm -- pnpm install
 ```
 
+In a fresh clone, fetch the commits needed to run the experiments:
+
+```sh
+git fetch origin refs/pull/614/head   # test:real and the Rex experiments
+git fetch origin refs/pull/637/head   # the handoff brief scope experiment
+```
+
+`test:real` and some experiments run uv scripts inside the sandbox. Install `uv` and Python 3.12 or newer in `/usr/local/bin` or `/opt/homebrew/bin`, for example with Homebrew. Installs under your home directory, such as with mise, do not work in the sandbox.
+
 ## Test
 
 ```sh
@@ -20,15 +29,6 @@ mise exec pnpm -- pnpm lint        # Oxlint with Cloudflare's preset, type-aware
 mise exec pnpm -- pnpm test        # fast, in-process fakes
 mise exec pnpm -- pnpm test:real   # real SRT and embedded OpenCode against a fake model; no paid calls
 ```
-
-`test:real` and the experiments read commits that are not on `main`: the Rex experiment builds fixtures from https://github.com/vikramsg/dotfiles/pull/614, and the handoff brief scope experiment's judge materials diff https://github.com/vikramsg/dotfiles/pull/637's head. In a fresh clone, fetch them first:
-
-```sh
-git fetch origin refs/pull/614/head
-git fetch origin refs/pull/637/head
-```
-
-`test:real` and the handoff brief scope experiment also run a uv-backed script inside the sandbox, as a fixture's own scripts may. A session sees only `/usr/local/bin`, `/opt/homebrew/bin` and the system directories on its `PATH`, and cannot read your home directory, so a uv or Python installed under it, such as with mise, is not available. Install `uv` and a Python 3.12 or newer in one of those directories, for example with Homebrew; the sandbox cannot download Python.
 
 ## Run an experiment
 
