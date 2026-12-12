@@ -1,6 +1,6 @@
 /**
  * Data models for context evaluations. Each schema validates and serializes one value that crosses a boundary: the
- * experiment definition, what a trial produced, and what a judge decided. Workflow logic lives in the modules that act.
+ * experiment definition, the resolved run configuration, what a trial produced, and what a judge decided. Workflow logic lives in the modules that act.
  */
 import { z } from "zod";
 
@@ -32,18 +32,17 @@ export type ContextChange = z.infer<typeof ContextChange>;
 const CommitId = z.string().regex(/^[0-9a-f]{40}$/);
 
 /**
- * How to build a task's starting filesystem from two commits of a host repository. The base commit, minus `exclude`
- * prefixes and after `baseEdits`, becomes the fixture's single commit; the change commit's other changed files are
- * left uncommitted, except `withheld` paths, which keep their base content.
+ * Where every task's starting filesystem comes from: two commits of a host repository. The base commit, minus
+ * `exclude` prefixes and after `baseEdits`, becomes the fixture's single commit; the change commit's other changed
+ * files are left uncommitted, except the task's withheld paths.
  */
-export const Fixture = z.object({
+export const FixtureSource = z.object({
   baseCommit: CommitId,
   changeCommit: CommitId,
   exclude: z.array(FixturePath),
   baseEdits: z.array(FileEdit),
-  withheld: z.array(FixturePath),
 });
-export type Fixture = z.infer<typeof Fixture>;
+export type FixtureSource = z.infer<typeof FixtureSource>;
 
 /** Directories that exist for one sandboxed session. All are absolute host paths under `root`. */
 export const SandboxEnvironment = z.object({
@@ -66,21 +65,31 @@ export type SandboxPolicy = z.infer<typeof SandboxPolicy>;
 export const ModelRef = z.object({ providerID: z.string(), id: z.string(), variant: z.string() });
 export type ModelRef = z.infer<typeof ModelRef>;
 
+/** The one model every task and judge session runs on, the endpoint that serves it and the settings its config receives. */
+export const Model = ModelRef.extend({
+  upstream: z.url(),
+  providerSettings: z.record(z.string(), z.json()),
+  modelSettings: z.record(z.string(), z.json()),
+});
+export type Model = z.infer<typeof Model>;
+
 export const PermissionRule = z.object({
   action: z.string(),
   resource: z.string(),
   effect: z.enum(["allow", "deny"]),
 });
+export type PermissionRule = z.infer<typeof PermissionRule>;
 
-/** The agent program held fixed across variants: OpenCode's agent, model and the settings its config receives. */
-export const Harness = z.object({
-  agent: z.string(),
-  model: ModelRef,
-  providerSettings: z.record(z.string(), z.json()),
-  modelSettings: z.record(z.string(), z.json()),
-  permissions: z.array(PermissionRule),
-});
-export type Harness = z.infer<typeof Harness>;
+/** The OpenCode agent task sessions run, and its permissions. Held fixed across variants. */
+export const ExecutionHarness = z.object({ agent: z.string(), permissions: z.array(PermissionRule) });
+export type ExecutionHarness = z.infer<typeof ExecutionHarness>;
+
+/** The OpenCode agent judge sessions run. Judges get no permissions to configure: every tool is denied. */
+export const JudgmentHarness = z.object({ agent: z.string() });
+export type JudgmentHarness = z.infer<typeof JudgmentHarness>;
+
+/** A judge-only reference outcome, such as the commit the maintainers accepted. Agents never see it. */
+export const Reference = z.object({ acceptedCommit: CommitId });
 
 /** What the judge scores: the final content of named files (null when deleted), or the final response. */
 export const OutcomeSpec = z.discriminatedUnion("kind", [
@@ -107,20 +116,68 @@ export const Rubric = z.object({
 });
 export type Rubric = z.infer<typeof Rubric>;
 
-export const Experiment = z.object({
-  id: z.string().regex(/^[a-z0-9-]+$/),
+/** What one trial of a task runs: the prompt, the context change Δ, the files left out of its change, and what to capture. */
+export const TaskExecution = z.object({
   prompt: z.string(),
-  fixture: Fixture,
   contextChange: ContextChange,
+  withheld: z.array(FixturePath),
   outcome: OutcomeSpec,
-  harness: Harness,
-  judge: Harness,
-  rubric: Rubric,
+});
+export type TaskExecution = z.infer<typeof TaskExecution>;
+
+export const TaskExperiment = z.object({
   trialsPerVariant: z.int().positive(),
   /** The pass rate the candidate must reach, an experiment input rather than a measured value. */
   target: z.number().gt(0).lte(1),
 });
-export type Experiment = z.infer<typeof Experiment>;
+
+/** One task: how its trials run, how their outcomes are judged, and how many trials the comparison needs. */
+export const Task = z.object({ execution: TaskExecution, judgment: Rubric, experiment: TaskExperiment });
+export type Task = z.infer<typeof Task>;
+
+const TaskId = z.string().regex(/^[a-z0-9-]+$/);
+
+/** What an experiment definition's default export resolves to: the parts every task shares, and the tasks by ID. */
+export const Definition = z.object({
+  environment: z.object({ model: Model }),
+  execution: z.object({ harness: ExecutionHarness, fixture: FixtureSource }),
+  judgment: z.object({ harness: JudgmentHarness, reference: Reference.optional() }),
+  tasks: z.record(TaskId, Task).refine((tasks) => Object.keys(tasks).length > 0, "a definition needs at least one task"),
+});
+export type Definition = z.infer<typeof Definition>;
+
+/**
+ * The resolved configuration of one run, written to the run's `run.json`: the definition's shared parts with the
+ * limits the run applied, and the selected tasks with their checks but without the judge's materials or example,
+ * which the definition rebuilds from its commits.
+ */
+export const RunConfiguration = z.object({
+  run: z.object({ id: z.string(), started: z.iso.datetime(), definition: z.object({ path: z.string() }) }),
+  environment: z.object({
+    runtime: z.object({ platform: z.string(), node: z.string() }),
+    model: Model.extend({ maxRequestsPerSession: z.int().positive() }),
+  }),
+  execution: z.object({ harness: ExecutionHarness.extend({ sessionTimeoutMinutes: z.number().positive() }), fixture: FixtureSource }),
+  judgment: z.object({
+    harness: JudgmentHarness.extend({ judgmentTimeoutMinutes: z.number().positive() }),
+    judgmentsPerOutcome: z.literal(1),
+    reference: Reference.optional(),
+  }),
+  experiment: z.object({
+    orchestration: z.object({ concurrency: z.int().positive(), order: z.literal("shuffled"), budgetUSD: z.number().positive() }),
+    /** The candidate is accepted when its pass rate is strictly higher than the baseline's and at least the target. */
+    acceptance: z.literal("higher-than-baseline-and-at-least-target"),
+  }),
+  tasks: z.record(
+    TaskId,
+    z.object({
+      execution: TaskExecution,
+      judgment: z.object({ checks: z.object({ required: z.array(z.string()), reported: z.array(z.string()) }) }),
+      experiment: TaskExperiment,
+    }),
+  ),
+});
+export type RunConfiguration = z.infer<typeof RunConfiguration>;
 
 export const Trial = z.object({ id: z.string(), experimentId: z.string(), variant: Variant, index: z.int().nonnegative() });
 export type Trial = z.infer<typeof Trial>;
@@ -180,7 +237,7 @@ export type Judgment = z.infer<typeof Judgment>;
 export const VariantSummary = z.object({ trials: z.int(), scored: z.int(), passes: z.int(), passRate: z.number().nullable() });
 
 /**
- * The orchestrator's decision. `incomplete` means at least one trial has no outcome or no judgment, so the variants
+ * The experiment's decision. `incomplete` means at least one trial has no outcome or no judgment, so the variants
  * cannot be compared; `accepted` means the candidate's observed pass rate is strictly higher and meets the target.
  */
 export const ExperimentResult = z.object({

@@ -1,12 +1,12 @@
 /**
- * Blind judging of one outcome. The judge is a fresh sandboxed session with an empty, read-only workspace and every
- * tool denied; its prompt holds the rubric, the task materials, the judge-only example and the outcome, and nothing
- * about the variant, the context or the session that produced the outcome.
+ * Blind judging of one outcome, and whether a judgment passes. The judge is a fresh sandboxed session with an empty,
+ * read-only workspace and every tool denied; its prompt holds the rubric, the task materials, the judge-only example and
+ * the outcome, and nothing about the variant, the context or the session that produced the outcome.
  */
 import { z } from "zod";
-import type { Harness, Judgment, Outcome, Rubric } from "./models.ts";
-import { runSession } from "./trial.ts";
-import type { SessionHost } from "./trial.ts";
+import { runSession } from "./environment.ts";
+import type { SessionHost } from "./environment.ts";
+import type { Judgment, JudgmentHarness, Outcome, Rubric } from "./models.ts";
 
 /** What the judge sees of an outcome: no trial ID, variant or session details. */
 export type Submission = { files: Extract<Outcome, { kind: "captured" }>["files"]; response: string };
@@ -49,13 +49,15 @@ export function parseVerdict(rubric: Rubric, reply: string): z.infer<typeof Verd
   return checks;
 }
 
-/**
- * Judges one blinded submission in a fresh session with every tool denied, whatever the harness's permissions. A
- * session or parse failure becomes an `error` judgment.
- */
+/** Whether a scored judgment passes: every required check of the rubric passed. Other checks are only reported. */
+export function passes(rubric: Rubric, judgment: Extract<Judgment, { kind: "scored" }>): boolean {
+  return rubric.checks.every((check) => !check.required || judgment.checks[check.id]?.passed === true);
+}
+
+/** Judges one blinded submission in a fresh session with every tool denied. A session or parse failure becomes an `error` judgment. */
 export async function judgeOutcome(
   host: SessionHost,
-  judge: Harness,
+  judge: JudgmentHarness,
   rubric: Rubric,
   blindId: string,
   submission: Submission,
@@ -64,7 +66,7 @@ export async function judgeOutcome(
   try {
     return await runSession(
       host,
-      { harness: { ...judge, permissions: [{ action: "*", resource: "*", effect: "deny" }] }, prompt: judgePrompt(rubric, submission), writableWorkspace: false, prepare: async () => {}, ...limits },
+      { agent: judge.agent, permissions: [{ action: "*", resource: "*", effect: "deny" }], prompt: judgePrompt(rubric, submission), writableWorkspace: false, prepare: async () => {}, ...limits },
       async (_workspace, session) => ({ kind: "scored", blindId, checks: parseVerdict(rubric, session.response), session }),
     );
   } catch (error) {
