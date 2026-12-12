@@ -1,4 +1,5 @@
 import { Writable } from "node:stream";
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, test, vi } from "vitest";
 import { linePrinter } from "../src/print.ts";
 
@@ -22,27 +23,30 @@ function fakePipe() {
 describe("linePrinter", () => {
   test("writes each line followed by a newline, in order", async () => {
     const pipe = fakePipe();
-    const print = linePrinter(pipe.stream);
-    await print('{"a":1}');
-    await print('{"b":2}');
+    const { print, flushed } = linePrinter(pipe.stream);
+    print('{"a":1}');
+    print('{"b":2}');
+    await flushed();
     expect(pipe.received.join("")).toBe('{"a":1}\n{"b":2}\n');
   });
 
   test("stops writing without failing once the reader closes the pipe", async () => {
     const pipe = fakePipe();
-    const print = linePrinter(pipe.stream);
+    const { print, flushed } = linePrinter(pipe.stream);
     const write = vi.spyOn(pipe.stream, "write");
     pipe.fail("EPIPE");
-    await print("first");
-    await print("second");
+    print("first");
+    await setImmediate();
+    print("second");
+    await flushed();
     expect(write).toHaveBeenCalledTimes(1);
   });
 
-  test("rejects a write error other than EPIPE", async () => {
+  test("reports a write error other than EPIPE once the lines are flushed", async () => {
     const pipe = fakePipe();
-    const print = linePrinter(pipe.stream);
+    const { print, flushed } = linePrinter(pipe.stream);
     pipe.fail("EIO");
-    await expect(print("first")).rejects.toMatchObject({ code: "EIO" });
-    await expect(print("second")).rejects.toMatchObject({ code: "EIO" });
+    print("first");
+    await expect(flushed()).rejects.toMatchObject({ code: "EIO" });
   });
 });

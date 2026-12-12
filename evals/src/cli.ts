@@ -32,7 +32,8 @@ const DefinitionModule = z.object({
   default: z.custom<(git: Git) => Promise<z.input<typeof Definition>>>((value) => typeof value === "function"),
 });
 
-async function main(): Promise<void> {
+/** Runs the experiments and prints each one's result as a line of compact JSON. */
+async function main(print: (line: string) => void): Promise<void> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: { out: { type: "string" }, "budget-usd": { type: "string" }, only: { type: "string" }, trials: { type: "string" } },
@@ -85,7 +86,6 @@ async function main(): Promise<void> {
   const runtime = { node: await realpath(join(packageRoot, "node_modules", ".bin", "node")), packageRoot };
   const host: SessionHost = { sandbox, relay, allowedHosts, runtime, sessionsRoot };
   const started = new Date();
-  const print = linePrinter(process.stdout);
   try {
     for (const experiment of experiments) {
       const dir = join(out, experiment.id);
@@ -122,7 +122,7 @@ async function main(): Promise<void> {
       });
       await writeFile(join(dir, "assignment.json"), JSON.stringify({ order: run.order, blindIds: run.assignment }, null, 2));
       await writeFile(join(dir, "result.json"), JSON.stringify(run.result, null, 2));
-      await print(JSON.stringify(run.result));
+      print(JSON.stringify(run.result));
     }
   } finally {
     await rm(sessionsRoot, { recursive: true, force: true });
@@ -133,4 +133,7 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+const stdout = linePrinter(process.stdout);
+await main(stdout.print);
+// After main, so a stdout failure is reported once run.json is written and the relay and sandbox are closed.
+await stdout.flushed();
