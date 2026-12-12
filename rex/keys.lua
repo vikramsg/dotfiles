@@ -73,7 +73,8 @@ rex.bind("ctrl+cmd+t", "pane.new_floating")
 -- Split and fork run `mux-split` in the pane's Rex session, on the session's host;
 -- it reads what the pane shows and decides what to open (see bin/mux_split/README.md).
 -- rex.exec.session starts it from the host's login shell, whose PATH finds mux-split,
--- rex and the OpenCode wrapper, against the server that owns the session.
+-- rex and the OpenCode wrapper. The login files may also set REX_SERVER to another
+-- server, so the action passes the owning server's endpoint, which wins over them.
 -- Rex's default 10 s limit can stop a fork of a long session after OpenCode made it
 -- and before its pane is placed; the limit still ends a helper that hangs.
 local mux_split_timeout = 60
@@ -100,6 +101,23 @@ local function mux_split_failure(result)
   return forked and message .. " (" .. forked .. ")" or message
 end
 
+-- The local Unix socket the server owning the action's session listens on first. Config Lua's
+-- API calls go to that server, so for a pane on another machine this is that machine's socket.
+local function owning_endpoint()
+  local status, err = rex.call("server.status")
+  if not status then error(err, 0) end
+  for _, listener in ipairs(status.listeners or {}) do
+    if listener.primary then
+      if listener.transport ~= "unix" then
+        error("the Rex server owning this pane listens first on " .. listener.endpoint
+          .. ", not a local Unix socket", 0)
+      end
+      return listener.endpoint
+    end
+  end
+  error("the Rex server owning this pane reports no primary endpoint", 0)
+end
+
 -- Errors use level 0: Rex shows them on one line after "<title> could not be completed.", and a
 -- "keys.lua:<line>:" prefix would push mux-split's message out of view.
 local function mux_split_action(name, title, verb)
@@ -118,7 +136,7 @@ local function mux_split_action(name, title, verb)
       end
       local result, err = rex.exec.session(
         { "mux-split", verb, "--rex-block", block, "--rex-session", session },
-        { timeout = mux_split_timeout }
+        { env = { REX_SERVER = owning_endpoint() }, timeout = mux_split_timeout }
       )
       if not result then error(err, 0) end
       if not result.ok then error(mux_split_failure(result), 0) end
