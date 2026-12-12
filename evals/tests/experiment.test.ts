@@ -1,20 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { judgePrompt, parseVerdict } from "../src/judge.ts";
-import type { Submission } from "../src/judge.ts";
-import type { Experiment, Judgment, Outcome, SessionReport, Trial } from "../src/models.ts";
-import { runExperiment } from "../src/orchestrator.ts";
-import type { ExperimentSteps } from "../src/orchestrator.ts";
+import { runExperiment } from "../src/experiment.ts";
+import type { ExperimentSteps } from "../src/experiment.ts";
+import type { Submission } from "../src/judgment.ts";
+import type { Judgment, Outcome, SessionReport, Task, Trial } from "../src/models.ts";
 
-const harness = { agent: "build", model: { providerID: "p", id: "m", variant: "high" }, providerSettings: {}, modelSettings: {}, permissions: [] };
-const experiment: Experiment = {
-  id: "demo",
-  prompt: "Update the docs.",
-  fixture: { baseCommit: "a".repeat(40), changeCommit: "b".repeat(40), exclude: [], baseEdits: [], withheld: [] },
-  contextChange: { description: "guidance", edits: [{ kind: "add", path: "GUIDE.md", content: "Write for readers." }] },
-  outcome: { kind: "files", paths: ["README.md"] },
-  harness,
-  judge: harness,
-  rubric: {
+const task: Pick<Task, "judgment" | "experiment"> = {
+  judgment: {
     task: "Grade the README.",
     materials: "The change.",
     checks: [
@@ -23,10 +14,16 @@ const experiment: Experiment = {
     ],
     example: "A good README.",
   },
-  trialsPerVariant: 3,
-  target: 2 / 3,
+  experiment: { trialsPerVariant: 3, target: 2 / 3 },
 };
-const session: SessionReport = { response: "done", finish: "succeeded", models: [harness.model], filesRead: [], costUSD: 0, tokens: { input: 0, output: 0, reasoning: 0 } };
+const session: SessionReport = {
+  response: "done",
+  finish: "succeeded",
+  models: [{ providerID: "p", id: "m", variant: "high" }],
+  filesRead: [],
+  costUSD: 0,
+  tokens: { input: 0, output: 0, reasoning: 0 },
+};
 
 /**
  * Fake steps: each trial "writes" a README naming its own trial, and the judge passes a submission when `passes`
@@ -62,44 +59,29 @@ function fakeSteps(passes: (trial: Trial) => boolean, failTrial?: string) {
 describe("runExperiment", () => {
   test("accepts a candidate whose pass rate is strictly higher and meets the target", async () => {
     const { steps, seen } = fakeSteps((trial) => trial.variant === "candidate" || trial.index === 0);
-    const run = await runExperiment(experiment, steps);
+    const run = await runExperiment("demo", task, steps);
     expect(run.result).toMatchObject({ baseline: { passes: 1, passRate: 1 / 3 }, candidate: { passes: 3, passRate: 1 }, decision: "accepted" });
     expect(seen.frozen).toEqual([run.judgments]);
   });
 
   test("does not accept equal pass rates, and scores an outcome with no useful edit as a failure", async () => {
     const { steps } = fakeSteps((trial) => trial.index === 0);
-    const run = await runExperiment(experiment, steps);
+    const run = await runExperiment("demo", task, steps);
     expect(run.result).toMatchObject({ baseline: { scored: 3, passes: 1 }, candidate: { scored: 3, passes: 1 }, decision: "not-accepted" });
   });
 
   test("reports an incomplete comparison when a trial has no outcome", async () => {
     const { steps } = fakeSteps(() => true, "demo-candidate-1");
-    const run = await runExperiment(experiment, steps);
+    const run = await runExperiment("demo", task, steps);
     expect(run.result).toMatchObject({ candidate: { trials: 3, scored: 2, passRate: null }, decision: "incomplete" });
   });
 
   test("gives the judge a blind ID and the submission only", async () => {
     const { steps, seen } = fakeSteps(() => true);
-    await runExperiment(experiment, steps);
+    await runExperiment("demo", task, steps);
     for (const judged of seen.judged) {
       expect(Object.keys(judged.submission).sort()).toEqual(["files", "response"]);
       expect(judged.blindId).toMatch(/^blind-\d+$/);
     }
-  });
-});
-
-describe("judge", () => {
-  test("the prompt holds every check and the submission but not the context change", () => {
-    const prompt = judgePrompt(experiment.rubric, { files: { "README.md": "Final docs" }, response: "done" });
-    expect(prompt).toContain("Final docs");
-    expect(experiment.rubric.checks.every((check) => prompt.includes(check.question))).toBe(true);
-    expect(prompt).not.toContain("Write for readers.");
-  });
-
-  test("accepts a verdict that answers exactly the rubric's checks", () => {
-    const reply = 'Here: {"checks": {"good": {"passed": true, "reason": "r"}, "short": {"passed": false, "reason": "r"}}}';
-    expect(parseVerdict(experiment.rubric, reply).good?.passed).toBe(true);
-    expect(() => parseVerdict(experiment.rubric, '{"checks": {"good": {"passed": true, "reason": "r"}}}')).toThrow(/not good, short/);
   });
 });

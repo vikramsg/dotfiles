@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { ContextChange, FileEdit, Fixture, Variant } from "./models.ts";
+import type { FileEdit, FixtureSource, TaskExecution, Variant } from "./models.ts";
 
 export type FileEntry = { content: Buffer; executable: boolean };
 export type Tree = ReadonlyMap<string, FileEntry>;
@@ -106,16 +106,17 @@ const isExcluded = (path: string, prefixes: ReadonlyArray<string>) =>
   prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 
 /**
- * Plans a fixture for one variant. The context change is part of the committed base, so the task's change, which the
- * agent sees as uncommitted, is the same in both variants.
+ * Plans a task's fixture for one variant. The context change is part of the committed base, so the task's change,
+ * which the agent sees as uncommitted, is the same in both variants. `base` and `change` are the source's two commits.
  */
 export function planFixture(
-  fixture: Fixture,
+  fixture: FixtureSource,
+  task: Pick<TaskExecution, "contextChange" | "withheld">,
   base: Tree,
   change: Tree,
-  contextChange: ContextChange,
   variant: Variant,
 ): FixturePlan {
+  const { contextChange, withheld } = task;
   const kept = (tree: Tree) => new Map([...tree].filter(([path]) => !isExcluded(path, fixture.exclude)));
   const baseKept = kept(base);
   const baseEdited = applyEdits(baseKept, fixture.baseEdits);
@@ -124,7 +125,7 @@ export function planFixture(
   const uncommitted = new Map<string, FileEntry | null>();
   const changedPaths = new Set([...baseKept.keys(), ...changeKept.keys()]);
   for (const path of changedPaths) {
-    if (fixture.withheld.includes(path)) {
+    if (withheld.includes(path)) {
       continue;
     }
     const before = base.get(path);

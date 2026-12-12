@@ -11,8 +11,8 @@ experiments/<experiment-name>/runs/<run-id>/REPORT.md
 
 | File | Holds |
 | --- | --- |
-| `experiment.ts` | The definition: fixture, prompt, context change, rubric and acceptance target. Its default export is what `src/cli.ts` runs. |
-| `manifest.json` | The run's exact configuration and versions: a commit where the definition can be read as it ran, runtime and package versions, model and settings, harness and sandbox, and each task's inputs and refs. It must identify the inputs even after `experiment.ts` changes. |
+| `experiment.ts` | The definition: the shared environment, execution and judgment, and each task's prompt, context change, rubric and target. Its default export is what `src/cli.ts` runs. |
+| `manifest.json` | The run's exact configuration and versions, in the sections of the raw `run.json`: a commit where the definition can be read as it ran, runtime and package versions, model and settings, harnesses and sandbox, and each task's inputs and refs. It must identify the inputs even after `experiment.ts` changes. |
 | `results.json` | Per-trial outcomes, judgments, metrics and costs, by task, with the run's total time and cost. |
 | `REPORT.md` | Findings, decision, limits and cost, with links to `results.json` and `manifest.json`. |
 
@@ -27,9 +27,13 @@ The CLI writes raw output to a scratch `--out` directory outside the repository;
 
 Recording the run afterwards is manual:
 
-1. Create `runs/<run-id>/` from `started` in the raw `run.json`.
-2. Write `results.json` from each experiment's `result.json`, `assignment.json`, `judgments.json` and `outcome-<trial>.json`, plus the totals in `run.json`. Keep every trial, and leave out local paths, session IDs and credentials.
-3. Write `manifest.json` from `run.json` and the notes above.
+1. Create `runs/<run-id>/` from `run.id` in the raw `run.json`.
+2. Write `results.json` from each task's `result.json`, `assignment.json`, `judgments.json` and `outcome-<trial>.json`, plus `run` and `totals` in `run.json`. Keep every trial, and leave out local paths, session IDs and credentials.
+3. Write `manifest.json` from `run.json` without `totals`, and add what the CLI does not record:
+   - in `run.definition`, the commit and its URL;
+   - in `environment.runtime`, the pnpm version and the package versions from `pnpm-lock.yaml`;
+   - `environment.sandbox`: the sandbox runtime and what a session can read, write and reach, from [What a session can reach](../README.md#what-a-session-can-reach), and that judges have every tool denied;
+   - in `execution.fixture`, the repository and the ref the commits come from.
 4. Write `REPORT.md`.
 
 [`rex-split-and-fork-docs`](rex-split-and-fork-docs/experiment.ts) is the first experiment; its [run report](rex-split-and-fork-docs/runs/2026-12-12T170544Z/REPORT.md) shows a recorded run.

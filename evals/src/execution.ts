@@ -1,0 +1,38 @@
+/**
+ * Execution of one trial: write the variant's planned fixture into a fresh session's workspace, run the task's prompt
+ * and capture the outcome the task names. Nothing here knows how the outcome will be judged.
+ */
+import { captureFiles, runSession } from "./environment.ts";
+import type { SessionHost, SessionJob } from "./environment.ts";
+import { writeFixture } from "./fixture.ts";
+import type { FixturePlan, Git } from "./fixture.ts";
+import type { ExecutionHarness, Outcome, OutcomeSpec, Trial } from "./models.ts";
+
+/** Runs one trial of a task and returns its outcome; a harness or session failure becomes an `error` outcome. */
+export async function runTrial(
+  host: SessionHost,
+  git: Git,
+  trial: Trial,
+  task: { prompt: string; harness: ExecutionHarness; outcome: OutcomeSpec; plan: FixturePlan; timeoutMs: number },
+  signal: AbortSignal,
+): Promise<Outcome> {
+  const job: SessionJob = {
+    agent: task.harness.agent,
+    permissions: task.harness.permissions,
+    prompt: task.prompt,
+    writableWorkspace: true,
+    prepare: (workspace) => writeFixture(git, task.plan, workspace),
+    timeoutMs: task.timeoutMs,
+    signal,
+  };
+  try {
+    return await runSession(host, job, async (workspace, session) => ({
+      kind: "captured",
+      trialId: trial.id,
+      files: task.outcome.kind === "files" ? await captureFiles(workspace, task.outcome.paths) : {},
+      session,
+    }));
+  } catch (error) {
+    return { kind: "error", trialId: trial.id, error: error instanceof Error ? error.message : String(error) };
+  }
+}

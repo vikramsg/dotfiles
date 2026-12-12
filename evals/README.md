@@ -29,7 +29,18 @@ git fetch origin refs/pull/614/head
 
 ## Run an experiment
 
-Each experiment lives in [`experiments/`](experiments/README.md), which also says how to record a run. Its `experiment.ts` default export returns the model endpoint and the tasks to run. Running it calls the paid model for every trial and every judgment.
+Each experiment lives in [`experiments/`](experiments/README.md), which also says how to record a run. Its `experiment.ts` default export returns the parts every task shares and the tasks by ID:
+
+| Section | Holds |
+| --- | --- |
+| `environment` | The model every session runs on, and its endpoint and settings |
+| `execution` | The task sessions' agent and permissions, and the fixture source: base and change commits, excluded paths and base edits |
+| `judgment` | The judge's agent and, when there is one, a judge-only reference such as the accepted commit |
+| `tasks.<id>.execution` | The prompt, the context change, the withheld paths and the outcome to capture |
+| `tasks.<id>.judgment` | The rubric: the task as the judge sees it, its materials, its checks and an example |
+| `tasks.<id>.experiment` | Trials per variant and the target pass rate |
+
+Running it calls the paid model for every trial and every judgment.
 
 ```sh
 mkdir -p ~/evals-runs
@@ -42,7 +53,7 @@ EVALS_AZURE_API_KEY=… mise exec pnpm -- pnpm exec node src/cli.ts experiments/
 - Sessions stop starting once the recorded cost passes `--budget-usd`; the comparison is then incomplete. Recorded cost covers sessions that wrote a report and judgments that parsed; a failed session's usage is not counted, so the per-session limits below bound it.
 - Each session is stopped after 30 minutes, each judgment after 15, and each session's model requests are capped at 200.
 
-The output directory gets one directory per experiment:
+The output directory gets one directory per task:
 
 | File | Holds |
 | --- | --- |
@@ -51,7 +62,13 @@ The output directory gets one directory per experiment:
 | `assignment.json` | The order trials started in, and which trial each blind ID belongs to |
 | `result.json` | Pass counts and rates per variant and the decision |
 
-`run.json` at the top records the harnesses, times, budget and total cost.
+`run.json` at the top holds the resolved run configuration and the run's totals:
+
+- `run`: the run ID, start and finish times and the definition's path.
+- `environment`, `execution` and `judgment`: the definition's sections with the limits the run applied, the Node version and platform, and judgments per outcome.
+- `experiment`: concurrency, trial order, budget and the acceptance rule.
+- `tasks`: the tasks that ran, after `--only` and `--trials`, with their check IDs but not the judge's materials or example, which the definition rebuilds from its commits.
+- `totals`: the recorded cost, whether it passed the budget and whether the run was stopped.
 
 ## What a session can reach
 

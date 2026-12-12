@@ -1,9 +1,11 @@
 /**
- * Runs one experiment: every trial of both variants in a shuffled order, then a blind judgment of each captured
- * outcome, then the comparison. Judgments are handed to `freeze` before any judgment is matched to its variant.
+ * Runs one task's experiment: every trial of both variants in a shuffled order, then a blind judgment of each captured
+ * outcome, then the comparison and the acceptance decision. Judgments are handed to `freeze` before any judgment is
+ * matched to its variant.
  */
-import type { Submission } from "./judge.ts";
-import type { Experiment, ExperimentResult, Judgment, Outcome, Trial, Variant } from "./models.ts";
+import { passes } from "./judgment.ts";
+import type { Submission } from "./judgment.ts";
+import type { ExperimentResult, Judgment, Outcome, Rubric, Task, Trial, Variant } from "./models.ts";
 
 export type ExperimentSteps = {
   runTrial: (trial: Trial) => Promise<Outcome>;
@@ -69,43 +71,49 @@ async function mapConcurrently<T, R>(items: ReadonlyArray<T>, concurrency: numbe
 }
 
 /**
- * Compares the variants. A trial passes when its judgment passes every required check. Any trial without a captured
- * outcome or a scored judgment makes the comparison `incomplete`; otherwise the candidate is `accepted` when its pass
- * rate is strictly higher than the baseline's and at least the target.
+ * Compares the variants. A trial passes when its judgment passes. Any trial without a captured outcome or a scored
+ * judgment makes the comparison `incomplete`; otherwise the candidate is `accepted` when its pass rate is strictly
+ * higher than the baseline's and at least the target.
  */
 export function summarize(
-  experiment: Experiment,
+  experimentId: string,
+  rubric: Rubric,
+  target: number,
   trials: ReadonlyArray<Trial>,
   assignment: Readonly<Record<string, string>>,
   judgments: ReadonlyArray<Judgment>,
 ): ExperimentResult {
-  const required = experiment.rubric.checks.filter((check) => check.required).map((check) => check.id);
   const variantOf = new Map(trials.map((trial) => [trial.id, trial.variant]));
   const summary = (variant: Variant) => {
     const scored = judgments.filter(
       (judgment): judgment is Extract<Judgment, { kind: "scored" }> =>
         judgment.kind === "scored" && variantOf.get(assignment[judgment.blindId] ?? "") === variant,
     );
-    const passes = scored.filter((judgment) => required.every((id) => judgment.checks[id]?.passed)).length;
+    const passed = scored.filter((judgment) => passes(rubric, judgment)).length;
     const count = trials.filter((trial) => trial.variant === variant).length;
-    return { trials: count, scored: scored.length, passes, passRate: scored.length === count ? passes / count : null };
+    return { trials: count, scored: scored.length, passes: passed, passRate: scored.length === count ? passed / count : null };
   };
   const baseline = summary("baseline");
   const candidate = summary("candidate");
   const decision =
     baseline.passRate === null || candidate.passRate === null
       ? "incomplete"
-      : candidate.passRate > baseline.passRate && candidate.passRate >= experiment.target
+      : candidate.passRate > baseline.passRate && candidate.passRate >= target
         ? "accepted"
         : "not-accepted";
-  return { experimentId: experiment.id, target: experiment.target, baseline, candidate, decision };
+  return { experimentId, target, baseline, candidate, decision };
 }
 
-export async function runExperiment(experiment: Experiment, steps: ExperimentSteps): Promise<ExperimentRun> {
+/** Runs the experiment of the task with ID `experimentId`; how its trials run is up to `steps`. */
+export async function runExperiment(
+  experimentId: string,
+  task: Pick<Task, "judgment" | "experiment">,
+  steps: ExperimentSteps,
+): Promise<ExperimentRun> {
   const trials = (["baseline", "candidate"] as const).flatMap((variant) =>
-    Array.from({ length: experiment.trialsPerVariant }, (_, index): Trial => ({
-      id: `${experiment.id}-${variant}-${index}`,
-      experimentId: experiment.id,
+    Array.from({ length: task.experiment.trialsPerVariant }, (_, index): Trial => ({
+      id: `${experimentId}-${variant}-${index}`,
+      experimentId,
       variant,
       index,
     })),
@@ -119,5 +127,5 @@ export async function runExperiment(experiment: Experiment, steps: ExperimentSte
   const judgments = await mapConcurrently(blinded, steps.concurrency, ({ blindId, outcome }) => steps.judge(blindId, { files: outcome.files, response: outcome.session.response }));
   await steps.freeze(judgments);
   const assignment = Object.fromEntries(blinded.map(({ blindId, outcome }) => [blindId, outcome.trialId]));
-  return { trials, order: order.map((trial) => trial.id), outcomes, assignment, judgments, result: summarize(experiment, trials, assignment, judgments) };
+  return { trials, order: order.map((trial) => trial.id), outcomes, assignment, judgments, result: summarize(experimentId, task.judgment, task.experiment.target, trials, assignment, judgments) };
 }
