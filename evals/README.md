@@ -21,7 +21,7 @@ mise exec pnpm -- pnpm test        # fast, in-process fakes
 mise exec pnpm -- pnpm test:real   # real SRT and embedded OpenCode against a fake model; no paid calls
 ```
 
-`test:real` and the Rex example build fixtures from commits of https://github.com/vikramsg/dotfiles/pull/614 that are not on `main`. In a fresh clone, fetch them first:
+`test:real` and the Rex experiment build fixtures from commits of https://github.com/vikramsg/dotfiles/pull/614 that are not on `main`. In a fresh clone, fetch them first:
 
 ```sh
 git fetch origin refs/pull/614/head
@@ -29,15 +29,16 @@ git fetch origin refs/pull/614/head
 
 ## Run an experiment
 
-An example module's default export returns the model endpoint and its experiments; [examples/rex](examples/rex/experiments.ts) is the first, and [its results](examples/rex/RESULTS.md) show what a run reports. Running it calls the paid model for every trial and every judgment.
+Each experiment lives in [`experiments/`](experiments/README.md), which also says how to record a run. Its `experiment.ts` default export returns the model endpoint and the tasks to run. Running it calls the paid model for every trial and every judgment.
 
 ```sh
-EVALS_AZURE_API_KEY=… mise exec pnpm -- pnpm exec node src/cli.ts examples/rex/experiments.ts --out ~/evals-runs/rex-1 --budget-usd 15
+mkdir -p ~/evals-runs
+EVALS_AZURE_API_KEY=… mise exec pnpm -- pnpm exec node src/cli.ts experiments/rex-split-and-fork-docs/experiment.ts --out ~/evals-runs/rex-1 --budget-usd 15
 ```
 
-`--out` must name a directory that does not exist yet.
+`--out` must name a directory that does not exist yet, in a parent that does, outside the repository: it holds raw output, not a recorded run.
 
-- `--only <experiment id>` runs one experiment; `--trials <n>` overrides the trials per variant, for a pilot.
+- `--only <task id>` runs one of the definition's tasks, such as `rex-review`; `--trials <n>` overrides the trials per variant, for a pilot.
 - Sessions stop starting once the recorded cost passes `--budget-usd`; the comparison is then incomplete. Recorded cost covers sessions that wrote a report and judgments that parsed; a failed session's usage is not counted, so the per-session limits below bound it.
 - Each session is stopped after 30 minutes, each judgment after 15, and each session's model requests are capped at 200.
 

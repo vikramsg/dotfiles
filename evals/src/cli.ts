@@ -1,7 +1,7 @@
 /**
- * Runs the experiments an example module defines, with real models, and writes the results to a new directory.
+ * Runs the experiments an experiment definition declares, with real models, and writes the results to a new directory.
  *
- *   node src/cli.ts <example module> --out <new dir> --budget-usd <n> [--only <experiment id>] [--trials <n>]
+ *   node src/cli.ts <experiment.ts> --out <new dir> --budget-usd <n> [--only <task id>] [--trials <n>]
  *
  * The upstream API key comes from EVALS_AZURE_API_KEY and is used only by the host relay. `--trials` overrides every
  * experiment's trials per variant, for a pilot. New sessions stop starting once the recorded cost passes the budget;
@@ -24,11 +24,11 @@ import { openSandbox } from "./sandbox.ts";
 import { runTrial } from "./trial.ts";
 import type { SessionHost } from "./trial.ts";
 
-/** What an example module's default export resolves to. */
-const Example = z.object({ upstream: z.instanceof(URL), experiments: z.array(Experiment).min(1) });
-/** An example module; its default export is checked by calling it and parsing the result with `Example`. */
-const ExampleModule = z.object({
-  default: z.custom<(git: Git) => Promise<z.input<typeof Example>>>((value) => typeof value === "function"),
+/** What an experiment definition's default export resolves to. */
+const Definition = z.object({ upstream: z.instanceof(URL), experiments: z.array(Experiment).min(1) });
+/** An experiment definition module; its default export is checked by calling it and parsing the result with `Definition`. */
+const DefinitionModule = z.object({
+  default: z.custom<(git: Git) => Promise<z.input<typeof Definition>>>((value) => typeof value === "function"),
 });
 
 async function main(): Promise<void> {
@@ -38,27 +38,27 @@ async function main(): Promise<void> {
   });
   const options = z
     .object({
-      example: z.string(),
+      definition: z.string(),
       out: z.string(),
       budgetUSD: z.coerce.number().positive(),
       only: z.string().optional(),
       trials: z.coerce.number().int().positive().optional(),
       apiKey: z.string().min(1),
     })
-    .parse({ example: positionals[0], out: values.out, budgetUSD: values["budget-usd"], only: values.only, trials: values.trials, apiKey: process.env.EVALS_AZURE_API_KEY });
+    .parse({ definition: positionals[0], out: values.out, budgetUSD: values["budget-usd"], only: values.only, trials: values.trials, apiKey: process.env.EVALS_AZURE_API_KEY });
   // Only the relay holds the key; no child process inherits it.
   delete process.env.EVALS_AZURE_API_KEY;
 
   const packageRoot = await realpath(resolve(import.meta.dirname, ".."));
   const git = hostGit(resolve(packageRoot, ".."));
-  const { default: load } = ExampleModule.parse(await import(resolve(options.example)));
-  const loaded = Example.parse(await load(git));
+  const { default: load } = DefinitionModule.parse(await import(resolve(options.definition)));
+  const loaded = Definition.parse(await load(git));
   const experiments = loaded.experiments
     .filter((experiment) => !options.only || experiment.id === options.only)
     .map((experiment) => ({ ...experiment, trialsPerVariant: options.trials ?? experiment.trialsPerVariant }));
   const [first] = experiments;
   if (!first) {
-    throw new Error(`no experiment with id ${options.only}; the example defines ${loaded.experiments.map((e) => e.id).join(", ")}`);
+    throw new Error(`no task with id ${options.only}; the definition declares ${loaded.experiments.map((e) => e.id).join(", ")}`);
   }
   const out = resolve(options.out);
   await mkdir(out);

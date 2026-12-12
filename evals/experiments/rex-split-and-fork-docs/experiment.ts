@@ -1,5 +1,5 @@
 /**
- * The Rex split and fork documentation example (https://github.com/vikramsg/dotfiles/issues/620): does a reader-first
+ * The Rex split and fork documentation experiment (https://github.com/vikramsg/dotfiles/issues/620): does a reader-first
  * guidance sentence help an agent write, or review, the README for the change in
  * https://github.com/vikramsg/dotfiles/pull/614? All inputs are public commits of this repository.
  */
