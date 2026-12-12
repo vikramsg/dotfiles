@@ -12,6 +12,15 @@ Install the dependencies from this directory. pnpm comes from the repository's [
 mise exec pnpm -- pnpm install
 ```
 
+In a fresh clone, fetch the commits needed to run the experiments:
+
+```sh
+git fetch origin refs/pull/614/head
+git fetch origin refs/pull/637/head
+```
+
+`test:real` and some experiments run uv scripts inside the sandbox. Install `uv` and Python 3.12 or newer in `/usr/local/bin` or `/opt/homebrew/bin`, for example with Homebrew. Installs under your home directory, such as with mise, do not work in the sandbox.
+
 ## Test
 
 ```sh
@@ -20,14 +29,6 @@ mise exec pnpm -- pnpm lint        # Oxlint with Cloudflare's preset, type-aware
 mise exec pnpm -- pnpm test        # fast, in-process fakes
 mise exec pnpm -- pnpm test:real   # real SRT and embedded OpenCode against a fake model; no paid calls
 ```
-
-`test:real` and the Rex experiment build fixtures from commits of https://github.com/vikramsg/dotfiles/pull/614 that are not on `main`. In a fresh clone, fetch them first:
-
-```sh
-git fetch origin refs/pull/614/head
-```
-
-`test:real` also runs a uv-backed script inside the sandbox, as a fixture's own scripts may. A session sees only `/usr/local/bin`, `/opt/homebrew/bin` and the system directories on its `PATH`, and cannot read your home directory, so a uv or Python installed under it, such as with mise, is not available. Install `uv` and a Python 3.12 or newer in one of those directories, for example with Homebrew; the sandbox cannot download Python.
 
 ## Run an experiment
 
@@ -104,4 +105,6 @@ The search stops, and the task fails without a selected change, at the first sea
 - Optimizations depend strongly on whether the judge is judging the right thing.
 - Reports should trace how agents behaved during trials so that we can figure out if the optimization is real
 - Tuning is also required to see which files should be included in edit scope 
+- Generalizability is an issue since it maybe overconstraining the instruction to solve that one problem. So we need to start gathering more data before accepting a change
+- Reviewer may not do well if we are changing code and doing an experiment in the same PR. So let's separate out the 2.
 
