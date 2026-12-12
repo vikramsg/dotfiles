@@ -36,4 +36,4 @@ Recording the run afterwards is manual:
    - in `execution.fixture`, the repository and the ref the commits come from.
 4. Write `REPORT.md`.
 
-[`rex-split-and-fork-docs`](rex-split-and-fork-docs/experiment.ts) is the first experiment; its [run report](rex-split-and-fork-docs/runs/2026-12-12T170544Z/REPORT.md) shows a recorded run. [`rex-review-context-search`](rex-review-context-search/experiment.ts) searches for a change to its review task's `REVIEW.md`; its [run](rex-review-context-search/runs/2026-12-12T181702Z/REPORT.md) was recorded with an earlier runner, before the definition took this shape. [`rex-review-incorrect-test-expectation`](rex-review-incorrect-test-expectation/experiment.ts) searches two files, and its [`control.ts`](rex-review-incorrect-test-expectation/control.ts) runs the selected change on the corrected commit.
+[`runs/README.md`](runs/README.md) indexes every experiment and its recorded runs.
