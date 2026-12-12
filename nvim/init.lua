@@ -936,23 +936,30 @@ require("lazy").setup({
 		opts = {},
 	},
 
-	-- Colorscheme: GitHub Dark Default and Rex's Merino Dark terminal theme are both built on GitHub Primer Dark,
-	-- so they share the background, foreground and syntax colours. Its comments are not italic by default.
+	-- Colorscheme: GitHub Dark Default has the same background and foreground as Rex's Merino Dark terminal theme,
+	-- since both come from GitHub Primer Dark. Its comments are not italic by default.
 	{
 		"projekt0n/github-nvim-theme",
 		priority = 1000, -- Make sure to load this before all the other start plugins.
 		config = function()
-			vim.cmd.colorscheme("github_dark_default")
-
-			-- The theme sets ANSI 0 and 8 to near-background shades, which hides zsh autosuggestions in
-			-- Neovim terminals. Use Rex's Merino Dark ANSI colours so terminals look the same in both.
+			-- Neovim terminals use Merino Dark's ANSI colours instead of the theme's. The theme sets ANSI 0 and 8
+			-- to near-background shades, which hides zsh autosuggestions. Overriding its palette instead would
+			-- also change IncSearch, which uses the palette's bright black. The autocmd reapplies the colours
+			-- each time the scheme loads, because loading it resets them.
 			local merino_dark_ansi = {
 				"#484f58", "#ff7b72", "#3fb950", "#d29922", "#58a6ff", "#bc8cff", "#39c5cf", "#b1bac4",
 				"#6e7681", "#ffa198", "#56d364", "#e3b341", "#79c0ff", "#d2a8ff", "#56d4dd", "#ffffff",
 			}
-			for index, colour in ipairs(merino_dark_ansi) do
-				vim.g["terminal_color_" .. (index - 1)] = colour
-			end
+			vim.api.nvim_create_autocmd("ColorScheme", {
+				pattern = "github_dark_default",
+				group = vim.api.nvim_create_augroup("merino_dark_terminal_colours", { clear = true }),
+				callback = function()
+					for index, colour in ipairs(merino_dark_ansi) do
+						vim.g["terminal_color_" .. (index - 1)] = colour
+					end
+				end,
+			})
+			vim.cmd.colorscheme("github_dark_default")
 		end,
 	},
 
