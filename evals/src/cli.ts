@@ -122,7 +122,7 @@ async function main(): Promise<void> {
       });
       await writeFile(join(dir, "assignment.json"), JSON.stringify({ order: run.order, blindIds: run.assignment }, null, 2));
       await writeFile(join(dir, "result.json"), JSON.stringify(run.result, null, 2));
-      print(JSON.stringify(run.result));
+      await print(JSON.stringify(run.result));
     }
   } finally {
     await rm(sessionsRoot, { recursive: true, force: true });
