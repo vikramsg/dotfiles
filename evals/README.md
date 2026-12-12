@@ -91,3 +91,8 @@ The search stops, and the task fails without a selected change, at the first sea
 - **Writes:** its own home and state directories, and its workspace unless it is a judge.
 - **Network:** only the host's model relay, through SRT's proxy. The relay accepts the session's synthetic token, forwards only the configured model to the configured endpoint, and adds the real key there.
 - **Starting state:** no OpenCode config, sessions or credentials from the host. A task session gets the fixture's own `AGENTS.md`, skills and `.opencode/` config. A judge gets an empty workspace and no tools.
+
+## Notes
+
+- Optimizations depend strongly on whether the judge is judging the right thing.
+- Reports should trace how agents behaved during trials so that we can figure out if the optimization is real
