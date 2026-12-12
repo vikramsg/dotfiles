@@ -8,6 +8,9 @@ ToDo.md
 # Python
 __pycache__
 
+# Node packages, such as evals/
+node_modules
+
 # Worktree
 .worktrees
 
