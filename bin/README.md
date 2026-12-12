@@ -77,13 +77,6 @@ Writes `stdin` as an OSC 52 clipboard sequence to the active terminal (`stdout` 
 
 Install into `~/.local/bin/pbcopy` with `just bin` so tools like `herdr-reviewr` that probe `pbcopy` before `xclip` forward clipboard copies through Herdr's terminal clipboard on headless Linux VMs.
 
-## principles
-
-Runs the `principles` gem (installed in a dedicated gem dir on `mise`'s Ruby 3.4) so a target repo's own Ruby version or Bundler setup cannot affect it.
-
-- Install or upgrade: set `principles_version` in the root `justfile`, then `just principles` on the Mac and on `vm-us`; both must run the same version, since a newer `principles` writes map formats an older one cannot read
-- Skill: `skills/principles/SKILL.md` (linked into `~/.config/opencode/skills/principles`)
-
 ## pax
 
 Sets up Pax, which mise installs: `configure.py` turns off built-in plugins and sets the default model's reasoning effort through Pax's own settings store, run with the installed Pax's interpreter.

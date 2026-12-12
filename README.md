@@ -15,7 +15,7 @@ Configuration and custom tools for the Mac and the Linux VM `vm-us`. Each tool's
 
 `just git` needs the private identity file described in [git/README.md](git/README.md); [ssh/README.md](ssh/README.md) covers the VM SSH aliases.
 
-`just all` fails on Linux, because its `macflow` step needs macOS. There, run the other recipes `just --show all` lists one by one; `herdr-app` skips itself on Linux. `just all` also leaves out `brew`, `git`, `ssh` and `principles`. `just` with no arguments lists every recipe.
+`just all` fails on Linux, because its `macflow` step needs macOS. There, run the other recipes `just --show all` lists one by one; `herdr-app` skips itself on Linux. `just all` also leaves out `brew`, `git` and `ssh`. `just` with no arguments lists every recipe.
 
 ## Map
 
