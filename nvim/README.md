@@ -51,7 +51,7 @@ CodeDiff also provides PR review via `:CodeDiff pr <number>`. The previous Diffe
 
 ### Changed lines (gitsigns)
 
-Changed lines are marked in the sign column and their line numbers are coloured: green for added, blue for changed, red for deleted.
+Changed lines are marked in the sign column, and their line numbers are coloured by whether the line was added, changed or deleted.
 
 Changes are shown relative to the local `main` branch, so lines already committed on the branch stay marked. On `main` itself this means uncommitted changes only. If local `main` has moved ahead of the point the branch forked from, commits on `main` the branch doesn't have also show as changes. Repositories without a local `main` branch show no signs. To compare against something else for the session, use `:Gitsigns change_base <revision> true`.
 
