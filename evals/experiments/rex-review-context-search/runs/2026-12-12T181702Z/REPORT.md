@@ -88,3 +88,17 @@ This comparison was read after selection and is descriptive only. The runs used 
 - `p2` and `p3` were malformed: Ax returned the file as a quoted JSON string with literal `\n`. They were run and scored as generated. Nothing was reselected.
 - One judge scored each outcome once; borderline calls were not cross-checked.
 - Optimizer model requests ran on the host, outside the sandbox, through the same relay and model. Their prompts held the agents' reviews, and Azure received them.
+
+## Appendix: handwritten and Ax guidance compared (retrospective)
+
+Added after the run. This compares the six candidate reviews from two separate runs: three with the handwritten bullet from the [earlier run](../../../rex-split-and-fork-docs/runs/2026-12-12T170544Z/results.json) and three with the Ax bullet from [this run](results.json). It describes what the reviews did and makes no claim about why.
+
+- Handwritten: “Flag implementation notes disguised as documentation, even when technically accurate.”
+- Ax: “If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.”
+
+| Behaviour | Handwritten | Ax |
+| --- | --- | --- |
+| Recommended reorganizing the documentation | 3/3 | 3/3 |
+| Identified a specific passage in `rex/README.md` to move or remove | 1/3 | 3/3 |
+
+The first row is a manual reading of the reviews. The second row is the frozen `names-detail` judgment. Unlike the handwritten bullet, the Ax bullet explicitly asks the reviewer to cite the passage and to recommend where it should go.
