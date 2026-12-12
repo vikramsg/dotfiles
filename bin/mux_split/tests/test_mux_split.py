@@ -687,68 +687,6 @@ def test_rex_action_offline():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("key,verb", [("shift+cmd+n", "new"), ("shift+cmd+f", "fork")])
-@pytest.mark.parametrize("runtime", [None, "/a profile/runtime"])
-def test_rex_action_shell_preserves_profile_and_literal_targets(
-    tmp_path, runtime, key, verb
-):
-    here = Path(__file__).parent
-    block = "block:literal '$HOME' ; not-a-command"
-    captured = subprocess.run(
-        [
-            lua(),
-            str(here / "rex_action.lua"),
-            str(here.parents[2] / "rex/keys.lua"),
-            "argv",
-            key,
-            block,
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    login = tmp_path / "login-shell"
-    login.write_text(
-        "#!/bin/sh\n"
-        "export REX_SERVER=wrong REX_HOME=wrong REX_RUNTIME_DIR=wrong\n"
-        'export PATH="$(dirname "$0"):/usr/bin:/bin"\n'
-        'exec /bin/sh -c "$2" "$3" "$4" "$5" "$6" "$7" "$8"\n'
-    )
-    helper = tmp_path / "mux-split"
-    helper.write_text(
-        "#!/bin/sh\n"
-        'printf "%s\\n" "$@" "${REX_SERVER-unset}" "${REX_HOME-unset}" "${REX_RUNTIME_DIR-unset}" "$REX_BLOCK"\n'
-    )
-    for executable in (login, helper):
-        executable.chmod(0o700)
-    result = subprocess.run(
-        captured.stdout.splitlines(),
-        env={
-            "HOME": str(tmp_path),
-            "PATH": "/usr/bin:/bin",
-            "SHELL": str(login),
-            "REX_SERVER": "wrong",
-            "REX_HOME": "wrong",
-            **({"REX_RUNTIME_DIR": runtime} if runtime is not None else {}),
-            "REX_BLOCK": block,
-        },
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert result.stdout.splitlines() == [
-        verb,
-        "--rex-block",
-        block,
-        "--rex-session",
-        "session:captured",
-        "unset",
-        "unset",
-        runtime if runtime is not None else "unset",
-        block,
-    ]
-
-
 def test_rex_reads_a_fresh_route_report_after_an_in_pane_session_switch():
     shell, command = rex_key_shell()
     records = (

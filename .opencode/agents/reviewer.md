@@ -1,7 +1,7 @@
 ---
 description: Reviews a branch, PRs or a gh stack against REVIEW.md. Pass the scope and the verifications already run, with commands and results.
 mode: subagent
-model: azure/gpt-6.1-sol#high
+model: azure/gpt-6.2-sol#high
 permissions:
   - action: edit
     resource: "*"

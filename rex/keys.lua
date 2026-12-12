@@ -70,8 +70,36 @@ rex.bind("shift+cmd+enter", "pane.zoom")
 rex.bind("alt+cmd+=", "pane.balance")
 rex.bind("ctrl+cmd+t", "pane.new_floating")
 
--- Split and fork run `mux-split` on the pane's machine; it reads what the pane
--- shows and decides what to open (see bin/mux_split/README.md).
+-- Split and fork run `mux-split` in the pane's Rex session, on the session's host;
+-- it reads what the pane shows and decides what to open (see bin/mux_split/README.md).
+-- rex.exec.session starts it from the host's login shell, whose PATH finds mux-split,
+-- rex and the OpenCode wrapper, against the server that owns the session.
+-- Rex's default 10 s limit can stop a fork of a long session after OpenCode made it
+-- and before its pane is placed; the limit still ends a helper that hangs.
+local mux_split_timeout = 60
+
+-- One line for Rex's error toast: mux-split's diagnostic first, then the fork it made
+-- before failing, if any, so the fork can still be opened.
+local function mux_split_failure(result)
+  local forked
+  local lines = {}
+  for line in result.output:gmatch("[^\n]+") do
+    line = line:match("^%s*(.-)%s*$")
+    if not forked and #lines == 0 and line:find("^Forked OpenCode session: ") then
+      forked = line
+    elseif line ~= "" then
+      lines[#lines + 1] = line
+    end
+  end
+  local message = table.concat(lines, " "):gsub("^mux%-split: ", "")
+  if result.timed_out then
+    message = "mux-split did not finish in time" .. (message ~= "" and ": " .. message or "")
+  elseif message == "" then
+    message = forked and "mux-split failed after forking" or "mux-split failed with no output"
+  end
+  return forked and message .. " (" .. forked .. ")" or message
+end
+
 -- Errors use level 0: Rex shows them on one line after "<title> could not be completed.", and a
 -- "keys.lua:<line>:" prefix would push mux-split's message out of view.
 local function mux_split_action(name, title, verb)
@@ -84,41 +112,17 @@ local function mux_split_action(name, title, verb)
       if not session or not block then
         error("Focus a Rex pane.", 0)
       end
-      -- Mac actions start locally even for remote panes. Re-enter on the owning
-      -- server, without forwarding that server context a second time.
-      if ctx.server then
-        local result, err = rex.call("client.action", {
-          action = name,
-          session_id = session,
-          block_id = block,
-        })
-        if err then error(err, 0) end
-        return result.result
+      -- Before Rex server 1.0.2-preview.1, rex.exec is a plain function without .session.
+      if type(rex.exec) ~= "table" or not rex.exec.session then
+        error(title .. " needs Rex server 1.0.2-preview.1 or later to run mux-split in the pane's session.", 0)
       end
-      -- Keep the executing server's runtime (including profiles), not a client
-      -- shell's inherited home/server selection. Login startup supplies tool PATH.
-      local result, err = rex.exec({
-        "/bin/sh", "-c",
-        'unset REX_SERVER REX_HOME; exec "${SHELL:-/bin/sh}" -lc \'unset REX_SERVER REX_HOME; if [ "$4" = x ]; then export REX_RUNTIME_DIR="$5"; else unset REX_RUNTIME_DIR; fi; exec mux-split "$1" --rex-block "$2" --rex-session "$3"\' mux-split "$1" "$2" "$3" "${REX_RUNTIME_DIR+x}" "${REX_RUNTIME_DIR-}"',
-        "mux-split", verb, block, session,
-      }, {
-        env = { REX_SERVER = false, REX_HOME = false, REX_BLOCK = block },
-      })
+      local result, err = rex.exec.session(
+        { "mux-split", verb, "--rex-block", block, "--rex-session", session },
+        { timeout = mux_split_timeout }
+      )
       if not result then error(err, 0) end
-      if not result.ok then
-        local message = result.stderr:match("^%s*(.-)%s*$"):gsub("^mux%-split: ", "")
-        -- stdout may already name a fork if placement failed afterward.
-        local forked = result.stdout:match("^%s*(.-)%s*$")
-        if message ~= "" and forked ~= "" then
-          message = message .. " (" .. forked .. ")"
-        elseif forked ~= "" then
-          message = forked
-        elseif message == "" then
-          message = "mux-split failed with no output"
-        end
-        error(message, 0)
-      end
-      return result.stdout
+      if not result.ok then error(mux_split_failure(result), 0) end
+      return result.output
     end,
   }
 end
