@@ -63,6 +63,9 @@ rex = {
         [placement] = { new = "block:new", anchor = "block:captured", where = "case / Agents" },
         ['{"forked": "ses_fork"}'] = { forked = "ses_fork" },
         ['{"error": "could not place the fork"}'] = { error = "could not place the fork" },
+        ['{"error": "1 validation error for RexSplit\\nnew\\n  Field required"}'] = {
+          error = "1 validation error for RexSplit\nnew\n  Field required",
+        },
         ['{"error": "zsh is not opencode or agy; there is no session to fork"}'] = {
           error = "zsh is not opencode or agy; there is no session to fork",
         },
@@ -165,6 +168,10 @@ for key, expected in pairs({
     {
       output = '{"forked": "ses_fork"}\n{"error": "could not place the fork"}\n',
       error = "could not place the fork" .. forked,
+    },
+    {
+      output = '{"forked": "ses_fork"}\n{"error": "1 validation error for RexSplit\\nnew\\n  Field required"}\n',
+      error = "1 validation error for RexSplit new Field required" .. forked,
     },
     {
       output = '{"error": "zsh is not opencode or agy; there is no session to fork"}\n',

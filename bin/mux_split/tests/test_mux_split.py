@@ -636,14 +636,8 @@ def test_rex_key_requires_both_cli_and_server_capability(cli_revision, revision,
     assert len(shell.calls) == calls
 
 
-@pytest.mark.parametrize(
-    "as_json,notice",
-    [
-        (False, "Forked OpenCode session: ses_fork\n"),
-        (True, '{"forked": "ses_fork"}\n'),
-    ],
-)
-def test_rex_fork_reports_the_existing_fork_if_placement_fails(as_json, notice):
+@pytest.mark.parametrize("as_json", [False, True])
+def test_rex_fork_reports_the_existing_fork_if_placement_fails(as_json):
     shell, _ = rex_key_shell()
     opencode = "/me/bin/opencode"
     wait = "You were forked from OpenCode session ses_shown in Rex block block:anchor. Stop and wait for instructions."
@@ -672,23 +666,23 @@ def test_rex_fork_reports_the_existing_fork_if_placement_fails(as_json, notice):
             out=out,
             as_json=as_json,
         )
-    assert out.getvalue() == notice
+    if as_json:
+        assert [json.loads(line) for line in out.getvalue().splitlines()] == [
+            {"forked": "ses_fork"}
+        ]
+    else:
+        assert out.getvalue() == "Forked OpenCode session: ses_fork\n"
     assert not any("split" in argv for argv, _ in shell.calls)
 
 
-def run_main(*args, path=""):
-    return subprocess.run(
-        [sys.executable, "-c", "from mux_split.cli import main; main()", *args],
-        env={"PATH": path},
+def test_rex_json_reports_a_failure_as_one_json_object():
+    result = subprocess.run(
+        [sys.executable, "-c", "from mux_split.cli import main; main()", "fork"]
+        + ["--json", "--rex-block", "block:anchor", "--rex-session", "session:s"],
+        env={"PATH": ""},
         capture_output=True,
         text=True,
         check=False,
-    )
-
-
-def test_rex_json_reports_a_failure_as_one_json_object():
-    result = run_main(
-        "fork", "--json", "--rex-block", "block:anchor", "--rex-session", "session:s"
     )
     assert result.returncode == 1
     assert result.stderr == ""
@@ -706,7 +700,19 @@ def test_rex_json_reports_a_failure_as_one_json_object():
     ],
 )
 def test_other_runs_report_a_failure_on_stderr(target):
-    result = run_main("fork", *target)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from mux_split.cli import main; main()",
+            "fork",
+            *target,
+        ],
+        env={"PATH": ""},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert result.returncode == 1
     assert result.stdout == ""
     assert result.stderr == "mux-split: opencode is not on PATH\n"

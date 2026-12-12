@@ -54,7 +54,8 @@ end
 local function failure(result, report)
   local parts = { report.error }
   for _, line in ipairs(report.text) do parts[#parts + 1] = line end
-  local message = table.concat(parts, " ")
+  -- A pydantic error spans several lines; the toast shows one.
+  local message = table.concat(parts, " "):gsub("%s*\n%s*", " ")
   if result.timed_out then
     message = "mux-split did not finish in " .. timeout .. " s" .. (message ~= "" and ": " .. message or "")
   elseif message == "" then
