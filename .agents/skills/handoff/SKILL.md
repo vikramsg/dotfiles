@@ -17,7 +17,7 @@ The user talks to you. The worker runs in its own git worktree, shown next to yo
 | Antigravity CLI (`agy`) | Top-level OpenCode session, shown with full `opencode`; the default | Background `wait` command |
 | `agy` | Interactive `agy` TUI with `--worker agy` | Background `wait` command, using live statusline state and transcript reports |
 
-Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it from your checkout of the repository, never from the worker's worktree. Every command prints JSON, and an error as `{"error": …}` with exit code 1:
+Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it from your checkout of the repository, never from the worker's worktree; only `review-scope` runs from any checkout. Every command prints JSON, and an error as `{"error": …}` with exit code 1:
 
 ```sh
 .agents/skills/handoff/cli/handoff.py <command> …

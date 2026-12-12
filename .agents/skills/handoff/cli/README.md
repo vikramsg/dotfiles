@@ -1,6 +1,6 @@
 # Handoff CLI
 
-`handoff.py` delegates work from OpenCode or Antigravity CLI (`agy`) into a separate git worktree shown in Herdr or Rex. Run it from the coordinator's checkout, directly or with `uv run --no-project --script handoff.py`. uv supplies its Pydantic runtime dependency from inline script metadata. It changes no installed configuration.
+`handoff.py` delegates work from OpenCode or Antigravity CLI (`agy`) into a separate git worktree shown in Herdr or Rex. Run it from the coordinator's checkout, except `review-scope`, which runs from any checkout, directly or with `uv run --no-project --script handoff.py`. uv supplies its Pydantic runtime dependency from inline script metadata. It changes no installed configuration.
 
 ## Select a worker
 
@@ -104,7 +104,7 @@ Agy records a stopping transition before Ctrl-C. An outstanding wait defers succ
 {"branch": "task", "pr": 42, "base": "origin/main", "range": "<merge base>..<tip>"}
 ```
 
-- The tip is the last commit on the local branch `refs/heads/<branch>`, including commits not yet pushed. Uncommitted changes are not in it, and a revision such as `task~1` is refused as not a local branch.
+- The tip is the last commit on the local branch, including commits not yet pushed. Uncommitted changes are not in it, and a revision such as `task~1` is refused as not a local branch.
 - The base is the base branch of the branch's open PR in origin's repository, such as the parent PR's branch for a stacked PR. Without an open PR, it is origin's default branch. The base is fetched from origin each time, so a stale local `main` or `origin/main` does not change the range.
 - The range starts at the merge base of the fetched base and the tip. When the local branch matches the PR's head, `git diff <range>` shows the same changes as the PR; local unpushed commits are added to it.
 

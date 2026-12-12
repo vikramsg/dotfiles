@@ -352,6 +352,14 @@ class PrHead(FrozenModel):
     oid: str
 
 
+class OpenPr(FrozenModel):
+    """An open PR, as `gh pr list --json number,baseRefName,isCrossRepository` describes it."""
+
+    number: int
+    base: str = Field(alias="baseRefName")
+    cross_repository: bool = Field(alias="isCrossRepository")
+
+
 class TrackerEntry(FrozenModel):
     """One active handoff's row in the tracking issue; it holds only public repository metadata."""
 

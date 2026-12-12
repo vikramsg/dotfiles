@@ -1043,8 +1043,13 @@ def test_review_scope_pins_an_unpushed_tip_to_its_fork_point_on_the_fetched_defa
     repo: Repo, git: Commands, services: Services
 ) -> None:
     checkout, other = str(repo.checkout), str(repo.root / "other")
-    fork_point = git.run(["git", "-C", checkout, "rev-parse", "HEAD"])
     git.run(["git", "-C", checkout, "switch", "--quiet", "-c", "task"])
+    (repo.checkout / "shared.txt").write_text("on main before the fork")
+    git.run(["git", "-C", checkout, "add", "shared.txt"])
+    git.run(["git", "-C", checkout, "commit", "--quiet", "-m", "shared"])
+    fork_point = git.run(["git", "-C", checkout, "rev-parse", "HEAD"])
+    # Pushing by URL leaves the checkout's main and origin/main behind the fork point.
+    git.run(["git", "-C", checkout, "push", "--quiet", str(repo.origin), "task:main"])
     (repo.checkout / "task.txt").write_text("task")
     git.run(["git", "-C", checkout, "add", "task.txt"])
     git.run(["git", "-C", checkout, "commit", "--quiet", "-m", "task"])

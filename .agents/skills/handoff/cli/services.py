@@ -5,9 +5,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from pydantic import TypeAdapter, ValidationError
+
 from apps import App, AppRuntime, HerdrApp, RexApp
-from models import Backend, Environment, FrozenModel, HandoffError, HerdrPlacement, RexPlacement, SessionNotFoundError
+from models import (
+    Backend,
+    Environment,
+    FrozenModel,
+    HandoffError,
+    HerdrPlacement,
+    OpenPr,
+    RexPlacement,
+    SessionNotFoundError,
+)
 from processes import Commands
+
+OPEN_PRS = TypeAdapter(list[OpenPr])
 
 
 @runtime_checkable
@@ -40,7 +53,7 @@ class GitHub(Protocol):
 
     def pull_request(self, number: int) -> dict[str, Any]: ...
     def pull_requests_for_head(self, branch: str) -> list[dict[str, Any]]: ...
-    def open_pull_requests_for_head(self, branch: str) -> list[dict[str, Any]]: ...
+    def open_pull_requests_for_head(self, branch: str) -> list[OpenPr]: ...
     def issue_body(self, number: int) -> str: ...
     def set_issue_body(self, number: int, body: str) -> None: ...
 
@@ -139,10 +152,13 @@ class GitHubCli(FrozenModel):
         argv = ["gh", "pr", "list", "--head", branch, "--state", "all", "--json", "number,state,headRefOid"]
         return json.loads(self.commands.run(argv, cwd=self.checkout))
 
-    def open_pull_requests_for_head(self, branch: str) -> list[dict[str, Any]]:
+    def open_pull_requests_for_head(self, branch: str) -> list[OpenPr]:
         fields = "number,baseRefName,isCrossRepository"
         argv = ["gh", "pr", "list", "--head", branch, "--state", "open", "--json", fields]
-        return json.loads(self.commands.run(argv, cwd=self.checkout))
+        try:
+            return OPEN_PRS.validate_json(self.commands.run(argv, cwd=self.checkout))
+        except ValidationError as error:
+            raise HandoffError.from_validation(f"open PRs for {branch}", error) from error
 
     def issue_body(self, number: int) -> str:
         view = self.commands.run(["gh", "issue", "view", str(number), "--json", "body"], cwd=self.checkout)

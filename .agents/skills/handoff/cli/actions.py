@@ -310,10 +310,10 @@ def review_scope(services: Services, checkout: Path, branch: str) -> dict[str, A
     tip = commands.capture(["git", "-C", str(checkout), "show-ref", "--verify", "--hash", f"refs/heads/{branch}"])
     if tip.returncode != 0:
         raise HandoffError(f"{branch} is not a local branch: {tip.stderr.strip()}")
-    prs = [pr for pr in services.github.open_pull_requests_for_head(branch) if not pr["isCrossRepository"]]
+    prs = [pr for pr in services.github.open_pull_requests_for_head(branch) if not pr.cross_repository]
     if len(prs) > 1:
-        raise HandoffError(f"{branch} heads several open PRs: {', '.join(str(pr['number']) for pr in prs)}")
-    base = prs[0]["baseRefName"] if prs else git_ops.default_branch(commands, checkout)
+        raise HandoffError(f"{branch} heads several open PRs: {', '.join(str(pr.number) for pr in prs)}")
+    base = prs[0].base if prs else git_ops.default_branch(commands, checkout)
     base_oid = git_ops.fetch_branch(commands, checkout, base)
     head = tip.stdout.strip()
     merge_base = commands.capture(["git", "-C", str(checkout), "merge-base", base_oid, head])
@@ -323,7 +323,7 @@ def review_scope(services: Services, checkout: Path, branch: str) -> dict[str, A
         raise HandoffError(f"git merge-base origin/{base} {branch}: {merge_base.stderr.strip()}")
     return {
         "branch": branch,
-        "pr": prs[0]["number"] if prs else None,
+        "pr": prs[0].number if prs else None,
         "base": f"origin/{base}",
         "range": f"{merge_base.stdout.strip()}..{head}",
     }
