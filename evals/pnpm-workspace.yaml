@@ -1,0 +1,4 @@
+# Dependency build scripts stay off. The session runner turns OpenCode's file watcher off, so @parcel/watcher's
+# native build is never needed.
+allowBuilds:
+  "@parcel/watcher": false
