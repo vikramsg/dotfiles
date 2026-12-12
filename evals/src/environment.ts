@@ -1,19 +1,19 @@
 /**
- * Runs sandboxed OpenCode sessions on the host side: a fresh directory tree per session, a synthetic relay token, the
- * session runner inside the sandbox, and a plain-file capture afterwards. The host never runs git or any other program
- * in a directory a session has written to.
+ * The environment every task and judge session shares, and running one session in it on the host side: a fresh
+ * directory tree per session, a synthetic relay token, the session runner inside the sandbox, and a plain-file capture
+ * afterwards. The host never runs git or any other program in a directory a session has written to.
  */
 import { constants } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { writeFixture } from "./fixture.ts";
-import type { FixturePlan, Git } from "./fixture.ts";
 import { SessionReport } from "./models.ts";
-import type { Harness, Outcome, OutcomeSpec, SandboxEnvironment, SessionRequest, Trial } from "./models.ts";
+import type { Model, PermissionRule, SandboxEnvironment, SessionRequest } from "./models.ts";
 import { sessionPolicy } from "./sandbox.ts";
 import type { Runtime, Sandbox } from "./sandbox.ts";
 
 export type SessionHost = {
+  /** The one model the relay serves; every session runs on it. */
+  model: Model;
   sandbox: Sandbox;
   relay: { url: string; issueToken(): string; revokeToken(token: string): void };
   allowedHosts: ReadonlyArray<string>;
@@ -23,7 +23,8 @@ export type SessionHost = {
 };
 
 export type SessionJob = {
-  harness: Harness;
+  agent: string;
+  permissions: Array<PermissionRule>;
   prompt: string;
   writableWorkspace: boolean;
   /** Fills the empty workspace before the session starts. */
@@ -33,16 +34,16 @@ export type SessionJob = {
   signal: AbortSignal;
 };
 
-/** OpenCode config for one session: the harness's model, served through the relay with a synthetic token. */
-function openCodeConfig(harness: Harness, relayURL: string, token: string): SessionRequest["config"] {
-  const { providerID, id } = harness.model;
+/** OpenCode config for one session: the model, served through the relay with a synthetic token in place of its upstream. */
+function openCodeConfig(model: Model, relayURL: string, token: string): SessionRequest["config"] {
+  const { providerID, id } = model;
   return {
     model: `${providerID}/${id}`,
     share: "disabled",
     providers: {
       [providerID]: {
-        settings: { ...harness.providerSettings, baseURL: relayURL, apiKey: token },
-        models: { [id]: { settings: harness.modelSettings } },
+        settings: { ...model.providerSettings, baseURL: relayURL, apiKey: token },
+        models: { [id]: { settings: model.modelSettings } },
       },
     },
   };
@@ -73,10 +74,11 @@ export async function runSession<T>(
     const request: SessionRequest = {
       workspace: environment.workspace,
       state: environment.state,
-      config: openCodeConfig(job.harness, host.relay.url, token),
-      agent: job.harness.agent,
-      model: job.harness.model,
-      permissions: job.harness.permissions,
+      config: openCodeConfig(host.model, host.relay.url, token),
+      agent: job.agent,
+      // Only the reference: the upstream and settings reach the session through `config`, with the relay in place of the upstream.
+      model: { providerID: host.model.providerID, id: host.model.id, variant: host.model.variant },
+      permissions: job.permissions,
       prompt: job.prompt,
     };
     const requestPath = join(environment.state, "request.json");
@@ -149,32 +151,4 @@ export async function captureFiles(workspace: string, paths: ReadonlyArray<strin
     }
   }
   return files;
-}
-
-/** Runs one trial of a task and returns its outcome; a harness or session failure becomes an `error` outcome. */
-export async function runTrial(
-  host: SessionHost,
-  git: Git,
-  trial: Trial,
-  task: { prompt: string; harness: Harness; outcome: OutcomeSpec; plan: FixturePlan; timeoutMs: number },
-  signal: AbortSignal,
-): Promise<Outcome> {
-  const job: SessionJob = {
-    harness: task.harness,
-    prompt: task.prompt,
-    writableWorkspace: true,
-    prepare: (workspace) => writeFixture(git, task.plan, workspace),
-    timeoutMs: task.timeoutMs,
-    signal,
-  };
-  try {
-    return await runSession(host, job, async (workspace, session) => ({
-      kind: "captured",
-      trialId: trial.id,
-      files: task.outcome.kind === "files" ? await captureFiles(workspace, task.outcome.paths) : {},
-      session,
-    }));
-  } catch (error) {
-    return { kind: "error", trialId: trial.id, error: error instanceof Error ? error.message : String(error) };
-  }
 }

@@ -2,7 +2,7 @@
  * Opt-in check of a real judge session in the sandbox, against a fake model endpoint so no paid model is called.
  */
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { judgeOutcome } from "../../src/judge.ts";
+import { judgeOutcome } from "../../src/judgment.ts";
 import type { Rubric } from "../../src/models.ts";
 import { harness, startRealHost } from "./host.ts";
 
@@ -28,8 +28,8 @@ test("a judge session sees only the blinded submission, cannot use tools and ret
     { text: '{"checks": {"focus": {"passed": true, "reason": "It leads with the shortcut."}}}' },
   ]);
   const before = upstream.requests.length;
-  // The task harness allows tools; judgeOutcome must deny them anyway.
-  const judgment = await judgeOutcome(host, harness, rubric, "blind-1", { files: { "README.md": "Press Cmd+N." }, response: "done" }, { timeoutMs: 120_000, signal: AbortSignal.timeout(150_000) });
+  // The judge's agent is the task agent, which has tools; judgeOutcome must deny them.
+  const judgment = await judgeOutcome(host, { agent: harness.agent }, rubric, "blind-1", { files: { "README.md": "Press Cmd+N." }, response: "done" }, { timeoutMs: 120_000, signal: AbortSignal.timeout(150_000) });
 
   expect(judgment).toMatchObject({ kind: "scored", blindId: "blind-1", checks: { focus: { passed: true } } });
   const steps = upstream.requests.slice(before).filter((request) => !JSON.stringify(request.body.input).includes("You name conversations"));
