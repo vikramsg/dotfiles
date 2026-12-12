@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { runExperiment } from "../src/experiment.ts";
+import { evaluateProposal, runExperiment } from "../src/experiment.ts";
 import type { ExperimentSteps } from "../src/experiment.ts";
 import type { Submission } from "../src/judgment.ts";
 import type { Judgment, Outcome, SessionReport, Task, Trial } from "../src/models.ts";
@@ -83,5 +83,23 @@ describe("runExperiment", () => {
       expect(Object.keys(judged.submission).sort()).toEqual(["files", "response"]);
       expect(judged.blindId).toMatch(/^blind-\d+$/);
     }
+  });
+});
+
+describe("evaluateProposal", () => {
+  const trials = [0, 1].map((index): Trial => ({ id: `demo-search-p1-${index}`, experimentId: "demo-search", variant: "candidate", index }));
+
+  test("scores each trial with its response and judge reasons, after freezing the judgments", async () => {
+    const { steps, seen } = fakeSteps((trial) => trial.index === 1);
+    const { judged, score } = await evaluateProposal(task.judgment, trials, steps);
+    expect(seen.frozen).toEqual([judged.judgments]);
+    expect(score).toMatchObject({ kind: "scored", feedback: [{ trialId: "demo-search-p1-0", passed: false, response: "done" }, { trialId: "demo-search-p1-1", passed: true }] });
+  });
+
+  test("reports a trial without an outcome as incomplete, not as a failure, and judges nothing", async () => {
+    const { steps, seen } = fakeSteps(() => true, "demo-search-p1-1");
+    const { score } = await evaluateProposal(task.judgment, trials, steps);
+    expect(score).toMatchObject({ kind: "incomplete", errors: ["demo-search-p1-0: not judged", "demo-search-p1-1: boom"] });
+    expect(seen.judged).toEqual([]);
   });
 });

@@ -1,8 +1,10 @@
 # Dependency build scripts stay off. The session runner turns OpenCode's file watcher off, so @parcel/watcher's
-# native build is never needed.
+# native build is never needed. @ax-llm/ax's postinstall only installs agent skills into the project.
 allowBuilds:
   "@parcel/watcher": false
+  "@ax-llm/ax": false
 # The lint preset and the config it extends are newer than pnpm's minimum release age; these exact versions are allowed.
 minimumReleaseAgeExclude:
   - "@cloudflare/oxlint-config@0.3.0"
   - "@nkzw/oxlint-config@4.2.1"
+  - "@ax-llm/ax@25.6.6"

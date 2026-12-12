@@ -1,0 +1,266 @@
+/**
+ * Context search with Ax's GEPA optimizer (https://github.com/ax-llm/ax). This is the only module that uses Ax.
+ *
+ * GEPA treats each editable context file as one text component. Ax's own reflection step asks the optimizer model for
+ * new text, and GEPA scores each text through an adapter that runs fresh sandboxed trials and blind judgments. Ax
+ * repeats evaluations of texts it has seen, so each (text, trial slot) is run once and remembered.
+ *
+ * Ax catches adapter and model-call failures and carries on. So the first failure, including an incomplete score or a
+ * spent budget, is kept here: no trial or model call starts after it, and `optimizeContext` rejects with it.
+ */
+import { AxAIOpenAIResponsesBase, AxGEPA, AxSignature, axAIOpenAIResponsesDefaultConfig } from "@ax-llm/ax";
+import type { AxAIOpenAIResponsesRequest, AxGEPAAdapter, AxLoggerData, AxOptimizableComponent, AxProgrammable } from "@ax-llm/ax";
+import { z } from "zod";
+import type { Context, ContextChange, ContextOptimization, ContextScore, ModelRef, OptimizationResult, Proposal, ProposalResult, TrialFeedback } from "./models.ts";
+
+export type SearchDeps = {
+  /**
+   * Runs fresh search trials of `proposal`, or of the starting context when it is null, one per slot, and judges them
+   * blind. A scored result lists its feedback in the order of `slots`.
+   */
+  evaluate(proposal: Proposal | null, slots: ReadonlyArray<number>): Promise<ContextScore>;
+  /** The optimizer model's Responses API root, a token it accepts, and the fetch to call it with. */
+  model: { url: string; token: string; fetch: typeof fetch };
+  /** False once no more paid work may start: the run was stopped or its budget is spent. */
+  admit(): boolean;
+  /** Records the cost of one optimizer model call. */
+  spend(costUSD: number): void;
+  /** Paths a proposal must not name, so that learned guidance stays general. */
+  taskPaths: ReadonlyArray<string>;
+};
+
+type Slot = { slot: number };
+type Prediction = { review: string; judgeReasons: Array<string> };
+
+const Usage = z.object({ usage: z.object({ input_tokens: z.number(), output_tokens: z.number() }) });
+const JsonString = z.string().transform((text, context) => {
+  try {
+    return z.string().parse(JSON.parse(text));
+  } catch {
+    context.addIssue({ code: "custom", message: "not a JSON string" });
+    return z.NEVER;
+  }
+});
+const ReasoningEffort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
+const componentKey = (path: string) => `context:${path}`;
+const notRun = () => new Error("contexts are scored through the GEPA adapter");
+const refused = () => new Response(null, { status: 403, statusText: "Refused after the search failed" });
+
+/**
+ * Why a generated text cannot be a context file, or undefined when it can. It must not name a file of the task's change,
+ * and must be the file's text itself: Ax can return it wrapped as a JSON string, with its line breaks escaped.
+ */
+export function proposalProblem(value: string, taskPaths: ReadonlyArray<string>): string | undefined {
+  const named = taskPaths.find((path) => value.includes(path));
+  if (named !== undefined) {
+    return `It names ${named}, a file of the change the agent worked on. Write guidance that holds for any change.`;
+  }
+  const trimmed = value.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && JsonString.safeParse(trimmed).success) {
+    return "It is a JSON string. Return the file's text itself, with real line breaks, not quoted or escaped.";
+  }
+  return undefined;
+}
+
+/** Selects the proposal with the highest search score, the first generated on ties. */
+export function selectProposal(proposals: ReadonlyArray<ProposalResult>): ProposalResult | undefined {
+  return proposals.reduce<ProposalResult | undefined>((best, result) => (best === undefined || result.score > best.score ? result : best), undefined);
+}
+
+/**
+ * Searches for a change to `contexts`, the starting content of the editable files, for the task with `prompt`. The
+ * optimizer model is `model`, the one model the run's sessions use.
+ */
+export async function optimizeContext(
+  optimization: ContextOptimization,
+  task: { prompt: string; model: ModelRef },
+  contexts: ReadonlyArray<Context>,
+  deps: SearchDeps,
+): Promise<OptimizationResult> {
+  let failure: Error | undefined;
+  const fail = (error: Error): never => {
+    failure ??= error;
+    throw failure;
+  };
+  const cost = { searchUSD: 0, optimizerUSD: 0, trials: 0, optimizerCalls: 0 };
+  const rejected: Array<string> = [];
+  /** Each distinct set of texts GEPA evaluated, in order: its proposal (none for the starting texts) and judged slots. */
+  const evaluated = new Map<string, { proposal: Proposal | null; slots: Map<number, TrialFeedback> }>();
+
+  const textsOf = (candidate: Readonly<Record<string, string>>) => contexts.map((context) => candidate[componentKey(context.path)] ?? context.content);
+  const changeOf = (texts: ReadonlyArray<string>): ContextChange | null => {
+    const edits = contexts.flatMap((context, index) => {
+      const text = texts[index] ?? context.content;
+      return text === context.content ? [] : [{ kind: "modify" as const, path: context.path, find: context.content, replace: text }];
+    });
+    return edits.length === 0 ? null : { description: "Generated by Ax GEPA", edits };
+  };
+
+  const adapter: AxGEPAAdapter<Slot, Prediction, Prediction> = {
+    async evaluate(batch, candidate, captureTraces) {
+      if (failure) {
+        throw failure;
+      }
+      const texts = textsOf(candidate);
+      const key = JSON.stringify(texts);
+      let entry = evaluated.get(key);
+      if (!entry) {
+        const change = changeOf(texts);
+        const proposals = [...evaluated.values()].filter((value) => value.proposal !== null).length;
+        if (change && proposals >= optimization.maxProposals) {
+          fail(new Error(`GEPA asked to evaluate more than ${optimization.maxProposals} proposals`));
+        }
+        entry = { proposal: change ? { id: `p${proposals + 1}`, contextChange: change } : null, slots: new Map() };
+        evaluated.set(key, entry);
+      }
+      const { slots } = entry;
+      const missing = [...new Set(batch.map(({ slot }) => slot))].filter((slot) => !slots.has(slot));
+      if (missing.length > 0) {
+        if (!deps.admit()) {
+          fail(new Error("not started: the run was stopped or the budget was spent"));
+        }
+        const score = await deps.evaluate(entry.proposal, missing).catch((error: unknown) => fail(error instanceof Error ? error : new Error(String(error))));
+        cost.searchUSD += score.costUSD;
+        cost.trials += missing.length;
+        if (score.kind === "incomplete") {
+          fail(new Error(`search trials are incomplete: ${score.errors.join("; ")}`));
+        } else {
+          missing.forEach((slot, index) => {
+            const feedback = score.feedback[index];
+            if (!feedback) {
+              fail(new Error(`no feedback for slot ${slot}`));
+            } else {
+              slots.set(slot, feedback);
+            }
+          });
+        }
+      }
+      const rows = batch.map(({ slot }) => slots.get(slot) ?? fail(new Error(`no feedback for slot ${slot}`)));
+      const outputs = rows.map((row) => ({ review: row.response, judgeReasons: row.reasons }));
+      return { outputs, scores: rows.map((row) => (row.passed ? 1 : 0)), trajectories: captureTraces ? outputs : null };
+    },
+    make_reflective_dataset(_candidate, evalBatch, componentsToUpdate) {
+      const rows = evalBatch.outputs.map((output, index) => ({ score: evalBatch.scores[index] ?? 0, output }));
+      return Object.fromEntries(componentsToUpdate.map((key) => [key, rows]));
+    },
+  };
+
+  /**
+   * Calls the optimizer model and bills the call. Once the search has failed, or paid work may not start, it answers
+   * with a local 403 instead: Ax retries thrown errors and server errors, but not a refusal.
+   */
+  const meteredFetch: typeof fetch = async (input, init) => {
+    if (!failure && !deps.admit()) {
+      failure = new Error("not started: the run was stopped or the budget was spent");
+    }
+    if (failure) {
+      return refused();
+    }
+    cost.optimizerCalls += 1;
+    let response: Response;
+    let body: unknown;
+    try {
+      response = await deps.model.fetch(input, init);
+      body = response.ok ? await response.clone().json() : undefined;
+    } catch (error) {
+      failure = new Error(`the optimizer model call failed: ${error instanceof Error ? error.message : String(error)}`);
+      return refused();
+    }
+    const usage = Usage.safeParse(body);
+    if (!usage.success) {
+      failure = new Error(response.ok ? "the optimizer model reported no token usage" : `the optimizer model call failed with HTTP ${response.status}`);
+      return refused();
+    }
+    const tokens = usage.data.usage;
+    const costUSD = (tokens.input_tokens * optimization.price.inputUSDPerMillion + tokens.output_tokens * optimization.price.outputUSDPerMillion) / 1e6;
+    cost.optimizerUSD += costUSD;
+    deps.spend(costUSD);
+    return response;
+  };
+  // The base class, because Ax's ready-made Responses client accepts only the OpenAI model names Ax knows.
+  const model = new AxAIOpenAIResponsesBase<string, string, string, AxAIOpenAIResponsesRequest<string>>({
+    apiKey: deps.model.token,
+    apiURL: deps.model.url,
+    config: { ...axAIOpenAIResponsesDefaultConfig(), model: task.model.id, reasoningEffort: ReasoningEffort.parse(task.model.variant), stream: false },
+    options: { fetch: meteredFetch },
+    // Ax knows nothing about this deployment, so it would send sampling settings the model rejects.
+    modelInfo: [{ name: task.model.id, notSupported: { temperature: true, topP: true } }],
+  });
+
+  const components = contexts.map(
+    (context): AxOptimizableComponent => ({
+      key: componentKey(context.path),
+      kind: "context-file",
+      current: context.content,
+      description: `The whole of ${context.path}, guidance an agent in this repository reads when asked: “${task.prompt}”`,
+      constraints:
+        "Return the whole file. Change it only with guidance that would help on any change in this repository. Do not name files, features, commands, numbers or wording from the change the agent worked on.",
+      validate: (value) => {
+        const problem = proposalProblem(value, deps.taskPaths);
+        if (problem === undefined) {
+          return true;
+        }
+        rejected.push(value);
+        return problem;
+      },
+    }),
+  );
+  const signature = AxSignature.create("slot:number -> review:string, judgeReasons:string[]");
+  // GEPA reads and updates components through this program but scores only through the adapter, so it never runs.
+  const program: AxProgrammable<Slot, Prediction> = {
+    getSignature: () => signature,
+    forward: () => Promise.reject(failure ?? notRun()),
+    async *streamingForward() {
+      yield await Promise.reject(failure ?? notRun());
+    },
+    getId: () => "context",
+    setId: () => {},
+    getTraces: () => [],
+    setDemos: () => {},
+    applyOptimization: () => {},
+    getOptimizableComponents: () => components,
+    applyOptimizedComponents: () => {},
+    getUsage: () => [],
+    getChatLog: () => [],
+    resetUsage: () => {},
+  };
+
+  const slots = Array.from({ length: optimization.trialsPerProposal }, (_, slot) => ({ slot }));
+  const optimizer = new AxGEPA({
+    studentAI: model,
+    teacherAI: model,
+    numTrials: optimization.maxProposals,
+    earlyStoppingTrials: optimization.maxProposals,
+    minibatch: false,
+    // Ax reports a failed optimizer model call here and otherwise keeps the current text.
+    logger: (data: AxLoggerData) => {
+      if (data.name === "Notification" && data.id === "gepa_teacher") {
+        failure ??= new Error(data.value);
+      }
+    },
+  });
+  // Every distinct text is run once per slot; the bound only has to cover GEPA's repeated, remembered evaluations.
+  const maxMetricCalls = optimization.trialsPerProposal * (1 + 5 * optimization.maxProposals);
+  await optimizer.compile(program, slots, () => 0, { gepaAdapter: adapter, validationExamples: slots, maxMetricCalls, skipPerfectScore: false });
+  if (failure) {
+    throw failure;
+  }
+
+  const scored = [...evaluated.values()].map(({ proposal, slots: judged }) => {
+    const feedback = [...judged.values()];
+    return { proposal, score: feedback.filter((trial) => trial.passed).length / feedback.length, feedback };
+  });
+  const starting = scored.find((entry) => entry.proposal === null);
+  if (!starting) {
+    throw new Error("GEPA never evaluated the starting context");
+  }
+  const proposals = scored.flatMap(({ proposal, score, feedback }) => (proposal ? [{ proposal, score, feedback }] : []));
+  return {
+    starting: { score: starting.score, feedback: starting.feedback },
+    proposals,
+    rejected,
+    selectedChange: selectProposal(proposals)?.proposal.contextChange ?? null,
+    cost,
+  };
+}

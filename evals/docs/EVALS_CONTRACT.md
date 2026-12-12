@@ -29,6 +29,10 @@ An experiment estimates each p as the observed pass rate of its N trials. With s
 
 A trial with no outcome, or an outcome with no judgment, is not a failure of the agent. It makes the comparison incomplete, and an incomplete comparison is never accepted.
 
+## Searching for Δ
+
+An optimization may generate Δ instead of a person writing it. Its search trials follow steps 1 to 5 for each proposal, and an incomplete search stops without a selected Δ. The selected Δ is frozen before its experiment starts, and only that experiment's fresh trials decide whether Δ helps: search pass rates never count toward acceptance.
+
 ## Data flow
 
 ```text
