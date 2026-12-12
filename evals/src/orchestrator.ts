@@ -6,47 +6,54 @@ import type { Submission } from "./judge.ts";
 import type { Experiment, ExperimentResult, Judgment, Outcome, Trial, Variant } from "./models.ts";
 
 export type ExperimentSteps = {
-  runTrial(trial: Trial): Promise<Outcome>;
-  judge(blindId: string, submission: Submission): Promise<Judgment>;
+  runTrial: (trial: Trial) => Promise<Outcome>;
+  judge: (blindId: string, submission: Submission) => Promise<Judgment>;
   /** Persists the judgments; called once, before they are matched to variants. */
-  freeze(judgments: readonly Judgment[]): Promise<void>;
+  freeze: (judgments: ReadonlyArray<Judgment>) => Promise<void>;
   /** A fresh blind ID, unrelated to the trial or its variant. */
-  blindId(): string;
+  blindId: () => string;
   /** A uniform number in [0, 1), for shuffling the trial and judging order. */
-  random(): number;
+  random: () => number;
   concurrency: number;
 };
 
 export type ExperimentRun = {
-  trials: Trial[];
+  trials: Array<Trial>;
   /** Trial IDs in the order they started. */
-  order: string[];
-  outcomes: Outcome[];
+  order: Array<string>;
+  outcomes: Array<Outcome>;
   /** Blind ID to trial ID, for every captured outcome. */
   assignment: Record<string, string>;
-  judgments: Judgment[];
+  judgments: Array<Judgment>;
   result: ExperimentResult;
 };
 
-function shuffle<T>(items: readonly T[], random: () => number): T[] {
+function shuffle<T extends object>(items: ReadonlyArray<T>, random: () => number): Array<T> {
   const shuffled = [...items];
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
+    const [last, picked] = [shuffled[i], shuffled[j]];
+    if (last === undefined || picked === undefined) {
+      throw new Error("shuffle index out of range");
+    }
+    [shuffled[i], shuffled[j]] = [picked, last];
   }
   return shuffled;
 }
 
 /** Runs `work` on at most `concurrency` items at a time. After a failure no new item starts, and it rejects once the running ones end. */
-async function mapConcurrently<T, R>(items: readonly T[], concurrency: number, work: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
+async function mapConcurrently<T, R>(items: ReadonlyArray<T>, concurrency: number, work: (item: T) => Promise<R>): Promise<Array<R>> {
+  const results: Array<R> = [];
+  // Workers share one iterator, so each item is taken exactly once.
+  const queue = items.entries();
   let failed = false;
   const worker = async () => {
-    while (!failed && next < items.length) {
-      const index = next++;
+    for (const [index, item] of queue) {
+      if (failed) {
+        break;
+      }
       try {
-        results[index] = await work(items[index]!);
+        results[index] = await work(item);
       } catch (error) {
         failed = true;
         throw error;
@@ -55,7 +62,9 @@ async function mapConcurrently<T, R>(items: readonly T[], concurrency: number, w
   };
   const settled = await Promise.allSettled(Array.from({ length: Math.min(concurrency, items.length) }, worker));
   const rejected = settled.find((result) => result.status === "rejected");
-  if (rejected) throw rejected.reason;
+  if (rejected) {
+    throw rejected.reason;
+  }
   return results;
 }
 
@@ -66,9 +75,9 @@ async function mapConcurrently<T, R>(items: readonly T[], concurrency: number, w
  */
 export function summarize(
   experiment: Experiment,
-  trials: readonly Trial[],
+  trials: ReadonlyArray<Trial>,
   assignment: Readonly<Record<string, string>>,
-  judgments: readonly Judgment[],
+  judgments: ReadonlyArray<Judgment>,
 ): ExperimentResult {
   const required = experiment.rubric.checks.filter((check) => check.required).map((check) => check.id);
   const variantOf = new Map(trials.map((trial) => [trial.id, trial.variant]));

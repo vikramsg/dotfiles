@@ -5,7 +5,8 @@
  */
 import { z } from "zod";
 import type { Harness, Judgment, Outcome, Rubric } from "./models.ts";
-import { runSession, type SessionHost } from "./trial.ts";
+import { runSession } from "./trial.ts";
+import type { SessionHost } from "./trial.ts";
 
 /** What the judge sees of an outcome: no trial ID, variant or session details. */
 export type Submission = { files: Extract<Outcome, { kind: "captured" }>["files"]; response: string };
@@ -13,7 +14,9 @@ export type Submission = { files: Extract<Outcome, { kind: "captured" }>["files"
 /** The outcome as the judge sees it: final file contents for a writing task, the final response otherwise. */
 function renderSubmission(submission: Submission): string {
   const files = Object.entries(submission.files);
-  if (files.length === 0) return `## Submitted response\n\n${submission.response}`;
+  if (files.length === 0) {
+    return `## Submitted response\n\n${submission.response}`;
+  }
   return files
     .map(([path, content]) => `## Submitted \`${path}\`\n\n${content === null ? "(deleted)" : "````markdown\n" + content + "\n````"}`)
     .join("\n\n");

@@ -2,3 +2,7 @@
 # native build is never needed.
 allowBuilds:
   "@parcel/watcher": false
+# The lint preset and the config it extends are newer than pnpm's minimum release age; these exact versions are allowed.
+minimumReleaseAgeExclude:
+  - "@cloudflare/oxlint-config@0.3.0"
+  - "@nkzw/oxlint-config@4.2.1"

@@ -12,7 +12,7 @@ export type FileEntry = { content: Buffer; executable: boolean };
 export type Tree = ReadonlyMap<string, FileEntry>;
 
 /** Runs git with an argument list and optional stdin, and resolves with its stdout. Rejects on a non-zero exit. */
-export type Git = (args: readonly string[], options?: { cwd?: string; input?: Buffer }) => Promise<Buffer>;
+export type Git = (args: ReadonlyArray<string>, options?: { cwd?: string; input?: Buffer }) => Promise<Buffer>;
 
 /** A {@link Git} backed by the `git` executable. `cwd` defaults to `repository`. */
 export function hostGit(repository: string): Git {
@@ -26,8 +26,8 @@ export function hostGit(repository: string): Git {
         env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
         stdio: ["pipe", "pipe", "pipe"],
       });
-      const out: Buffer[] = [];
-      const err: Buffer[] = [];
+      const out: Array<Buffer> = [];
+      const err: Array<Buffer> = [];
       child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
       child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
       child.on("error", reject);
@@ -50,8 +50,11 @@ export async function readTree(git: Git, commit: string): Promise<Tree> {
     .split("\0")
     .filter(Boolean)
     .map((line) => {
-      const [meta, path] = line.split("\t") as [string, string];
-      const [mode, type, object] = meta.split(" ") as [string, string, string];
+      // `<mode> <type> <object>\t<path>`
+      const [, mode, type, object, path] = /^(\S+) (\S+) (\S+)\t(.*)$/s.exec(line) ?? [];
+      if (mode === undefined || type === undefined || object === undefined || path === undefined) {
+        throw new Error(`unexpected git ls-tree line: ${line}`);
+      }
       return { mode, type, object, path };
     })
     .filter((entry) => entry.type === "blob" && (entry.mode === "100644" || entry.mode === "100755"));
@@ -68,16 +71,20 @@ export async function readTree(git: Git, commit: string): Promise<Tree> {
 }
 
 /** Applies edits in order. Fails when an added file exists, a deleted file is missing, or `find` is not unique. */
-export function applyEdits(tree: Tree, edits: readonly FileEdit[]): Tree {
+export function applyEdits(tree: Tree, edits: ReadonlyArray<FileEdit>): Tree {
   const next = new Map(tree);
   for (const edit of edits) {
     const current = next.get(edit.path);
     if (edit.kind === "add") {
-      if (current) throw new Error(`cannot add ${edit.path}: it exists`);
+      if (current) {
+        throw new Error(`cannot add ${edit.path}: it exists`);
+      }
       next.set(edit.path, { content: Buffer.from(edit.content), executable: false });
       continue;
     }
-    if (!current) throw new Error(`cannot ${edit.kind} ${edit.path}: it does not exist`);
+    if (!current) {
+      throw new Error(`cannot ${edit.kind} ${edit.path}: it does not exist`);
+    }
     if (edit.kind === "delete") {
       next.delete(edit.path);
       continue;
@@ -95,7 +102,7 @@ export function applyEdits(tree: Tree, edits: readonly FileEdit[]): Tree {
 /** The fixture's committed files and its uncommitted change: new content, or null for a deleted file. */
 export type FixturePlan = { committed: Tree; uncommitted: ReadonlyMap<string, FileEntry | null> };
 
-const isExcluded = (path: string, prefixes: readonly string[]) =>
+const isExcluded = (path: string, prefixes: ReadonlyArray<string>) =>
   prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 
 /**
@@ -117,10 +124,14 @@ export function planFixture(
   const uncommitted = new Map<string, FileEntry | null>();
   const changedPaths = new Set([...baseKept.keys(), ...changeKept.keys()]);
   for (const path of changedPaths) {
-    if (fixture.withheld.includes(path)) continue;
+    if (fixture.withheld.includes(path)) {
+      continue;
+    }
     const before = base.get(path);
     const after = changeKept.get(path) ?? null;
-    if (before && after && before.content.equals(after.content) && before.executable === after.executable) continue;
+    if (before && after && before.content.equals(after.content) && before.executable === after.executable) {
+      continue;
+    }
     if (contextChange.edits.some((edit) => edit.path === path) || fixture.baseEdits.some((edit) => edit.path === path)) {
       throw new Error(`${path} is both edited in the fixture and part of the task's change`);
     }
@@ -150,7 +161,10 @@ export async function writeFixture(git: Git, plan: FixturePlan, workspace: strin
   await git(["add", "--all", "--force"], { cwd: workspace });
   await git([...env, "commit", "--quiet", "--message=Start"], { cwd: workspace });
   for (const [path, entry] of plan.uncommitted) {
-    if (entry) await writeTree(workspace, [[path, entry]]);
-    else await rm(join(workspace, path));
+    if (entry) {
+      await writeTree(workspace, [[path, entry]]);
+    } else {
+      await rm(join(workspace, path));
+    }
   }
 }

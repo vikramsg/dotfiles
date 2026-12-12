@@ -36,6 +36,6 @@ test("a judge session sees only the blinded submission, cannot use tools and ret
   const first = JSON.stringify(steps[0]?.body.input);
   expect(first).toContain("Press Cmd+N.");
   expect(first).not.toMatch(/baseline|candidate/);
-  expect((steps[0]?.body as { tools?: unknown[] }).tools ?? []).toEqual([]);
+  expect(steps[0]?.body.tools ?? []).toEqual([]);
   expect(JSON.stringify(steps[1]?.body.input)).toContain("No tool named");
 });

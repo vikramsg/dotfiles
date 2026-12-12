@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { applyEdits, planFixture, readTree, type Git, type Tree } from "../src/fixture.ts";
+import { applyEdits, planFixture, readTree } from "../src/fixture.ts";
+import type { Git, Tree } from "../src/fixture.ts";
 import type { ContextChange, Fixture } from "../src/models.ts";
 
 const file = (text: string) => ({ content: Buffer.from(text), executable: false });
@@ -75,7 +76,9 @@ describe("readTree", () => {
   test("reads regular and executable files and leaves out symlinks", async () => {
     const listing = ["100644 blob 1111\tdocs/a.md", "100755 blob 2222\tbin/run", "120000 blob 3333\tlink"].join("\0") + "\0";
     const git: Git = async (args, options) => {
-      if (args[0] === "ls-tree") return Buffer.from(listing);
+      if (args[0] === "ls-tree") {
+        return Buffer.from(listing);
+      }
       expect(options?.input?.toString()).toBe("1111\n2222\n");
       return Buffer.from("1111 blob 6\nhello\n\n2222 blob 3\nrun\n");
     };

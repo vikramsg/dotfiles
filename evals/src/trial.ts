@@ -6,22 +6,17 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { writeFixture, type FixturePlan, type Git } from "./fixture.ts";
-import {
-  SessionReport,
-  type Harness,
-  type Outcome,
-  type OutcomeSpec,
-  type SandboxEnvironment,
-  type Trial,
-} from "./models.ts";
-import { sessionPolicy, type Runtime, type Sandbox } from "./sandbox.ts";
-import type { SessionRequest } from "./session-runner.ts";
+import { writeFixture } from "./fixture.ts";
+import type { FixturePlan, Git } from "./fixture.ts";
+import { SessionReport } from "./models.ts";
+import type { Harness, Outcome, OutcomeSpec, SandboxEnvironment, SessionRequest, Trial } from "./models.ts";
+import { sessionPolicy } from "./sandbox.ts";
+import type { Runtime, Sandbox } from "./sandbox.ts";
 
 export type SessionHost = {
   sandbox: Sandbox;
   relay: { url: string; issueToken(): string; revokeToken(token: string): void };
-  allowedHosts: readonly string[];
+  allowedHosts: ReadonlyArray<string>;
   runtime: Runtime;
   /** Directory that holds one fresh subdirectory per session, removed when the session ends. */
   sessionsRoot: string;
@@ -71,7 +66,9 @@ export async function runSession<T>(
   };
   const token = host.relay.issueToken();
   try {
-    for (const dir of [environment.workspace, environment.home, environment.state]) await mkdir(dir);
+    for (const dir of [environment.workspace, environment.home, environment.state]) {
+      await mkdir(dir);
+    }
     await job.prepare(environment.workspace);
     const request: SessionRequest = {
       workspace: environment.workspace,
@@ -98,12 +95,18 @@ export async function runSession<T>(
       },
       AbortSignal.any([job.signal, AbortSignal.timeout(job.timeoutMs)]),
     );
-    if (run.exitCode !== 0) throw new Error(`session runner exited with ${run.exitCode}: ${run.stderr.trim()}`);
+    if (run.exitCode !== 0) {
+      throw new Error(`session runner exited with ${run.exitCode}: ${run.stderr.trim()}`);
+    }
     // The session can write its state directory, so the report is read without following links.
     const reportText = (await captureFiles(environment.state, ["report.json"]))["report.json"];
-    if (reportText == null) throw new Error("the session wrote no report");
+    if (reportText === undefined || reportText === null) {
+      throw new Error("the session wrote no report");
+    }
     const report = SessionReport.parse(JSON.parse(reportText));
-    if (report.finish !== "succeeded") throw new Error(`session ended ${report.finish}`);
+    if (report.finish !== "succeeded") {
+      throw new Error(`session ended ${report.finish}`);
+    }
     return await capture(environment.workspace, report);
   } finally {
     host.relay.revokeToken(token);
@@ -115,7 +118,7 @@ export async function runSession<T>(
  * Reads the named files under `workspace`: content, or null when the file is gone. Fails on a symlink anywhere on the
  * path, so a session cannot make the host read a file outside its workspace.
  */
-export async function captureFiles(workspace: string, paths: readonly string[]): Promise<Record<string, string | null>> {
+export async function captureFiles(workspace: string, paths: ReadonlyArray<string>): Promise<Record<string, string | null>> {
   const files: Record<string, string | null> = {};
   for (const path of paths) {
     const segments = path.split("/");

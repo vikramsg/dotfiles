@@ -5,9 +5,11 @@
 import { connect } from "node:net";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fetch, ProxyAgent } from "undici";
+import { z } from "zod";
 
-const [output, relayURL] = process.argv.slice(2) as [string, string];
-const attempt = (action: () => unknown) => {
+const [output, relayURL] = z.tuple([z.string(), z.string()]).parse(process.argv.slice(2));
+const paths = (name: string) => z.record(z.string(), z.string()).parse(JSON.parse(z.string().parse(process.env[name])));
+const attempt = (action: () => void) => {
   try {
     action();
     return true;
@@ -16,12 +18,12 @@ const attempt = (action: () => unknown) => {
   }
 };
 const reads = Object.fromEntries(
-  Object.entries(JSON.parse(process.env.PROBE_PATHS!) as Record<string, string>).map(([name, path]) => [name, attempt(() => readFileSync(path))]),
+  Object.entries(paths("PROBE_PATHS")).map(([name, path]) => [name, attempt(() => readFileSync(path))]),
 );
 const writes = Object.fromEntries(
-  Object.entries(JSON.parse(process.env.PROBE_WRITES!) as Record<string, string>).map(([name, path]) => [name, attempt(() => writeFileSync(path, "x"))]),
+  Object.entries(paths("PROBE_WRITES")).map(([name, path]) => [name, attempt(() => writeFileSync(path, "x"))]),
 );
-const dispatcher = new ProxyAgent(process.env.HTTPS_PROXY!);
+const dispatcher = new ProxyAgent(z.string().parse(process.env.HTTPS_PROXY));
 const relayStatus = await fetch(`${relayURL}/responses`, { method: "POST", body: "{}", dispatcher }).then((r) => r.status, () => -1);
 const otherHost = await fetch("https://example.com/", { dispatcher, signal: AbortSignal.timeout(10_000) }).then(
   (r) => (r.ok ? "reached" : "blocked"),

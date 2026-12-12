@@ -16,6 +16,7 @@ mise exec pnpm -- pnpm install
 
 ```sh
 mise exec pnpm -- pnpm typecheck
+mise exec pnpm -- pnpm lint        # Oxlint with Cloudflare's preset, type-aware
 mise exec pnpm -- pnpm test        # fast, in-process fakes
 mise exec pnpm -- pnpm test:real   # real SRT and embedded OpenCode against a fake model; no paid calls
 ```

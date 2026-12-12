@@ -13,16 +13,23 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { hostGit, planFixture, readTree, type Git } from "./fixture.ts";
+import { hostGit, planFixture, readTree } from "./fixture.ts";
+import type { Git } from "./fixture.ts";
 import { judgeOutcome } from "./judge.ts";
-import { Experiment, type Judgment, type Outcome } from "./models.ts";
+import { Experiment } from "./models.ts";
+import type { Judgment, Outcome } from "./models.ts";
 import { runExperiment } from "./orchestrator.ts";
 import { startRelay } from "./relay.ts";
 import { openSandbox } from "./sandbox.ts";
-import { runTrial, type SessionHost } from "./trial.ts";
+import { runTrial } from "./trial.ts";
+import type { SessionHost } from "./trial.ts";
 
 /** What an example module's default export resolves to. */
 const Example = z.object({ upstream: z.instanceof(URL), experiments: z.array(Experiment).min(1) });
+/** An example module; its default export is checked by calling it and parsing the result with `Example`. */
+const ExampleModule = z.object({
+  default: z.custom<(git: Git) => Promise<z.input<typeof Example>>>((value) => typeof value === "function"),
+});
 
 async function main(): Promise<void> {
   const { positionals, values } = parseArgs({
@@ -44,12 +51,13 @@ async function main(): Promise<void> {
 
   const packageRoot = await realpath(resolve(import.meta.dirname, ".."));
   const git = hostGit(resolve(packageRoot, ".."));
-  const { default: load } = (await import(resolve(options.example))) as { default: (git: Git) => Promise<unknown> };
+  const { default: load } = ExampleModule.parse(await import(resolve(options.example)));
   const loaded = Example.parse(await load(git));
   const experiments = loaded.experiments
     .filter((experiment) => !options.only || experiment.id === options.only)
     .map((experiment) => ({ ...experiment, trialsPerVariant: options.trials ?? experiment.trialsPerVariant }));
-  if (experiments.length === 0) {
+  const [first] = experiments;
+  if (!first) {
     throw new Error(`no experiment with id ${options.only}; the example defines ${loaded.experiments.map((e) => e.id).join(", ")}`);
   }
   const out = resolve(options.out);
@@ -64,7 +72,7 @@ async function main(): Promise<void> {
   };
   const admit = () => !stop.signal.aborted && spentUSD <= options.budgetUSD;
 
-  const model = experiments[0]!.harness.model.id;
+  const model = first.harness.model.id;
   if (experiments.some((experiment) => experiment.harness.model.id !== model || experiment.judge.model.id !== model)) {
     throw new Error("the relay serves one model; every harness and judge must use it");
   }
@@ -93,7 +101,9 @@ async function main(): Promise<void> {
           const outcome: Outcome = !admit()
             ? { kind: "error", trialId: trial.id, error: "not started: the run was stopped or the budget was spent" }
             : await runTrial(host, git, trial, { prompt: experiment.prompt, harness: experiment.harness, outcome: experiment.outcome, plan: plans[trial.variant], timeoutMs: 30 * 60_000 }, stop.signal);
-          if (outcome.kind === "captured") spend(outcome.session.costUSD);
+          if (outcome.kind === "captured") {
+            spend(outcome.session.costUSD);
+          }
           await writeFile(join(dir, `outcome-${trial.id}.json`), JSON.stringify(outcome, null, 2));
           return outcome;
         },
@@ -101,13 +111,17 @@ async function main(): Promise<void> {
           const judgment: Judgment = !admit()
             ? { kind: "error", blindId, error: "not started: the run was stopped or the budget was spent" }
             : await judgeOutcome(host, experiment.judge, experiment.rubric, blindId, submission, { timeoutMs: 15 * 60_000, signal: stop.signal });
-          if (judgment.kind === "scored") spend(judgment.session.costUSD);
+          if (judgment.kind === "scored") {
+            spend(judgment.session.costUSD);
+          }
           return judgment;
         },
         freeze: (judgments) => writeFile(join(dir, "judgments.json"), JSON.stringify(judgments, null, 2), { flag: "wx" }),
       });
       await writeFile(join(dir, "assignment.json"), JSON.stringify({ order: run.order, blindIds: run.assignment }, null, 2));
       await writeFile(join(dir, "result.json"), JSON.stringify(run.result, null, 2));
+      // console.log, unlike process.stdout.write, does not throw when the reader has closed the pipe, so run.json is still written.
+      // oxlint-disable-next-line no-console
       console.log(JSON.stringify(run.result));
     }
   } finally {

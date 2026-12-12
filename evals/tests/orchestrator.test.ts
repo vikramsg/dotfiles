@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { judgePrompt, parseVerdict, type Submission } from "../src/judge.ts";
+import { judgePrompt, parseVerdict } from "../src/judge.ts";
+import type { Submission } from "../src/judge.ts";
 import type { Experiment, Judgment, Outcome, SessionReport, Trial } from "../src/models.ts";
-import { runExperiment, type ExperimentSteps } from "../src/orchestrator.ts";
+import { runExperiment } from "../src/orchestrator.ts";
+import type { ExperimentSteps } from "../src/orchestrator.ts";
 
 const harness = { agent: "build", model: { providerID: "p", id: "m", variant: "high" }, providerSettings: {}, modelSettings: {}, permissions: [] };
 const experiment: Experiment = {
@@ -31,7 +33,7 @@ const session: SessionReport = { response: "done", finish: "succeeded", models: 
  * holds for that trial. The judge sees only the submission, so it recovers the trial from the README text.
  */
 function fakeSteps(passes: (trial: Trial) => boolean, failTrial?: string) {
-  const seen = { judged: [] as unknown[], frozen: [] as Judgment[][] };
+  const seen = { judged: [] as Array<{ blindId: string; submission: Submission }>, frozen: [] as Array<Array<Judgment>> };
   const trials = new Map<string, Trial>();
   let ids = 0;
   const steps: ExperimentSteps = {
@@ -40,7 +42,9 @@ function fakeSteps(passes: (trial: Trial) => boolean, failTrial?: string) {
     blindId: () => `blind-${ids++}`,
     async runTrial(trial) {
       trials.set(trial.id, trial);
-      if (trial.id === failTrial) return { kind: "error", trialId: trial.id, error: "boom" } satisfies Outcome;
+      if (trial.id === failTrial) {
+        return { kind: "error", trialId: trial.id, error: "boom" } satisfies Outcome;
+      }
       return { kind: "captured", trialId: trial.id, files: { "README.md": `docs ${trial.id}` }, session };
     },
     async judge(blindId, submission) {
@@ -78,7 +82,7 @@ describe("runExperiment", () => {
   test("gives the judge a blind ID and the submission only", async () => {
     const { steps, seen } = fakeSteps(() => true);
     await runExperiment(experiment, steps);
-    for (const judged of seen.judged as { blindId: string; submission: Submission }[]) {
+    for (const judged of seen.judged) {
       expect(Object.keys(judged.submission).sort()).toEqual(["files", "response"]);
       expect(judged.blindId).toMatch(/^blind-\d+$/);
     }
