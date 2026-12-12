@@ -22,8 +22,8 @@ What a pane shows is decided from its foreground process and the OSC 7577 report
 | A shell or any other program, including a pane with a stale report left by an app that exited and a program other than OpenCode or agy that reports for itself | A shell in the foreground's directory; when that cannot be read, Rex's default directory or, in Herdr, the focused pane's; focused | Refused, naming the foreground program |
 | A report from OpenCode or agy with an argument the keys do not know, a missing or repeated session, or a flag without its value; more than one live report; nothing running; a Rex anchor that is not a placed terminal | Fails with an error | Fails with an error |
 
-- A refusal or error happens before anything is created: no fork, no pane, no message.
-- A fork that fails after OpenCode created it prints `Forked OpenCode session: <id>` first, so it can still be opened; mux-split does not delete it or retry.
+- A refusal, or an error while reading the pane and checking what it shows, happens before anything is created: no fork, no pane, no message.
+- A fork that fails after OpenCode created it prints `Forked OpenCode session: <id>` first, or `{"forked": "<id>"}` in a [Rex `--json` run](#rex), so it can still be opened; mux-split does not delete it or retry.
 - The new program is started by name, through the pane machine's login shell, so `opencode` and `agy` resolve to their [osc7577 wrappers](../osc7577/README.md) and report their sessions in turn.
 - agy reports only under the osc7577 wrapper. An agy started any other way, such as through mise's shim when that comes first on `PATH`, is always "without a reported session".
 
@@ -39,11 +39,21 @@ A report left behind by a program that crashed or was killed, or by one suspende
 
 ## Rex
 
-`mux-split new|fork --rex-block <block-id> --rex-session <session-id>` acts on that block. Rex's actions capture both IDs from the focused pane and run `mux-split` with `rex.exec.session` in the pane's session, on the session's machine; [Split and fork](../../rex/README.md#split-and-fork) lists the Rex versions the actions need. The action sets `REX_SERVER` to the owning server's primary Unix socket, including a profile's, over whatever the login files set; mux-split checks that server owns the captured block and pins its endpoint for every read and placement. Rex returns the helper's output and errors as one stream, so a fork's `Forked OpenCode session: <id>` line comes first and the action shows it after the error.
+The shortcuts are the **New Split** and **Fork Session** actions in [`rex/mux_split.lua`](../../rex/mux_split.lua). They run mux-split on the machine of the focused pane's session.
 
-The CLI and the pane's running Rex server need stable `1.0.1`/API revision 31 or later. mux-split reads the block's `process` and `program_resume_records` and splits with `rex split`; a forked block stays open after OpenCode exits.
+They need:
 
-The tests run against fake commands and a Lua/LuaJIT fixture for the actions in [`rex/keys.lua`](../../rex/keys.lua). The Lua checks are skipped when neither interpreter is installed.
+- Rex `1.0.2-preview.1` or later on the server that runs the action. For a pane on another machine, that is the Mac's server. An older server shows an error naming this version and starts nothing.
+- The Rex CLI and the pane's running Rex server at stable `1.0.1`/API 31 or later, on the pane's machine.
+
+If a fork fails after OpenCode made it, Rex's error shows the message first, then the fork's session ID; open it with `opencode --session <id>`. mux-split is stopped after 25 s so that the ID still shows. If Rex ends the action at its own 30 s limit first, the ID is lost.
+
+`mux-split new|fork --rex-block <block-id> --rex-session <session-id>` acts on that block of that session, through this machine's Rex server, and splits with `rex split`. A forked block stays open after OpenCode exits. With `--json`, it prints one JSON object per line on stdout:
+
+- `{"forked": "<id>"}` as soon as OpenCode has made the fork;
+- then the placement, `{"new": <block>, "anchor": <block>, "where": "<session> / <tab>"}`, or `{"error": "<message>"}` with exit status 1.
+
+The Lua checks for the actions are in [`rex/tests/mux_split.lua`](../../rex/tests/mux_split.lua), run by `just --justfile rex/justfile test`; the tests here run against fake commands.
 
 ## Herdr
 

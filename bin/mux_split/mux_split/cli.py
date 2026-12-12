@@ -8,6 +8,7 @@ settings, the arguments and PATH.
 """
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -63,14 +64,25 @@ def fork_into_rex(
 
 
 def fork_now(
-    shell: ShellClient, *, source: ForkableOpenCode, opencode: Path, out: TextIO
+    shell: ShellClient,
+    *,
+    source: ForkableOpenCode,
+    opencode: Path,
+    out: TextIO,
+    as_json: bool = False,
 ) -> Fork:
-    """All of the source session, forked. Its ID is written to out at once, so the user
-    can still open the fork if placing it fails."""
+    """All of the source session, forked. Its ID is written to out at once, as
+    `{"forked": "<id>"}` when as_json, so the user can still open the fork if a later
+    step fails."""
     fork = fork_session(
         shell, opencode=opencode, parent_id=source.session_id, server=source.server
     )
-    print(f"Forked OpenCode session: {fork.id}", file=out, flush=True)
+    notice = (
+        json.dumps({"forked": fork.id})
+        if as_json
+        else f"Forked OpenCode session: {fork.id}"
+    )
+    print(notice, file=out, flush=True)
     return fork
 
 
@@ -90,13 +102,19 @@ def new_in_rex(shell: ShellClient, *, block_id: str, session_id: str) -> Placeme
 
 
 def fork_in_rex(
-    shell: ShellClient, *, block_id: str, session_id: str, opencode: Path, out: TextIO
+    shell: ShellClient,
+    *,
+    block_id: str,
+    session_id: str,
+    opencode: Path,
+    out: TextIO,
+    as_json: bool = False,
 ) -> Placement:
     """Forks the session the block shows into a block to its right, keeping the focus.
     Nothing is changed when the block shows nothing to fork."""
     rex, pane = rex_anchor(shell, block_id=block_id, session_id=session_id)
     source = block_state(shell, rex=rex, block_id=block_id).forkable()
-    fork = fork_now(shell, source=source, opencode=opencode, out=out)
+    fork = fork_now(shell, source=source, opencode=opencode, out=out, as_json=as_json)
     return fork_into_rex(
         shell,
         pane=pane,
@@ -176,8 +194,9 @@ def parser() -> argparse.ArgumentParser:
         key.add_argument(
             "--json",
             action="store_true",
-            help="print the result as one JSON line: the placement in Rex, the launch "
-            "(cwd, argv) in Herdr",
+            help='in Rex, print one JSON object per line: {"forked": <id>} once a fork '
+            'exists, then the placement or {"error": <message>}; in Herdr, print the '
+            "launch (cwd, argv) as one JSON line",
         )
     return parser
 
@@ -201,6 +220,7 @@ def run_key(
             session_id=args.rex_session,
             opencode=Path(opencode),
             out=sys.stdout,
+            as_json=args.json,
         )
     if args.verb == "new":
         return new_in_herdr(
@@ -233,5 +253,8 @@ def main() -> None:
             terminals_file=Settings().terminals_file(),
         )
     except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+        if args.json and args.rex_block:
+            print(json.dumps({"error": str(error)}), flush=True)
+            sys.exit(1)
         sys.exit(f"mux-split: {error}")
     print(result.model_dump_json() if args.json else result)

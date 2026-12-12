@@ -2,6 +2,7 @@
 -- Apply changes with `rex config reload`; check them with `rex config check`.
 require("keys")
 require("sidebar_apps")
+require("mux_split")
 
 -- Rex's strict launch-argv allowlist needs all 15 flags; unlisted flags fail trust with flag_not_listed.
 -- drop permits one-shot launch flags without replaying them on resume.
