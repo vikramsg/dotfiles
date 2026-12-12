@@ -2,7 +2,7 @@ Load the `coding` skill before designing, writing, editing or reviewing code or 
 
 Load the `writing` skill before planning or writing prose for this repository or its PRs, including when writing agent guidance. Follow [docs/writing.md](docs/writing.md) even when the surrounding text does not.
 
-When assigning, writing or reviewing [README changes](.agents/skills/writing/references/documentation.md#check-every-sentence), keep a detail only if removing it would change what the reader does or expects.
+Write documentation, docstrings and comments from the reader’s perspective, not the implementer’s. Start with what the reader needs to understand or do, not what you implemented.
 
 When the user's correction of agent work leads you to change agent instructions, such as an `AGENTS.md`, a skill, `REVIEW.md` or a doc they send agents to, add a row to [docs/agents/agent-notes.md](docs/agents/agent-notes.md) in the same PR.
 
