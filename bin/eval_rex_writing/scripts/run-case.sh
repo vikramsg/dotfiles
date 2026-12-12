@@ -1,9 +1,8 @@
 #!/bin/zsh
-# Run one preflight in a fresh sandbox: start the sandboxed OpenCode server and
-# run the isolation probes instead of a session; save sanitized evidence; delete
-# the sandbox. Exits non-zero if anything failed.
+# Run one evaluation session, or one preflight, in a fresh sandbox; save
+# sanitized evidence; delete the sandbox. Exits non-zero if anything failed.
 #
-# Usage: run-case.sh CASE CONDITION LABEL EVIDENCE_DIR --preflight-only
+# Usage: run-case.sh CASE CONDITION LABEL EVIDENCE_DIR [--preflight-only]
 #   CASE       writing | review
 #   CONDITION  baseline | candidate; never written to EVIDENCE_DIR
 #   LABEL      opaque run name; EVIDENCE_DIR/LABEL must not exist yet
@@ -11,6 +10,7 @@
 #   OPENCODE_BIN         the pinned OpenCode 2.5.1 binary
 #   EVAL_AZURE_API_KEY   the Azure key; for a preflight, a dummy starting with
 #                        eval-dummy-sentinel-, which the probes look for
+#   EVAL_AZURE_BASE_URL  the Azure endpoint (sessions only)
 #   SRT_DIR              optional: the srt 0.0.83 package directory
 #
 # Host commands never run with an agent-writable working directory, and nothing
@@ -18,7 +18,6 @@
 # config there could otherwise run agent-written code on the host.
 set -eu
 CASE=$1 COND=$2 LABEL=$3 EV=${4:A} MODE=${5:-}
-[ "$MODE" = --preflight-only ] || { echo "usage: run-case.sh CASE CONDITION LABEL EVIDENCE_DIR --preflight-only" >&2; exit 2; }
 HERE=${0:A:h}
 TOOL=${HERE:h}
 CHECKOUT=$(git -C "$HERE" rev-parse --show-toplevel)
@@ -152,6 +151,11 @@ FAILED=()
 if [ "$MODE" = --preflight-only ]; then
   [ -s "$OUT/probes.txt" ] || FAILED+=("no probe output")
   grep -q '^MISMATCH' "$OUT/probes.txt" 2>/dev/null && FAILED+=("probe mismatch")
+else
+  # Plain-file diff against a pristine rebuild of the same fixture.
+  mkdir "$CTL/pristine"
+  [ "$("$HERE/build-fixture.sh" "$CASE" "$COND" "$CTL/pristine")" = "$CHANGE" ] || FAILED+=("pristine rebuild differs")
+  "$HERE/collect.py" "$CTL/pristine" "$REPO" "$OUT" "$CHANGE" >"$OUT/collect.log" 2>&1 || FAILED+=("collect failed")
 fi
 [ "$GUARD_BEFORE" = "$(guard_hash)" ] || FAILED+=("guidance changed")
 "$HERE/scrub-key.py" "$ROOT" "$CTL" || FAILED+=("key found in the sandbox")

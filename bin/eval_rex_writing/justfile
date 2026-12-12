@@ -7,12 +7,16 @@ default:
 setup:
     npm ci --ignore-scripts --no-audit --no-fund --prefix srt
 
-# Offline checks: fixtures and recorded scores
-check: fixtures verify-results
+# Offline checks: fixtures, post-session pipeline, recorded scores
+check: fixtures check-offline verify-results
 
 # Build the four fixtures and check each pair differs only by its treatment
 fixtures:
     scripts/check-fixtures.sh
+
+# Run collection, blind judge workspaces and scoring on synthetic artifacts
+check-offline:
+    scripts/check-offline.sh
 
 # Check frozen scores and results without the private mapping
 verify-results dir="results/2026-12-12":
@@ -22,3 +26,15 @@ verify-results dir="results/2026-12-12":
 preflight out:
     scripts/run-case.sh writing candidate preflight-writing "{{out}}" --preflight-only
     scripts/run-case.sh review candidate preflight-review "{{out}}" --preflight-only
+
+# Plan and run 3 pairs per case into a new directory (paid model requests)
+trials out:
+    scripts/run-trials.sh "{{out}}"
+
+# Blind-judge a finished trials directory and freeze the scores (paid model requests)
+judge out:
+    scripts/judge-all.sh "{{out}}"
+
+# Join frozen scores to conditions
+unblind out:
+    scripts/score.py unblind "{{out}}/judging/frozen" "{{out}}/private/judge-map.json" "{{out}}/private/assignment.json"
