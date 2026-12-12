@@ -27,12 +27,17 @@ local function create_temp_repo()
 	write_file(repo .. "/.gitignore", {
 		"ignored/",
 		".hidden_ignored/",
+		".plans/",
 	})
 	write_file(repo .. "/.hidden_visible/visible.txt", { "hidden visible" })
 	write_file(repo .. "/ignored/plain.txt", { "ignored plain" })
 	write_file(repo .. "/.hidden_ignored/secret.txt", { "hidden ignored" })
+	-- Like `.agents/plans`: an ignored hidden directory holding a tracked file and an ignored sibling.
+	write_file(repo .. "/.plans/tracked.md", { "tracked" })
+	write_file(repo .. "/.plans/ignored.md", { "ignored" })
 
 	run_command({ "git", "init", "--initial-branch=main" }, repo)
+	run_command({ "git", "add", "--force", ".plans/tracked.md" }, repo)
 	-- macOS temp paths go through the /var -> /private/var symlink, which buffer names resolve.
 	return vim.uv.fs_realpath(repo)
 end
@@ -73,6 +78,36 @@ local function wait_for_revealed_file(target)
 		end
 		return nil
 	end)
+end
+
+local function listed_item(picker, path)
+	path = vim.fs.normalize(path)
+	for _, item in ipairs(picker:items()) do
+		if item.file and vim.fs.normalize(item.file) == path then
+			return item
+		end
+	end
+	return nil
+end
+
+-- Snacks marks ignored files from an async Git status, so a file listed before the status
+-- arrives proves nothing: wait until it is listed and marked ignored.
+local function wait_for_ignored_listed(picker, path)
+	assert_wait("Snacks Explorer should list ignored " .. path, 10000, function()
+		local item = listed_item(picker, path)
+		return item ~= nil and item.ignored == true
+	end)
+end
+
+local function wait_for_unlisted(picker, path)
+	assert_wait("Snacks Explorer should not list " .. path, 10000, function()
+		return listed_item(picker, path) == nil
+	end)
+end
+
+local function open_directory(picker, dir)
+	require("snacks.explorer.tree"):open(dir)
+	require("snacks.explorer.actions").update(picker, { refresh = true })
 end
 
 local function edit_file(path)
@@ -117,11 +152,36 @@ function M.run()
 	local hidden_visible = repo .. "/.hidden_visible/visible.txt"
 	local ignored_plain = repo .. "/ignored/plain.txt"
 	local hidden_ignored = repo .. "/.hidden_ignored/secret.txt"
+	local plans = repo .. "/.plans"
+	local plans_tracked = plans .. "/tracked.md"
+	local plans_ignored = plans .. "/ignored.md"
 
 	vim.cmd("cd " .. vim.fn.fnameescape(repo))
 	close_explorer()
 
-	assert_reveals(hidden_visible, { hidden = true, ignored = false })
+	-- A fresh <leader>e lists ignored files inside an ignored hidden directory.
+	local toggle = vim.fn.maparg("<leader>e", "n", false, true)
+	assert(type(toggle.callback) == "function", "<leader>e should be a Lua callback")
+	toggle.callback()
+	local picker = assert_wait("Snacks Explorer should open", 5000, function()
+		return Snacks.picker.get({ source = "explorer" })[1]
+	end)
+	open_directory(picker, plans)
+	wait_for_ignored_listed(picker, plans_ignored)
+	close_explorer()
+
+	-- A fresh <leader>E on a tracked file Git does not ignore still lists its ignored sibling.
+	picker = assert_reveals(plans_tracked, { hidden = true, ignored = true })
+	wait_for_ignored_listed(picker, plans_ignored)
+
+	-- `.` in the explorer list hides dotfiles and ignored files together.
+	vim.api.nvim_set_current_win(picker.list.win.win)
+	vim.api.nvim_feedkeys(".", "mx", false)
+	wait_for_unlisted(picker, plans_ignored)
+	assert(picker.opts.hidden == false and picker.opts.ignored == false, "`.` should hide hidden and ignored files")
+	close_explorer()
+
+	assert_reveals(hidden_visible, { hidden = true, ignored = true })
 	close_explorer()
 
 	-- A fresh explorer keeps the default of showing hidden files.
