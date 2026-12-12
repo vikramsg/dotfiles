@@ -131,7 +131,7 @@ class GitHubCli(FrozenModel):
     checkout: Path
 
     def pull_request(self, number: int) -> dict[str, Any]:
-        fields = "headRefName,headRefOid,isCrossRepository"
+        fields = "headRefName,headRefOid,isCrossRepository,baseRefName"
         return json.loads(self.commands.run(["gh", "pr", "view", str(number), "--json", fields], cwd=self.checkout))
 
     def pull_requests_for_head(self, branch: str) -> list[dict[str, Any]]:

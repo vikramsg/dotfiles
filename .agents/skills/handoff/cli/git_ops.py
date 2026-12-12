@@ -7,7 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
-from models import CopiedNotes, Environment, Handle, HandoffError, PrHead
+from models import BranchStart, CopiedNotes, Environment, Handle, HandoffError, PrHead
 from processes import Commands
 from services import GitHub
 
@@ -28,11 +28,11 @@ def save_handle(env: Environment, handle: Handle) -> None:
     path.write_text(json.dumps(handle.to_json(), indent=2) + "\n")
 
 
-def prepare_new_branch(commands: Commands, checkout: Path, branch: str) -> str:
+def prepare_new_branch(commands: Commands, checkout: Path, branch: str) -> BranchStart:
     default = default_branch(commands, checkout)
     oid = fetch_branch(commands, checkout, default)
     commands.run(["git", "-C", str(checkout), "branch", "--quiet", "--no-track", branch, oid])
-    return f"origin/{default} {oid}"
+    return BranchStart(source=f"origin/{default}", start_sha=oid, base_branch=default, base_sha=oid, merge_base=oid)
 
 
 def pr_head(github: GitHub, pr: int) -> PrHead:
@@ -40,21 +40,28 @@ def pr_head(github: GitHub, pr: int) -> PrHead:
     # A fork's branch is not origin's branch with the same name.
     if head["isCrossRepository"]:
         raise HandoffError(f"PR {pr}'s head is in a fork; this skill does not check out fork heads")
-    return PrHead(branch=head["headRefName"], oid=head["headRefOid"])
+    return PrHead(branch=head["headRefName"], oid=head["headRefOid"], base=head["baseRefName"])
 
 
-def prepare_pr_branch(commands: Commands, checkout: Path, head: PrHead) -> str:
+def prepare_pr_branch(commands: Commands, checkout: Path, head: PrHead) -> BranchStart:
+    """Check out the PR's verified head, after its base is fetched and its merge base found, so a failure creates
+    no branch."""
     branch = head.branch
     remote_oid = fetch_branch(commands, checkout, branch)
     if remote_oid != head.oid:
         raise HandoffError(f"origin/{branch} is {remote_oid} but the PR's head is {head.oid}")
-    if ref_exists(commands, checkout, f"refs/heads/{branch}"):
+    local_exists = ref_exists(commands, checkout, f"refs/heads/{branch}")
+    if local_exists:
         local_oid = commands.run(["git", "-C", str(checkout), "rev-parse", f"refs/heads/{branch}"])
         if local_oid != remote_oid:
             raise HandoffError(f"local {branch} is {local_oid} but origin/{branch} is {remote_oid}; ask which to use")
-    else:
+    base_oid = fetch_branch(commands, checkout, head.base)
+    merge_base = commands.run(["git", "-C", str(checkout), "merge-base", base_oid, remote_oid])
+    if not local_exists:
         commands.run(["git", "-C", str(checkout), "branch", "--quiet", "--track", branch, f"origin/{branch}"])
-    return f"origin/{branch} {remote_oid}"
+    return BranchStart(
+        source=f"origin/{branch}", start_sha=remote_oid, base_branch=head.base, base_sha=base_oid, merge_base=merge_base
+    )
 
 
 def check_nothing_lost(commands: Commands, github: GitHub, checkout: Path, branch: str) -> bool:

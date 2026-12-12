@@ -350,6 +350,30 @@ class Handle(FrozenModel):
 class PrHead(FrozenModel):
     branch: str
     oid: str
+    base: str
+
+
+class BranchStart(FrozenModel):
+    """Where a handoff's branch starts, and the base its review is measured against.
+
+    `start_sha` is the commit the worker starts from; `merge_base` is where the whole branch's review begins. For a new
+    branch they are the fetched base commit; for a PR, `start_sha` is its head and `merge_base` its fork point from the
+    fetched base.
+    """
+
+    source: str
+    start_sha: str
+    base_branch: str
+    base_sha: str
+    merge_base: str
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "from": f"{self.source} {self.start_sha}",
+            "start_sha": self.start_sha,
+            "base": {"branch": self.base_branch, "sha": self.base_sha},
+            "review": {"merge_base": self.merge_base},
+        }
 
 
 class TrackerEntry(FrozenModel):

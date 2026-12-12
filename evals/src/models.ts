@@ -91,7 +91,7 @@ export type JudgmentHarness = z.infer<typeof JudgmentHarness>;
 /** A judge-only reference outcome, such as the commit the maintainers accepted. Agents never see it. */
 export const Reference = z.object({ acceptedCommit: CommitId });
 
-/** What the judge scores: the final content of named files (null when deleted), or the final response. */
+/** What the judge scores: the final content of named files (null when a file does not exist), or the final response. */
 export const OutcomeSpec = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("files"), paths: z.array(FixturePath).min(1) }),
   z.object({ kind: z.literal("response") }),
@@ -134,7 +134,24 @@ export const ContextOptimization = z.object({
 });
 export type ContextOptimization = z.infer<typeof ContextOptimization>;
 
-const ExecutionCommon = { prompt: z.string(), withheld: z.array(FixturePath), outcome: OutcomeSpec };
+/**
+ * When a task session stops: when the agent finishes, or once `path` is a regular file, such as a message it sends.
+ * The runner checks for the file about every quarter second, interrupts the session and the outcome is read after it
+ * stopped, so whatever writes the file should publish it complete and once. Which files are captured is the outcome's choice.
+ */
+export const StopCondition = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("completion") }),
+  z.object({ kind: z.literal("file-created"), path: FixturePath }),
+]);
+export type StopCondition = z.infer<typeof StopCondition>;
+
+const ExecutionCommon = {
+  prompt: z.string(),
+  withheld: z.array(FixturePath),
+  outcome: OutcomeSpec,
+  /** Omitted means `completion`. */
+  stopCondition: StopCondition.optional(),
+};
 
 /** What one trial of a task runs: the prompt, the context change Δ, the files left out of its change, and what to capture. */
 export const FixedExecution = z.strictObject({ ...ExecutionCommon, contextChange: ContextChange });
@@ -261,13 +278,24 @@ export const SessionRequest = z.object({
   model: ModelRef,
   permissions: z.array(PermissionRule),
   prompt: z.string(),
+  stopCondition: StopCondition,
 });
 export type SessionRequest = z.infer<typeof SessionRequest>;
+
+/**
+ * How a session ended. `finished`: it went idle by itself, with OpenCode's outcome, such as `succeeded` or `failed`.
+ * `stopped`: the runner interrupted it because its stop file appeared, and the interrupt is what ended it.
+ */
+export const SessionEnd = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("finished"), outcome: z.string() }),
+  z.object({ kind: z.literal("stopped"), path: FixturePath }),
+]);
+export type SessionEnd = z.infer<typeof SessionEnd>;
 
 /** What one OpenCode session reported about itself, read from its messages. */
 export const SessionReport = z.object({
   response: z.string(),
-  finish: z.string(),
+  end: SessionEnd,
   models: z.array(ModelRef),
   /** Workspace-relative paths the agent read, and `skill:<id>` for each skill it loaded. */
   filesRead: z.array(z.string()),
