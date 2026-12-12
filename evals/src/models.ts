@@ -125,6 +125,19 @@ export type Experiment = z.infer<typeof Experiment>;
 export const Trial = z.object({ id: z.string(), experimentId: z.string(), variant: Variant, index: z.int().nonnegative() });
 export type Trial = z.infer<typeof Trial>;
 
+/** What the host asks the session runner to do, written to a file the sandbox reads. */
+export const SessionRequest = z.object({
+  workspace: z.string(),
+  state: z.string(),
+  /** OpenCode config, passed as content so no config file outside the fixture is read. */
+  config: z.record(z.string(), z.json()),
+  agent: z.string(),
+  model: ModelRef,
+  permissions: z.array(PermissionRule),
+  prompt: z.string(),
+});
+export type SessionRequest = z.infer<typeof SessionRequest>;
+
 /** What one OpenCode session reported about itself, read from its messages. */
 export const SessionReport = z.object({
   response: z.string(),

@@ -4,9 +4,10 @@
  * real key never enters a sandbox, a request body or a log.
  */
 import { randomBytes } from "node:crypto";
-import { createServer, type IncomingMessage } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 
 export type RelayOptions = {
@@ -28,37 +29,42 @@ export type Relay = {
 
 function tokenOf(request: IncomingMessage): string | undefined {
   const apiKey = request.headers["api-key"];
-  if (typeof apiKey === "string") return apiKey;
+  if (typeof apiKey === "string") {
+    return apiKey;
+  }
   return request.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
-}
-
-async function bodyOf(request: IncomingMessage): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks);
 }
 
 /** Starts the relay on a free loopback port. Dispose it to stop it and drop every token. */
 export async function startRelay(options: RelayOptions): Promise<Relay> {
   const counts = new Map<string, number>();
   const basePath = "/v1";
-  const server = createServer(async (request, response) => {
+  const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const token = tokenOf(request);
     const used = token === undefined ? undefined : counts.get(token);
-    if (used === undefined) return void response.writeHead(401).end();
-    if (request.method !== "POST" || request.url !== `${basePath}/responses`) return void response.writeHead(404).end();
-    if (used >= options.maxRequestsPerToken) return void response.writeHead(429).end();
-    counts.set(token!, used + 1);
+    if (token === undefined || used === undefined) {
+      return void response.writeHead(401).end();
+    }
+    if (request.method !== "POST" || request.url !== `${basePath}/responses`) {
+      return void response.writeHead(404).end();
+    }
+    if (used >= options.maxRequestsPerToken) {
+      return void response.writeHead(429).end();
+    }
+    counts.set(token, used + 1);
     let body: Buffer;
     let model: unknown;
     try {
-      body = await bodyOf(request);
-      model = (JSON.parse(body.toString()) as { model?: unknown }).model;
+      body = await buffer(request);
+      const parsed: unknown = JSON.parse(body.toString());
+      model = typeof parsed === "object" && parsed !== null && "model" in parsed ? parsed.model : undefined;
     } catch {
       // An aborted upload or a body that is not JSON fails this request only.
       return void response.writeHead(400).end();
     }
-    if (model !== options.model) return void response.writeHead(403).end();
+    if (model !== options.model) {
+      return void response.writeHead(403).end();
+    }
     try {
       const upstream = await fetch(new URL(`${options.upstream.pathname.replace(/\/$/, "")}/responses`, options.upstream), {
         method: "POST",
@@ -67,16 +73,29 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
         redirect: "error",
       });
       response.writeHead(upstream.status, { "content-type": upstream.headers.get("content-type") ?? "application/json" });
-      if (upstream.body) await pipeline(Readable.fromWeb(upstream.body), response);
-      else response.end();
+      if (upstream.body) {
+        await pipeline(Readable.fromWeb(upstream.body), response);
+      } else {
+        response.end();
+      }
     } catch {
       // A failed upstream or a closed session fails this request only.
-      if (!response.headersSent) response.writeHead(502);
+      if (!response.headersSent) {
+        response.writeHead(502);
+      }
       response.destroy();
     }
+  };
+  // `handle` answers every failure on its own response, so there is nothing left to await.
+  const server = createServer((request, response) => void handle(request, response));
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    throw new Error("the relay is not listening on a TCP port");
+  }
+  const { port } = address;
   return {
     url: `http://127.0.0.1:${port}${basePath}`,
     issueToken() {
@@ -90,7 +109,9 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     async [Symbol.asyncDispose]() {
       counts.clear();
       server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
     },
   };
 }

@@ -1,15 +1,19 @@
-import { createServer, type IncomingHttpHeaders } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer } from "node:http";
+import type { IncomingHttpHeaders } from "node:http";
+import { z } from "zod";
 
-export type UpstreamRequest = { path: string; headers: IncomingHttpHeaders; body: { model?: string; input?: unknown } };
+/** The request fields the tests read; the rest of the body is kept as sent. */
+const UpstreamBody = z.looseObject({ model: z.string().optional(), input: z.unknown(), tools: z.array(z.unknown()).optional() });
+export type UpstreamRequest = { path: string; headers: IncomingHttpHeaders; body: z.infer<typeof UpstreamBody> };
 
+type Json = string | number | boolean | null | Array<Json> | { [key: string]: Json };
 /** One scripted model turn: call a function tool with JSON arguments, apply a patch, or answer with text. */
-export type Turn = { tool: string; arguments: Record<string, unknown> } | { patch: string } | { text: string };
+export type Turn = { tool: string; arguments: { [key: string]: Json } } | { patch: string } | { text: string };
 
-function events(turn: Turn): object[] {
+function events(turn: Turn) {
   if ("patch" in turn) {
     const item = { type: "custom_tool_call", id: "ct_1", call_id: `call_${Math.random().toString(36).slice(2)}`, name: "patch", input: turn.patch, status: "completed" };
-    const response = { id: "resp_1", object: "response", created_at: 1, model: "fake", status: "in_progress", output: [] as object[] };
+    const response = { id: "resp_1", object: "response", created_at: 1, model: "fake", status: "in_progress", output: [] as Array<object> };
     return [
       { type: "response.created", response },
       { type: "response.output_item.added", output_index: 0, item: { ...item, input: "", status: "in_progress" } },
@@ -23,7 +27,7 @@ function events(turn: Turn): object[] {
     "tool" in turn
       ? { type: "function_call", id: "fc_1", call_id: `call_${Math.random().toString(36).slice(2)}`, name: turn.tool, arguments: JSON.stringify(turn.arguments), status: "completed" }
       : { type: "message", id: "msg_1", role: "assistant", status: "completed", content: [{ type: "output_text", text: turn.text, annotations: [] }] };
-  const response = { id: "resp_1", object: "response", created_at: 1, model: "fake", status: "in_progress", output: [] as object[] };
+  const response = { id: "resp_1", object: "response", created_at: 1, model: "fake", status: "in_progress", output: [] as Array<object> };
   const deltas =
     "tool" in turn
       ? [{ type: "response.function_call_arguments.delta", item_id: "fc_1", output_index: 0, delta: item.arguments }]
@@ -45,34 +49,44 @@ function events(turn: Turn): object[] {
  * for any other model get a short text answer. Every request is recorded.
  */
 export async function startFakeUpstream(taskModel: string) {
-  let script: Turn[] = [];
-  const requests: UpstreamRequest[] = [];
+  let script: Array<Turn> = [];
+  const requests: Array<UpstreamRequest> = [];
   let next = 0;
   const server = createServer((request, response) => {
-    const chunks: Buffer[] = [];
+    const chunks: Array<Buffer> = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}") as UpstreamRequest["body"];
+      const body = UpstreamBody.parse(JSON.parse(Buffer.concat(chunks).toString() || "{}"));
       requests.push({ path: request.url ?? "", headers: request.headers, body });
       const title = JSON.stringify(body.input).includes("You name conversations");
       const turn = body.model === taskModel && !title ? (script[next++] ?? { text: "Done." }) : { text: "Title" };
       response.writeHead(200, { "content-type": "text/event-stream" });
-      for (const event of events(turn)) response.write(`event: ${(event as { type: string }).type}\ndata: ${JSON.stringify(event)}\n\n`);
+      for (const event of events(turn)) {
+        response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+      }
       response.end();
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    throw new Error("the fake upstream is not listening on a TCP port");
+  }
   return {
-    url: new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/openai/v1`),
+    url: new URL(`http://127.0.0.1:${address.port}/openai/v1`),
     requests,
     /** Replaces the scripted turns and starts again from the first. */
-    setScript(turns: Turn[]) {
+    setScript(turns: Array<Turn>) {
       script = turns;
       next = 0;
     },
     async [Symbol.asyncDispose]() {
       server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
     },
   };
 }

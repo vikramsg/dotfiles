@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { Harness, SessionReport } from "../src/models.ts";
 import type { Sandbox, SandboxRun } from "../src/sandbox.ts";
-import type { SessionRequest } from "../src/session-runner.ts";
-import { captureFiles, runSession, type SessionHost, type SessionJob } from "../src/trial.ts";
+import { SessionRequest } from "../src/models.ts";
+import { captureFiles, runSession } from "../src/trial.ts";
+import type { SessionHost, SessionJob } from "../src/trial.ts";
 
 let dir: string;
 beforeEach(async () => {
@@ -45,11 +46,11 @@ const report: SessionReport = {
 
 /** A sandbox that runs the session in-process: `behave` sees the request and returns the exit result. */
 function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>) {
-  const tokens = { issued: [] as string[], revoked: [] as string[] };
+  const tokens = { issued: [] as Array<string>, revoked: [] as Array<string> };
   const sandbox: Sandbox = {
     async run(_policy, argv) {
       const { readFile } = await import("node:fs/promises");
-      return behave(JSON.parse(await readFile(argv.at(-1)!, "utf8")) as SessionRequest);
+      return behave(SessionRequest.parse(JSON.parse(await readFile(argv.at(-1)!, "utf8"))));
     },
     async [Symbol.asyncDispose]() {},
   };

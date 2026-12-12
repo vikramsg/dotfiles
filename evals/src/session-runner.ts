@@ -8,43 +8,43 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fetch as undiciFetch, ProxyAgent } from "undici";
 import { z } from "zod";
-import { ModelRef, PermissionRule, type SessionReport } from "./models.ts";
-
-export const SessionRequest = z.object({
-  workspace: z.string(),
-  state: z.string(),
-  /** OpenCode config, passed as content so no config file outside the fixture is read. */
-  config: z.record(z.string(), z.json()),
-  agent: z.string(),
-  model: ModelRef,
-  permissions: z.array(PermissionRule),
-  prompt: z.string(),
-});
-export type SessionRequest = z.infer<typeof SessionRequest>;
+import { SessionRequest } from "./models.ts";
+import type { SessionReport } from "./models.ts";
 
 type Message = Awaited<ReturnType<OpenCode.Interface["sessions"]["context"]>>[number];
 
 type Assistant = Extract<Message, { type: "assistant" }>;
-/** The parts of an assistant message this report reads. */
-type Part = { type: string; name?: string; text?: string; state?: { input?: Record<string, unknown> } };
+type ToolPart = Extract<Assistant["content"][number], { type: "tool" }>;
 type Stats = Awaited<ReturnType<OpenCode.Interface["experimental"]["session"]["stats"]>>;
 
+/** A tool call's arguments, or none while they are still streaming as text. */
+function toolInput(part: ToolPart) {
+  return "input" in part.state && typeof part.state.input === "object" ? part.state.input : {};
+}
+
 /** Reports the session's last answer and how it ended; cost and tokens cover every session in this fresh database. */
-function report(messages: readonly Message[], workspace: string, stats: Stats): SessionReport {
+function report(messages: ReadonlyArray<Message>, workspace: string, stats: Stats): SessionReport {
   const assistant = messages.filter((message): message is Assistant => message.type === "assistant");
   const last = assistant.at(-1);
   const idle = messages.findLast((message) => message.type === "idle");
   const filesRead = assistant.flatMap((message) =>
-    message.content.flatMap((part: Part) => {
-      if (part.type !== "tool") return [];
-      if (part.name === "skill") return [`skill:${String(part.state?.input?.name ?? part.state?.input?.id)}`];
-      if (part.name !== "read") return [];
-      const path = part.state?.input?.filePath ?? part.state?.input?.path;
+    message.content.flatMap((part) => {
+      if (part.type !== "tool") {
+        return [];
+      }
+      const input = toolInput(part);
+      if (part.name === "skill") {
+        return [`skill:${String(input.name ?? input.id)}`];
+      }
+      if (part.name !== "read") {
+        return [];
+      }
+      const path = input.filePath ?? input.path;
       return typeof path === "string" ? [relative(workspace, join(workspace, path))] : [];
     }),
   );
   return {
-    response: (last?.content ?? []).flatMap((part: Part) => (part.type === "text" && part.text ? [part.text] : [])).join("\n"),
+    response: (last?.content ?? []).flatMap((part) => (part.type === "text" && part.text ? [part.text] : [])).join("\n"),
     finish: idle?.type === "idle" ? idle.outcome : "unknown",
     models: [...new Map(assistant.map((message) => [JSON.stringify(message.model), message.model])).values()].map(
       (model) => ({ providerID: model.providerID, id: model.id, variant: model.variant ?? "default" }),
@@ -68,8 +68,7 @@ export async function runSession(request: SessionRequest): Promise<void> {
     instructions: { claude: false },
     models: { fetch: false },
     fs: { filewatcher: false },
-    fetch: ((input: Parameters<typeof undiciFetch>[0], init?: Parameters<typeof undiciFetch>[1]) =>
-      undiciFetch(input, { ...init, dispatcher })) as unknown as typeof fetch,
+    fetch: (input, init) => undiciFetch(input, { ...init, dispatcher }),
   });
   const session = await opencode.sessions.create({
     location: { directory: request.workspace },

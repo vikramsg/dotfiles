@@ -25,7 +25,7 @@ export type Runtime = {
 export function sessionPolicy(
   environment: SandboxEnvironment,
   runtime: Runtime,
-  allowedHosts: readonly string[],
+  allowedHosts: ReadonlyArray<string>,
   writableWorkspace: boolean,
 ): SandboxPolicy {
   return {
@@ -51,27 +51,32 @@ export type Sandbox = {
    * Runs `argv` under `policy` with exactly `env` plus SRT's proxy settings. `argv` must hold trusted paths: SRT runs
    * it through its own shell, so each entry is single-quoted. The abort signal kills the whole process group.
    */
-  run(policy: SandboxPolicy, argv: readonly string[], env: Record<string, string>, signal: AbortSignal): Promise<SandboxRun>;
+  run(policy: SandboxPolicy, argv: ReadonlyArray<string>, env: Record<string, string>, signal: AbortSignal): Promise<SandboxRun>;
   [Symbol.asyncDispose](): Promise<void>;
 };
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /** Starts SRT's proxies for `allowedHosts`. Every policy passed to `run` must allow the same hosts. */
-export async function openSandbox(allowedHosts: readonly string[]): Promise<Sandbox> {
+export async function openSandbox(allowedHosts: ReadonlyArray<string>): Promise<Sandbox> {
   await SandboxManager.initialize({
     network: { allowedDomains: [...allowedHosts], deniedDomains: [] },
     filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
   });
   return {
     async run(policy, argv, env, signal) {
-      if (policy.allowedHosts.join() !== allowedHosts.join()) throw new Error("policy hosts differ from the sandbox's");
+      if (policy.allowedHosts.join() !== allowedHosts.join()) {
+        throw new Error("policy hosts differ from the sandbox's");
+      }
       signal.throwIfAborted();
       const wrapped = await SandboxManager.wrapWithSandboxArgv(argv.map(quote).join(" "), undefined, {
         filesystem: { denyRead: policy.denyRead, allowRead: policy.allowRead, allowWrite: policy.allowWrite, denyWrite: [] },
       });
       signal.throwIfAborted();
-      const [command, ...args] = wrapped.argv as [string, ...string[]];
+      const [command, ...args] = wrapped.argv;
+      if (command === undefined) {
+        throw new Error("the sandbox returned no command");
+      }
       // SRT's returned env is the host's whole environment, so it is not passed on; its proxy settings travel in argv.
       const child = spawn(command, args, {
         // The system and Homebrew tool directories, with the Command Line Tools first so git runs without the xcrun shim,
@@ -84,7 +89,9 @@ export async function openSandbox(allowedHosts: readonly string[]): Promise<Sand
       child.stderr.on("data", (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-4000)));
       const kill = () => {
         try {
-          if (child.pid) process.kill(-child.pid, "SIGKILL");
+          if (child.pid) {
+            process.kill(-child.pid, "SIGKILL");
+          }
         } catch {
           // The process group has already exited.
         }

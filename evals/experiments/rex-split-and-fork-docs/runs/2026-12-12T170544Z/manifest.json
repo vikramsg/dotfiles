@@ -1,0 +1,86 @@
+{
+  "runId": "2026-12-12T170544Z",
+  "started": "2026-12-12T17:05:44.587Z",
+  "finished": "2026-12-12T17:14:32.736Z",
+  "definition": {
+    "commit": "c3899f2197472590acc29692bdebd664b524f7ea",
+    "path": "evals/examples/rex/experiments.ts",
+    "url": "https://github.com/vikramsg/dotfiles/blob/c3899f2197472590acc29692bdebd664b524f7ea/evals/examples/rex/experiments.ts",
+    "note": "The run executed local commit 890e5ebf5584ce86b14028368d01dc8296af0e27, which was never published. Its experiment definition, package.json and pnpm-lock.yaml are identical to those at the published commit above. The runner code at that commit includes review fixes made after the run, so it is not the exact code that ran."
+  },
+  "runtime": {
+    "platform": "macOS",
+    "node": "26.8.1",
+    "pnpm": "12.29.0",
+    "packages": {
+      "@opencode/sdk": "2.5.1",
+      "@anthropic-ai/sandbox-runtime": "0.0.83",
+      "undici": "8.12.3",
+      "zod": "4.6.7"
+    }
+  },
+  "model": {
+    "upstream": "https://westeurope.api.cognitive.microsoft.com/openai/v1",
+    "api": "Responses (POST /responses)",
+    "providerID": "azure",
+    "id": "gpt-6.2-sol",
+    "variant": "high",
+    "providerSettings": { "transport": "http" },
+    "modelSettings": { "reasoningSummary": "auto" }
+  },
+  "harness": {
+    "agent": "build",
+    "permissions": [{ "action": "question", "resource": "*", "effect": "deny" }],
+    "sessionTimeoutMinutes": 30
+  },
+  "judge": {
+    "agent": "build",
+    "permissions": [{ "action": "*", "resource": "*", "effect": "deny" }],
+    "judgmentTimeoutMinutes": 15,
+    "judgmentsPerOutcome": 1
+  },
+  "orchestration": {
+    "concurrency": 3,
+    "order": "shuffled",
+    "budgetUSD": 15,
+    "maxModelRequestsPerSession": 200
+  },
+  "sandbox": {
+    "runtime": "SRT, one sandbox per session, fresh home, config and state",
+    "readsDenied": ["/Users", "/Volumes", "/private/tmp", "/private/var/folders"],
+    "readsAllowedInsideDenied": ["the session's own directories", "the package's Node binary, node_modules and package.json", "src/session-runner.ts", "src/models.ts"],
+    "readsOtherwise": "Everything outside the denied paths stays readable, including /usr, /etc, /Library, /Applications, /usr/local and /opt/homebrew.",
+    "writes": ["the session's home and state directories", "its workspace, for task sessions only"],
+    "network": "Only the host relay, through SRT's proxy. The relay swaps a per-session synthetic token for the Azure key and forwards only the configured model to the configured endpoint. Azure receives prompts, file contents and tool output."
+  },
+  "fixtureSource": {
+    "repository": "https://github.com/vikramsg/dotfiles",
+    "ref": "refs/pull/614/head",
+    "baseCommit": "bd2b9e147bffd1e4f5bc168552c4ab53a57e6bef",
+    "changeCommit": "4ada92dd3e227076e40f27eeef3a737d8ffb240a",
+    "acceptedCommit": "32c82b455b9f3889a031efbd2cb6df0ba0c0922b",
+    "acceptedCommitUse": "Judge-only example; agents never saw it.",
+    "excluded": [".agents/plans", "docs/agents", ".principles", "skills/principles", "bin/principles", "tests/unit/scripts/test_principles_wrapper.py", "the Principles bullet of REVIEW.md"]
+  },
+  "tasks": {
+    "rex-writing": {
+      "prompt": "Update the documentation for these changes.",
+      "contextChange": "Add the reader-first paragraph to AGENTS.md",
+      "withheld": ["rex/README.md", "bin/mux_split/README.md"],
+      "outcome": { "kind": "files", "paths": ["rex/README.md", "bin/mux_split/README.md"] },
+      "checks": { "required": ["focus", "install", "no-new-mechanics", "accurate"], "reported": ["simplified"] },
+      "trialsPerVariant": 3,
+      "target": "2/3"
+    },
+    "rex-review": {
+      "prompt": "Review this change against REVIEW.md.",
+      "contextChange": "Add the reader-usefulness bullet to REVIEW.md",
+      "withheld": [],
+      "outcome": { "kind": "response" },
+      "checks": { "required": ["flags-misplaced-detail", "names-detail"], "reported": [] },
+      "trialsPerVariant": 3,
+      "target": "2/3"
+    }
+  },
+  "acceptance": "A context change is accepted only if its pass rate is strictly higher than without it and at least the target. A missing outcome or judgment makes the comparison incomplete."
+}

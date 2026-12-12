@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { z } from "zod";
 import { hostGit, planFixture, readTree } from "../../src/fixture.ts";
 import type { ContextChange, Fixture, Trial } from "../../src/models.ts";
 import { sessionPolicy } from "../../src/sandbox.ts";
@@ -27,7 +28,9 @@ describe("sandbox isolation", () => {
     const sibling = await mkdtemp(join(host.sessionsRoot, "session-"));
     await writeFile(join(sibling, "canary"), "sibling");
     const environment = { root, workspace: join(root, "workspace"), home: join(root, "home"), state: join(root, "state") };
-    for (const dir of [environment.workspace, environment.home, environment.state]) await mkdir(dir);
+    for (const dir of [environment.workspace, environment.home, environment.state]) {
+      await mkdir(dir);
+    }
     await writeFile(join(environment.workspace, "own"), "own");
     const policy = sessionPolicy(environment, host.runtime, host.allowedHosts, false);
     const probe = join(packageRoot, "tests/real/probe.ts");
@@ -94,7 +97,7 @@ describe("trial", () => {
       expect(first.includes(canary)).toBe(variant === "candidate");
       expect(first).toContain("Load the `writing` skill");
       expect(first).not.toContain("## OpenCode hygiene");
-      const input = (steps[1]?.body.input ?? []) as { type: string; output?: string }[];
+      const input = z.array(z.looseObject({ type: z.string(), output: z.string().optional() })).parse(steps[1]?.body.input ?? []);
       const status = input.find((item) => item.type === "function_call_output")?.output ?? "";
       expect(status).toContain("rex/mux_split.lua");
       expect(status).not.toContain("AGENTS.md");
