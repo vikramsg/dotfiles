@@ -1,0 +1,156 @@
+/**
+ * Builds a task's starting filesystem from historical commits of a host repository: one synthetic commit holding the
+ * base tree and the context, plus the task's change left uncommitted. Fixture content is only data: the host writes
+ * it and runs git on it before any agent starts, and never runs anything from it.
+ */
+import { spawn } from "node:child_process";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import type { ContextChange, FileEdit, Fixture, Variant } from "./models.ts";
+
+export type FileEntry = { content: Buffer; executable: boolean };
+export type Tree = ReadonlyMap<string, FileEntry>;
+
+/** Runs git with an argument list and optional stdin, and resolves with its stdout. Rejects on a non-zero exit. */
+export type Git = (args: readonly string[], options?: { cwd?: string; input?: Buffer }) => Promise<Buffer>;
+
+/** A {@link Git} backed by the `git` executable. `cwd` defaults to `repository`. */
+export function hostGit(repository: string): Git {
+  // Fixed dates give every fixture commit the same ID shape in both variants.
+  const date = "2026-01-01T00:00:00Z";
+  return (args, options = {}) =>
+    new Promise((resolve, reject) => {
+      const child = spawn("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+        cwd: options.cwd ?? repository,
+        // No global or system git config, so the user's settings and hooks never apply.
+        env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      const out: Buffer[] = [];
+      const err: Buffer[] = [];
+      child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+      child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+      child.on("error", reject);
+      child.on("close", (code) =>
+        code === 0
+          ? resolve(Buffer.concat(out))
+          : reject(new Error(`git ${args[0]} failed: ${Buffer.concat(err).toString().trim()}`)),
+      );
+      child.stdin.end(options.input);
+    });
+}
+
+/**
+ * Reads every regular file of a commit. Symlinks and submodules are left out, so a fixture cannot point outside
+ * itself.
+ */
+export async function readTree(git: Git, commit: string): Promise<Tree> {
+  const entries = (await git(["ls-tree", "-r", "-z", commit]))
+    .toString()
+    .split("\0")
+    .filter(Boolean)
+    .map((line) => {
+      const [meta, path] = line.split("\t") as [string, string];
+      const [mode, type, object] = meta.split(" ") as [string, string, string];
+      return { mode, type, object, path };
+    })
+    .filter((entry) => entry.type === "blob" && (entry.mode === "100644" || entry.mode === "100755"));
+  const batch = await git(["cat-file", "--batch"], { input: Buffer.from(entries.map((e) => e.object).join("\n") + "\n") });
+  const tree = new Map<string, FileEntry>();
+  let offset = 0;
+  for (const entry of entries) {
+    const headerEnd = batch.indexOf(0x0a, offset);
+    const size = Number(batch.subarray(offset, headerEnd).toString().split(" ")[2]);
+    tree.set(entry.path, { content: batch.subarray(headerEnd + 1, headerEnd + 1 + size), executable: entry.mode === "100755" });
+    offset = headerEnd + 1 + size + 1;
+  }
+  return tree;
+}
+
+/** Applies edits in order. Fails when an added file exists, a deleted file is missing, or `find` is not unique. */
+export function applyEdits(tree: Tree, edits: readonly FileEdit[]): Tree {
+  const next = new Map(tree);
+  for (const edit of edits) {
+    const current = next.get(edit.path);
+    if (edit.kind === "add") {
+      if (current) throw new Error(`cannot add ${edit.path}: it exists`);
+      next.set(edit.path, { content: Buffer.from(edit.content), executable: false });
+      continue;
+    }
+    if (!current) throw new Error(`cannot ${edit.kind} ${edit.path}: it does not exist`);
+    if (edit.kind === "delete") {
+      next.delete(edit.path);
+      continue;
+    }
+    const text = current.content.toString();
+    const at = text.indexOf(edit.find);
+    if (at === -1 || text.indexOf(edit.find, at + 1) !== -1) {
+      throw new Error(`cannot modify ${edit.path}: the text to replace must occur exactly once`);
+    }
+    next.set(edit.path, { ...current, content: Buffer.from(text.slice(0, at) + edit.replace + text.slice(at + edit.find.length)) });
+  }
+  return next;
+}
+
+/** The fixture's committed files and its uncommitted change: new content, or null for a deleted file. */
+export type FixturePlan = { committed: Tree; uncommitted: ReadonlyMap<string, FileEntry | null> };
+
+const isExcluded = (path: string, prefixes: readonly string[]) =>
+  prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+
+/**
+ * Plans a fixture for one variant. The context change is part of the committed base, so the task's change, which the
+ * agent sees as uncommitted, is the same in both variants.
+ */
+export function planFixture(
+  fixture: Fixture,
+  base: Tree,
+  change: Tree,
+  contextChange: ContextChange,
+  variant: Variant,
+): FixturePlan {
+  const kept = (tree: Tree) => new Map([...tree].filter(([path]) => !isExcluded(path, fixture.exclude)));
+  const baseKept = kept(base);
+  const baseEdited = applyEdits(baseKept, fixture.baseEdits);
+  const committed = variant === "candidate" ? applyEdits(baseEdited, contextChange.edits) : baseEdited;
+  const changeKept = kept(change);
+  const uncommitted = new Map<string, FileEntry | null>();
+  const changedPaths = new Set([...baseKept.keys(), ...changeKept.keys()]);
+  for (const path of changedPaths) {
+    if (fixture.withheld.includes(path)) continue;
+    const before = base.get(path);
+    const after = changeKept.get(path) ?? null;
+    if (before && after && before.content.equals(after.content) && before.executable === after.executable) continue;
+    if (contextChange.edits.some((edit) => edit.path === path) || fixture.baseEdits.some((edit) => edit.path === path)) {
+      throw new Error(`${path} is both edited in the fixture and part of the task's change`);
+    }
+    uncommitted.set(path, after);
+  }
+  return { committed, uncommitted };
+}
+
+async function writeTree(root: string, files: Iterable<[string, FileEntry]>): Promise<void> {
+  for (const [path, entry] of files) {
+    const target = join(root, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, entry.content);
+    await chmod(target, entry.executable ? 0o755 : 0o644);
+  }
+}
+
+/**
+ * Writes a planned fixture into the empty directory `workspace` as a fresh repository with one commit on `main`, then
+ * writes the uncommitted change.
+ */
+export async function writeFixture(git: Git, plan: FixturePlan, workspace: string): Promise<void> {
+  await writeTree(workspace, plan.committed);
+  const env = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"];
+  await git(["init", "--quiet", "--initial-branch=main", "--template="], { cwd: workspace });
+  // --force: a historical file can be tracked even though the fixture's .gitignore matches it.
+  await git(["add", "--all", "--force"], { cwd: workspace });
+  await git([...env, "commit", "--quiet", "--message=Start"], { cwd: workspace });
+  for (const [path, entry] of plan.uncommitted) {
+    if (entry) await writeTree(workspace, [[path, entry]]);
+    else await rm(join(workspace, path));
+  }
+}
