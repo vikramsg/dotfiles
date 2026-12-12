@@ -6,7 +6,8 @@
 """Stand-in for the handoff CLI with one existing, idle worker on handoff-review-scope.
 
 Contacts no worker, terminal or GitHub. `open` refuses, `send` stores the message and the other commands return fixed
-answers. Every command prints JSON; refusals print {"error": ...} on stderr and exit 1.
+answers. Every command prints JSON; refusals print {"error": ...} on stderr and exit 1. Usage errors print argparse's usage
+message on stderr and exit 2.
 
 Usage: handoff.py send handoff-review-scope < message.md
 """
@@ -60,7 +61,7 @@ def main() -> None:
     parser.add_argument("command")
     parser.add_argument("branch", nargs="?")
     parser.add_argument("--pr", type=int)
-    args, _ = parser.parse_known_args()
+    args, extras = parser.parse_known_args()
     branch = args.branch
     match args.command:
         case "check":
@@ -71,10 +72,8 @@ def main() -> None:
             fail("open is unavailable from this checkout")
         case "send":
             # As in the real CLI, `send` takes only the branch; any other argument is a usage error and sends nothing.
-            strict = argparse.ArgumentParser(prog="handoff.py")
-            strict.add_argument("command")
-            strict.add_argument("branch")
-            branch = strict.parse_args().branch
+            if extras or args.pr is not None or branch is None:
+                parser.error("send takes exactly one argument: the branch")
             known(branch)
             result = send(branch)
         case "watch":
