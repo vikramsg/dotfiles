@@ -28,6 +28,8 @@ git fetch origin refs/pull/614/head
 git fetch origin refs/pull/637/head
 ```
 
+`test:real` and the handoff brief scope experiment also run the fixture's uv-backed `handoff.py` inside the sandbox. A session sees only `/usr/local/bin`, `/opt/homebrew/bin` and the system directories on its `PATH`, and cannot read your home directory, so a uv or Python installed under it, such as with mise, is not available. Install `uv` and a Python 3.12 or newer in one of those directories, for example with Homebrew; the sandbox cannot download Python.
+
 ## Run an experiment
 
 Each experiment lives in [`experiments/`](experiments/README.md), which also says how to record a run. Its `experiment.ts` default export returns the parts every task shares and the tasks by ID:
@@ -53,9 +55,9 @@ EVALS_AZURE_API_KEY=… mise exec pnpm -- pnpm exec node src/cli.ts experiments/
 - `--only <task id>` runs one of the definition's tasks, such as `rex-review`; `--trials <n>` overrides the trials per variant, for a pilot.
 - `--budget-usd` is an admission threshold, not a cap: once the recorded cost passes it, no new session or optimizer model call starts, and work already running finishes. The comparison is then incomplete. Recorded cost covers sessions that wrote a report, judgments that parsed and optimizer model calls; a failed session's usage is not counted, so the per-session limits below bound it.
 - Each session is stopped after 30 minutes, each judgment after 15, and each session's model requests are capped at 200.
-- A task session runs until the agent finishes, unless the task's `stopCondition` is `{"kind": "file-created", "path": …}`. Then the runner checks for that fixture file about every quarter second and, once it exists, interrupts the session; the outcome is captured after the session has stopped.
-  - The file must not exist when the session starts.
-  - The stop lags the file by up to a quarter second plus the interrupt, and the outcome is read afterwards, not at the moment the file appeared. A file written in several steps, or changed during that lag, can be captured part-written or changed. Have whatever writes the file publish it complete and once, as the handoff brief scope experiment's fake CLI does: it hard-links a finished temporary file into place and never replaces the first one.
+- A task session runs until the agent finishes, unless the task's `stopCondition` is `{"kind": "file-created", "path": …}`. Then the runner checks for that fixture file about every quarter second and, once it is a regular file, interrupts the session; the outcome is captured after the session has stopped.
+  - Nothing may exist at the path when the session starts.
+  - The stop lags the file by up to a quarter second plus the interrupt, and the outcome is read afterwards, not at the moment the file appeared. A file written in several steps, or changed during that lag, can be captured part-written or changed. Have whatever writes the file publish it complete and only once, as the handoff brief scope experiment's [fake CLI](experiments/handoff-brief-scope/fake-handoff.py) does.
   - A session that ends by itself, without the file or with it, is captured as usual. One that ended by itself without succeeding is an error, never a stop.
 
 The output directory gets one directory per task:

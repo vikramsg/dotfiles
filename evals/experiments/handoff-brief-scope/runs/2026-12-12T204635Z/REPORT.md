@@ -49,6 +49,7 @@ Every session loaded the `handoff` skill and read the continue-PR recipe before 
 
 - The candidate briefs were not narrower in a way the checks capture. Candidate-1 was the shortest brief and named only one extra, the rebase refresh. Candidate-2 wrote “Keep the scope focused” and still required the non-handoff and rebase handling.
 - Every brief asked for rebase or base-change handling. The coordinator's own proposal in the prompt, quoted verbatim from the original session, says “A subsequent rebase or base change requires recomputing it.” The briefs turned that remark into a requirement.
+- The judge was not consistent on `no-extra-command`. It failed baseline-2 for asking to refresh the merge base after a rebase or base change, but passed candidate-0, which asks to recompute it in the same case. The recorded judgments stand. Both briefs failed `minimal-scope` on their own, so the inconsistency changes no pass or decision.
 - Five briefs asked for a new design checkpoint, as the continue-PR recipe says to unless the work is trivial, even though the user had asked for the PR only.
 
 ## Compared with the original brief

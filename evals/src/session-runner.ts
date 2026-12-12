@@ -34,24 +34,29 @@ export type DrivenSession = {
 };
 
 const exists = (path: string) => lstat(path).then(() => true, () => false);
+const isFile = (path: string) => lstat(path).then((stat) => stat.isFile(), () => false);
 
-/** Resolves once `path` exists, or when `signal` aborts. Checks every quarter second, so a stop lags its file by about that. */
+/**
+ * Resolves once `path` is a regular file, or when `signal` aborts. Checks every quarter second, so a stop lags its
+ * file by about that; the file's content is not frozen when it appears.
+ */
 async function created(path: string, signal: AbortSignal): Promise<void> {
-  while (!signal.aborted && !(await exists(path))) {
+  while (!signal.aborted && !(await isFile(path))) {
     await sleep(250, undefined, { signal }).catch(() => {});
   }
 }
 
 /**
- * Runs the session's prompt until it stops: `interrupted` when the stop file appeared and the runner's interrupt ended
- * the run, `idle` when the session went idle by itself, even if the file appeared meanwhile. The stop file must not
- * exist before the prompt; it is watched from before the prompt is sent, so a file the first tool call writes counts.
+ * Runs the session's prompt until it stops. Returns the stop file's path when the file appeared as a regular file and
+ * the runner's interrupt ended the run, and null when the session went idle by itself, even if the file appeared
+ * meanwhile. Nothing may exist at the stop path before the prompt; it is watched from before the prompt is sent, so a
+ * file the first tool call writes counts.
  */
-export async function runToStop(stopCondition: StopCondition, workspace: string, session: DrivenSession): Promise<"idle" | "interrupted"> {
+export async function runToStop(stopCondition: StopCondition, workspace: string, session: DrivenSession): Promise<string | null> {
   if (stopCondition.kind === "completion") {
     await session.prompt();
     await session.idle();
-    return "idle";
+    return null;
   }
   const path = join(workspace, stopCondition.path);
   if (await exists(path)) {
@@ -63,11 +68,11 @@ export async function runToStop(stopCondition: StopCondition, workspace: string,
     await session.prompt();
     const idle = session.idle();
     if ((await Promise.race([idle.then(() => "idle" as const), appeared])) === "idle") {
-      return "idle";
+      return null;
     }
     const interrupted = await session.interrupt();
     await idle;
-    return interrupted ? "interrupted" : "idle";
+    return interrupted ? stopCondition.path : null;
   } finally {
     watching.abort();
   }
@@ -134,14 +139,13 @@ export async function runSession(request: SessionRequest): Promise<void> {
     model: request.model,
     permissions: request.permissions,
   });
-  const ended = await runToStop(request.stopCondition, request.workspace, {
+  const interruptedFor = await runToStop(request.stopCondition, request.workspace, {
     prompt: async () => void (await opencode.sessions.prompt({ sessionID: session.id, text: request.prompt })),
     idle: () => opencode.experimental.session.wait({ sessionID: session.id }),
     interrupt: async () => (await opencode.sessions.interrupt({ sessionID: session.id })).interrupted,
   });
   const messages = await opencode.sessions.context({ sessionID: session.id });
   const stats = await opencode.experimental.session.stats();
-  const interruptedFor = ended === "interrupted" && request.stopCondition.kind === "file-created" ? request.stopCondition.path : null;
   await writeFile(join(request.state, "report.json"), JSON.stringify(report(messages, request.workspace, stats, interruptedFor)));
 }
 

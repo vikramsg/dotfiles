@@ -1,6 +1,7 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { StopCondition } from "../src/models.ts";
 import { runToStop } from "../src/session-runner.ts";
@@ -44,7 +45,7 @@ describe("runToStop", () => {
   test("interrupts the run once its stop file appears, and reports it stopped only if the interrupt ended the run", async () => {
     for (const interruptFinds of [true, false]) {
       const { session, calls } = fakeSession({ writes: true, endsAlone: false, interruptFinds });
-      expect(await runToStop(stop, dir, session)).toBe(interruptFinds ? "interrupted" : "idle");
+      expect(await runToStop(stop, dir, session)).toBe(interruptFinds ? "sent.md" : null);
       expect(calls).toEqual(["prompt", "interrupt"]);
       await rm(join(dir, "sent.md"));
     }
@@ -52,8 +53,20 @@ describe("runToStop", () => {
 
   test("a session that goes idle by itself without the stop file is not interrupted", async () => {
     const { session, calls } = fakeSession({ writes: false, endsAlone: true, interruptFinds: true });
-    expect(await runToStop(stop, dir, session)).toBe("idle");
+    expect(await runToStop(stop, dir, session)).toBeNull();
     expect(calls).toEqual(["prompt"]);
+  });
+
+  test("a directory at the stop path does not stop the session", async () => {
+    const calls: Array<string> = [];
+    const session: DrivenSession = {
+      prompt: async () => void (await mkdir(join(dir, "sent.md"))),
+      // Ends by itself after several checks for the file, so only a wrongly matched directory would interrupt it.
+      idle: () => sleep(600),
+      interrupt: async () => (calls.push("interrupt"), true),
+    };
+    expect(await runToStop(stop, dir, session)).toBeNull();
+    expect(calls).toEqual([]);
   });
 
   test("refuses a stop file that exists before the prompt is sent", async () => {

@@ -65,12 +65,17 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     if (model !== options.model) {
       return void response.writeHead(403).end();
     }
+    // A session that disconnects, such as one stopped by its stop condition, cancels its upstream request too, so the
+    // provider does not keep working on an answer nobody reads.
+    const disconnected = new AbortController();
+    response.once("close", () => disconnected.abort());
     try {
       const upstream = await fetch(new URL(`${options.upstream.pathname.replace(/\/$/, "")}/responses`, options.upstream), {
         method: "POST",
         headers: { "content-type": "application/json", "api-key": options.apiKey },
         body,
         redirect: "error",
+        signal: disconnected.signal,
       });
       response.writeHead(upstream.status, { "content-type": upstream.headers.get("content-type") ?? "application/json" });
       if (upstream.body) {
