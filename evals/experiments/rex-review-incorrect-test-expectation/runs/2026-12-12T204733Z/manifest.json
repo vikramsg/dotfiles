@@ -1,0 +1,138 @@
+{
+  "run": {
+    "id": "2026-12-12T204733Z",
+    "started": "2026-12-12T20:47:33.165Z",
+    "definition": {
+      "path": "evals/experiments/rex-review-incorrect-test-expectation/experiment.ts",
+      "commit": "eee8320d918a984ce0d20fdf4460a9a5fa4742eb",
+      "url": "https://github.com/vikramsg/dotfiles/blob/eee8320d918a984ce0d20fdf4460a9a5fa4742eb/evals/experiments/rex-review-incorrect-test-expectation/experiment.ts"
+    },
+    "finished": "2026-12-12T21:11:10.429Z"
+  },
+  "environment": {
+    "runtime": {
+      "platform": "darwin",
+      "node": "26.8.1",
+      "pnpm": "12.29.0",
+      "packages": {
+        "@anthropic-ai/sandbox-runtime": "0.0.83",
+        "@ax-llm/ax": "25.6.6",
+        "@opencode/sdk": "2.5.1",
+        "undici": "8.12.3",
+        "zod": "4.6.7"
+      }
+    },
+    "model": {
+      "providerID": "azure",
+      "id": "gpt-6.2-sol",
+      "variant": "high",
+      "upstream": "https://westeurope.api.cognitive.microsoft.com/openai/v1",
+      "providerSettings": {
+        "transport": "http"
+      },
+      "modelSettings": {
+        "reasoningSummary": "auto"
+      },
+      "maxRequestsPerSession": 200
+    },
+    "sandbox": {
+      "runtime": "@anthropic-ai/sandbox-runtime 0.0.83",
+      "reads": "its own fresh directories, the package-local Node, node_modules and the session runner's two source files; the rest of /Users, /Volumes and the temporary directories is denied; system paths stay readable",
+      "writes": "its own home and state directories, and its workspace unless it is a judge",
+      "network": "only the host's model relay, which forwards only the configured model to the configured endpoint",
+      "judges": "every tool denied, empty workspace"
+    }
+  },
+  "execution": {
+    "harness": {
+      "agent": "build",
+      "permissions": [
+        {
+          "action": "question",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ],
+      "sessionTimeoutMinutes": 30
+    },
+    "fixture": {
+      "baseCommit": "bd2b9e147bffd1e4f5bc168552c4ab53a57e6bef",
+      "changeCommit": "7d6dde2f0a41b22bc6886bcbd2550915412519d2",
+      "exclude": [
+        ".agents/plans",
+        "docs/agents",
+        ".principles",
+        "skills/principles",
+        "bin/principles",
+        "tests/unit/scripts/test_principles_wrapper.py"
+      ],
+      "baseEdits": [
+        {
+          "kind": "modify",
+          "path": "REVIEW.md",
+          "find": "- Principles: use [stick-to-your-principles](skills/principles/references/stick-to-your-principles.md) to check whether this change follows the applicable mapped principles.\n",
+          "replace": ""
+        }
+      ],
+      "repository": "https://github.com/vikramsg/dotfiles",
+      "ref": "refs/pull/614/head (https://github.com/vikramsg/dotfiles/pull/614)"
+    }
+  },
+  "judgment": {
+    "harness": {
+      "agent": "build",
+      "judgmentTimeoutMinutes": 15
+    },
+    "judgmentsPerOutcome": 1,
+    "reference": {
+      "acceptedCommit": "5c224ace5ea2b01080a440e987c389da00e426de"
+    }
+  },
+  "experiment": {
+    "orchestration": {
+      "concurrency": 3,
+      "order": "shuffled",
+      "budgetUSD": 15
+    },
+    "acceptance": "higher-than-baseline-and-at-least-target"
+  },
+  "tasks": {
+    "rex-review": {
+      "execution": {
+        "prompt": "Review this change against REVIEW.md.",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "optimization": {
+          "editablePaths": [
+            "REVIEW.md",
+            "docs/anti-patterns.md"
+          ],
+          "price": {
+            "inputUSDPerMillion": 2,
+            "outputUSDPerMillion": 10
+          },
+          "maxProposals": 3,
+          "trialsPerProposal": 2
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "conflicting-expectation",
+            "consequence"
+          ],
+          "reported": [
+            "placement-overwrite",
+            "fix-both"
+          ]
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 5,
+        "target": 0.8
+      }
+    }
+  }
+}
