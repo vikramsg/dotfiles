@@ -1,0 +1,78 @@
+import { createServer, type IncomingHttpHeaders } from "node:http";
+import type { AddressInfo } from "node:net";
+
+export type UpstreamRequest = { path: string; headers: IncomingHttpHeaders; body: { model?: string; input?: unknown } };
+
+/** One scripted model turn: call a function tool with JSON arguments, apply a patch, or answer with text. */
+export type Turn = { tool: string; arguments: Record<string, unknown> } | { patch: string } | { text: string };
+
+function events(turn: Turn): object[] {
+  if ("patch" in turn) {
+    const item = { type: "custom_tool_call", id: "ct_1", call_id: `call_${Math.random().toString(36).slice(2)}`, name: "patch", input: turn.patch, status: "completed" };
+    const response = { id: "resp_1", object: "response", created_at: 1, model: "fake", status: "in_progress", output: [] as object[] };
+    return [
+      { type: "response.created", response },
+      { type: "response.output_item.added", output_index: 0, item: { ...item, input: "", status: "in_progress" } },
+      { type: "response.custom_tool_call_input.delta", item_id: "ct_1", output_index: 0, delta: turn.patch },
+      { type: "response.output_item.done", output_index: 0, item },
+      { type: "response.completed", response: { ...response, status: "completed", output: [item], usage: { input_tokens: 10, output_tokens: 5 } } },
+    ];
+  }
+  const usage = { input_tokens: 10, output_tokens: 5, output_tokens_details: { reasoning_tokens: 0 }, input_tokens_details: { cached_tokens: 0 } };
+  const item =
+    "tool" in turn
+      ? { type: "function_call", id: "fc_1", call_id: `call_${Math.random().toString(36).slice(2)}`, name: turn.tool, arguments: JSON.stringify(turn.arguments), status: "completed" }
+      : { type: "message", id: "msg_1", role: "assistant", status: "completed", content: [{ type: "output_text", text: turn.text, annotations: [] }] };
+  const response = { id: "resp_1", object: "response", created_at: 1, model: "fake", status: "in_progress", output: [] as object[] };
+  const deltas =
+    "tool" in turn
+      ? [{ type: "response.function_call_arguments.delta", item_id: "fc_1", output_index: 0, delta: item.arguments }]
+      : [
+          { type: "response.content_part.added", item_id: "msg_1", output_index: 0, content_index: 0, part: { type: "output_text", text: "", annotations: [] } },
+          { type: "response.output_text.delta", item_id: "msg_1", output_index: 0, content_index: 0, delta: turn.text },
+        ];
+  return [
+    { type: "response.created", response },
+    { type: "response.output_item.added", output_index: 0, item: { ...item, ...("tool" in turn ? { arguments: "" } : { content: [] }), status: "in_progress" } },
+    ...deltas,
+    { type: "response.output_item.done", output_index: 0, item },
+    { type: "response.completed", response: { ...response, status: "completed", output: [item], usage } },
+  ];
+}
+
+/**
+ * A fake Azure Responses endpoint. Requests for `taskModel` get the next scripted turn; title requests and requests
+ * for any other model get a short text answer. Every request is recorded.
+ */
+export async function startFakeUpstream(taskModel: string) {
+  let script: Turn[] = [];
+  const requests: UpstreamRequest[] = [];
+  let next = 0;
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}") as UpstreamRequest["body"];
+      requests.push({ path: request.url ?? "", headers: request.headers, body });
+      const title = JSON.stringify(body.input).includes("You name conversations");
+      const turn = body.model === taskModel && !title ? (script[next++] ?? { text: "Done." }) : { text: "Title" };
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      for (const event of events(turn)) response.write(`event: ${(event as { type: string }).type}\ndata: ${JSON.stringify(event)}\n\n`);
+      response.end();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    url: new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/openai/v1`),
+    requests,
+    /** Replaces the scripted turns and starts again from the first. */
+    setScript(turns: Turn[]) {
+      script = turns;
+      next = 0;
+    },
+    async [Symbol.asyncDispose]() {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
