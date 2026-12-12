@@ -28,7 +28,7 @@ function fakeSession(options: { writes: boolean; endsAlone: boolean; interruptFi
     async prompt() {
       calls.push("prompt");
       if (options.writes) {
-        await writeFile(join(dir, "sent.md"), "brief");
+        await writeFile(join(dir, "sent.md"), "note");
       }
     },
     idle: () => (options.endsAlone ? Promise.resolve() : ended),

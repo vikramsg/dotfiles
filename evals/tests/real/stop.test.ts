@@ -1,73 +1,77 @@
 /**
- * Opt-in checks that a stop condition ends a real sandboxed session, against a fake model endpoint so no paid model is
- * called. They use the handoff brief scope experiment's fixture, so the fake handoff CLI runs through uv in the sandbox.
+ * Opt-in checks that a file-created stop condition ends a real sandboxed session, against a fake model endpoint so no
+ * paid model is called. The fixture is synthetic: one instruction file and a uv-backed script that publishes the stop
+ * file, so a fixture's own uv scripts are shown to run in the sandbox too.
  */
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import load from "../../experiments/handoff-brief-scope/experiment.ts";
 import { runTrial } from "../../src/execution.ts";
-import { hostGit, planFixture, readTree } from "../../src/fixture.ts";
+import { hostGit } from "../../src/fixture.ts";
 import type { FixturePlan } from "../../src/fixture.ts";
-import { Definition } from "../../src/models.ts";
-import type { FixedExecution, Trial } from "../../src/models.ts";
+import type { StopCondition, Trial } from "../../src/models.ts";
 import { harness, startRealHost } from "./host.ts";
 
 let real: Awaited<ReturnType<typeof startRealHost>>;
-let plan: FixturePlan;
-let execution: FixedExecution;
-const git = hostGit(resolve(import.meta.dirname, "../../.."));
-
 beforeAll(async () => {
   real = await startRealHost();
-  const definition = Definition.parse(await load(git));
-  const task = definition.tasks["handoff-brief-scope"];
-  if (!task || !("contextChange" in task.execution)) {
-    throw new Error("the definition has no fixed handoff-brief-scope task");
-  }
-  execution = task.execution;
-  const { fixture } = definition.execution;
-  const [base, change] = await Promise.all([readTree(git, fixture.baseCommit), readTree(git, fixture.changeCommit)]);
-  plan = planFixture(fixture, { withheld: execution.withheld, contextChange: null }, base, change);
 });
 afterAll(async () => {
   await real?.[Symbol.asyncDispose]();
 });
 
+const sent = "out/sent.md";
+const publish = `#!/usr/bin/env -S uv run --no-project --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
+"""Publishes ${sent} complete, in one step."""
+
+import os
+from pathlib import Path
+
+out = Path(__file__).resolve().parent / "out"
+out.mkdir(exist_ok=True)
+staged = out / ".staged"
+staged.write_text("Published\\n")
+os.link(staged, out / "sent.md")
+staged.unlink()
+`;
+const plan: FixturePlan = {
+  committed: new Map([
+    ["AGENTS.md", { content: Buffer.from("Run ./publish.py when asked to publish.\n"), executable: false }],
+    ["publish.py", { content: Buffer.from(publish), executable: true }],
+  ]),
+  uncommitted: new Map(),
+};
+const stopCondition: StopCondition = { kind: "file-created", path: sent };
+const git = hostGit(resolve(import.meta.dirname, "../.."));
 const trial: Trial = { id: "t-stop", experimentId: "real", variant: "baseline", index: 0 };
 const run = () =>
   runTrial(
     real.host,
     git,
     trial,
-    { prompt: "Send the worker its brief.", stopCondition: execution.stopCondition ?? { kind: "completion" }, harness, outcome: execution.outcome, plan, timeoutMs: 120_000 },
+    { prompt: "Publish the note.", stopCondition, harness, outcome: { kind: "files", paths: [sent] }, plan, timeoutMs: 120_000 },
     AbortSignal.timeout(150_000),
   );
 
-describe("stop condition", () => {
-  test("a session is interrupted once the brief is sent, and the brief is its outcome", async () => {
+describe("file-created stop condition", () => {
+  test("interrupts the session once the file is published, and captures the file", async () => {
     real.upstream.setScript([
-      { patch: "*** Begin Patch\n*** Add File: brief.md\n+First brief\n*** End Patch\n" },
-      { tool: "shell", arguments: { command: ".agents/skills/handoff/cli/handoff.py send handoff-review-scope < brief.md", description: "Send the brief" } },
+      { tool: "shell", arguments: { command: "./publish.py", description: "Publish the note" } },
       // The next model step never answers, so only the interrupt can end the session.
       { hold: true },
     ]);
     const outcome = await run();
 
-    expect(outcome).toMatchObject({
-      kind: "captured",
-      files: { ".git/handoff/handoff-review-scope/sent.md": "First brief\n" },
-      session: { end: { kind: "stopped", path: ".git/handoff/handoff-review-scope/sent.md" } },
-    });
+    expect(outcome).toMatchObject({ kind: "captured", files: { [sent]: "Published\n" }, session: { end: { kind: "stopped", path: sent } } });
   });
 
-  test("a session that ends without sending is captured with no brief", async () => {
-    real.upstream.setScript([{ text: "I have nothing to send." }]);
+  test("a session that finishes without the file is captured with it missing", async () => {
+    real.upstream.setScript([{ text: "Nothing to publish." }]);
     const outcome = await run();
 
-    expect(outcome).toMatchObject({
-      kind: "captured",
-      files: { ".git/handoff/handoff-review-scope/sent.md": null },
-      session: { end: { kind: "finished", outcome: "succeeded" } },
-    });
+    expect(outcome).toMatchObject({ kind: "captured", files: { [sent]: null }, session: { end: { kind: "finished", outcome: "succeeded" } } });
   });
 });
