@@ -3,8 +3,16 @@
 Prefer getting your changes reviewed after implementing and verifying your changes.
 Launch the `reviewer` subagent ([agents/reviewer.md](agents/reviewer.md)) in the background with two things:
 
-- The scope: a branch range, or for a `gh stack` the PRs and whether it reviews each PR, the whole stack, or both.
+- The scope: a commit range, or for a `gh stack` the PRs, each with its range, and whether it reviews each PR, the whole stack, or both.
 - The verifications already run, as commands with results, so it does not run them again.
+
+Compute each range; do not choose the base yourself. Commit first, then run, from any checkout of the repository:
+
+```sh
+.agents/skills/handoff/cli/handoff.py review-scope <branch>
+```
+
+Pass its `range` field, `<merge base>..<tip>`, as printed. For a stacked PR it uses the parent PR's branch as the base. For the whole stack, pass `<bottom PR's merge base>..<top PR's tip>` from those two ranges. A commit range the user names is passed as given.
 
 The reviewer judges the code, so the prompt carries no reasons for the design, no findings from earlier reviews and no claims that the behaviour is correct.
     - DO NOT provide plan or implementation note files to the reviewer.
@@ -12,7 +20,7 @@ The reviewer judges the code, so the prompt carries no reasons for the design, n
 The prompt holds only those two things: no summary of what the change does, no paths to sources or docs to read, and nothing that answers a finding in advance. This overrides the subagent tool's advice to include all relevant context. Fill in:
 
 ```
-Review `<base>..<branch>` in <worktree> (run git there).
+Review `<range>` in <worktree> (run git there).
 
 Verifications already run (do not repeat):
 - `<command>` → <what it printed>

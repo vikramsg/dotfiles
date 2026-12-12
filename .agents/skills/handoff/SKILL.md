@@ -35,6 +35,7 @@ Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it fr
 | `diagnose <b>` | Prints the status, session state and subagents of the worker, and its screen |
 | `stop <b>` | Stops an OpenCode watch and interrupts work; closes nothing |
 | `remove <b> [--force]` | Ends the handoff and cleans up after it; see [Clean up](#clean-up) |
+| `review-scope <b>` | Prints `range`, the commits to review on local branch `<b>` against its PR's base, as `<merge base>..<tip>`; needs no handoff and runs from any checkout, including the worker's. [The CLI README](cli/README.md#review-scope) says how the base is chosen |
 
 You are the only coordinator and the task gets one worker.
 

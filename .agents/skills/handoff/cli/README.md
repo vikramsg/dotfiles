@@ -96,6 +96,20 @@ Agy activity is recorded per input, including a blocked confirmation, and surviv
 
 Agy records a stopping transition before Ctrl-C. An outstanding wait defers successful completion while stop owns that transition, continuing to observe blocks/errors until stop records its result. Failed key dispatch removes its newly created request; later stop attempts can settle an earlier request once the worker is quiescent.
 
+## Review scope
+
+`review-scope <branch>` prints the commits a reviewer should read, as a range of two commit IDs that stay fixed when branches move. It needs no handoff and runs from any checkout of the repository:
+
+```json
+{"branch": "task", "pr": 42, "base": "origin/main", "range": "<merge base>..<tip>"}
+```
+
+- The tip is the last commit on the local branch `refs/heads/<branch>`, including commits not yet pushed. Uncommitted changes are not in it, and a revision such as `task~1` is refused as not a local branch.
+- The base is the base branch of the branch's open PR in origin's repository, such as the parent PR's branch for a stacked PR. Without an open PR, it is origin's default branch. The base is fetched from origin each time, so a stale local `main` or `origin/main` does not change the range.
+- The range starts at the merge base of the fetched base and the tip. When the local branch matches the PR's head, `git diff <range>` shows the same changes as the PR; local unpushed commits are added to it.
+
+It refuses, with `{"error": …}`, a branch with no local ref, a branch that heads more than one open PR in origin's repository, a base branch missing from origin, and a base with no common ancestor. For a stacked PR whose parent was squash-merged and which was retargeted to the default branch, the range still includes the parent's commits.
+
 ## Remove
 
 `remove <branch> [--force]`, run from the coordinator's checkout, in order:

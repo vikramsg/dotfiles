@@ -1037,3 +1037,70 @@ def test_remove_of_a_branch_without_a_row_leaves_the_issue_unedited(
     assert removed["tracker"] == {"issue": 5, "kind": "synced"}
     assert calls.count(("github", "set_issue_body", 5)) == edits
     assert github.issues[5] == "Notes without a table.\n"
+
+
+def test_review_scope_pins_an_unpushed_tip_to_its_fork_point_on_the_fetched_default_branch(
+    repo: Repo, git: Commands, services: Services
+) -> None:
+    checkout, other = str(repo.checkout), str(repo.root / "other")
+    fork_point = git.run(["git", "-C", checkout, "rev-parse", "HEAD"])
+    git.run(["git", "-C", checkout, "switch", "--quiet", "-c", "task"])
+    (repo.checkout / "task.txt").write_text("task")
+    git.run(["git", "-C", checkout, "add", "task.txt"])
+    git.run(["git", "-C", checkout, "commit", "--quiet", "-m", "task"])
+    tip = git.run(["git", "-C", checkout, "rev-parse", "HEAD"])
+    git.run(["git", "-C", checkout, "switch", "--quiet", "main"])
+    git.run(["git", "clone", "--quiet", str(repo.origin), other])
+    (repo.root / "other" / "main.txt").write_text("newer")
+    git.run(["git", "-C", other, "add", "main.txt"])
+    git.run(["git", "-C", other, "commit", "--quiet", "-m", "newer"])
+    git.run(["git", "-C", other, "push", "--quiet", "origin", "main"])
+
+    scope = actions.review_scope(services, repo.checkout, "task")
+
+    assert scope == {"branch": "task", "pr": None, "base": "origin/main", "range": f"{fork_point}..{tip}"}
+    assert git.run(["git", "-C", checkout, "diff", "--name-only", scope["range"]]) == "task.txt"
+
+
+def test_review_scope_of_a_stacked_pr_starts_at_its_parent_branch(
+    repo: Repo, git: Commands, services: Services, github: FakeGitHub
+) -> None:
+    checkout, other = str(repo.checkout), str(repo.root / "other")
+    git.run(["git", "-C", checkout, "switch", "--quiet", "-c", "parent"])
+    (repo.checkout / "parent.txt").write_text("parent")
+    git.run(["git", "-C", checkout, "add", "parent.txt"])
+    git.run(["git", "-C", checkout, "commit", "--quiet", "-m", "parent"])
+    parent = git.run(["git", "-C", checkout, "rev-parse", "HEAD"])
+    git.run(["git", "-C", checkout, "push", "--quiet", "origin", "parent"])
+    git.run(["git", "-C", checkout, "switch", "--quiet", "-c", "task"])
+    (repo.checkout / "task.txt").write_text("task")
+    git.run(["git", "-C", checkout, "add", "task.txt"])
+    git.run(["git", "-C", checkout, "commit", "--quiet", "-m", "task"])
+    tip = git.run(["git", "-C", checkout, "rev-parse", "HEAD"])
+    git.run(["git", "clone", "--quiet", "--branch", "parent", str(repo.origin), other])
+    git.run(["git", "-C", other, "commit", "--quiet", "--allow-empty", "-m", "parent follow-up"])
+    git.run(["git", "-C", other, "push", "--quiet", "origin", "parent"])
+    github.prs[8] = {"headRefName": "task", "baseRefName": "parent", "isCrossRepository": False, "state": "OPEN"}
+    github.prs[9] = {"headRefName": "task", "baseRefName": "main", "isCrossRepository": True, "state": "OPEN"}
+    github.prs[10] = {"headRefName": "task", "baseRefName": "main", "isCrossRepository": False, "state": "CLOSED"}
+
+    scope = actions.review_scope(services, repo.checkout, "task")
+
+    assert scope == {"branch": "task", "pr": 8, "base": "origin/parent", "range": f"{parent}..{tip}"}
+
+
+def test_review_scope_refuses_a_branch_heading_several_open_prs(
+    repo: Repo, git: Commands, services: Services, github: FakeGitHub
+) -> None:
+    git.run(["git", "-C", str(repo.checkout), "branch", "task"])
+    github.prs[7] = {"headRefName": "task", "baseRefName": "main", "isCrossRepository": False, "state": "OPEN"}
+    github.prs[8] = {"headRefName": "task", "baseRefName": "parent", "isCrossRepository": False, "state": "OPEN"}
+
+    with pytest.raises(HandoffError, match="several open PRs: 7, 8"):
+        actions.review_scope(services, repo.checkout, "task")
+
+
+@pytest.mark.parametrize("branch", ["missing", "main~0"])
+def test_review_scope_refuses_what_is_not_a_local_branch(repo: Repo, services: Services, branch: str) -> None:
+    with pytest.raises(HandoffError, match="is not a local branch"):
+        actions.review_scope(services, repo.checkout, branch)

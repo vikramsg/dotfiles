@@ -40,6 +40,7 @@ class GitHub(Protocol):
 
     def pull_request(self, number: int) -> dict[str, Any]: ...
     def pull_requests_for_head(self, branch: str) -> list[dict[str, Any]]: ...
+    def open_pull_requests_for_head(self, branch: str) -> list[dict[str, Any]]: ...
     def issue_body(self, number: int) -> str: ...
     def set_issue_body(self, number: int, body: str) -> None: ...
 
@@ -136,6 +137,11 @@ class GitHubCli(FrozenModel):
 
     def pull_requests_for_head(self, branch: str) -> list[dict[str, Any]]:
         argv = ["gh", "pr", "list", "--head", branch, "--state", "all", "--json", "number,state,headRefOid"]
+        return json.loads(self.commands.run(argv, cwd=self.checkout))
+
+    def open_pull_requests_for_head(self, branch: str) -> list[dict[str, Any]]:
+        fields = "number,baseRefName,isCrossRepository"
+        argv = ["gh", "pr", "list", "--head", branch, "--state", "open", "--json", fields]
         return json.loads(self.commands.run(argv, cwd=self.checkout))
 
     def issue_body(self, number: int) -> str:
