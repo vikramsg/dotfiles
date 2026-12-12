@@ -19,6 +19,7 @@ import { judgeOutcome } from "./judge.ts";
 import { Experiment } from "./models.ts";
 import type { Judgment, Outcome } from "./models.ts";
 import { runExperiment } from "./orchestrator.ts";
+import { linePrinter } from "./print.ts";
 import { startRelay } from "./relay.ts";
 import { openSandbox } from "./sandbox.ts";
 import { runTrial } from "./trial.ts";
@@ -84,6 +85,7 @@ async function main(): Promise<void> {
   const runtime = { node: await realpath(join(packageRoot, "node_modules", ".bin", "node")), packageRoot };
   const host: SessionHost = { sandbox, relay, allowedHosts, runtime, sessionsRoot };
   const started = new Date();
+  const print = linePrinter(process.stdout);
   try {
     for (const experiment of experiments) {
       const dir = join(out, experiment.id);
@@ -120,9 +122,7 @@ async function main(): Promise<void> {
       });
       await writeFile(join(dir, "assignment.json"), JSON.stringify({ order: run.order, blindIds: run.assignment }, null, 2));
       await writeFile(join(dir, "result.json"), JSON.stringify(run.result, null, 2));
-      // console.log, unlike process.stdout.write, does not throw when the reader has closed the pipe, so run.json is still written.
-      // oxlint-disable-next-line no-console
-      console.log(JSON.stringify(run.result));
+      print(JSON.stringify(run.result));
     }
   } finally {
     await rm(sessionsRoot, { recursive: true, force: true });
