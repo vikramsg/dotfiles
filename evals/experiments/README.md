@@ -36,4 +36,4 @@ Recording the run afterwards is manual:
    - in `execution.fixture`, the repository and the ref the commits come from.
 4. Write `REPORT.md`.
 
-[`rex-split-and-fork-docs`](rex-split-and-fork-docs/experiment.ts) is the first experiment; its [run report](rex-split-and-fork-docs/runs/2026-12-12T170544Z/REPORT.md) shows a recorded run. [`rex-review-context-search`](rex-review-context-search/experiment.ts) searches for a change to its review task's `REVIEW.md`; its [run](rex-review-context-search/runs/2026-12-12T181702Z/REPORT.md) was recorded with an earlier runner, before the definition took this shape. [`handoff-brief-scope`](handoff-brief-scope/experiment.ts) stops each session at the first brief a coordinator sends and judges that brief; its [run](handoff-brief-scope/runs/2026-12-12T204635Z/REPORT.md) records the manifest and results in the current format.
+[`runs/README.md`](runs/README.md) indexes every experiment and its recorded runs.
