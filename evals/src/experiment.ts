@@ -138,8 +138,10 @@ export async function runExperiment(
 }
 
 /**
- * Scores one context's judged search trials for the optimizer: each trial's response and judge reasons, and the cost
- * of its sessions. A trial without an outcome or a scored judgment makes the score `incomplete`, never a failure.
+ * Scores one context's judged search trials for the optimizer: each trial's full response, whether it passed, the
+ * judge's reasons for the required checks it failed, and the cost of its sessions. Passed and optional checks give no
+ * reasons; the judgments keep them. A trial without an outcome or a scored judgment makes the score `incomplete`,
+ * never a failure.
  */
 export function scoreProposal(rubric: Rubric, outcomes: ReadonlyArray<Outcome>, judged: Judged): ContextScore {
   const byTrial = new Map(judged.judgments.map((judgment) => [judged.assignment[judgment.blindId], judgment]));
@@ -159,7 +161,17 @@ export function scoreProposal(rubric: Rubric, outcomes: ReadonlyArray<Outcome>, 
   const feedback = outcomes.flatMap((outcome) => {
     const judgment = byTrial.get(outcome.trialId);
     return outcome.kind === "captured" && judgment?.kind === "scored"
-      ? [{ trialId: outcome.trialId, passed: passes(rubric, judgment), response: outcome.session.response, reasons: Object.values(judgment.checks).map((check) => check.reason) }]
+      ? [
+          {
+            trialId: outcome.trialId,
+            passed: passes(rubric, judgment),
+            response: outcome.session.response,
+            reasons: rubric.checks.flatMap((check) => {
+              const verdict = judgment.checks[check.id];
+              return check.required && verdict && !verdict.passed ? [verdict.reason] : [];
+            }),
+          },
+        ]
       : [];
   });
   return { kind: "scored", feedback, costUSD };
