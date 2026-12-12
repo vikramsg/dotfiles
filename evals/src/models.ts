@@ -116,13 +116,42 @@ export const Rubric = z.object({
 });
 export type Rubric = z.infer<typeof Rubric>;
 
-/** What one trial of a task runs: the prompt, the context change Δ, the files left out of its change, and what to capture. */
-export const TaskExecution = z.object({
-  prompt: z.string(),
-  contextChange: ContextChange,
-  withheld: z.array(FixturePath),
-  outcome: OutcomeSpec,
+/** USD per million tokens, for model calls made outside a session, which report tokens but no cost. */
+export const TokenPrice = z.object({ inputUSDPerMillion: z.number().nonnegative(), outputUSDPerMillion: z.number().nonnegative() });
+export type TokenPrice = z.infer<typeof TokenPrice>;
+
+/**
+ * A search for the context change instead of a given one. Each proposal edits only `editablePaths`, starting from the
+ * fixture's files, and runs on `trialsPerProposal` fresh trials. The environment's model writes the proposals, billed at
+ * `price`. Search scores only select a change; the experiment then compares it afresh.
+ */
+export const ContextOptimization = z.object({
+  editablePaths: z.array(FixturePath).min(1),
+  price: TokenPrice,
+  maxProposals: z.int().positive(),
+  // GEPA needs at least two examples, and each search trial slot is one.
+  trialsPerProposal: z.int().min(2),
 });
+export type ContextOptimization = z.infer<typeof ContextOptimization>;
+
+const ExecutionCommon = { prompt: z.string(), withheld: z.array(FixturePath), outcome: OutcomeSpec };
+
+/** What one trial of a task runs: the prompt, the context change Δ, the files left out of its change, and what to capture. */
+export const FixedExecution = z.strictObject({ ...ExecutionCommon, contextChange: ContextChange });
+export type FixedExecution = z.infer<typeof FixedExecution>;
+
+/** A task whose context change an optimization searches for. */
+export const SearchExecution = z
+  .strictObject({ ...ExecutionCommon, optimization: ContextOptimization })
+  // A proposal must not write the outcome it is scored on, nor a file the task withholds from the agent.
+  .refine(
+    ({ optimization, withheld, outcome }) => optimization.editablePaths.every((path) => !withheld.includes(path) && (outcome.kind === "response" || !outcome.paths.includes(path))),
+    "editable paths must not be the task's outcome files or withheld files",
+  );
+export type SearchExecution = z.infer<typeof SearchExecution>;
+
+/** A task's execution has either a given context change or an optimization that searches for one, never both. */
+export const TaskExecution = z.union([FixedExecution, SearchExecution]);
 export type TaskExecution = z.infer<typeof TaskExecution>;
 
 export const TaskExperiment = z.object({
@@ -178,6 +207,46 @@ export const RunConfiguration = z.object({
   ),
 });
 export type RunConfiguration = z.infer<typeof RunConfiguration>;
+
+/** The starting content of one context file an optimization may change: the fixture's file after its base edits. */
+export const Context = z.object({ path: FixturePath, content: z.string() });
+export type Context = z.infer<typeof Context>;
+
+/** A context change the optimizer generated, numbered in the order it was first evaluated. */
+export const Proposal = z.object({ id: z.string(), contextChange: ContextChange });
+export type Proposal = z.infer<typeof Proposal>;
+
+/** One judged search trial, as the optimizer learns from it: the agent's response and the judge's reasons. */
+export const TrialFeedback = z.object({ trialId: z.string(), passed: z.boolean(), response: z.string(), reasons: z.array(z.string()) });
+export type TrialFeedback = z.infer<typeof TrialFeedback>;
+
+/**
+ * The judged search trials of one context. `incomplete` means a trial has no outcome or no judgment, so the context
+ * has no score and the search stops.
+ */
+export const ContextScore = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("scored"), feedback: z.array(TrialFeedback), costUSD: z.number() }),
+  z.object({ kind: z.literal("incomplete"), errors: z.array(z.string()), costUSD: z.number() }),
+]);
+export type ContextScore = z.infer<typeof ContextScore>;
+
+/** A proposal's search score: the fraction of its search trials that passed. */
+export const ProposalResult = z.object({ proposal: Proposal, score: z.number(), feedback: z.array(TrialFeedback) });
+export type ProposalResult = z.infer<typeof ProposalResult>;
+
+/**
+ * What a search produced. `starting` is the reference score of the unchanged context. `selectedChange` is the
+ * proposal with the highest search score, the first generated on ties, or null when no valid proposal was generated.
+ */
+export const OptimizationResult = z.object({
+  starting: z.object({ score: z.number(), feedback: z.array(TrialFeedback) }),
+  proposals: z.array(ProposalResult),
+  /** Generated texts refused before they ran: they named a file of the task's change or were not plain file content. */
+  rejected: z.array(z.string()),
+  selectedChange: ContextChange.nullable(),
+  cost: z.object({ searchUSD: z.number(), optimizerUSD: z.number(), trials: z.int(), optimizerCalls: z.int() }),
+});
+export type OptimizationResult = z.infer<typeof OptimizationResult>;
 
 export const Trial = z.object({ id: z.string(), experimentId: z.string(), variant: Variant, index: z.int().nonnegative() });
 export type Trial = z.infer<typeof Trial>;

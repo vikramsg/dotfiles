@@ -3,7 +3,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import { z } from "zod";
 
 /** The request fields the tests read; the rest of the body is kept as sent. */
-const UpstreamBody = z.looseObject({ model: z.string().optional(), input: z.unknown(), tools: z.array(z.unknown()).optional() });
+const UpstreamBody = z.looseObject({ model: z.string().optional(), input: z.unknown(), tools: z.array(z.unknown()).optional(), stream: z.boolean().optional() });
 export type UpstreamRequest = { path: string; headers: IncomingHttpHeaders; body: z.infer<typeof UpstreamBody> };
 
 type Json = string | number | boolean | null | Array<Json> | { [key: string]: Json };
@@ -46,7 +46,8 @@ function events(turn: Turn) {
 
 /**
  * A fake Azure Responses endpoint. Requests for `taskModel` get the next scripted turn; title requests and requests
- * for any other model get a short text answer. Every request is recorded.
+ * for any other model get a short text answer. A request with `stream: false` gets one JSON response. Every request is
+ * recorded.
  */
 export async function startFakeUpstream(taskModel: string) {
   let script: Array<Turn> = [];
@@ -60,6 +61,13 @@ export async function startFakeUpstream(taskModel: string) {
       requests.push({ path: request.url ?? "", headers: request.headers, body });
       const title = JSON.stringify(body.input).includes("You name conversations");
       const turn = body.model === taskModel && !title ? (script[next++] ?? { text: "Done." }) : { text: "Title" };
+      if (body.stream === false) {
+        // A non-streaming request gets the completed response the stream would end with.
+        const completed = events(turn).at(-1);
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify(completed && "response" in completed ? completed.response : {}));
+        return;
+      }
       response.writeHead(200, { "content-type": "text/event-stream" });
       for (const event of events(turn)) {
         response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);

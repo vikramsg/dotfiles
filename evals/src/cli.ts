@@ -15,12 +15,14 @@ import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { runTrial } from "./execution.ts";
-import { runExperiment } from "./experiment.ts";
-import { hostGit, planFixture, readTree } from "./fixture.ts";
-import type { Git } from "./fixture.ts";
+import { optimizeContext } from "./ax.ts";
+import { evaluateProposal, runExperiment } from "./experiment.ts";
+import type { ExperimentSteps } from "./experiment.ts";
+import { hostGit, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
+import type { FixturePlan, Git, Tree } from "./fixture.ts";
 import { judgeOutcome } from "./judgment.ts";
 import { Definition } from "./models.ts";
-import type { Judgment, Outcome, RunConfiguration, Task } from "./models.ts";
+import type { FixedExecution, Judgment, OptimizationResult, Outcome, Rubric, RunConfiguration, SearchExecution, Task, TaskExecution, Trial } from "./models.ts";
 import { linePrinter } from "./print.ts";
 import { startRelay } from "./relay.ts";
 import { openSandbox } from "./sandbox.ts";
@@ -70,6 +72,102 @@ export function resolveRun(
   return { tasks: Object.fromEntries(selected), configuration };
 }
 
+/** What every trial, judgment and optimizer call of a run shares: the sandbox host, the stop signal and the budget. */
+type RunContext = { host: SessionHost; git: Git; signal: AbortSignal; admit: () => boolean; spend: (costUSD: number) => void; concurrency: number };
+
+const notStarted = "not started: the run was stopped or the budget was spent";
+
+/**
+ * The execution a task's experiment runs. A given context change is used as is; an optimization runs `search`, which
+ * must have frozen its result before it returns, and its selected change takes the optimization's place. Null when the
+ * search selected nothing, so there is nothing to compare.
+ */
+export async function fixedExecution(execution: TaskExecution, search: (execution: SearchExecution) => Promise<OptimizationResult>): Promise<FixedExecution | null> {
+  if (!("optimization" in execution)) {
+    return execution;
+  }
+  const { selectedChange } = await search(execution);
+  const { optimization: _, ...common } = execution;
+  return selectedChange ? { ...common, contextChange: selectedChange } : null;
+}
+
+/** Steps that run a task's trials with the plan `planOf` picks and judge them blind, writing outcomes and judgments to `dir`. */
+function trialSteps(
+  run: RunContext,
+  task: { execution: Pick<FixedExecution, "prompt" | "outcome">; judgment: Rubric },
+  configuration: RunConfiguration,
+  dir: string,
+  planOf: (trial: Trial) => FixturePlan,
+): ExperimentSteps {
+  const { execution, judgment: judging } = configuration;
+  return {
+    concurrency: run.concurrency,
+    random: () => randomInt(2 ** 32) / 2 ** 32,
+    blindId: () => randomBytes(6).toString("hex"),
+    runTrial: async (trial) => {
+      const outcome: Outcome = !run.admit()
+        ? { kind: "error", trialId: trial.id, error: notStarted }
+        : await runTrial(
+            run.host,
+            run.git,
+            trial,
+            { prompt: task.execution.prompt, harness: execution.harness, outcome: task.execution.outcome, plan: planOf(trial), timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000 },
+            run.signal,
+          );
+      if (outcome.kind === "captured") {
+        run.spend(outcome.session.costUSD);
+      }
+      await writeFile(join(dir, `outcome-${trial.id}.json`), JSON.stringify(outcome, null, 2));
+      return outcome;
+    },
+    judge: async (blindId, submission) => {
+      const judgment: Judgment = !run.admit()
+        ? { kind: "error", blindId, error: notStarted }
+        : await judgeOutcome(run.host, judging.harness, task.judgment, blindId, submission, { timeoutMs: judging.harness.judgmentTimeoutMinutes * 60_000, signal: run.signal });
+      if (judgment.kind === "scored") {
+        run.spend(judgment.session.costUSD);
+      }
+      return judgment;
+    },
+    freeze: (judgments) => writeFile(join(dir, "judgments.json"), JSON.stringify(judgments, null, 2), { flag: "wx" }),
+  };
+}
+
+/**
+ * Searches for a task's context change, writing each searched context's trials to `<dir>/search/` and the search
+ * result, with its selected change, to `<dir>/optimization.json` before the task's experiment can start.
+ */
+async function searchContext(
+  run: RunContext,
+  task: { id: string; execution: SearchExecution; judgment: Rubric },
+  inputs: { configuration: RunConfiguration; base: Tree; change: Tree; relay: { url: string; issueToken(): string }; dir: string },
+): Promise<OptimizationResult> {
+  const { configuration, base, change, relay, dir } = inputs;
+  const { fixture } = configuration.execution;
+  const { withheld, optimization } = task.execution;
+  const starting = planFixture(fixture, { withheld, contextChange: null }, base, change);
+  const contexts = optimization.editablePaths.map((path) => readContext(starting, path));
+  await mkdir(join(dir, "search"));
+  const result = await optimizeContext(optimization, { prompt: task.execution.prompt, model: configuration.environment.model }, contexts, {
+    taskPaths: taskPaths(starting, contexts),
+    model: { url: relay.url, token: relay.issueToken(), fetch },
+    admit: run.admit,
+    spend: run.spend,
+    evaluate: async (proposal, slots) => {
+      const name = proposal?.id ?? "starting";
+      const searchDir = join(dir, "search", `${name}-${slots.join("-")}`);
+      await mkdir(searchDir);
+      const plan = proposal ? planFixture(fixture, { withheld, contextChange: proposal.contextChange }, base, change) : starting;
+      const trials = slots.map((slot): Trial => ({ id: `${task.id}-search-${name}-${slot}`, experimentId: `${task.id}-search`, variant: proposal ? "candidate" : "baseline", index: slot }));
+      const evaluated = await evaluateProposal(task.judgment, trials, trialSteps(run, task, configuration, searchDir, () => plan));
+      await writeFile(join(searchDir, "assignment.json"), JSON.stringify({ blindIds: evaluated.judged.assignment }, null, 2));
+      return evaluated.score;
+    },
+  });
+  await writeFile(join(dir, "optimization.json"), JSON.stringify(result, null, 2), { flag: "wx" });
+  return result;
+}
+
 /** Runs each selected task's experiment and prints each result as a line of compact JSON. */
 async function main(print: (line: string) => void): Promise<void> {
   const { positionals, values } = parseArgs({
@@ -113,7 +211,7 @@ async function main(print: (line: string) => void): Promise<void> {
   const admit = () => !stop.signal.aborted && spentUSD <= budgetUSD;
 
   // Sessions read their inputs from the resolved configuration, so run.json records what ran; only each task's rubric comes from `tasks`.
-  const { execution, judgment: judging } = configuration;
+  const { execution } = configuration;
   const { model } = configuration.environment;
   await using relay = await startRelay({ upstream: new URL(model.upstream), model: model.id, apiKey: options.apiKey, maxRequestsPerToken: model.maxRequestsPerSession });
   const allowedHosts = [new URL(relay.url).host];
@@ -121,59 +219,32 @@ async function main(print: (line: string) => void): Promise<void> {
   const sessionsRoot = await realpath(await mkdtemp(join(tmpdir(), "evals-sessions-")));
   const runtime = { node: await realpath(join(packageRoot, "node_modules", ".bin", "node")), packageRoot };
   const host: SessionHost = { model, sandbox, relay, allowedHosts, runtime, sessionsRoot };
+  const run: RunContext = { host, git, signal: stop.signal, admit, spend, concurrency };
+  const searches: Record<string, OptimizationResult["cost"] & { selected: boolean }> = {};
   try {
     const { fixture } = execution;
     const [base, change] = await Promise.all([readTree(git, fixture.baseCommit), readTree(git, fixture.changeCommit)]);
     for (const [id, task] of Object.entries(tasks)) {
       const dir = join(out, id);
       await mkdir(dir);
-      const plans = {
-        baseline: planFixture(fixture, task.execution, base, change, "baseline"),
-        candidate: planFixture(fixture, task.execution, base, change, "candidate"),
-      };
-      const run = await runExperiment(id, task, {
-        concurrency,
-        random: () => randomInt(2 ** 32) / 2 ** 32,
-        blindId: () => randomBytes(6).toString("hex"),
-        runTrial: async (trial) => {
-          const outcome: Outcome = !admit()
-            ? { kind: "error", trialId: trial.id, error: "not started: the run was stopped or the budget was spent" }
-            : await runTrial(
-                host,
-                git,
-                trial,
-                {
-                  prompt: task.execution.prompt,
-                  harness: execution.harness,
-                  outcome: task.execution.outcome,
-                  plan: plans[trial.variant],
-                  timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000,
-                },
-                stop.signal,
-              );
-          if (outcome.kind === "captured") {
-            spend(outcome.session.costUSD);
-          }
-          await writeFile(join(dir, `outcome-${trial.id}.json`), JSON.stringify(outcome, null, 2));
-          return outcome;
-        },
-        judge: async (blindId, submission) => {
-          const judgment: Judgment = !admit()
-            ? { kind: "error", blindId, error: "not started: the run was stopped or the budget was spent" }
-            : await judgeOutcome(host, judging.harness, task.judgment, blindId, submission, {
-                timeoutMs: judging.harness.judgmentTimeoutMinutes * 60_000,
-                signal: stop.signal,
-              });
-          if (judgment.kind === "scored") {
-            spend(judgment.session.costUSD);
-          }
-          return judgment;
-        },
-        freeze: (judgments) => writeFile(join(dir, "judgments.json"), JSON.stringify(judgments, null, 2), { flag: "wx" }),
+      const fixed = await fixedExecution(task.execution, async (execution) => {
+        const searched = await searchContext(run, { id, execution, judgment: task.judgment }, { configuration, base, change, relay, dir });
+        searches[id] = { ...searched.cost, selected: searched.selectedChange !== null };
+        print(JSON.stringify({ search: id, starting: searched.starting.score, proposals: searched.proposals.map(({ proposal, score }) => ({ id: proposal.id, score })) }));
+        return searched;
       });
-      await writeFile(join(dir, "assignment.json"), JSON.stringify({ order: run.order, blindIds: run.assignment }, null, 2));
-      await writeFile(join(dir, "result.json"), JSON.stringify(run.result, null, 2));
-      print(JSON.stringify(run.result));
+      if (!fixed) {
+        continue;
+      }
+      const plans = {
+        baseline: planFixture(fixture, { ...fixed, contextChange: null }, base, change),
+        candidate: planFixture(fixture, fixed, base, change),
+      };
+      const steps = trialSteps(run, { execution: fixed, judgment: task.judgment }, configuration, dir, (trial) => plans[trial.variant]);
+      const result = await runExperiment(id, task, steps);
+      await writeFile(join(dir, "assignment.json"), JSON.stringify({ order: result.order, blindIds: result.assignment }, null, 2));
+      await writeFile(join(dir, "result.json"), JSON.stringify(result.result, null, 2));
+      print(JSON.stringify(result.result));
     }
   } finally {
     await rm(sessionsRoot, { recursive: true, force: true });
@@ -183,7 +254,7 @@ async function main(print: (line: string) => void): Promise<void> {
         {
           ...configuration,
           run: { ...configuration.run, finished: new Date().toISOString() },
-          totals: { spentUSD, stopped: stop.signal.aborted, overBudget: spentUSD > budgetUSD },
+          totals: { spentUSD, stopped: stop.signal.aborted, overBudget: spentUSD > budgetUSD, ...(Object.keys(searches).length > 0 && { searches }) },
         },
         null,
         2,

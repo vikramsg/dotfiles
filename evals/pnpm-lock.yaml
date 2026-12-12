@@ -11,9 +11,12 @@ importers:
       '@anthropic-ai/sandbox-runtime':
         specifier: 0.0.83
         version: 0.0.83
+      '@ax-llm/ax':
+        specifier: 25.6.6
+        version: 25.6.6(zod@4.6.7)
       '@opencode/sdk':
         specifier: 2.5.1
-        version: 2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@5.9.3)(vite@8.4.2(@types/node@26.6.12))(web-tree-sitter@0.25.10)(ws@8.23.2)
+        version: 2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@5.9.3)(vite@8.4.2(@types/node@26.6.12))(web-tree-sitter@0.25.10)(ws@8.23.2)
       undici:
         specifier: 8.12.3
         version: 8.12.3
@@ -41,7 +44,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12))
 
 packages:
 
@@ -174,6 +177,15 @@ packages:
   '@aws/lambda-invoke-store@0.3.0':
     resolution: {integrity: sha512-sl4Bm6yiMNYrZKkqqDFWN0UfnWhlS8ivKxrYl+6t0gCLrqr8y3B2IqZZbFRkfaVVp7C/baApyh71P+LeE1A2sQ==}
     engines: {node: '>=18.0.0'}
+
+  '@ax-llm/ax@25.6.6':
+    resolution: {integrity: sha512-qCbhGulKSaRnYg0u5T3Iyk71o1hgtNlnyHguyrmPmG9kmVOa9CeqjzEQOi22SXcD6YcQD/MaHUD720K7nfVlNQ==}
+    hasBin: true
+    peerDependencies:
+      zod: ^3.24.0 || ^4.0.0
+    peerDependenciesMeta:
+      zod:
+        optional: true
 
   '@babel/runtime@7.29.19':
     resolution: {integrity: sha512-+JezpAGYSxs8/Yd+4fNxF/LkLzqd/YXn6RGpTsU4peX1EhXkUUYJ/A4fgEDh74BRCaznV/1jaN7ovUS+xN/Hbg==}
@@ -629,6 +641,10 @@ packages:
 
   '@opencode/util@2.5.1':
     resolution: {integrity: sha512-r05IRg3Dkjxis/SQ6lVMat5uQhPNQiXOWtqPfI3sLf88VcweOV9NwcUMZ9etOpyCPKRd5cWMZC8f1F47zqG6sA==}
+
+  '@opentelemetry/api@1.10.0':
+    resolution: {integrity: sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ==}
+    engines: {node: '>=8.0.0'}
 
   '@opentui/core-darwin-arm64@0.9.13':
     resolution: {integrity: sha512-KHOfP/L8uoYdYNabDa03ttPxCfZoKE1uFGdgsEDp9iTEEfc9e/Y/5AcgnsWbO3kdtfujG94sryno5QcBwxq7sg==}
@@ -2934,6 +2950,12 @@ snapshots:
 
   '@aws/lambda-invoke-store@0.3.0': {}
 
+  '@ax-llm/ax@25.6.6(zod@4.6.7)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+    optionalDependencies:
+      zod: 4.6.7
+
   '@babel/runtime@7.29.19': {}
 
   '@cloudflare/oxlint-config@0.3.0(oxlint@1.97.0)(tsrs@7.1.0-rc.3)':
@@ -2955,11 +2977,11 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node@4.1.0(effect@4.1.0)(redis@6.4.0)':
+  '@effect/platform-node@4.1.0(effect@4.1.0)(redis@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
       '@effect/platform-node-shared': 4.1.0(effect@4.1.0)
       effect: 4.1.0
-      redis: 6.4.0
+      redis: 6.4.0(@opentelemetry/api@1.10.0)
       undici: 8.12.3
     transitivePeerDependencies:
       - bufferutil
@@ -3306,10 +3328,10 @@ snapshots:
       effect: 4.1.0
       psychoscript: 0.16.0(effect@4.1.0)
 
-  '@opencode/core@2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))(ws@8.21.0)':
+  '@opencode/core@2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))(ws@8.21.0)':
     dependencies:
       '@ai-sdk/provider': 3.0.19
-      '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0)
+      '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/platform-node-shared': 4.1.0(effect@4.1.0)
       '@effect/sql-sqlite-bun': 4.1.0(effect@4.1.0)
       '@effect/sql-sqlite-node': 4.1.0(effect@4.1.0)
@@ -3321,17 +3343,17 @@ snapshots:
       '@modelcontextprotocol/server': 2.4.0
       '@opencode/ai': 2.5.1
       '@opencode/codemode': 2.5.1
-      '@opencode/plugin': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))
-      '@opencode/plugin-browser': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))
+      '@opencode/plugin': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))
+      '@opencode/plugin-browser': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))
       '@opencode/pty': 0.6.0
       '@opencode/schema': 2.5.1
-      '@opencode/util': 2.5.1(redis@6.4.0)
+      '@opencode/util': 2.5.1(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@parcel/watcher': 2.5.1
       '@silvia-odwyer/photon-node': 0.3.4
       '@standard-schema/spec': 1.1.0
       bun-pty: 0.4.11
       diff: 8.0.4
-      drizzle-orm: 1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(effect@4.1.0)(zod@4.6.7)
+      drizzle-orm: 1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(@opentelemetry/api@1.10.0)(effect@4.1.0)(zod@4.6.7)
       effect: 4.1.0
       fuzzysort: 3.1.0
       gitlab-ai-provider: 6.25.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@ai-sdk/provider@3.0.19)(@aws-sdk/credential-provider-node@3.972.102)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(ws@8.21.0)
@@ -3412,10 +3434,10 @@ snapshots:
       - vite-plugin-solid
       - ws
 
-  '@opencode/core@2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))(ws@8.23.2)':
+  '@opencode/core@2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))(ws@8.23.2)':
     dependencies:
       '@ai-sdk/provider': 3.0.19
-      '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0)
+      '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/platform-node-shared': 4.1.0(effect@4.1.0)
       '@effect/sql-sqlite-bun': 4.1.0(effect@4.1.0)
       '@effect/sql-sqlite-node': 4.1.0(effect@4.1.0)
@@ -3427,17 +3449,17 @@ snapshots:
       '@modelcontextprotocol/server': 2.4.0
       '@opencode/ai': 2.5.1
       '@opencode/codemode': 2.5.1
-      '@opencode/plugin': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))
-      '@opencode/plugin-browser': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))
+      '@opencode/plugin': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))
+      '@opencode/plugin-browser': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))
       '@opencode/pty': 0.6.0
       '@opencode/schema': 2.5.1
-      '@opencode/util': 2.5.1(redis@6.4.0)
+      '@opencode/util': 2.5.1(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@parcel/watcher': 2.5.1
       '@silvia-odwyer/photon-node': 0.3.4
       '@standard-schema/spec': 1.1.0
       bun-pty: 0.4.11
       diff: 8.0.4
-      drizzle-orm: 1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(effect@4.1.0)(zod@4.6.7)
+      drizzle-orm: 1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(@opentelemetry/api@1.10.0)(effect@4.1.0)(zod@4.6.7)
       effect: 4.1.0
       fuzzysort: 3.1.0
       gitlab-ai-provider: 6.25.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@ai-sdk/provider@3.0.19)(@aws-sdk/credential-provider-node@3.972.102)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(ws@8.23.2)
@@ -3518,11 +3540,11 @@ snapshots:
       - vite-plugin-solid
       - ws
 
-  '@opencode/plugin-browser@2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))':
+  '@opencode/plugin-browser@2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))':
     dependencies:
-      '@opencode/plugin': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))
+      '@opencode/plugin': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))
       '@opencode/schema': 2.5.1
-      '@opencode/util': 2.5.1(redis@6.4.0)
+      '@opencode/util': 2.5.1(redis@6.4.0(@opentelemetry/api@1.10.0))
       effect: 4.1.0
     transitivePeerDependencies:
       - '@opencode/theme'
@@ -3537,14 +3559,14 @@ snapshots:
       - vite
       - vite-plugin-solid
 
-  '@opencode/plugin@2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))':
+  '@opencode/plugin@2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))':
     dependencies:
       '@ai-sdk/provider': 3.0.19
       '@opencode/ai': 2.5.1
       '@opencode/client': 2.5.1(effect@4.1.0)
       '@opencode/protocol': 2.5.1
       '@opencode/schema': 2.5.1
-      '@opencode/util': 2.5.1(redis@6.4.0)
+      '@opencode/util': 2.5.1(redis@6.4.0(@opentelemetry/api@1.10.0))
       effect: 4.1.0
     optionalDependencies:
       '@opentui/core': 0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10)
@@ -3600,14 +3622,14 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       effect: 4.1.0
 
-  '@opencode/sdk@2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@5.9.3)(vite@8.4.2(@types/node@26.6.12))(web-tree-sitter@0.25.10)(ws@8.23.2)':
+  '@opencode/sdk@2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@5.9.3)(vite@8.4.2(@types/node@26.6.12))(web-tree-sitter@0.25.10)(ws@8.23.2)':
     dependencies:
       '@opencode/client': 2.5.1(effect@4.1.0)
-      '@opencode/core': 2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))(ws@8.23.2)
-      '@opencode/plugin': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))
+      '@opencode/core': 2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))(ws@8.23.2)
+      '@opencode/plugin': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))
       '@opencode/schema': 2.5.1
-      '@opencode/server': 2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@5.9.3)(vite@8.4.2(@types/node@26.6.12))(web-tree-sitter@0.25.10)(ws@8.23.2)
-      '@opencode/util': 2.5.1(redis@6.4.0)
+      '@opencode/server': 2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@5.9.3)(vite@8.4.2(@types/node@26.6.12))(web-tree-sitter@0.25.10)(ws@8.23.2)
+      '@opencode/util': 2.5.1(redis@6.4.0(@opentelemetry/api@1.10.0))
       effect: 4.1.0
     transitivePeerDependencies:
       - '@ai-sdk/provider-utils'
@@ -3676,15 +3698,15 @@ snapshots:
       - web-tree-sitter
       - ws
 
-  '@opencode/server@2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@5.9.3)(vite@8.4.2(@types/node@26.6.12))(web-tree-sitter@0.25.10)(ws@8.23.2)':
+  '@opencode/server@2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@5.9.3)(vite@8.4.2(@types/node@26.6.12))(web-tree-sitter@0.25.10)(ws@8.23.2)':
     dependencies:
-      '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0)
+      '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/platform-node-shared': 4.1.0(effect@4.1.0)
-      '@opencode/core': 2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))(ws@8.23.2)
+      '@opencode/core': 2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))(ws@8.23.2)
       '@opencode/protocol': 2.5.1
       '@opencode/schema': 2.5.1
-      '@opencode/simulation': 2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@5.9.3)(vite@8.4.2(@types/node@26.6.12))(web-tree-sitter@0.25.10)
-      '@opencode/util': 2.5.1(redis@6.4.0)
+      '@opencode/simulation': 2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentelemetry/api@1.10.0)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@5.9.3)(vite@8.4.2(@types/node@26.6.12))(web-tree-sitter@0.25.10)
+      '@opencode/util': 2.5.1(redis@6.4.0(@opentelemetry/api@1.10.0))
       effect: 4.1.0
     transitivePeerDependencies:
       - '@ai-sdk/provider-utils'
@@ -3753,13 +3775,13 @@ snapshots:
       - web-tree-sitter
       - ws
 
-  '@opencode/simulation@2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@5.9.3)(vite@8.4.2(@types/node@26.6.12))(web-tree-sitter@0.25.10)':
+  '@opencode/simulation@2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentelemetry/api@1.10.0)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@5.9.3)(vite@8.4.2(@types/node@26.6.12))(web-tree-sitter@0.25.10)':
     dependencies:
       '@opencode/ai': 2.5.1
-      '@opencode/core': 2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))(ws@8.21.0)
-      '@opencode/plugin': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0)(vite@8.4.2(@types/node@26.6.12))
+      '@opencode/core': 2.5.1(@ai-sdk/provider-utils@5.0.91(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.102)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))(ws@8.21.0)
+      '@opencode/plugin': 2.5.1(@opentui/core@0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.10.0))(vite@8.4.2(@types/node@26.6.12))
       '@opencode/protocol': 2.5.1
-      '@opencode/util': 2.5.1(redis@6.4.0)
+      '@opencode/util': 2.5.1(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@opentui/core': 0.9.13(typescript@5.9.3)(web-tree-sitter@0.25.10)
       effect: 4.1.0
       ws: 8.21.0
@@ -3828,9 +3850,9 @@ snapshots:
       - vite-plugin-solid
       - web-tree-sitter
 
-  '@opencode/util@2.5.1(redis@6.4.0)':
+  '@opencode/util@2.5.1(redis@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
-      '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0)
+      '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/platform-node-shared': 4.1.0(effect@4.1.0)
       '@npmcli/arborist': 9.4.0
       '@npmcli/config': 10.8.1
@@ -3847,6 +3869,8 @@ snapshots:
       - redis
       - supports-color
       - utf-8-validate
+
+  '@opentelemetry/api@1.10.0': {}
 
   '@opentui/core-darwin-arm64@0.9.13':
     optional: true
@@ -4011,23 +4035,25 @@ snapshots:
 
   '@pondwader/socks5-server@1.0.10': {}
 
-  '@redis/bloom@6.4.0(@redis/client@6.4.0)':
+  '@redis/bloom@6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
-      '@redis/client': 6.4.0
+      '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
 
-  '@redis/client@6.4.0': {}
+  '@redis/client@6.4.0(@opentelemetry/api@1.10.0)':
+    optionalDependencies:
+      '@opentelemetry/api': 1.10.0
 
-  '@redis/json@6.4.0(@redis/client@6.4.0)':
+  '@redis/json@6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
-      '@redis/client': 6.4.0
+      '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
 
-  '@redis/search@6.4.0(@redis/client@6.4.0)':
+  '@redis/search@6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
-      '@redis/client': 6.4.0
+      '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
 
-  '@redis/time-series@6.4.0(@redis/client@6.4.0)':
+  '@redis/time-series@6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
-      '@redis/client': 6.4.0
+      '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
 
   '@rolldown/binding-android-arm-eabi@1.4.0':
     optional: true
@@ -4416,10 +4442,11 @@ snapshots:
       domelementtype: 2.3.0
       domhandler: 5.0.3
 
-  drizzle-orm@1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(effect@4.1.0)(zod@4.6.7):
+  drizzle-orm@1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(@opentelemetry/api@1.10.0)(effect@4.1.0)(zod@4.6.7):
     optionalDependencies:
       '@effect/sql-sqlite-bun': 4.1.0(effect@4.1.0)
       '@effect/sql-sqlite-node': 4.1.0(effect@4.1.0)
+      '@opentelemetry/api': 1.10.0
       effect: 4.1.0
       zod: 4.6.7
 
@@ -5077,13 +5104,13 @@ snapshots:
 
   read-cmd-shim@6.0.0: {}
 
-  redis@6.4.0:
+  redis@6.4.0(@opentelemetry/api@1.10.0):
     dependencies:
-      '@redis/bloom': 6.4.0(@redis/client@6.4.0)
-      '@redis/client': 6.4.0
-      '@redis/json': 6.4.0(@redis/client@6.4.0)
-      '@redis/search': 6.4.0(@redis/client@6.4.0)
-      '@redis/time-series': 6.4.0(@redis/client@6.4.0)
+      '@redis/bloom': 6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))
+      '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
+      '@redis/json': 6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))
+      '@redis/search': 6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))
+      '@redis/time-series': 6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))
     transitivePeerDependencies:
       - '@node-rs/xxhash'
       - '@opentelemetry/api'
@@ -5283,7 +5310,7 @@ snapshots:
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
 
-  vitest@5.1.2(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.1.2(vite@8.4.2(@types/node@26.6.12))
@@ -5300,6 +5327,7 @@ snapshots:
       vite: 8.4.2(@types/node@26.6.12)
       why-is-node-running: 3.2.1
     optionalDependencies:
+      '@opentelemetry/api': 1.10.0
       '@types/node': 26.6.12
     transitivePeerDependencies:
       - msw
