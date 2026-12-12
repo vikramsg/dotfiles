@@ -136,11 +136,17 @@ def test_open_new_branch_starts_from_fetched_origin_default_without_upstream(
     git.run(["git", "-C", other, "push", "--quiet", "origin", "main"])
     newer = git.run(["git", "-C", other, "rev-parse", "HEAD"])
 
-    actions.open_worker(env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11))
+    opened = actions.open_worker(
+        env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
+    )
 
     assert git.run(["git", "-C", str(repo.checkout), "rev-parse", "refs/heads/task"]) == newer
     upstream = git.capture(["git", "-C", str(repo.checkout), "rev-parse", "--abbrev-ref", "task@{upstream}"])
     assert upstream.returncode != 0
+    assert opened["base"] == {"branch": "main", "sha": newer}
+    assert opened["review"] == {"merge_base": newer}
+    assert opened["start_sha"] == newer
+    assert opened["from"] == f"origin/main {newer}"
 
 
 def test_open_starts_a_child_session_in_the_worktree_and_attaches_it_in_a_new_pane(
@@ -224,7 +230,13 @@ def test_open_refuses_a_local_branch_that_drifted_from_the_pr_head(
     opencode: FakeOpenCode,
     pushed_task: str,
 ) -> None:
-    github.prs[7] = {"headRefName": "task", "headRefOid": pushed_task, "isCrossRepository": False, "state": "OPEN"}
+    github.prs[7] = {
+        "headRefName": "task",
+        "headRefOid": pushed_task,
+        "isCrossRepository": False,
+        "state": "OPEN",
+        "baseRefName": "main",
+    }
     git.run(["git", "-C", str(repo.checkout), "branch", "task", pushed_task])
     git.run(["git", "-C", str(repo.checkout), "switch", "--quiet", "task"])
     git.run(["git", "-C", str(repo.checkout), "commit", "--quiet", "--allow-empty", "-m", "local"])
@@ -240,7 +252,13 @@ def test_open_refuses_a_local_branch_that_drifted_from_the_pr_head(
 def test_open_refuses_when_origin_differs_from_the_pr_head(
     env: Environment, services: Services, github: FakeGitHub, pushed_task: str
 ) -> None:
-    github.prs[7] = {"headRefName": "task", "headRefOid": "0" * 40, "isCrossRepository": False, "state": "OPEN"}
+    github.prs[7] = {
+        "headRefName": "task",
+        "headRefOid": "0" * 40,
+        "isCrossRepository": False,
+        "state": "OPEN",
+        "baseRefName": "main",
+    }
 
     with pytest.raises(HandoffError, match="the PR's head is"):
         actions.open_worker(env, services, None, 7, "", "opencode", None, "continue-pr", None, date(2026, 12, 11))
@@ -249,7 +267,13 @@ def test_open_refuses_when_origin_differs_from_the_pr_head(
 def test_open_pr_checks_out_the_pr_head_and_tracks_the_pr(
     repo: Repo, git: Commands, tracked_env: Environment, services: Services, github: FakeGitHub, pushed_task: str
 ) -> None:
-    github.prs[7] = {"headRefName": "task", "headRefOid": pushed_task, "isCrossRepository": False, "state": "OPEN"}
+    github.prs[7] = {
+        "headRefName": "task",
+        "headRefOid": pushed_task,
+        "isCrossRepository": False,
+        "state": "OPEN",
+        "baseRefName": "main",
+    }
 
     opened = actions.open_worker(
         tracked_env, services, None, 7, "", "opencode", None, "continue-pr", 3, date(2026, 12, 11)
@@ -260,6 +284,50 @@ def test_open_pr_checks_out_the_pr_head_and_tracks_the_pr(
     assert git.run(["git", "-C", str(repo.checkout), "rev-parse", "--abbrev-ref", "task@{upstream}"]) == "origin/task"
     [entry] = TrackerBoard.from_issue_body(github.issues[5]).entries
     assert (entry.branch, entry.recipe, entry.pr, entry.issue) == ("task", "continue-pr", 7, 3)
+
+
+def test_open_stacked_pr_reports_its_fork_point_from_the_fetched_parent(
+    repo: Repo, git: Commands, env: Environment, services: Services, github: FakeGitHub
+) -> None:
+    checkout, other = str(repo.checkout), str(repo.root / "other")
+    git.run(["git", "-C", checkout, "switch", "--quiet", "-c", "parent"])
+    git.run(["git", "-C", checkout, "commit", "--quiet", "--allow-empty", "-m", "parent"])
+    fork_point = git.run(["git", "-C", checkout, "rev-parse", "HEAD"])
+    git.run(["git", "-C", checkout, "push", "--quiet", "origin", "parent"])
+    git.run(["git", "-C", checkout, "switch", "--quiet", "-c", "task"])
+    git.run(["git", "-C", checkout, "commit", "--quiet", "--allow-empty", "-m", "task"])
+    head = git.run(["git", "-C", checkout, "rev-parse", "HEAD"])
+    git.run(["git", "-C", checkout, "push", "--quiet", "origin", "task"])
+    git.run(["git", "-C", checkout, "switch", "--quiet", "main"])
+    git.run(["git", "-C", checkout, "branch", "--quiet", "-D", "task"])
+    # The parent moves on after the fork; the checkout's origin/parent stays behind.
+    git.run(["git", "clone", "--quiet", "--branch", "parent", str(repo.origin), other])
+    git.run(["git", "-C", other, "commit", "--quiet", "--allow-empty", "-m", "parent follow-up"])
+    git.run(["git", "-C", other, "push", "--quiet", "origin", "parent"])
+    parent = git.run(["git", "-C", other, "rev-parse", "HEAD"])
+    github.prs[7] = {"headRefName": "task", "headRefOid": head, "isCrossRepository": False, "baseRefName": "parent"}
+
+    opened = actions.open_worker(env, services, None, 7, "", "opencode", None, "continue-pr", None, date(2026, 12, 11))
+
+    assert opened["base"] == {"branch": "parent", "sha": parent}
+    assert opened["review"] == {"merge_base": fork_point}
+    assert opened["start_sha"] == head
+
+
+def test_open_pr_refuses_a_base_missing_from_origin_before_creating_the_branch(
+    repo: Repo, git: Commands, env: Environment, services: Services, github: FakeGitHub, pushed_task: str
+) -> None:
+    github.prs[7] = {
+        "headRefName": "task",
+        "headRefOid": pushed_task,
+        "isCrossRepository": False,
+        "baseRefName": "gone",
+    }
+
+    with pytest.raises(HandoffError, match="gone"):
+        actions.open_worker(env, services, None, 7, "", "opencode", None, "continue-pr", None, date(2026, 12, 11))
+
+    assert git.capture(["git", "-C", str(repo.checkout), "show-ref", "--verify", "refs/heads/task"]).returncode != 0
 
 
 def test_failed_session_setup_keeps_the_session_and_worktree_but_opens_no_pane(

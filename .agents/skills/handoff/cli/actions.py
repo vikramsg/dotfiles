@@ -122,7 +122,7 @@ def open_worker(
     result: dict[str, Any] = {
         "backend": coordinator.backend,
         "branch": branch,
-        "from": start,
+        **start.to_json(),
         "worktree": str(worktree),
         **app.placement.model_dump(mode="json"),
         "tracker": tracker.model_dump(mode="json"),

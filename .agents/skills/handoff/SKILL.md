@@ -115,6 +115,7 @@ The worker does not inherit your conversation, so besides what the recipe adds, 
 - its worktree path and branch, that it is the only one writing in its worktree, and that you only read it
 - to write anything longer than a few lines, such as a design or research notes, to an uncommitted file under `.agents/plans/` or `.agents/research/` in its worktree (both are gitignored), and send a short summary with the path
 - for implementation, to read [the handoff note tables](references/implementation-notes.md) and keep notes at `.agents/implementation-notes/<b>.md`
+- for implementation, the review start: `review.merge_base` from `open`'s output
 - for implementation, that it is a trusted agent: once its design is approved or skipped, it runs the project's checks, any the user named and independent review, publishes as the recipe says, and reports the PR, the check results and what it could not verify, without asking again. It stops only for a material change to scope or design, or a blocker.
 - for implementation, that a snag which breaks an agreed UX invariant, such as focus split between two panes, is a material design change: the worker stops and asks instead of shipping a workaround
 - to reply in a few lines and end its turn only with its design, when blocked and when done; its turn ending delivers a native or background-wait result to the coordinator. Other messages from you it acts on and carries on.
