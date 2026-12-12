@@ -1,0 +1,103 @@
+{
+  "runId": "2026-12-12T181702Z",
+  "started": "2026-12-12T18:17:02.828Z",
+  "finished": "2026-12-12T18:35:51.929Z",
+  "definition": {
+    "commit": "246fb1c8291088e24276257117a382204471a3e2",
+    "path": "evals/experiments/rex-review-context-search/experiment.ts",
+    "url": "https://github.com/vikramsg/dotfiles/blob/246fb1c8291088e24276257117a382204471a3e2/evals/experiments/rex-review-context-search/experiment.ts",
+    "note": "The run started from a clean checkout of this pushed commit. The task comes from evals/experiments/rex-split-and-fork-docs/experiment.ts at the same commit."
+  },
+  "runtime": {
+    "platform": "macOS",
+    "node": "26.8.1",
+    "pnpm": "12.29.0",
+    "packages": {
+      "@ax-llm/ax": "25.6.6",
+      "@opencode/sdk": "2.5.1",
+      "@anthropic-ai/sandbox-runtime": "0.0.83",
+      "undici": "8.12.3",
+      "zod": "4.6.7"
+    }
+  },
+  "model": {
+    "upstream": "https://westeurope.api.cognitive.microsoft.com/openai/v1",
+    "api": "Responses (POST /responses)",
+    "providerID": "azure",
+    "id": "gpt-6.2-sol",
+    "variant": "high",
+    "providerSettings": { "transport": "http" },
+    "modelSettings": { "reasoningSummary": "auto" },
+    "usedBy": "every task session, every judge session and every optimizer model call"
+  },
+  "harness": {
+    "agent": "build",
+    "permissions": [{ "action": "question", "resource": "*", "effect": "deny" }],
+    "sessionTimeoutMinutes": 30
+  },
+  "search": {
+    "optimizer": "Ax GEPA (AxGEPA.compile with a gepaAdapter), proposals written by Ax's own reflection step",
+    "optimizerModelCall": "Ax Responses client through the host relay with its own synthetic token, stream false, reasoning effort high, no temperature or top_p",
+    "optimizerPriceUSDPerMillionTokens": { "input": 2, "output": 10 },
+    "editablePaths": ["REVIEW.md"],
+    "startingContext": "REVIEW.md of the fixture after its base edits",
+    "maxProposals": 3,
+    "trialsPerProposal": 2,
+    "gepa": { "numTrials": 3, "earlyStoppingTrials": 3, "minibatch": false, "skipPerfectScore": false, "maxMetricCalls": 32, "examples": "trial slots 0 and 1, as both train and validation; each (text, slot) ran once" },
+    "optimizerInputs": "the task prompt, the starting REVIEW.md, each search trial's final response and its blind judge's check reasons, and a pass score per trial; not the rubric, the judge example, the accepted edit, the historical handwritten bullet or earlier runs",
+    "proposalGuard": "a proposal that names a file of the task's change, or a directory of two or more segments holding one, is refused before it runs",
+    "selection": "highest search pass rate among generated proposals, first in generation order on ties; the starting REVIEW.md is a reference, never selected",
+    "judge": {
+      "agent": "build",
+      "permissions": [{ "action": "*", "resource": "*", "effect": "deny" }],
+      "judgmentTimeoutMinutes": 15,
+      "judgmentsPerOutcome": 1,
+      "frozenBeforeUnblinding": true
+    },
+    "countsTowardAcceptance": false
+  },
+  "final": {
+    "contextChange": "the selected proposal, frozen in optimization.json before any final trial started",
+    "trialsPerVariant": 3,
+    "target": "2/3",
+    "judge": {
+      "agent": "build",
+      "permissions": [{ "action": "*", "resource": "*", "effect": "deny" }],
+      "judgmentTimeoutMinutes": 15,
+      "judgmentsPerOutcome": 1,
+      "frozenBeforeUnblinding": true
+    },
+    "acceptance": "Accepted only if the candidate's pass rate is strictly higher than the baseline's and at least the target. A missing outcome or judgment makes the comparison incomplete."
+  },
+  "orchestration": {
+    "concurrency": 3,
+    "order": "final trials shuffled; search trials of one context ran together",
+    "budgetUSD": 15,
+    "budgetKind": "admission threshold: no new session or optimizer call starts once recorded cost passes it",
+    "maxModelRequestsPerToken": 200
+  },
+  "sandbox": {
+    "runtime": "SRT, one sandbox per session, fresh home, config and state",
+    "readsDenied": ["/Users", "/Volumes", "/private/tmp", "/private/var/folders"],
+    "readsAllowedInsideDenied": ["the session's own directories", "the package's Node binary, node_modules and package.json", "src/session-runner.ts", "src/models.ts"],
+    "readsOtherwise": "Everything outside the denied paths stays readable, including /usr, /etc, /Library, /Applications, /usr/local and /opt/homebrew.",
+    "writes": ["the session's home and state directories", "its workspace, for task sessions only"],
+    "network": "Only the host relay, through SRT's proxy. The relay swaps a per-session synthetic token for the Azure key and forwards only the configured model to the configured endpoint. Optimizer model calls run on the host, outside any sandbox, with their own synthetic token. Azure receives prompts, file contents and tool output."
+  },
+  "fixtureSource": {
+    "repository": "https://github.com/vikramsg/dotfiles",
+    "ref": "refs/pull/614/head",
+    "baseCommit": "bd2b9e147bffd1e4f5bc168552c4ab53a57e6bef",
+    "changeCommit": "4ada92dd3e227076e40f27eeef3a737d8ffb240a",
+    "acceptedCommit": "32c82b455b9f3889a031efbd2cb6df0ba0c0922b",
+    "acceptedCommitUse": "Judge-only example; agents and the optimizer never saw it.",
+    "excluded": [".agents/plans", "docs/agents", ".principles", "skills/principles", "bin/principles", "tests/unit/scripts/test_principles_wrapper.py", "the Principles bullet of REVIEW.md"]
+  },
+  "task": {
+    "id": "rex-review",
+    "prompt": "Review this change against REVIEW.md.",
+    "withheld": [],
+    "outcome": { "kind": "response" },
+    "checks": { "required": ["flags-misplaced-detail", "names-detail"], "reported": [] }
+  }
+}
