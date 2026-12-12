@@ -96,3 +96,5 @@ The search stops, and the task fails without a selected change, at the first sea
 
 - Optimizations depend strongly on whether the judge is judging the right thing.
 - Reports should trace how agents behaved during trials so that we can figure out if the optimization is real
+- Tuning is also required to see which files should be included in edit scope 
+
