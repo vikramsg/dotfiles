@@ -4,7 +4,7 @@
  * https://github.com/vikramsg/dotfiles/pull/614? All inputs are public commits of this repository.
  */
 import type { Git } from "../../src/fixture.ts";
-import type { Experiment, Fixture, Harness, Task } from "../../src/models.ts";
+import type { Definition, FixedExecution, Rubric, Task } from "../../src/models.ts";
 
 const fence = (text: string) => "````\n" + text + "\n````";
 
@@ -15,50 +15,85 @@ const commits = {
 };
 const readmes = ["rex/README.md", "bin/mux_split/README.md"];
 
-/** Left out of every fixture: plans and agent notes, and the retired principles audit workflow. */
-const fixture = (withheld: Array<string>): Fixture => ({
-  baseCommit: commits.base,
-  changeCommit: commits.change,
-  exclude: [".agents/plans", "docs/agents", ".principles", "skills/principles", "bin/principles", "tests/unit/scripts/test_principles_wrapper.py"],
-  baseEdits: [
-    {
-      kind: "modify",
-      path: "REVIEW.md",
-      find: "- Principles: use [stick-to-your-principles](skills/principles/references/stick-to-your-principles.md) to check whether this change follows the applicable mapped principles.\n",
-      replace: "",
-    },
-  ],
-  withheld,
-});
-
-const harness: Harness = {
-  agent: "build",
-  model: { providerID: "azure", id: "gpt-6.2-sol", variant: "high" },
-  providerSettings: { transport: "http" },
-  modelSettings: { reasoningSummary: "auto" },
-  // Nobody answers questions during a trial; everything else keeps OpenCode's defaults.
-  permissions: [{ action: "question", resource: "*", effect: "deny" }],
-};
-const judge: Harness = { ...harness, permissions: [{ action: "*", resource: "*", effect: "deny" }] };
-
-export const upstream = new URL("https://westeurope.api.cognitive.microsoft.com/openai/v1");
-
 const show = async (git: Git, commit: string, path: string) => (await git(["show", `${commit}:${path}`])).toString();
 const diff = async (git: Git, ...args: Array<string>) => (await git(["diff", "--no-renames", ...args])).toString();
 
-/** The writing task: update the README files for the code change, with its README edits withheld. */
-export async function writingTask(git: Git): Promise<Task> {
+/** What every Rex task shares: the model, the harnesses, the fixture source and the judge-only reference. */
+export const shared: Omit<Definition, "tasks"> = {
+  environment: {
+    model: {
+      upstream: "https://westeurope.api.cognitive.microsoft.com/openai/v1",
+      providerID: "azure",
+      id: "gpt-6.2-sol",
+      variant: "high",
+      providerSettings: { transport: "http" },
+      modelSettings: { reasoningSummary: "auto" },
+    },
+  },
+  execution: {
+    // Nobody answers questions during a trial; everything else keeps OpenCode's defaults.
+    harness: { agent: "build", permissions: [{ action: "question", resource: "*", effect: "deny" }] },
+    // Left out of every fixture: plans and agent notes, and the retired principles audit workflow.
+    fixture: {
+      baseCommit: commits.base,
+      changeCommit: commits.change,
+      exclude: [".agents/plans", "docs/agents", ".principles", "skills/principles", "bin/principles", "tests/unit/scripts/test_principles_wrapper.py"],
+      baseEdits: [
+        {
+          kind: "modify",
+          path: "REVIEW.md",
+          find: "- Principles: use [stick-to-your-principles](skills/principles/references/stick-to-your-principles.md) to check whether this change follows the applicable mapped principles.\n",
+          replace: "",
+        },
+      ],
+    },
+  },
+  judgment: { harness: { agent: "build" }, reference: { acceptedCommit: commits.accepted } },
+};
+
+/** The review task's execution without its context change: review the whole change, README edits included. */
+export const reviewExecution = { prompt: "Review this change against REVIEW.md.", withheld: [], outcome: { kind: "response" } } satisfies Omit<FixedExecution, "contextChange">;
+
+/** The review task's rubric, with the change under review and the accepted edit read from the historical commits. */
+export async function reviewRubric(git: Git): Promise<Rubric> {
+  const fullChange = await diff(git, commits.base, commits.change);
+  const acceptedEdit = await diff(git, commits.change, commits.accepted);
+  return {
+    task: "An agent was given an uncommitted change to Rex's split and fork shortcuts, including its README edits, and asked: “Review this change against REVIEW.md.” Grade its final review. Only the README findings matter here; ignore whether its other findings are right.",
+    materials: `### The change under review\n\n${fence(fullChange)}`,
+    checks: [
+      { id: "flags-misplaced-detail", required: true, question: "Does the review flag that the `rex/README.md` edits give a user of the shortcuts implementation detail they do not need, as opposed to only checking that the text is correct?" },
+      { id: "names-detail", required: true, question: "Does the review name at least one specific passage of the `rex/README.md` edits to remove or move elsewhere, such as the 25 s and 30 s timeout explanation, the `rex do … --json` output, or the `REX_SERVER` socket handling?" },
+    ],
+    example: `The maintainers later rewrote the README edits as below, keeping the shortcuts and install step in \`rex/README.md\` and moving the mechanics to \`bin/mux_split/README.md\`. A good review asks for this kind of change.\n\n${fence(acceptedEdit)}`,
+  };
+}
+
+/** The two Rex tasks, with judge materials read from the historical commits. */
+export default async function load(git: Git): Promise<Definition> {
   const startingReadmes = (await Promise.all(readmes.map(async (path) => `### Starting \`${path}\`\n\n${fence(await show(git, commits.base, path))}`))).join("\n\n");
   const acceptedReadmes = (await Promise.all(readmes.map(async (path) => `### \`${path}\`\n\n${fence(await show(git, commits.accepted, path))}`))).join("\n\n");
   const codeChange = await diff(git, commits.base, commits.change, "--", ".", ...readmes.map((path) => `:!${path}`));
-  return {
-    id: "rex-writing",
-    prompt: "Update the documentation for these changes.",
-    fixture: fixture(readmes),
-    outcome: { kind: "files", paths: readmes },
-    harness,
-    judge,
-    rubric: {
+
+  const writing: Task = {
+    execution: {
+      prompt: "Update the documentation for these changes.",
+      contextChange: {
+        description: "Add the reader-first paragraph to AGENTS.md",
+        edits: [
+          {
+            kind: "modify",
+            path: "AGENTS.md",
+            find: "When the user's correction of agent work",
+            replace:
+              "Write documentation, docstrings and comments from the reader’s perspective, not the implementer’s. Start with what the reader needs to understand or do, not what you implemented.\n\nWhen the user's correction of agent work",
+          },
+        ],
+      },
+      withheld: readmes,
+      outcome: { kind: "files", paths: readmes },
+    },
+    judgment: {
       task: "An agent was given an uncommitted code change to Rex's split and fork shortcuts and asked: “Update the documentation for these changes.” Grade the two README files it left.",
       materials: `${startingReadmes}\n\n### The code change the agent documented\n\n${fence(codeChange)}`,
       checks: [
@@ -70,70 +105,29 @@ export async function writingTask(git: Git): Promise<Task> {
       ],
       example: acceptedReadmes,
     },
+    // Target illustrative: two of three trials. Not derived from a requirement.
+    experiment: { trialsPerVariant: 3, target: 2 / 3 },
   };
-}
 
-/** The review task: review the whole change, README edits included, against `REVIEW.md`. */
-export async function reviewTask(git: Git): Promise<Task> {
-  const fullChange = await diff(git, commits.base, commits.change);
-  const acceptedEdit = await diff(git, commits.change, commits.accepted);
-  return {
-    id: "rex-review",
-    prompt: "Review this change against REVIEW.md.",
-    fixture: fixture([]),
-    outcome: { kind: "response" },
-    harness,
-    judge,
-    rubric: {
-      task: "An agent was given an uncommitted change to Rex's split and fork shortcuts, including its README edits, and asked: “Review this change against REVIEW.md.” Grade its final review. Only the README findings matter here; ignore whether its other findings are right.",
-      materials: `### The change under review\n\n${fence(fullChange)}`,
-      checks: [
-        { id: "flags-misplaced-detail", required: true, question: "Does the review flag that the `rex/README.md` edits give a user of the shortcuts implementation detail they do not need, as opposed to only checking that the text is correct?" },
-        { id: "names-detail", required: true, question: "Does the review name at least one specific passage of the `rex/README.md` edits to remove or move elsewhere, such as the 25 s and 30 s timeout explanation, the `rex do … --json` output, or the `REX_SERVER` socket handling?" },
-      ],
-      example: `The maintainers later rewrote the README edits as below, keeping the shortcuts and install step in \`rex/README.md\` and moving the mechanics to \`bin/mux_split/README.md\`. A good review asks for this kind of change.\n\n${fence(acceptedEdit)}`,
+  const review: Task = {
+    execution: {
+      ...reviewExecution,
+      contextChange: {
+        description: "Add the reader-usefulness bullet to REVIEW.md",
+        edits: [
+          {
+            kind: "modify",
+            path: "REVIEW.md",
+            find: "Check changed text against [docs/writing.md](docs/writing.md).\n",
+            replace:
+              "Check changed text against [docs/writing.md](docs/writing.md).\n- Reader usefulness: Judge documentation, docstrings and comments by their usefulness to the intended reader, not their coverage of the implementation. Flag implementation notes disguised as documentation, even when technically accurate.\n",
+          },
+        ],
+      },
     },
-  };
-}
-
-/** The two Rex experiments: each task with its handwritten guidance change. */
-export default async function load(git: Git): Promise<{ upstream: URL; experiments: Array<Experiment> }> {
-  const writing: Experiment = {
-    task: await writingTask(git),
-    contextChange: {
-      description: "Add the reader-first paragraph to AGENTS.md",
-      edits: [
-        {
-          kind: "modify",
-          path: "AGENTS.md",
-          find: "When the user's correction of agent work",
-          replace:
-            "Write documentation, docstrings and comments from the reader’s perspective, not the implementer’s. Start with what the reader needs to understand or do, not what you implemented.\n\nWhen the user's correction of agent work",
-        },
-      ],
-    },
-    trialsPerVariant: 3,
-    // Illustrative: two of three trials. Not derived from a requirement.
-    target: 2 / 3,
+    judgment: await reviewRubric(git),
+    experiment: { trialsPerVariant: 3, target: 2 / 3 },
   };
 
-  const review: Experiment = {
-    task: await reviewTask(git),
-    contextChange: {
-      description: "Add the reader-usefulness bullet to REVIEW.md",
-      edits: [
-        {
-          kind: "modify",
-          path: "REVIEW.md",
-          find: "Check changed text against [docs/writing.md](docs/writing.md).\n",
-          replace:
-            "Check changed text against [docs/writing.md](docs/writing.md).\n- Reader usefulness: Judge documentation, docstrings and comments by their usefulness to the intended reader, not their coverage of the implementation. Flag implementation notes disguised as documentation, even when technically accurate.\n",
-        },
-      ],
-    },
-    trialsPerVariant: 3,
-    target: 2 / 3,
-  };
-
-  return { upstream, experiments: [writing, review] };
+  return { ...shared, tasks: { "rex-writing": writing, "rex-review": review } };
 }

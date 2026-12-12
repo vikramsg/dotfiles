@@ -1,6 +1,6 @@
 /**
  * Data models for context evaluations. Each schema validates and serializes one value that crosses a boundary: the
- * experiment definition, what a trial produced, and what a judge decided. Workflow logic lives in the modules that act.
+ * experiment definition, the resolved run configuration, what a trial produced, and what a judge decided. Workflow logic lives in the modules that act.
  */
 import { z } from "zod";
 
@@ -32,18 +32,17 @@ export type ContextChange = z.infer<typeof ContextChange>;
 const CommitId = z.string().regex(/^[0-9a-f]{40}$/);
 
 /**
- * How to build a task's starting filesystem from two commits of a host repository. The base commit, minus `exclude`
- * prefixes and after `baseEdits`, becomes the fixture's single commit; the change commit's other changed files are
- * left uncommitted, except `withheld` paths, which keep their base content.
+ * Where every task's starting filesystem comes from: two commits of a host repository. The base commit, minus
+ * `exclude` prefixes and after `baseEdits`, becomes the fixture's single commit; the change commit's other changed
+ * files are left uncommitted, except the task's withheld paths.
  */
-export const Fixture = z.object({
+export const FixtureSource = z.object({
   baseCommit: CommitId,
   changeCommit: CommitId,
   exclude: z.array(FixturePath),
   baseEdits: z.array(FileEdit),
-  withheld: z.array(FixturePath),
 });
-export type Fixture = z.infer<typeof Fixture>;
+export type FixtureSource = z.infer<typeof FixtureSource>;
 
 /** Directories that exist for one sandboxed session. All are absolute host paths under `root`. */
 export const SandboxEnvironment = z.object({
@@ -66,21 +65,31 @@ export type SandboxPolicy = z.infer<typeof SandboxPolicy>;
 export const ModelRef = z.object({ providerID: z.string(), id: z.string(), variant: z.string() });
 export type ModelRef = z.infer<typeof ModelRef>;
 
+/** The one model every task and judge session runs on, the endpoint that serves it and the settings its config receives. */
+export const Model = ModelRef.extend({
+  upstream: z.url(),
+  providerSettings: z.record(z.string(), z.json()),
+  modelSettings: z.record(z.string(), z.json()),
+});
+export type Model = z.infer<typeof Model>;
+
 export const PermissionRule = z.object({
   action: z.string(),
   resource: z.string(),
   effect: z.enum(["allow", "deny"]),
 });
+export type PermissionRule = z.infer<typeof PermissionRule>;
 
-/** The agent program held fixed across variants: OpenCode's agent, model and the settings its config receives. */
-export const Harness = z.object({
-  agent: z.string(),
-  model: ModelRef,
-  providerSettings: z.record(z.string(), z.json()),
-  modelSettings: z.record(z.string(), z.json()),
-  permissions: z.array(PermissionRule),
-});
-export type Harness = z.infer<typeof Harness>;
+/** The OpenCode agent task sessions run, and its permissions. Held fixed across variants. */
+export const ExecutionHarness = z.object({ agent: z.string(), permissions: z.array(PermissionRule) });
+export type ExecutionHarness = z.infer<typeof ExecutionHarness>;
+
+/** The OpenCode agent judge sessions run. Judges get no permissions to configure: every tool is denied. */
+export const JudgmentHarness = z.object({ agent: z.string() });
+export type JudgmentHarness = z.infer<typeof JudgmentHarness>;
+
+/** A judge-only reference outcome, such as the commit the maintainers accepted. Agents never see it. */
+export const Reference = z.object({ acceptedCommit: CommitId });
 
 /** What the judge scores: the final content of named files (null when deleted), or the final response. */
 export const OutcomeSpec = z.discriminatedUnion("kind", [
@@ -107,56 +116,101 @@ export const Rubric = z.object({
 });
 export type Rubric = z.infer<typeof Rubric>;
 
-/** What a session is asked to do and how its outcome is judged, independent of any context change. */
-export const Task = z.object({
-  id: z.string().regex(/^[a-z0-9-]+$/),
-  prompt: z.string(),
-  fixture: Fixture,
-  outcome: OutcomeSpec,
-  harness: Harness,
-  judge: Harness,
-  rubric: Rubric,
-});
-export type Task = z.infer<typeof Task>;
-
-export const Experiment = z.object({
-  task: Task,
-  contextChange: ContextChange,
-  trialsPerVariant: z.int().positive(),
-  /** The pass rate the candidate must reach, an experiment input rather than a measured value. */
-  target: z.number().gt(0).lte(1),
-});
-export type Experiment = z.infer<typeof Experiment>;
-
-/** The starting content of one context file an optimization may change: the fixture's file after its base edits. */
-export const Context = z.object({ path: FixturePath, content: z.string() });
-export type Context = z.infer<typeof Context>;
-
 /** USD per million tokens, for model calls made outside a session, which report tokens but no cost. */
 export const TokenPrice = z.object({ inputUSDPerMillion: z.number().nonnegative(), outputUSDPerMillion: z.number().nonnegative() });
 export type TokenPrice = z.infer<typeof TokenPrice>;
 
 /**
- * A search for a context change that makes the task pass. Each proposal edits only `editablePaths` and is scored on
- * `trialsPerProposal` fresh trials; `model` writes the proposals and is billed at `price`. Search scores are never
- * evidence for a change: the selected change is evaluated afresh as an `Experiment`.
+ * A search for the context change instead of a given one. Each proposal edits only `editablePaths`, starting from the
+ * fixture's files, and runs on `trialsPerProposal` fresh trials. The environment's model writes the proposals, billed at
+ * `price`. Search scores only select a change; the experiment then compares it afresh.
  */
-export const Optimization = z
-  .object({
-    task: Task,
-    editablePaths: z.array(FixturePath).min(1),
-    model: ModelRef,
-    price: TokenPrice,
-    maxProposals: z.int().positive(),
-    // GEPA needs at least two examples, and each search trial slot is one.
-    trialsPerProposal: z.int().min(2),
-  })
+export const ContextOptimization = z.object({
+  editablePaths: z.array(FixturePath).min(1),
+  price: TokenPrice,
+  maxProposals: z.int().positive(),
+  // GEPA needs at least two examples, and each search trial slot is one.
+  trialsPerProposal: z.int().min(2),
+});
+export type ContextOptimization = z.infer<typeof ContextOptimization>;
+
+const ExecutionCommon = { prompt: z.string(), withheld: z.array(FixturePath), outcome: OutcomeSpec };
+
+/** What one trial of a task runs: the prompt, the context change Δ, the files left out of its change, and what to capture. */
+export const FixedExecution = z.strictObject({ ...ExecutionCommon, contextChange: ContextChange });
+export type FixedExecution = z.infer<typeof FixedExecution>;
+
+/** A task whose context change an optimization searches for. */
+export const SearchExecution = z
+  .strictObject({ ...ExecutionCommon, optimization: ContextOptimization })
   // A proposal must not write the outcome it is scored on, nor a file the task withholds from the agent.
   .refine(
-    ({ task, editablePaths }) => editablePaths.every((path) => !task.fixture.withheld.includes(path) && (task.outcome.kind === "response" || !task.outcome.paths.includes(path))),
+    ({ optimization, withheld, outcome }) => optimization.editablePaths.every((path) => !withheld.includes(path) && (outcome.kind === "response" || !outcome.paths.includes(path))),
     "editable paths must not be the task's outcome files or withheld files",
   );
-export type Optimization = z.infer<typeof Optimization>;
+export type SearchExecution = z.infer<typeof SearchExecution>;
+
+/** A task's execution has either a given context change or an optimization that searches for one, never both. */
+export const TaskExecution = z.union([FixedExecution, SearchExecution]);
+export type TaskExecution = z.infer<typeof TaskExecution>;
+
+export const TaskExperiment = z.object({
+  trialsPerVariant: z.int().positive(),
+  /** The pass rate the candidate must reach, an experiment input rather than a measured value. */
+  target: z.number().gt(0).lte(1),
+});
+
+/** One task: how its trials run, how their outcomes are judged, and how many trials the comparison needs. */
+export const Task = z.object({ execution: TaskExecution, judgment: Rubric, experiment: TaskExperiment });
+export type Task = z.infer<typeof Task>;
+
+const TaskId = z.string().regex(/^[a-z0-9-]+$/);
+
+/** What an experiment definition's default export resolves to: the parts every task shares, and the tasks by ID. */
+export const Definition = z.object({
+  environment: z.object({ model: Model }),
+  execution: z.object({ harness: ExecutionHarness, fixture: FixtureSource }),
+  judgment: z.object({ harness: JudgmentHarness, reference: Reference.optional() }),
+  tasks: z.record(TaskId, Task).refine((tasks) => Object.keys(tasks).length > 0, "a definition needs at least one task"),
+});
+export type Definition = z.infer<typeof Definition>;
+
+/**
+ * The resolved configuration of one run, written to the run's `run.json`: the definition's shared parts with the
+ * limits the run applied, and the selected tasks with their checks but without the judge's materials or example,
+ * which the definition rebuilds from its commits.
+ */
+export const RunConfiguration = z.object({
+  run: z.object({ id: z.string(), started: z.iso.datetime(), definition: z.object({ path: z.string() }) }),
+  environment: z.object({
+    runtime: z.object({ platform: z.string(), node: z.string() }),
+    model: Model.extend({ maxRequestsPerSession: z.int().positive() }),
+  }),
+  execution: z.object({ harness: ExecutionHarness.extend({ sessionTimeoutMinutes: z.number().positive() }), fixture: FixtureSource }),
+  judgment: z.object({
+    harness: JudgmentHarness.extend({ judgmentTimeoutMinutes: z.number().positive() }),
+    judgmentsPerOutcome: z.literal(1),
+    reference: Reference.optional(),
+  }),
+  experiment: z.object({
+    orchestration: z.object({ concurrency: z.int().positive(), order: z.literal("shuffled"), budgetUSD: z.number().positive() }),
+    /** The candidate is accepted when its pass rate is strictly higher than the baseline's and at least the target. */
+    acceptance: z.literal("higher-than-baseline-and-at-least-target"),
+  }),
+  tasks: z.record(
+    TaskId,
+    z.object({
+      execution: TaskExecution,
+      judgment: z.object({ checks: z.object({ required: z.array(z.string()), reported: z.array(z.string()) }) }),
+      experiment: TaskExperiment,
+    }),
+  ),
+});
+export type RunConfiguration = z.infer<typeof RunConfiguration>;
+
+/** The starting content of one context file an optimization may change: the fixture's file after its base edits. */
+export const Context = z.object({ path: FixturePath, content: z.string() });
+export type Context = z.infer<typeof Context>;
 
 /** A context change the optimizer generated, numbered in the order it was first evaluated. */
 export const Proposal = z.object({ id: z.string(), contextChange: ContextChange });
@@ -187,7 +241,7 @@ export type ProposalResult = z.infer<typeof ProposalResult>;
 export const OptimizationResult = z.object({
   starting: z.object({ score: z.number(), feedback: z.array(TrialFeedback) }),
   proposals: z.array(ProposalResult),
-  /** Generated texts refused because they named a file of the task's change. */
+  /** Generated texts refused before they ran: they named a file of the task's change or were not plain file content. */
   rejected: z.array(z.string()),
   selectedChange: ContextChange.nullable(),
   cost: z.object({ searchUSD: z.number(), optimizerUSD: z.number(), trials: z.int(), optimizerCalls: z.int() }),
@@ -252,7 +306,7 @@ export type Judgment = z.infer<typeof Judgment>;
 export const VariantSummary = z.object({ trials: z.int(), scored: z.int(), passes: z.int(), passRate: z.number().nullable() });
 
 /**
- * The orchestrator's decision. `incomplete` means at least one trial has no outcome or no judgment, so the variants
+ * The experiment's decision. `incomplete` means at least one trial has no outcome or no judgment, so the variants
  * cannot be compared; `accepted` means the candidate's observed pass rate is strictly higher and meets the target.
  */
 export const ExperimentResult = z.object({

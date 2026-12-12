@@ -2,11 +2,11 @@ import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import type { Harness, SessionReport } from "../src/models.ts";
+import { captureFiles, runSession } from "../src/environment.ts";
+import type { SessionHost, SessionJob } from "../src/environment.ts";
+import type { Model, SessionReport } from "../src/models.ts";
 import type { Sandbox, SandboxRun } from "../src/sandbox.ts";
 import { SessionRequest } from "../src/models.ts";
-import { captureFiles, runSession } from "../src/trial.ts";
-import type { SessionHost, SessionJob } from "../src/trial.ts";
 
 let dir: string;
 beforeEach(async () => {
@@ -28,24 +28,25 @@ describe("captureFiles", () => {
   });
 });
 
-const harness: Harness = {
-  agent: "build",
-  model: { providerID: "azure", id: "model", variant: "high" },
+const model: Model = {
+  upstream: "https://elsewhere.example/openai/v1",
+  providerID: "azure",
+  id: "model",
+  variant: "high",
   providerSettings: {},
   modelSettings: {},
-  permissions: [],
 };
 const report: SessionReport = {
   response: "done",
   finish: "succeeded",
-  models: [harness.model],
+  models: [{ providerID: "azure", id: "model", variant: "high" }],
   filesRead: [],
   costUSD: 0,
   tokens: { input: 1, output: 1, reasoning: 0 },
 };
 
 /** A sandbox that runs the session in-process: `behave` sees the request and returns the exit result. */
-function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>) {
+function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>, hostModel: Model = model) {
   const tokens = { issued: [] as Array<string>, revoked: [] as Array<string> };
   const sandbox: Sandbox = {
     async run(_policy, argv) {
@@ -55,6 +56,7 @@ function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>) {
     async [Symbol.asyncDispose]() {},
   };
   const host: SessionHost = {
+    model: hostModel,
     sandbox,
     relay: {
       url: "http://127.0.0.1:1/v1",
@@ -69,7 +71,8 @@ function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>) {
 }
 
 const job = (prepare: SessionJob["prepare"] = async () => {}): SessionJob => ({
-  harness,
+  agent: "build",
+  permissions: [],
   prompt: "Do it",
   writableWorkspace: true,
   prepare,
@@ -111,15 +114,19 @@ describe("runSession", () => {
   });
 
   test("sends the relay URL and token to the session in place of any provider endpoint or key", async () => {
-    let config: SessionRequest["config"] | undefined;
-    const { host, tokens } = fakeHost(async (request) => {
-      config = request.config;
-      await writeFile(join(request.state, "report.json"), JSON.stringify(report));
-      return { exitCode: 0, stderr: "" };
-    });
-    await runSession(host, { ...job(), harness: { ...harness, providerSettings: { baseURL: "https://elsewhere", apiKey: "k" } } }, async () => null);
-    expect(config?.providers).toEqual({
+    let sent: SessionRequest | undefined;
+    const { host, tokens } = fakeHost(
+      async (request) => {
+        sent = request;
+        await writeFile(join(request.state, "report.json"), JSON.stringify(report));
+        return { exitCode: 0, stderr: "" };
+      },
+      { ...model, providerSettings: { baseURL: "https://elsewhere", apiKey: "k" } },
+    );
+    await runSession(host, job(), async () => null);
+    expect(sent?.config.providers).toEqual({
       azure: { settings: { baseURL: "http://127.0.0.1:1/v1", apiKey: tokens.issued[0] }, models: { model: { settings: {} } } },
     });
+    expect(JSON.stringify(sent)).not.toContain("elsewhere");
   });
 });

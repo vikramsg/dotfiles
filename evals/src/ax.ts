@@ -11,7 +11,7 @@
 import { AxAIOpenAIResponsesBase, AxGEPA, AxSignature, axAIOpenAIResponsesDefaultConfig } from "@ax-llm/ax";
 import type { AxAIOpenAIResponsesRequest, AxGEPAAdapter, AxLoggerData, AxOptimizableComponent, AxProgrammable } from "@ax-llm/ax";
 import { z } from "zod";
-import type { Context, ContextChange, ContextScore, Optimization, OptimizationResult, Proposal, ProposalResult, TrialFeedback } from "./models.ts";
+import type { Context, ContextChange, ContextOptimization, ContextScore, ModelRef, OptimizationResult, Proposal, ProposalResult, TrialFeedback } from "./models.ts";
 
 export type SearchDeps = {
   /**
@@ -33,18 +33,51 @@ type Slot = { slot: number };
 type Prediction = { review: string; judgeReasons: Array<string> };
 
 const Usage = z.object({ usage: z.object({ input_tokens: z.number(), output_tokens: z.number() }) });
+const JsonString = z.string().transform((text, context) => {
+  try {
+    return z.string().parse(JSON.parse(text));
+  } catch {
+    context.addIssue({ code: "custom", message: "not a JSON string" });
+    return z.NEVER;
+  }
+});
 const ReasoningEffort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 const componentKey = (path: string) => `context:${path}`;
 const notRun = () => new Error("contexts are scored through the GEPA adapter");
 const refused = () => new Response(null, { status: 403, statusText: "Refused after the search failed" });
 
+/**
+ * Why a generated text cannot be a context file, or undefined when it can. It must not name a file of the task's change,
+ * and must be the file's text itself: Ax can return it wrapped as a JSON string, with its line breaks escaped.
+ */
+export function proposalProblem(value: string, taskPaths: ReadonlyArray<string>): string | undefined {
+  const named = taskPaths.find((path) => value.includes(path));
+  if (named !== undefined) {
+    return `It names ${named}, a file of the change the agent worked on. Write guidance that holds for any change.`;
+  }
+  const trimmed = value.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && JsonString.safeParse(trimmed).success) {
+    return "It is a JSON string. Return the file's text itself, with real line breaks, not quoted or escaped.";
+  }
+  return undefined;
+}
+
 /** Selects the proposal with the highest search score, the first generated on ties. */
 export function selectProposal(proposals: ReadonlyArray<ProposalResult>): ProposalResult | undefined {
   return proposals.reduce<ProposalResult | undefined>((best, result) => (best === undefined || result.score > best.score ? result : best), undefined);
 }
 
-export async function optimizeContext(optimization: Optimization, contexts: ReadonlyArray<Context>, deps: SearchDeps): Promise<OptimizationResult> {
+/**
+ * Searches for a change to `contexts`, the starting content of the editable files, for the task with `prompt`. The
+ * optimizer model is `model`, the one model the run's sessions use.
+ */
+export async function optimizeContext(
+  optimization: ContextOptimization,
+  task: { prompt: string; model: ModelRef },
+  contexts: ReadonlyArray<Context>,
+  deps: SearchDeps,
+): Promise<OptimizationResult> {
   let failure: Error | undefined;
   const fail = (error: Error): never => {
     failure ??= error;
@@ -149,10 +182,10 @@ export async function optimizeContext(optimization: Optimization, contexts: Read
   const model = new AxAIOpenAIResponsesBase<string, string, string, AxAIOpenAIResponsesRequest<string>>({
     apiKey: deps.model.token,
     apiURL: deps.model.url,
-    config: { ...axAIOpenAIResponsesDefaultConfig(), model: optimization.model.id, reasoningEffort: ReasoningEffort.parse(optimization.model.variant), stream: false },
+    config: { ...axAIOpenAIResponsesDefaultConfig(), model: task.model.id, reasoningEffort: ReasoningEffort.parse(task.model.variant), stream: false },
     options: { fetch: meteredFetch },
     // Ax knows nothing about this deployment, so it would send sampling settings the model rejects.
-    modelInfo: [{ name: optimization.model.id, notSupported: { temperature: true, topP: true } }],
+    modelInfo: [{ name: task.model.id, notSupported: { temperature: true, topP: true } }],
   });
 
   const components = contexts.map(
@@ -160,16 +193,16 @@ export async function optimizeContext(optimization: Optimization, contexts: Read
       key: componentKey(context.path),
       kind: "context-file",
       current: context.content,
-      description: `The whole of ${context.path}, guidance an agent in this repository reads when asked: “${optimization.task.prompt}”`,
+      description: `The whole of ${context.path}, guidance an agent in this repository reads when asked: “${task.prompt}”`,
       constraints:
         "Return the whole file. Change it only with guidance that would help on any change in this repository. Do not name files, features, commands, numbers or wording from the change the agent worked on.",
       validate: (value) => {
-        const named = deps.taskPaths.find((path) => value.includes(path));
-        if (named === undefined) {
+        const problem = proposalProblem(value, deps.taskPaths);
+        if (problem === undefined) {
           return true;
         }
         rejected.push(value);
-        return `It names ${named}, a file of the change the agent worked on. Write guidance that holds for any change.`;
+        return problem;
       },
     }),
   );

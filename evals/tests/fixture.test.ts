@@ -1,19 +1,19 @@
 import { describe, expect, test } from "vitest";
 import { applyEdits, planFixture, readContext, readTree, taskPaths } from "../src/fixture.ts";
 import type { Git, Tree } from "../src/fixture.ts";
-import type { ContextChange, Fixture } from "../src/models.ts";
+import type { ContextChange, FixtureSource } from "../src/models.ts";
 
 const file = (text: string) => ({ content: Buffer.from(text), executable: false });
 const tree = (files: Record<string, string>): Tree => new Map(Object.entries(files).map(([path, text]) => [path, file(text)]));
 const text = (entry: { content: Buffer } | null | undefined) => entry?.content.toString();
 
-const fixture: Fixture = {
+const fixture: FixtureSource = {
   baseCommit: "a".repeat(40),
   changeCommit: "b".repeat(40),
   exclude: [".agents/plans"],
   baseEdits: [{ kind: "modify", path: "REVIEW.md", find: "- Retired\n", replace: "" }],
-  withheld: ["README.md"],
 };
+const withheld = ["README.md"];
 const base = tree({
   "AGENTS.md": "Rules\n",
   "REVIEW.md": "- Coding\n- Retired\n",
@@ -37,8 +37,8 @@ const contextChange: ContextChange = {
 
 describe("planFixture", () => {
   test("commits the context change into the base and leaves the same task change uncommitted in both variants", () => {
-    const baseline = planFixture(fixture, base, change, null);
-    const candidate = planFixture(fixture, base, change, contextChange);
+    const baseline = planFixture(fixture, { contextChange: null, withheld }, base, change);
+    const candidate = planFixture(fixture, { contextChange, withheld }, base, change);
     expect(text(baseline.committed.get("AGENTS.md"))).toBe("Rules\n");
     expect(text(candidate.committed.get("AGENTS.md"))).toBe("Rules\nWrite for the reader.\n");
     expect([...candidate.uncommitted.keys()].sort()).toEqual(["added.lua", "code.py", "gone.py"]);
@@ -49,7 +49,7 @@ describe("planFixture", () => {
   });
 
   test("leaves out excluded paths and withheld edits, and applies the fixed base edits to both variants", () => {
-    for (const plan of [planFixture(fixture, base, change, null), planFixture(fixture, base, change, contextChange)]) {
+    for (const plan of [planFixture(fixture, { contextChange: null, withheld }, base, change), planFixture(fixture, { contextChange, withheld }, base, change)]) {
       expect([...plan.committed.keys(), ...plan.uncommitted.keys()].some((path) => path.startsWith(".agents/plans"))).toBe(false);
       expect(text(plan.committed.get("README.md"))).toBe("Old docs\n");
       expect(plan.uncommitted.has("README.md")).toBe(false);
@@ -59,13 +59,13 @@ describe("planFixture", () => {
 
   test("refuses a context change to a file the task's change also touches", () => {
     const overlapping: ContextChange = { description: "x", edits: [{ kind: "modify", path: "code.py", find: "old", replace: "older" }] };
-    expect(() => planFixture(fixture, base, change, overlapping)).toThrow(/code.py/);
+    expect(() => planFixture(fixture, { contextChange: overlapping, withheld }, base, change)).toThrow(/code.py/);
   });
 });
 
 describe("readContext", () => {
   test("starts from the fixture's file after its base edits", () => {
-    expect(readContext(planFixture(fixture, base, change, null), "REVIEW.md")).toEqual({ path: "REVIEW.md", content: "- Coding\n" });
+    expect(readContext(planFixture(fixture, { contextChange: null, withheld }, base, change), "REVIEW.md")).toEqual({ path: "REVIEW.md", content: "- Coding\n" });
   });
 });
 

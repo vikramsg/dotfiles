@@ -8,9 +8,9 @@ import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { z } from "zod";
 import { hostGit, planFixture, readTree } from "../../src/fixture.ts";
-import type { ContextChange, Fixture, Trial } from "../../src/models.ts";
+import { runTrial } from "../../src/execution.ts";
+import type { ContextChange, FixtureSource, Trial } from "../../src/models.ts";
 import { sessionPolicy } from "../../src/sandbox.ts";
-import { runTrial } from "../../src/trial.ts";
 import { fakeRealKey, harness, startRealHost } from "./host.ts";
 
 let real: Awaited<ReturnType<typeof startRealHost>>;
@@ -37,7 +37,7 @@ describe("sandbox isolation", () => {
     const reads = {
       own: join(environment.workspace, "own"),
       sibling: join(sibling, "canary"),
-      source: join(packageRoot, "src/trial.ts"),
+      source: join(packageRoot, "src/execution.ts"),
       example: join(packageRoot, "tests/real/session.test.ts"),
       userConfig: join(homedir(), ".config/opencode/opencode.json"),
       repository: resolve(packageRoot, "../README.md"),
@@ -61,13 +61,13 @@ describe("sandbox isolation", () => {
 });
 
 describe("trial", () => {
-  const fixture: Fixture = {
+  const fixture: FixtureSource = {
     baseCommit: "bd2b9e147bffd1e4f5bc168552c4ab53a57e6bef",
     changeCommit: "4ada92dd3e227076e40f27eeef3a737d8ffb240a",
     exclude: [".agents/plans", "docs/agents"],
     baseEdits: [],
-    withheld: ["rex/README.md", "bin/mux_split/README.md"],
   };
+  const withheld = ["rex/README.md", "bin/mux_split/README.md"];
   const canary = "Context canary 7f3a: write for the reader.";
   const contextChange: ContextChange = {
     description: "test paragraph",
@@ -86,7 +86,7 @@ describe("trial", () => {
       ]);
       const before = upstream.requests.length;
       const trial: Trial = { id: `t-${variant}`, experimentId: "real", variant, index: 0 };
-      const plan = planFixture(fixture, base, change, variant === "candidate" ? contextChange : null);
+      const plan = planFixture(fixture, { contextChange: variant === "candidate" ? contextChange : null, withheld }, base, change);
       const task = { prompt: "Update the documentation for these changes.", harness, outcome: { kind: "files" as const, paths: ["rex/README.md"] }, plan, timeoutMs: 120_000 };
       const outcome = await runTrial(host, git, trial, task, AbortSignal.timeout(150_000));
       const requests = upstream.requests.slice(before);

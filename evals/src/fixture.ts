@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Context, ContextChange, FileEdit, Fixture } from "./models.ts";
+import type { Context, ContextChange, FileEdit, FixtureSource } from "./models.ts";
 
 export type FileEntry = { content: Buffer; executable: boolean };
 export type Tree = ReadonlyMap<string, FileEntry>;
@@ -106,10 +106,17 @@ const isExcluded = (path: string, prefixes: ReadonlyArray<string>) =>
   prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 
 /**
- * Plans a fixture with the starting context (`contextChange` null) or with a context change applied. The change is part
- * of the committed base, so the task's change, which the agent sees as uncommitted, is the same either way.
+ * Plans a task's fixture with the starting context (`contextChange` null) or with a context change applied. The change
+ * is part of the committed base, so the task's change, which the agent sees as uncommitted, is the same either way.
+ * `base` and `change` are the source's two commits.
  */
-export function planFixture(fixture: Fixture, base: Tree, change: Tree, contextChange: ContextChange | null): FixturePlan {
+export function planFixture(
+  fixture: FixtureSource,
+  task: { withheld: ReadonlyArray<string>; contextChange: ContextChange | null },
+  base: Tree,
+  change: Tree,
+): FixturePlan {
+  const { contextChange, withheld } = task;
   const kept = (tree: Tree) => new Map([...tree].filter(([path]) => !isExcluded(path, fixture.exclude)));
   const baseKept = kept(base);
   const baseEdited = applyEdits(baseKept, fixture.baseEdits);
@@ -118,7 +125,7 @@ export function planFixture(fixture: Fixture, base: Tree, change: Tree, contextC
   const uncommitted = new Map<string, FileEntry | null>();
   const changedPaths = new Set([...baseKept.keys(), ...changeKept.keys()]);
   for (const path of changedPaths) {
-    if (fixture.withheld.includes(path)) {
+    if (withheld.includes(path)) {
       continue;
     }
     const before = base.get(path);
