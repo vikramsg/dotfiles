@@ -24,12 +24,14 @@ app-settings:
         echo "Skipping Rex app settings: the Rex app runs only on macOS."
         exit 0
     fi
-    defaults write com.superlogical.rex Workspace.tabStyle -string vertical
+    defaults write com.superlogical.rex Workspace.tabStyle -string horizontal
+    defaults write com.superlogical.rex Workspace.tabBarEdge -string top
+    defaults write com.superlogical.rex Workspace.toolbarBehavior -string alwaysShow
     defaults write com.superlogical.rex Workspace.sidebarPosition -string left
     defaults write com.superlogical.rex Workspace.experiments.usesNewQuickSwitcher -bool true
     defaults write com.superlogical.rex Workspace.playsProgramActivitySounds -bool false
     defaults write com.superlogical.rex Workspace.showsProgramActivityNotifications -bool false
-    echo "Rex app preferences set: left tab sidebar, New Quick Switcher on, activity sounds and notifications off. Relaunch running Rex apps to apply."
+    echo "Rex app preferences set: tab bar on top and always shown, New Quick Switcher on, activity sounds and notifications off. Relaunch running Rex apps to apply."
 
 # Check the config and reload it if a Rex server is running
 reload:
