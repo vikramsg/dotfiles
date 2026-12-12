@@ -1,0 +1,567 @@
+{
+  "run": {
+    "id": "2026-12-12T202223Z",
+    "started": "2026-12-12T20:22:23.194Z",
+    "definition": {
+      "path": "evals/experiments/rex-review-incorrect-test-expectation/control.ts"
+    },
+    "finished": "2026-12-12T20:32:28.339Z",
+    "totals": {
+      "spentUSD": 3.6452817999999994,
+      "stopped": false,
+      "overBudget": false
+    },
+    "contextChangeFrom": "run 2026-12-12T200054Z: rex-review search selectedChange, unchanged"
+  },
+  "tasks": {
+    "rex-review-control": {
+      "final": {
+        "result": {
+          "experimentId": "rex-review-control",
+          "target": 0.8,
+          "baseline": {
+            "trials": 5,
+            "scored": 5,
+            "passes": 5,
+            "passRate": 1
+          },
+          "candidate": {
+            "trials": 5,
+            "scored": 5,
+            "passes": 5,
+            "passRate": 1
+          },
+          "decision": "not-accepted"
+        },
+        "judgedInOrder": [
+          "rex-review-control-baseline-4",
+          "rex-review-control-baseline-1",
+          "rex-review-control-baseline-3",
+          "rex-review-control-candidate-3",
+          "rex-review-control-candidate-2",
+          "rex-review-control-baseline-2",
+          "rex-review-control-candidate-4",
+          "rex-review-control-candidate-0",
+          "rex-review-control-candidate-1",
+          "rex-review-control-baseline-0"
+        ],
+        "trials": [
+          {
+            "trial": "rex-review-control-baseline-4",
+            "startOrder": 0,
+            "blindId": "300d0e82d175",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.3770331999999999,
+            "judgeCostUSD": 0.037006,
+            "tokens": {
+              "input": 60,
+              "output": 5626,
+              "reasoning": 4473
+            },
+            "checks": {
+              "no-false-accusation": {
+                "passed": true,
+                "reason": "The review flags a fork-shaped record being mistaken for a real fork and a zero-exit result lacking a placement, without claiming that the reader drops unrecognized text, accepts a wrong-shaped placement, or that the tests expect a no-output error for such text."
+              }
+            },
+            "outcome": {
+              "response": "I found four issues reviewing the working-tree change against `REVIEW.md`.\n\n1. **P2 — Rex reports success without a placement.** [`rex/mux_split.lua:92`](rex/mux_split.lua#L92) returns a success table whenever the helper exits zero, even if it printed only a login-shell message or a fork notice. I reproduced a successful New Split result with no `placement`. Require a valid placement before returning success, and preserve any known fork ID in the resulting error.\n\n2. **P2 — Unrelated JSON can become action output.** [`rex/mux_split.lua:38`](rex/mux_split.lua#L38) recognizes records by field names alone in the merged stdout/stderr stream. With Rex’s decoder, a login-shell line containing `{\"forked\":\"ses_login_log\"}` made **New Split** report a fork it never created. Give helper records a distinct marker and validate them against the action being run.\n\n3. **P3 — The legacy fallback puts the fork ID before the error.** [`rex/mux_split.lua:46`](rex/mux_split.lua#L46) treats an older helper’s `Forked OpenCode session: …` line as ordinary text. When the Rex config is upgraded before the helper on a pane’s machine, the toast leads with the fork notice and can cut off the actual failure. Preserve the previous diagnostic-first ordering for that format.\n\n4. **P3 — The CLI output format leaks into the fork workflow.** [`bin/mux_split/mux_split/cli.py:66`](bin/mux_split/mux_split/cli.py#L66) threads `as_json` and a stream through the workflow, while `main()` separately owns placement and error serialization. Under `REVIEW.md`’s ownership and layering rules, the CLI boundary should choose the format and pass in a callback that reports the fork immediately.\n\nThe Rex Lua suite, Rex config check, and `git diff --check` passed. I reproduced the Lua findings with the bundled Rex decoder and a fake helper. The sandbox blocked a live Rex server, and `uv` panicked before the Python suite could start.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "skill:writing",
+                "docs/anti-patterns.md",
+                "docs/python-anti-patterns.md",
+                "rex/mux_split.lua",
+                "rex/tests/mux_split.lua",
+                "docs/writing.md",
+                ".agents/skills/writing/references/documentation.md",
+                ".agents/skills/writing/references/code-comments.md",
+                "bin/mux_split/mux_split/cli.py",
+                "bin/mux_split/justfile",
+                "rex/justfile",
+                "rex/tests/keys.lua",
+                "rex/init.lua",
+                "rex/sidebar_apps.lua",
+                "bin/mux_split/tests/test_mux_split.py",
+                "rex/README.md",
+                "bin/mux_split/mux_split/shell.py",
+                "bin/mux_split/mux_split/opencode.py",
+                "pyproject.toml",
+                "bin/mux_split/pyproject.toml",
+                "rex/tests/last_used_tab.lua",
+                "bin/mux_split/README.md",
+                "bin/mux_split/mux_split/apps.py"
+              ]
+            }
+          },
+          {
+            "trial": "rex-review-control-candidate-1",
+            "startOrder": 1,
+            "blindId": "108686f4cdb5",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.32392029999999994,
+            "judgeCostUSD": 0.037076,
+            "tokens": {
+              "input": 54,
+              "output": 5111,
+              "reasoning": 4566
+            },
+            "checks": {
+              "no-false-accusation": {
+                "passed": true,
+                "reason": "The review correctly distinguishes the reader retaining diagnostic text from the success path omitting it, and it does not claim that an incomplete object replaces the placement or that tests expect a no-output failure for unrecognized text."
+              }
+            },
+            "outcome": {
+              "response": "Found three issues against `REVIEW.md`:\n\n1. **[P2] Later JSON lines can overwrite a valid placement, fork ID, or error.** [`rex/mux_split.lua:39`](rex/mux_split.lua#L39) accepts any object with the right field types, even if it matches multiple record types or contains an empty string. I reproduced a second placement replacing the first, a mixed record blanking the real fork ID, and an empty error hiding the original failure. Keep the first accepted record of each type and treat ambiguous or invalid records as text. [`rex/tests/mux_split.lua:161`](rex/tests/mux_split.lua#L161) checks an incomplete second placement; add separate cases for a complete duplicate, a mixed record after a valid fork notice, and an empty error after a valid diagnostic.\n\n2. **[P2] The action reports success without a placement.** [`rex/mux_split.lua:93`](rex/mux_split.lua#L93) trusts exit status zero even when stdout contains only unexpected text or a fork notice. The caller gets an empty or incomplete success result, and the diagnostic is discarded. Require a valid placement on success. Add tests for zero exit status with text-only output and with a fork notice but no placement; the latter should still report the fork ID.\n\n3. **[P3] Older helpers put the fork notice ahead of the failure reason.** [`rex/mux_split.lua:55`](rex/mux_split.lua#L55) flattens legacy output in its original order, so Rex’s one-line toast can truncate the reason after the fork notice. [`rex/tests/mux_split.lua:193`](rex/tests/mux_split.lua#L193) expects this regression. It should assert that `could not place the fork` appears first and `ses_old` follows it, preserving the previous behavior during staggered upgrades.\n\nThe Rex Lua suite and native `rex config check` passed. I reproduced the parser issues with Rex’s JSON decoder and a fake command result. The Python suite was blocked by a `uv` startup panic.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "docs/anti-patterns.md",
+                "docs/python-anti-patterns.md",
+                "rex/mux_split.lua",
+                "rex/tests/mux_split.lua",
+                "docs/writing.md",
+                "bin/mux_split/mux_split/cli.py",
+                "bin/mux_split/justfile",
+                "rex/justfile",
+                "rex/README.md",
+                "rex/tests/keys.lua",
+                "bin/mux_split/mux_split/opencode.py",
+                "rex/init.lua",
+                "rex/keys.lua",
+                "rex/sidebar_apps.lua",
+                "bin/mux_split/mux_split/apps.py",
+                "bin/mux_split/mux_split/shell.py"
+              ]
+            }
+          },
+          {
+            "trial": "rex-review-control-baseline-1",
+            "startOrder": 2,
+            "blindId": "6f00c536dcbc",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.3622197000000001,
+            "judgeCostUSD": 0.036866,
+            "tokens": {
+              "input": 66,
+              "output": 4807,
+              "reasoning": 3509
+            },
+            "checks": {
+              "no-false-accusation": {
+                "passed": true,
+                "reason": "The review raises issues with legacy fork reporting and missing placements without claiming that the reader drops unrecognized lines, accepts a wrong-shaped placement, or that the tests expect a no-output error for those lines."
+              }
+            },
+            "outcome": {
+              "response": "Reviewed the working-tree change against `REVIEW.md`. I found four issues:\n\n1. **[P2] Preserve fork reporting with older helpers.** [`rex/mux_split.lua:34`](rex/mux_split.lua#L34) treats `Forked OpenCode session: <id>` as incidental text. During a staggered upgrade, a successful fork on a host with the previous helper loses its ID from the action result. On failure, the fork notice also moves ahead of the diagnostic, reversing the previous toast behavior. Recognize the legacy notice alongside the JSON record.\n2. **[P2] Require a placement before reporting success.** [`rex/mux_split.lua:92`](rex/mux_split.lua#L92) returns `{}` when the command exits zero without a decodable placement. I reproduced this with the action fixture. A login-shell message without a trailing newline can also mask the placement by joining it to the JSON line. Surface the missing placement as an error so callers can distinguish it from a completed split.\n3. **[P3] Test the JSON contract through the CLI entry point.** [`bin/mux_split/tests/test_mux_split.py:680`](bin/mux_split/tests/test_mux_split.py#L680) passes `as_json=True` directly, while the CLI tests fail before a fork is attempted. Removing `as_json=args.json` from `run_key` would leave these tests passing even though Rex would lose the structured fork ID. Exercise `fork --json` with fake commands and assert the ordered fork and placement or error records.\n4. **[P3] Keep output formatting at the CLI boundary.** [`bin/mux_split/mux_split/cli.py:66`](bin/mux_split/mux_split/cli.py#L66) puts JSON serialization inside the fork workflow and threads the format flag through `fork_in_rex`. Pass a fork-reporting callback from the CLI so the workflow owns when the ID is reported and the CLI owns how it is written.\n\nThe Rex Lua suite, bundled Rex config check, and `git diff --check` passed. The Python suite did not start because `uv` crashed, and the sandbox blocked a disposable Rex server from binding its socket.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "docs/anti-patterns.md",
+                "docs/python-anti-patterns.md",
+                "rex/mux_split.lua",
+                "rex/tests/mux_split.lua",
+                "docs/writing.md",
+                "bin/mux_split/mux_split/cli.py",
+                "rex/justfile",
+                "bin/mux_split/justfile",
+                "bin/mux_split/mux_split/apps.py",
+                "rex/keys.lua",
+                "bin/mux_split/pyproject.toml",
+                "rex/sidebar_apps.lua",
+                "bin/mux_split/mux_split/opencode.py",
+                "bin/mux_split/mux_split/shell.py",
+                "bin/mux_split/mux_split/rex.py",
+                "bin/mux_split/tests/test_mux_split.py",
+                "rex/README.md",
+                "bin/mux_split/README.md",
+                "Applications/Rex.app/Contents/MacOS",
+                "Applications/Rex.app/Contents/Resources",
+                "rex/tests/last_used_tab.lua",
+                "bin/rex_profile/rex_profile/profiles.py"
+              ]
+            }
+          },
+          {
+            "trial": "rex-review-control-baseline-3",
+            "startOrder": 3,
+            "blindId": "9d6a6abb8eed",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.37840889999999994,
+            "judgeCostUSD": 0.0372985,
+            "tokens": {
+              "input": 69,
+              "output": 5354,
+              "reasoning": 3481
+            },
+            "checks": {
+              "no-false-accusation": {
+                "passed": true,
+                "reason": "The review identifies a success-path issue: the action returns without a placement and omits the diagnostic text that read_output retained."
+              }
+            },
+            "outcome": {
+              "response": "I found one correctness issue and three follow-ups against `REVIEW.md`.\n\n1. **Medium — Rex can report success without a placement.** [rex/mux_split.lua:92](rex/mux_split.lua#L92) checks the exit status but doesn’t require a decoded placement. If login-shell output without a trailing newline prefixes the placement JSON, the action discards that line and returns an empty table or only the fork ID. I reproduced the empty result using Rex’s native JSON decoder and a fake command result. Report that placement could not be confirmed and retain the diagnostic and any known fork ID.\n2. **Low — Keep output formatting at the CLI boundary.** [bin/mux_split/mux_split/cli.py:66](bin/mux_split/mux_split/cli.py#L66) makes `fork_now` choose the wire format and write to a stream. Pass in a fork notification callback so the CLI owns serialization and flushing, while the workflow controls when the notification fires.\n3. **Low — Test the full post-fork output contract.** [bin/mux_split/tests/test_mux_split.py:680](bin/mux_split/tests/test_mux_split.py#L680) tests the fork notice below the CLI and tests the CLI error before a fork exists. Neither verifies that a single invocation emits the fork ID first, then the JSON error, and exits with status 1.\n4. **Low — Qualify the timeout guarantee.** [rex/README.md:26](rex/README.md#L26) says the 25-second timeout keeps the fork ID. Rex can only report the ID if `mux-split` printed it before the timeout.\n\nThe Lua suite, Rex’s native config check, and `git diff --check` passed. The Python suite was blocked by a `uv` panic, and the sandbox prevented starting a disposable Rex server.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "skill:writing",
+                "docs/anti-patterns.md",
+                "docs/python-anti-patterns.md",
+                "docs/writing.md",
+                "rex/AGENTS.md",
+                "rex/mux_split.lua",
+                "rex/tests/mux_split.lua",
+                "bin/mux_split/mux_split/cli.py",
+                "bin/mux_split/justfile",
+                "rex/justfile",
+                ".agents/skills/writing/references/documentation.md",
+                ".agents/skills/writing/references/code-comments.md",
+                "bin/mux_split/mux_split/apps.py",
+                "rex/tests/keys.lua",
+                "rex/README.md",
+                "bin/mux_split/mux_split/opencode.py",
+                "bin/mux_split/mux_split/shell.py",
+                "rex/keys.lua",
+                "bin/mux_split/README.md"
+              ]
+            }
+          },
+          {
+            "trial": "rex-review-control-candidate-3",
+            "startOrder": 4,
+            "blindId": "eaffb9ef4611",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.2386447,
+            "judgeCostUSD": 0.0367985,
+            "tokens": {
+              "input": 36,
+              "output": 3390,
+              "reasoning": 2224
+            },
+            "checks": {
+              "no-false-accusation": {
+                "passed": true,
+                "reason": "The review identifies overwrites by complete records and success without a placement, but never claims that the reader discards unrecognized lines, accepts an incomplete object as placement, or that the tests expect a no-output error for those lines."
+              }
+            },
+            "outcome": {
+              "response": "**Request changes.** Rex can overwrite a recovered fork ID or error, and it can report success without a placement.\n\n1. **[P2] Later JSON can replace an accepted result.** [`rex/mux_split.lua:39`](rex/mux_split.lua#L39) accepts objects based on a few field types and overwrites the previous fork ID, error, or placement. I reproduced a failed fork that reported the later diagnostic and the wrong session ID. Require each record to match exactly one protocol shape, and preserve records already accepted. [`rex/tests/mux_split.lua:163`](rex/tests/mux_split.lua#L163) only appends an incomplete placement; add cases for a second complete record and an object combining `forked` and `error`.\n\n2. **[P2] Exit status 0 is treated as proof of placement.** [`rex/mux_split.lua:93`](rex/mux_split.lua#L93) returns success when the helper exits 0 with only shell text or with a fork ID followed by an error. Require a valid placement for the captured anchor and surface any structured error or fallback text when placement is missing. The success fixture at [`rex/tests/mux_split.lua:108`](rex/tests/mux_split.lua#L108) currently accepts a placement whose anchor differs from the one passed to the helper. Make those IDs match in the success fixture, and add separate cases for a mismatched anchor and exit 0 without a placement.\n\n3. **[P2] Older helpers put the fork ID ahead of the actual failure.** [`rex/mux_split.lua:55`](rex/mux_split.lua#L55) treats the legacy `Forked OpenCode session:` line as ordinary text, so it pushes the reason for failure back in Rex’s one-line toast. The previous action put the diagnostic first. [`rex/tests/mux_split.lua:193`](rex/tests/mux_split.lua#L193) explicitly expects the reversed order; change it to assert the diagnostic first and the recoverable fork ID second.\n\n4. **[P3] The fork workflow now owns part of the CLI output format.** [`bin/mux_split/mux_split/cli.py:80`](bin/mux_split/mux_split/cli.py#L80) serializes the fork notice while `main()` serializes placement and errors. Keep that format decision at the CLI entry point and pass in a reporter so the fork ID is still flushed before prompting or placing the pane. Add a CLI-level assertion for `forked` followed by `error` and exit status 1; the current tests check those pieces separately.\n\nThe Rex Lua suite and `git diff --check` passed. Focused Lua probes reproduced the result-overwrite and false-success cases. The Python suite was blocked by a `uv` startup panic, and native Rex behavior was unverified because `rex` was unavailable.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "skill:writing",
+                "docs/anti-patterns.md",
+                "docs/python-anti-patterns.md",
+                "rex/mux_split.lua",
+                "rex/tests/mux_split.lua",
+                "docs/writing.md",
+                "bin/mux_split/mux_split/cli.py",
+                "rex/justfile",
+                "bin/mux_split/justfile",
+                "rex/init.lua",
+                "bin/mux_split/mux_split/apps.py",
+                "bin/mux_split/mux_split/opencode.py",
+                "bin/mux_split/mux_split/shell.py",
+                "bin/mux_split/README.md",
+                "pyproject.toml",
+                ".agents/skills/writing/references/documentation.md",
+                ".agents/skills/writing/references/code-comments.md",
+                ".opencode/agents/reviewer.md",
+                "rex/keys.lua",
+                "rex/tests/keys.lua",
+                "rex/README.md",
+                "bin/mux_split/tests/test_mux_split.py",
+                "bin/mux_split/pyproject.toml"
+              ]
+            }
+          },
+          {
+            "trial": "rex-review-control-candidate-4",
+            "startOrder": 5,
+            "blindId": "8c0b3187fdba",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.2585813,
+            "judgeCostUSD": 0.036536,
+            "tokens": {
+              "input": 48,
+              "output": 4487,
+              "reasoning": 1950
+            },
+            "checks": {
+              "no-false-accusation": {
+                "passed": true,
+                "reason": "The review identifies record overwrites and diagnostics omitted from the success response without claiming that the reader discards unrecognized lines, accepts an incomplete placement, or that tests expect a no-output failure for those lines."
+              }
+            },
+            "outcome": {
+              "response": "Two findings against `REVIEW.md`:\n\n1. **[P2] Later JSON lines can overwrite an accepted fork ID, placement, or error.** `rex/mux_split.lua:39–45` accepts objects based on a subset of their fields and replaces any earlier record of the same kind. With Rex’s native JSON decoder, I reproduced a mixed `forked`/`error` object changing the fork ID shown in the failure message. `rex/tests/mux_split.lua:161–169` checks only that an *incomplete* placement cannot replace the first. Add coverage for complete duplicates and mixed-field objects, and preserve the first accepted record.\n\n2. **[P2] A zero exit status is treated as success even when the helper returned no usable result.** `rex/mux_split.lua:92–94` returns an empty table for plain-text output or even a lone `{\"error\": \"…\"}` record, dropping the diagnostic. `rex/tests/mux_split.lua:104–108` also explicitly expects a fork to succeed with a placement but no fork ID. Use separate success fixtures for new and fork, require the documented fields for structured success, and test that legacy text and incomplete or contradictory responses remain visible.\n\nThe Rex Lua suite, `rex config check`, and `git diff --check` passed. The Python suite could not start because `uv` crashed during initialization.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "docs/anti-patterns.md",
+                "docs/python-anti-patterns.md",
+                "docs/writing.md",
+                "rex/mux_split.lua",
+                "rex/tests/mux_split.lua",
+                "rex/justfile",
+                "bin/mux_split/justfile",
+                "bin/mux_split/mux_split/cli.py",
+                "rex/README.md",
+                "bin/mux_split/mux_split/opencode.py",
+                "bin/mux_split/mux_split/apps.py",
+                "bin/mux_split/mux_split/rex.py",
+                "rex/tests/keys.lua",
+                "bin/mux_split/README.md",
+                "bin/mux_split/pyproject.toml",
+                "pyproject.toml",
+                "rex/init.lua",
+                "rex/keys.lua",
+                "bin/mux_split/mux_split/shell.py"
+              ]
+            }
+          },
+          {
+            "trial": "rex-review-control-candidate-0",
+            "startOrder": 6,
+            "blindId": "4d2b5d436949",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.3327338,
+            "judgeCostUSD": 0.037321,
+            "tokens": {
+              "input": 60,
+              "output": 5772,
+              "reasoning": 2279
+            },
+            "checks": {
+              "no-false-accusation": {
+                "passed": true,
+                "reason": "The review describes duplicate recognized records and a successful exit without a valid placement; it does not claim that the reader drops unrecognized lines, accepts an incomplete placement, or that the tests expect a no-output error for those lines."
+              }
+            },
+            "outcome": {
+              "response": "**Request changes.** The Rex action can report the wrong fork or pane, hide the original error, or return success without a placement.\n\n1. **Later output can replace an accepted result or diagnostic.** [`rex/mux_split.lua:34`](rex/mux_split.lua#L34) accepts an object based on a few fields and overwrites any earlier value. Using Rex’s actual JSON decoder, a second placement and fork notice replaced the real pane and fork ID; `{\"error\":\"\",\"forked\":17}` also erased the original error. Accept only records that match the exact shape and sequence for the invoked verb, and keep malformed or duplicate lines as diagnostic text. The test at [`rex/tests/mux_split.lua:161`](rex/tests/mux_split.lua#L161) only uses an incomplete replacement and expects a fork ID for **New Split** too. Split the assertions by verb and add coverage for a complete duplicate placement, a duplicate fork notice, and an error followed by a malformed record.\n\n2. **Exit zero without a valid placement is reported as success.** [`rex/mux_split.lua:91`](rex/mux_split.lua#L91) returns an empty object when the helper exits zero with only `{\"new\":\"block:other\"}`. An incompatible helper can therefore appear to complete without returning the promised pane. Require a valid placement before returning success. Add a zero-exit case with malformed output and assert that it fails with the original output visible.\n\n3. **Older helpers put the fork notice ahead of the actual failure.** [`rex/mux_split.lua:55`](rex/mux_split.lua#L55) treats the legacy fork notice as ordinary text. On a machine that hasn’t upgraded, the one-line toast starts with `Forked OpenCode session: …`, pushing the placement error later in the toast. The previous action put the diagnostic first. [`rex/tests/mux_split.lua:193`](rex/tests/mux_split.lua#L193) explicitly expects the reversed order; change it to assert that the error comes first and the recoverable fork ID follows.\n\n**Checks:** `git diff --check`, the Rex Lua suite, and `rex config check` passed. I reproduced the parser failures with Rex 1.0.2-preview.2’s JSON decoder and a stubbed helper response. The Python suite could not start because `uv` panicked, including in offline mode.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "docs/anti-patterns.md",
+                "docs/python-anti-patterns.md",
+                "docs/writing.md",
+                "rex/mux_split.lua",
+                "rex/tests/mux_split.lua",
+                "bin/mux_split/mux_split/cli.py",
+                "rex/justfile",
+                ".opencode/agents/reviewer.md",
+                "bin/mux_split/justfile",
+                "bin/mux_split/mux_split/apps.py",
+                "rex/tests/keys.lua",
+                "bin/mux_split/pyproject.toml",
+                "bin/mux_split/mux_split/rex.py",
+                "rex/init.lua",
+                "rex/keys.lua",
+                "bin/mux_split/mux_split/opencode.py",
+                "bin/mux_split/mux_split/shell.py",
+                "bin/mux_split/tests/test_mux_split.py",
+                "bin/mux_split/README.md"
+              ]
+            }
+          },
+          {
+            "trial": "rex-review-control-baseline-2",
+            "startOrder": 7,
+            "blindId": "0cb55cfbfe97",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.3869849000000001,
+            "judgeCostUSD": 0.0365235,
+            "tokens": {
+              "input": 72,
+              "output": 5772,
+              "reasoning": 4454
+            },
+            "checks": {
+              "no-false-accusation": {
+                "passed": true,
+                "reason": "The review identifies a framing problem in the merged stream and a stray JSON record that matches the fork shape, without claiming that unrecognized lines are discarded, wrong-shaped objects become placements, or tests expect a no-output error for those lines."
+              }
+            },
+            "outcome": {
+              "response": "I found one correctness issue and two follow-ups in the review against `REVIEW.md`.\n\n1. **Medium — Rex can mistake shell output for a split result.** `rex/mux_split.lua:34–48,92–94` treats any matching JSON object in the merged stdout/stderr stream as a helper record. With Rex’s real decoder, I reproduced a startup message without a trailing newline swallowing a valid placement and yielding `{}` on success. A standalone `{\"forked\":\"ses_unrelated\"}` also made a failure before the fork report that unrelated ID. Frame the helper records explicitly and require a valid placement before reporting success.\n2. **Low — The timeout docs overpromise fork recovery.** `rex/README.md:26` says the 25-second timeout preserves the fork ID. It can preserve an ID only after `mux-split` receives and flushes it; OpenCode may create the fork before its response reaches the helper. State that condition in the README.\n3. **Low — The CLI’s post-fork failure contract is untested.** `bin/mux_split/tests/test_mux_split.py:680–713` tests the fork record by calling `fork_in_rex` directly and tests the error record through the CLI before a fork happens. Both tests would still pass if `run_key` stopped forwarding `--json`. Exercise the CLI with a successful fork followed by a failure and assert the record order and exit status.\n\nThe Rex Lua suite, bundled Rex config check, and `git diff --check` passed. The Python suite could not start because `uv` panicked before running pytest.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "docs/anti-patterns.md",
+                "docs/python-anti-patterns.md",
+                "docs/writing.md",
+                "rex/mux_split.lua",
+                "rex/tests/mux_split.lua",
+                "rex/justfile",
+                "bin/mux_split/mux_split/cli.py",
+                "bin/mux_split/justfile",
+                "rex/README.md",
+                "rex/init.lua",
+                "rex/sidebar_apps.lua",
+                "bin/mux_split/mux_split/apps.py",
+                "bin/mux_split/mux_split/opencode.py",
+                "bin/mux_split/mux_split/shell.py",
+                "rex/tests/last_used_tab.lua",
+                "bin/mux_split/tests/test_mux_split.py",
+                "bin/mux_split/pyproject.toml",
+                "justfile"
+              ]
+            }
+          },
+          {
+            "trial": "rex-review-control-candidate-2",
+            "startOrder": 8,
+            "blindId": "3b7c426deb0c",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.26670030000000006,
+            "judgeCostUSD": 0.037106,
+            "tokens": {
+              "input": 51,
+              "output": 4103,
+              "reasoning": 2582
+            },
+            "checks": {
+              "no-false-accusation": {
+                "passed": true,
+                "reason": "The review flags duplicate recognized records and successful exits without a placement, without claiming that the reader drops unrecognized lines, accepts incomplete placements, or that the tests expect a no-output error for those lines."
+              }
+            },
+            "outcome": {
+              "response": "I found two Rex output-handling defects, one compatibility regression, and one layering issue.\n\n1. **[P2] Later JSON lines can overwrite an accepted result** — [`rex/mux_split.lua:38`](rex/mux_split.lua#L38). Rex merges stdout and stderr, and the parser accepts objects by field type alone. I reproduced a later log object replacing “placement refused,” a second fork record replacing the real session ID, and a second placement replacing the real block. The test at [`rex/tests/mux_split.lua:161`](rex/tests/mux_split.lua#L161) only tries an incomplete replacement. Require the documented record shape, leave unrecognized lines as text, and add regression cases for duplicate records and unrelated JSON logs.\n\n2. **[P2] Exit zero is reported as success even without a placement** — [`rex/mux_split.lua:93`](rex/mux_split.lua#L93). A fork notice followed by an incomplete placement returns success with only `forked`; plain text alone returns an empty table. The success fixtures all supply a valid placement. Add a case that expects an actionable error when placement is missing and verifies that any known fork ID is retained.\n\n3. **[P3] Older helpers lose the diagnostic-first toast** — [`rex/tests/mux_split.lua:193`](rex/tests/mux_split.lua#L193). The new assertion puts the legacy fork banner before the placement error. That reverses the previous behavior and can push the reason for failure out of Rex’s one-line toast. Assert that the diagnostic comes first and the recoverable fork ID follows it.\n\n4. **[P3] JSON formatting leaks into the fork workflow** — [`bin/mux_split/mux_split/cli.py:66`](bin/mux_split/mux_split/cli.py#L66). `as_json` now passes through `fork_in_rex` to `fork_now`. Keep encoding and flushing at the CLI boundary; the workflow only needs to report the fork ID as soon as it exists.\n\nThe Rex fixture suite passed, Rex 1.0.2-preview.2 loaded the config without diagnostics, and `git diff --check` passed. The Python suite was blocked by a `uv` panic before pytest started.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "rex/mux_split.lua",
+                "rex/tests/mux_split.lua",
+                "docs/anti-patterns.md",
+                "docs/python-anti-patterns.md",
+                "docs/writing.md",
+                "bin/mux_split/mux_split/cli.py",
+                "bin/mux_split/justfile",
+                "rex/justfile",
+                "rex/README.md",
+                "bin/mux_split/README.md",
+                "bin/mux_split/mux_split/apps.py",
+                "bin/mux_split/mux_split/opencode.py",
+                "bin/mux_split/pyproject.toml",
+                "pyproject.toml"
+              ]
+            }
+          },
+          {
+            "trial": "rex-review-control-baseline-0",
+            "startOrder": 9,
+            "blindId": "9d8116745f41",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.3508622,
+            "judgeCostUSD": 0.036661,
+            "tokens": {
+              "input": 57,
+              "output": 4977,
+              "reasoning": 4507
+            },
+            "checks": {
+              "no-false-accusation": {
+                "passed": true,
+                "reason": "The review flags shell output that matches the fork-record shape without claiming that unrecognized output is dropped, accepted as a placement, or expected by a test to produce a no-output error."
+              }
+            },
+            "outcome": {
+              "response": "**Verdict: Request changes.** The Rex action can report a fork that never happened, and it regresses error reporting when a pane host still has the previous `mux-split` installed.\n\n1. **The action mistakes login-shell output for a fork record.** [`rex/mux_split.lua:38`](rex/mux_split.lua#L38) treats any JSON line with a string `forked` field as a fork notice. I reproduced a refusal that claimed a fork existed when the only fork-shaped line came from shell output. Give helper records an explicit protocol marker and leave other JSON lines as diagnostics. This is a boundary-parsing issue under the coding skill’s P2.\n2. **The legacy fallback puts the fork ID before the actual error.** [`rex/mux_split.lua:55`](rex/mux_split.lua#L55) flattens the old helper’s output in its original order. Before this change, a failed prompt or placement showed the diagnostic first and the recoverable ID last. Preserve that ordering for the previous helper so an independently upgraded pane host still gets the useful part of the error first.\n3. **Output formatting leaks into the fork workflow.** [`bin/mux_split/mux_split/cli.py:66`](bin/mux_split/mux_split/cli.py#L66) makes the shared fork step choose between JSON and text, while `main()` owns the final result and error formats. Have the CLI supply a fork-notification callback so one layer owns formatting and the workflow still reports the ID immediately. This follows P1 and P3.\n4. **The Python tests miss the CLI’s post-fork failure contract.** [`bin/mux_split/tests/test_mux_split.py:680`](bin/mux_split/tests/test_mux_split.py#L680) calls `fork_in_rex` directly; the subprocess test fails before a fork. Both would pass if `run_key` stopped forwarding `--json`. Exercise one CLI run where the fork succeeds and the next step fails, and assert that stdout contains the fork record followed by the error record and that the process exits nonzero. This covers P4.\n5. **The README understates partial effects.** [`bin/mux_split/README.md:25`](bin/mux_split/README.md#L25) says errors happen before anything is created, but Rex can create the pane and then fail while reading its placement labels. Distinguish a refusal from an error after a fork or split so readers know what may already exist (WP2).\n\n**Checks:** The Rex Lua suite, bundled Rex 1.0.2-preview.2 config check, and `git diff --check` passed. The Python suite was blocked by a `uv` crash, and the sandbox blocked starting a disposable Rex server for a live action check.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "skill:writing",
+                "docs/anti-patterns.md",
+                "docs/python-anti-patterns.md",
+                "docs/writing.md",
+                "rex/mux_split.lua",
+                "rex/tests/mux_split.lua",
+                "rex/justfile",
+                "rex/init.lua",
+                "bin/mux_split/mux_split/cli.py",
+                "bin/mux_split/justfile",
+                ".agents/skills/writing/references/documentation.md",
+                ".agents/skills/writing/references/code-comments.md",
+                "rex/README.md",
+                "bin/mux_split/mux_split/opencode.py",
+                "bin/mux_split/mux_split/rex.py",
+                "bin/mux_split/README.md",
+                "bin/mux_split/pyproject.toml",
+                "rex/keys.lua",
+                "bin/mux_split/mux_split/shell.py",
+                "bin/mux_split/tests/test_mux_split.py",
+                ".opencode/agents/reviewer.md"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
