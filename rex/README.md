@@ -21,7 +21,14 @@ See [record verification](../bin/osc7577/README.md#verification) and Rex's [resu
 
 `Cmd+Shift+F` (**Fork Session**) forks the OpenCode session the pane shows, including after an in-pane session switch, into a pane to the right, keeping the focus. It refuses agy, `opencode --standalone`, and a pane with no session, and then creates nothing.
 
-Both run [`mux-split`](../bin/mux_split/README.md) on the pane's machine, so a pane on another machine needs it installed there. They need stable Rex `1.0.1`/API 31. The [mux-split README](../bin/mux_split/README.md#what-the-keys-do) lists what each key does for each kind of pane.
+Both run [`mux-split`](../bin/mux_split/README.md) in the pane's Rex session, on the machine that session runs on, so a pane on another machine needs `mux-split` installed there. Rex starts it from that machine's login shell, whose PATH must find `mux-split`.
+
+They have two version requirements:
+
+- The Rex server that runs the action needs `1.0.2-preview.1` or later, the first with `rex.exec.session`. For a pane on another machine, the Mac's server runs the action. An older server shows an error naming this version and starts nothing.
+- `mux-split` needs the Rex CLI and server on the pane's machine at stable `1.0.1`/API 31 or later.
+
+The [mux-split README](../bin/mux_split/README.md#what-the-keys-do) lists what each key does for each kind of pane.
 
 ## Right sidebar
 
