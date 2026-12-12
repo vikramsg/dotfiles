@@ -6,13 +6,12 @@ Launch the `reviewer` subagent ([agents/reviewer.md](agents/reviewer.md)) in the
 - The scope: a commit range, or for a `gh stack` the PRs, each with its range, and whether it reviews each PR, the whole stack, or both.
 - The verifications already run, as commands with results, so it does not run them again.
 
-Compute each range; do not choose the base yourself. Commit first, then run, from any checkout of the repository:
+A range is `<merge base>..<tip>`, two commit IDs, never a branch such as `main..<branch>`. Commit first; the tip is `git rev-parse HEAD`. The merge base:
 
-```sh
-.agents/skills/handoff/cli/handoff.py review-scope <branch>
-```
+- In a handoff, the merge base your brief gives.
+- Otherwise, or after a rebase or a change of the PR's base: fetch the PR's base branch, or origin's default branch when there is no PR, then use `git merge-base origin/<base> HEAD`. For a stacked PR the base is the parent PR's branch.
 
-Pass its `range` field, `<merge base>..<tip>`, as printed. For a stacked PR it uses the parent PR's branch as the base. For the whole stack, pass `<bottom PR's merge base>..<top PR's tip>` from those two ranges. A commit range the user names is passed as given.
+For the whole stack, pass `<bottom PR's merge base>..<top PR's tip>`. A commit range the user names is passed as given.
 
 The reviewer judges the code, so the prompt carries no reasons for the design, no findings from earlier reviews and no claims that the behaviour is correct.
     - DO NOT provide plan or implementation note files to the reviewer.

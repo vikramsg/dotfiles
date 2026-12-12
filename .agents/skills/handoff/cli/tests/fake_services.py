@@ -17,7 +17,6 @@ from models import (
     HandoffError,
     HerdrPlacement,
     LivePane,
-    OpenPr,
     PaneState,
     Placement,
     RexPlacement,
@@ -242,16 +241,6 @@ class FakeGitHub:
     def pull_requests_for_head(self, branch: str) -> list[dict[str, Any]]:
         self.calls.append(("github", "pull_requests_for_head", branch))
         return [{"number": number, **pr} for number, pr in self.prs.items() if pr["headRefName"] == branch]
-
-    def open_pull_requests_for_head(self, branch: str) -> list[OpenPr]:
-        self.calls.append(("github", "open_pull_requests_for_head", branch))
-        return [
-            OpenPr.model_validate(
-                {"number": number, "baseRefName": pr["baseRefName"], "isCrossRepository": pr["isCrossRepository"]}
-            )
-            for number, pr in self.prs.items()
-            if pr["headRefName"] == branch and pr["state"] == "OPEN"
-        ]
 
     def issue_body(self, number: int) -> str:
         self.calls.append(("github", "issue_body", number))

@@ -1,6 +1,6 @@
 # Handoff CLI
 
-`handoff.py` delegates work from OpenCode or Antigravity CLI (`agy`) into a separate git worktree shown in Herdr or Rex. Run it from the coordinator's checkout, except `review-scope`, which runs from any checkout, directly or with `uv run --no-project --script handoff.py`. uv supplies its Pydantic runtime dependency from inline script metadata. It changes no installed configuration.
+`handoff.py` delegates work from OpenCode or Antigravity CLI (`agy`) into a separate git worktree shown in Herdr or Rex. Run it from the coordinator's checkout, directly or with `uv run --no-project --script handoff.py`. uv supplies its Pydantic runtime dependency from inline script metadata. It changes no installed configuration.
 
 ## Select a worker
 
@@ -23,6 +23,20 @@ An explicit OpenCode model uses `provider/model[#variant]`. An explicit agy mode
 OpenCode sessions are created and moved into their worktree before attachment. An explicit model and variant are set with `POST /api/session/<id>/model` before the TUI starts. Full attachment uses `opencode --session <id>`: OpenCode v2.4.5 has no full-TUI `--model` flag and reads the session's model, unless an in-pane model draft takes precedence. Child attachment uses `opencode mini --session <id>` with `--model` when specified. Mini retains its selected model; ordinary typed input in its pane can undo a later API model change.
 
 `open --pr <n>` uses the PR's head branch on origin. Fork heads and a local branch that differs from the PR head are refused. New branches start from origin's fetched default branch with no upstream.
+
+`open` also prints where the branch starts and what its review is measured against, as full commit IDs:
+
+```json
+{"from": "origin/task 3f2c…", "start_sha": "3f2c…", "base": {"branch": "parent", "sha": "9ab1…"}, "review": {"merge_base": "51d0…"}}
+```
+
+| Field | New branch | `--pr <n>` |
+| --- | --- | --- |
+| `start_sha` | The fetched default branch's commit | The PR's head, checked against origin |
+| `base` | Origin's default branch and that same commit | The PR's base branch, such as the parent PR's branch for a stacked PR, fetched from origin |
+| `review.merge_base` | The same commit | The merge base of the fetched base and the PR's head |
+
+`<review.merge_base>..<committed tip>` is the whole branch's change, with no unrelated commits from a stale local `main`. `<start_sha>..<committed tip>` is only what the handoff added. Both stay valid until the branch is rebased or its PR's base changes. For `--pr`, a base branch missing from origin or with no common ancestor is refused before the branch is created.
 
 `--recipe new-change|continue-pr|research-issue|research-pr` is required. `continue-pr` and `research-pr` need `--pr`; `new-change` and `research-issue` need a branch name. A mismatch is refused before any `gh` or `git` call. `--issue <n>` records the GitHub issue the task works on.
 
@@ -95,20 +109,6 @@ An idle agy parent can still have background work. Running subagents, subagents 
 Agy activity is recorded per input, including a blocked confirmation, and survives queued-input observations. If that confirmation is cancelled in the pane and the worker becomes idle without a final report, a later wait or stop can settle the same input with `report: null`. An idle snapshot without recorded activity or a newer report remains pending.
 
 Agy records a stopping transition before Ctrl-C. An outstanding wait defers successful completion while stop owns that transition, continuing to observe blocks/errors until stop records its result. Failed key dispatch removes its newly created request; later stop attempts can settle an earlier request once the worker is quiescent.
-
-## Review scope
-
-`review-scope <branch>` prints the commits a reviewer should read, as a range of two commit IDs that stay fixed when branches move. It needs no handoff and runs from any checkout of the repository:
-
-```json
-{"branch": "task", "pr": 42, "base": "origin/main", "range": "<merge base>..<tip>"}
-```
-
-- The tip is the last commit on the local branch, including commits not yet pushed. Uncommitted changes are not in it, and a revision such as `task~1` is refused as not a local branch.
-- The base is the base branch of the branch's open PR in origin's repository, such as the parent PR's branch for a stacked PR. Without an open PR, it is origin's default branch. The base is fetched from origin each time, so a stale local `main` or `origin/main` does not change the range.
-- The range starts at the merge base of the fetched base and the tip. When the local branch matches the PR's head, `git diff <range>` shows the same changes as the PR; local unpushed commits are added to it.
-
-It refuses, with `{"error": …}`, a branch with no local ref, a branch that heads more than one open PR in origin's repository, a base branch missing from origin, and a base with no common ancestor. For a stacked PR whose parent was squash-merged and which was retargeted to the default branch, the range still includes the parent's commits.
 
 ## Remove
 

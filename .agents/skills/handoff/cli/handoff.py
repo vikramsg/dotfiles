@@ -10,8 +10,7 @@ it, preserves notes and refuses loss of commits/dirty files unless authorized. H
 OpenCode coordinators use child sessions, native replies and a five-minute watch. Agy coordinators use top-level
 OpenCode or interactive agy workers and run wait as a background command.
 
-Open, track and remove keep one row per handoff in the tracking issue, when one is configured. Review-scope needs
-no handoff: it prints the commit range to review for any local branch.
+Open, track and remove keep one row per handoff in the tracking issue, when one is configured.
 
 Usage: uv run --no-project --script handoff.py open task --recipe new-change [--worker opencode|agy] [--model <id>]
 
@@ -68,9 +67,6 @@ def main() -> None:
         ("remove", "interrupt work, copy notes and remove worker resources"),
     ):
         commands_parser.add_parser(name, help=help_text).add_argument("branch")
-    commands_parser.add_parser(
-        "review-scope", help="print the review range <merge base>..<tip> of a local branch against its PR's base"
-    ).add_argument("branch")
     commands_parser.choices["remove"].add_argument(
         "--force", action="store_true", help="discard changes and untracked files after commit-safety checks"
     )
@@ -122,8 +118,6 @@ def main() -> None:
                 result = actions.stop(env, services, timing, args.branch)
             case "remove":
                 result = actions.remove(env, services, timing, args.branch, args.force)
-            case "review-scope":
-                result = actions.review_scope(services, checkout, args.branch)
             case _:
                 parser.error(f"unknown command {args.command}")
     except (HandoffError, OSError, argparse.ArgumentTypeError) as error:

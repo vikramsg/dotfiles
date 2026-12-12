@@ -17,7 +17,7 @@ The user talks to you. The worker runs in its own git worktree, shown next to yo
 | Antigravity CLI (`agy`) | Top-level OpenCode session, shown with full `opencode`; the default | Background `wait` command |
 | `agy` | Interactive `agy` TUI with `--worker agy` | Background `wait` command, using live statusline state and transcript reports |
 
-Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it from your checkout of the repository, never from the worker's worktree; only `review-scope` runs from any checkout. Every command prints JSON, and an error as `{"error": …}` with exit code 1:
+Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it from your checkout of the repository, never from the worker's worktree. Every command prints JSON, and an error as `{"error": …}` with exit code 1:
 
 ```sh
 .agents/skills/handoff/cli/handoff.py <command> …
@@ -35,7 +35,6 @@ Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it fr
 | `diagnose <b>` | Prints the status, session state and subagents of the worker, and its screen |
 | `stop <b>` | Stops an OpenCode watch and interrupts work; closes nothing |
 | `remove <b> [--force]` | Ends the handoff and cleans up after it; see [Clean up](#clean-up) |
-| `review-scope <b>` | Prints `range`, the commits to review on local branch `<b>` against its PR's base, as `<merge base>..<tip>`; needs no handoff and runs from any checkout, including the worker's. [The CLI README](cli/README.md#review-scope) says how the base is chosen |
 
 You are the only coordinator and the task gets one worker.
 
@@ -75,6 +74,8 @@ Never commit or push to `main`.
 
 - **New branch:** pick a short kebab-case name `<b>` and run `open <b> --recipe <r>`. The branch starts from origin's default branch, fetched now, with no upstream.
 - **The PR's head:** run `open --pr <n> --recipe <r>`. The branch `<b>` is the PR's head branch, printed as `branch`.
+
+`open` prints `review.merge_base`, where the whole branch's review starts, and `start_sha`, the commit the worker starts from; [the CLI README](cli/README.md#select-a-worker) describes them.
 
 `<r>` is the recipe's `--recipe` value. Add `--issue <n>` when the task comes from GitHub issue `<n>`. `open` refuses a recipe that does not fit its target, such as `new-change` with `--pr`, before creating anything.
 
@@ -116,6 +117,7 @@ The worker does not inherit your conversation, so besides what the recipe adds, 
 - its worktree path and branch, that it is the only one writing in its worktree, and that you only read it
 - to write anything longer than a few lines, such as a design or research notes, to an uncommitted file under `.agents/plans/` or `.agents/research/` in its worktree (both are gitignored), and send a short summary with the path
 - for implementation, to read [the handoff note tables](references/implementation-notes.md) and keep notes at `.agents/implementation-notes/<b>.md`
+- for implementation, the review base: `review.merge_base` from `open`'s output, so its reviewer reads `<merge base>..<committed tip>`
 - for implementation, that it is a trusted agent: once its design is approved or skipped, it runs the project's checks, any the user named and independent review, publishes as the recipe says, and reports the PR, the check results and what it could not verify, without asking again. It stops only for a material change to scope or design, or a blocker.
 - for implementation, that a snag which breaks an agreed UX invariant, such as focus split between two panes, is a material design change: the worker stops and asks instead of shipping a workaround
 - to reply in a few lines and end its turn only with its design, when blocked and when done; its turn ending delivers a native or background-wait result to the coordinator. Other messages from you it acts on and carries on.

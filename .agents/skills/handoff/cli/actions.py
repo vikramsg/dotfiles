@@ -122,7 +122,7 @@ def open_worker(
     result: dict[str, Any] = {
         "backend": coordinator.backend,
         "branch": branch,
-        "from": start,
+        **start.to_json(),
         "worktree": str(worktree),
         **app.placement.model_dump(mode="json"),
         "tracker": tracker.model_dump(mode="json"),
@@ -297,35 +297,6 @@ def remove(env: Environment, services: Services, timing: WaitTiming, branch: str
         **relocation,
         **cleanup,
         "tracker": tracker.model_dump(mode="json"),
-    }
-
-
-def review_scope(services: Services, checkout: Path, branch: str) -> dict[str, Any]:
-    """Pin the review of local `branch` to `<merge base>..<tip>`: two commit IDs that do not move with branches.
-
-    The base is the base branch of the branch's one open same-repository PR, or origin's default branch without one,
-    fetched now. Refuses a branch that is not a local branch, several open PRs and a base with no common ancestor.
-    """
-    commands = services.commands
-    tip = commands.capture(["git", "-C", str(checkout), "show-ref", "--verify", "--hash", f"refs/heads/{branch}"])
-    if tip.returncode != 0:
-        raise HandoffError(f"{branch} is not a local branch: {tip.stderr.strip()}")
-    prs = [pr for pr in services.github.open_pull_requests_for_head(branch) if not pr.cross_repository]
-    if len(prs) > 1:
-        raise HandoffError(f"{branch} heads several open PRs: {', '.join(str(pr.number) for pr in prs)}")
-    base = prs[0].base if prs else git_ops.default_branch(commands, checkout)
-    base_oid = git_ops.fetch_branch(commands, checkout, base)
-    head = tip.stdout.strip()
-    merge_base = commands.capture(["git", "-C", str(checkout), "merge-base", base_oid, head])
-    if merge_base.returncode == 1:
-        raise HandoffError(f"{branch} and origin/{base} have no common ancestor")
-    if merge_base.returncode != 0:
-        raise HandoffError(f"git merge-base origin/{base} {branch}: {merge_base.stderr.strip()}")
-    return {
-        "branch": branch,
-        "pr": prs[0].number if prs else None,
-        "base": f"origin/{base}",
-        "range": f"{merge_base.stdout.strip()}..{head}",
     }
 
 
