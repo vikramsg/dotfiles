@@ -24,20 +24,6 @@ OpenCode sessions are created and moved into their worktree before attachment. A
 
 `open --pr <n>` uses the PR's head branch on origin. Fork heads and a local branch that differs from the PR head are refused. New branches start from origin's fetched default branch with no upstream.
 
-`open` also prints where the branch starts and what its review is measured against, as full commit IDs:
-
-```json
-{"from": "origin/task 3f2c…", "start_sha": "3f2c…", "base": {"branch": "parent", "sha": "9ab1…"}, "review": {"merge_base": "51d0…"}}
-```
-
-| Field | New branch | `--pr <n>` |
-| --- | --- | --- |
-| `start_sha` | The fetched default branch's commit | The PR's head, checked against origin |
-| `base` | Origin's default branch and that same commit | The PR's base branch, such as the parent PR's branch for a stacked PR, fetched from origin |
-| `review.merge_base` | The same commit | The merge base of the fetched base and the PR's head |
-
-`<review.merge_base>..<committed tip>` is the whole branch's change, with no unrelated commits from a stale local `main`. `<start_sha>..<committed tip>` is only what the handoff added. Both stay valid until the branch is rebased or its PR's base changes. For `--pr`, a base branch missing from origin or with no common ancestor is refused before the branch is created.
-
 `--recipe new-change|continue-pr|research-issue|research-pr` is required. `continue-pr` and `research-pr` need `--pr`; `new-change` and `research-issue` need a branch name. A mismatch is refused before any `gh` or `git` call. `--issue <n>` records the GitHub issue the task works on.
 
 ## Tracking issue

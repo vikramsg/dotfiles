@@ -12,7 +12,7 @@ The brief adds:
     - failing checks: `gh pr checks <n>`
 - an earlier commit to follow as a pattern, if there is one
 - the design checkpoint, unless the work is trivial or mechanical: before editing, write to `.agents/plans/<b>.md` what it will change for each item, the files and the tests, send a summary with the path, and wait for the reply
-- for a conflict or a rebase: rebase onto `origin/<base>`, where `<base>` is `gh pr view <n> --json baseRefName --jq .baseRefName`, after fetching it. Each conflict is resolved so that both sides' changes still hold, and the checks run again afterwards. When the PR is stacked on another PR, ask the user how to rebase before starting. After a rebase, the brief's merge base is stale: the reviewer's range starts at `git merge-base origin/<base> HEAD` instead.
+- for a conflict or a rebase: rebase onto `origin/<base>`, where `<base>` is `gh pr view <n> --json baseRefName --jq .baseRefName`, after fetching it. Each conflict is resolved so that both sides' changes still hold, and the checks run again afterwards. When the PR is stacked on another PR, ask the user how to rebase before starting.
 - the commit message
 - to publish by pushing to `<b>`, never opening a new PR
 - not to reply to or resolve review comments on GitHub unless the user asked
@@ -23,4 +23,4 @@ Read the design file, not only the summary. Reply with what must change, or appr
 
 ## Review the diff
 
-When the worker reports that it pushed, run `track <b> --pr <n> --stage in-review`. Review only what changed since the handoff started, from the `start_sha` that `open --pr` printed: each listed item is addressed and nothing else changed. After a rebase, compare with `git range-diff`, read each resolved conflict, and `git show` each commit the old head lacks, which `range-diff` lists by title only.
+When the worker reports that it pushed, run `track <b> --pr <n> --stage in-review`. Review only what changed since the handoff started, from the commit at the end of the `from` that `open --pr` printed: each listed item is addressed and nothing else changed. After a rebase, compare with `git range-diff`, read each resolved conflict, and `git show` each commit the old head lacks, which `range-diff` lists by title only.
