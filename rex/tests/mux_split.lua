@@ -1,8 +1,10 @@
--- Loads rex/keys.lua against a fake `rex` and checks the two mux-split actions.
--- Usage: rex_action.lua <keys.lua>
+-- Loads mux_split.lua and keys.lua against a fake `rex` and checks the two mux-split actions.
+-- Usage: luajit mux_split.lua REX_CONFIG_DIR
+local dir = assert(arg[1], "usage: luajit mux_split.lua REX_CONFIG_DIR")
 local actions, bindings = {}, {}
 local runs, calls, fail = {}, {}, nil
-local exec_result = { ok = true, code = 0, output = "Placed block:new" }
+local placement = '{"new":"block:new","anchor":"block:captured","where":"case / Agents"}'
+local exec_result = { ok = true, code = 0, output = placement }
 
 local owner = "unix:///owner%20runtime/server.sock"
 -- server.status as the owning server answers it: the primary listener need not come first.
@@ -54,8 +56,27 @@ rex = {
   block = { call = function() error("the actions read panes through mux-split") end },
   session = { new_split = function() error("mux-split places the new pane") end },
   layout = { block = function(spec) return { block = spec } end },
+  -- The JSON lines these checks feed mux-split's output through; anything else is not JSON.
+  json = {
+    decode = function(text)
+      local values = {
+        [placement] = { new = "block:new", anchor = "block:captured", where = "case / Agents" },
+        ['{"forked": "ses_fork"}'] = { forked = "ses_fork" },
+        ['{"error": "could not place the fork"}'] = { error = "could not place the fork" },
+        ['{"error": "zsh is not opencode or agy; there is no session to fork"}'] = {
+          error = "zsh is not opencode or agy; there is no session to fork",
+        },
+        ["7"] = 7,
+        ['"forked"'] = "forked",
+        ['{"forked": 7}'] = { forked = 7 },
+      }
+      if values[text] ~= nil then return values[text] end
+      return nil, "not JSON"
+    end,
+  },
 }
-dofile(arg[1])
+dofile(dir .. "/mux_split.lua")
+dofile(dir .. "/keys.lua")
 local new_runtime = rex.exec
 
 local captured_block = "block:with space 'quote' \"double\" $HOME ; not-a-command"
@@ -79,20 +100,22 @@ for key, expected in pairs({
   -- owning server's primary socket over the login shell's selectors.
   for _, server in ipairs({ false, "vm-us" }) do
     local ok, result = run(ctx(server or nil))
-    assert(ok and result == "Placed block:new", result)
+    assert(ok and result.placement.new == "block:new" and result.forked == nil, tostring(result))
     assert(#runs == 1 and #calls == 1, "one status read and one run in the pane's session")
     local argv = runs[1].argv
-    assert(#argv == 6)
+    assert(#argv == 7)
     assert(argv[1] == "mux-split")
     assert(argv[2] == expected.verb)
-    assert(argv[3] == "--rex-block")
-    assert(argv[4] == captured_block)
-    assert(argv[5] == "--rex-session")
-    assert(argv[6] == "session:captured")
+    assert(argv[3] == "--json")
+    assert(argv[4] == "--rex-block")
+    assert(argv[5] == captured_block)
+    assert(argv[6] == "--rex-session")
+    assert(argv[7] == "session:captured")
     local env = runs[1].env
     assert(env.REX_SERVER == owner, env.REX_SERVER)
     assert(env.PATH == login_env.PATH, "the login shell's PATH still finds mux-split")
-    assert(runs[1].opts.timeout > 10, "a fork must not be cut off at Rex's 10 s default")
+    local limit = runs[1].opts.timeout
+    assert(limit > 10 and limit < 30, "past Rex's 10 s default, inside its 30 s action deadline")
   end
 
   -- Errors are exactly the message: Rex's one-line toast shows them after its own prefix.
@@ -130,37 +153,45 @@ for key, expected in pairs({
   assert(not ok and result == fail)
   fail = nil
 
+  -- A fork's success returns the fork with its placement.
+  exec_result = { ok = true, code = 0, output = '{"forked": "ses_fork"}\n' .. placement .. "\n" }
+  ok, result = run(ctx())
+  assert(ok and result.forked == "ses_fork" and result.placement.where == "case / Agents")
+
   -- The diagnostic comes first, on one line, in its order; a fork made before the failure
-  -- follows so it can still be opened.
+  -- follows so it can still be opened. Lines that are not mux-split's JSON objects are text.
+  local forked = " (forked OpenCode session ses_fork)"
   for _, case in ipairs({
     {
-      output = "Forked OpenCode session: ses_fork\nmux-split: could not place the fork\n",
-      error = "could not place the fork (Forked OpenCode session: ses_fork)",
+      output = '{"forked": "ses_fork"}\n{"error": "could not place the fork"}\n',
+      error = "could not place the fork" .. forked,
     },
     {
-      output = "Forked OpenCode session: ses_fork\nmux-split: 1 validation error for RexSplit\nnew\n  Field required\n",
-      error = "1 validation error for RexSplit new Field required (Forked OpenCode session: ses_fork)",
+      output = '{"error": "zsh is not opencode or agy; there is no session to fork"}\n',
+      error = "zsh is not opencode or agy; there is no session to fork",
     },
+    -- An uncaught failure after the fork: the traceback is kept as text.
     {
-      output = "mux-split: Error: session not found\n  at api post\n",
-      error = "Error: session not found at api post",
+      output = '{"forked": "ses_fork"}\nTraceback (most recent call last):\n  KeyError: \'data\'\n',
+      error = "Traceback (most recent call last): KeyError: 'data'" .. forked,
     },
     { output = "rex-run: line 0: exec: mux-split: not found", error = "rex-run: line 0: exec: mux-split: not found" },
+    -- An older installed mux-split without the JSON lines: its text is shown as it is.
     {
-      output = "Forked OpenCode session: ses_fork\n",
-      error = "mux-split failed after forking (Forked OpenCode session: ses_fork)",
+      output = "Forked OpenCode session: ses_old\nmux-split: could not place the fork\n",
+      error = "Forked OpenCode session: ses_old mux-split: could not place the fork",
+    },
+    -- JSON that is not one of mux-split's objects is text, not a fork or an error.
+    { output = '7\n"forked"\n', error = '7 "forked"' },
+    { output = '{"forked": 7}\n', error = "mux-split failed with no output" },
+    { output = '{"forked": "ses_fork"}\n', error = "mux-split failed after forking" .. forked },
+    {
+      output = '{"forked": "ses_fork"}\n', timed_out = true,
+      error = "mux-split did not finish in 25 s" .. forked,
     },
     {
-      output = "Forked OpenCode session: ses_fork\n", timed_out = true,
-      error = "mux-split did not finish in time (Forked OpenCode session: ses_fork)",
-    },
-    {
-      output = "mux-split: still placing", timed_out = true,
-      error = "mux-split did not finish in time: still placing",
-    },
-    {
-      output = "mux-split: a report says Forked OpenCode session: ses_x\n",
-      error = "a report says Forked OpenCode session: ses_x",
+      output = "still placing", timed_out = true,
+      error = "mux-split did not finish in 25 s: still placing",
     },
     { output = " \n", error = "mux-split failed with no output" },
   }) do
@@ -168,6 +199,6 @@ for key, expected in pairs({
     ok, result = run(ctx())
     assert(not ok and result == case.error, result)
   end
-  exec_result = { ok = true, code = 0, output = "Placed block:new" }
+  exec_result = { ok = true, code = 0, output = placement }
 end
-print("Rex actions: bindings, owning-server pin, session execution, old runtime and failure messages passed")
+print("mux_split: bindings, owning-server pin, argv, old runtime, JSON lines and failure messages passed")

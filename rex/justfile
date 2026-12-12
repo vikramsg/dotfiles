@@ -50,6 +50,7 @@ reload:
 test:
     luajit "{{justfile_directory()}}/tests/sidebar.lua" "{{justfile_directory()}}"
     luajit "{{justfile_directory()}}/tests/keys.lua" "{{justfile_directory()}}"
+    luajit "{{justfile_directory()}}/tests/mux_split.lua" "{{justfile_directory()}}"
 
 # Verify Last Used Tab on an explicitly selected disposable server; creates and removes test sessions
 test-native endpoint:
