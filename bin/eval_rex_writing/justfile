@@ -3,6 +3,10 @@
 default:
     @just --list
 
+# Install the pinned srt into srt/node_modules without running install scripts
+setup:
+    npm ci --ignore-scripts --no-audit --no-fund --prefix srt
+
 # Offline checks: fixtures and recorded scores
 check: fixtures verify-results
 
@@ -13,3 +17,8 @@ fixtures:
 # Check frozen scores and results without the private mapping
 verify-results dir="results/2026-12-12":
     scripts/score.py verify "{{dir}}"
+
+# Isolation probes for both cases; no model request (needs a dummy key)
+preflight out:
+    scripts/run-case.sh writing candidate preflight-writing "{{out}}" --preflight-only
+    scripts/run-case.sh review candidate preflight-review "{{out}}" --preflight-only
