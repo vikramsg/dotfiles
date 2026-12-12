@@ -7,6 +7,8 @@ description: Use when the user says "deploy" after a PR in this repository is me
 
 Deploy makes the merged `main` live on both machines. Config is symlinked into each machine's checkout, so updating the checkout applies most changes; anything mise, uv, lch or npm installs also needs its recipe run.
 
+When the user names a command to run, such as "do herdr profile refresh", run it. Read its help or list output only when it fails.
+
 1. On each machine (the Mac, and `ssh vm-us`), find the live checkout with `readlink ~/.config/mise/config.toml`. The VM's is `~/personal/dotfiles`.
 2. Stop if `git status --short` shows changes.
 3. Note the deployed commit with `OLD=$(git rev-parse HEAD)`, then `git fetch origin && git switch --detach origin/main`. A machine counts as deployed only once steps 4 to 6 succeed; when retrying a deploy that failed after this step, reuse its `OLD`, since `HEAD` has already moved.
@@ -17,8 +19,9 @@ Deploy makes the merged `main` live on both machines. Config is symlinked into e
     - A new recipe in the root `justfile` that links config, such as `leaf`: run it on each machine.
     - `bin/<tool>/`: that tool's install recipe.
     - New or removed skill links: the matching `ln -sfn` or `rm` from the `opencode` recipe. Do not run all of `just opencode`; it reinstalls the OpenCode CLI.
-    - A new or removed mod folder in `herdr-app/mods/` or theme in `herdr-app/themes/`, on the Mac: the matching `ln -s` or `rm` in `~/.config/herdr-app/` from the `herdr-app` recipe, then `herdr-profile refresh`, which links it into every profile's home. Without the refresh, profiles whose linked `keys.json` names a new mod fail its keys. Do not run all of `just herdr-app`; it reinstalls every pinned mod and needs the app open.
-    - `herdr-app/justfile` or `herdr-app/patches/`, on the Mac: `just herdr-app` with the Herdr app open, then `herdr-profile refresh`, which copies the reinstalled third-party mods and layout into every profile.
+    - Any file under `herdr-app/`, on the Mac: `herdr-profile refresh`, once, after the steps below that apply. A refresh runs setup again for every profile: it relinks the repo's mods, themes, `keys.json` and settings, copies the third-party mods and `main-copy` again, and advances `keys.json`'s mtime once the mods are in place, so open profile windows reload their bindings.
+        - A new or removed mod folder in `herdr-app/mods/` or theme in `herdr-app/themes/`: first the matching `ln -s` or `rm` in `~/.config/herdr-app/` from the `herdr-app` recipe. Do not run all of `just herdr-app`; it reinstalls every pinned mod and needs the app open.
+        - `herdr-app/justfile` or `herdr-app/patches/`: first `just herdr-app` with the Herdr app open.
     - `rex/`: `just --justfile rex/justfile reload` on each machine that has Rex, which reloads only the main server; then `rex --autostart=false -S <endpoint> config reload` for each running profile server's endpoint in `rex-profile list`.
 5. Clean up, below, then delete the merged PR's local branch if cleanup has not already deleted it. Git refuses to delete a branch that a worktree has checked out, so the branch goes after cleanup has removed its worktree.
 6. Check the running program, not just the file: `mise which`, `lch list` with `launchctl print`, OpenCode's `/api/config` or `/api/skill`. If OpenCode still has the old config, `POST /api/location/reload`.
