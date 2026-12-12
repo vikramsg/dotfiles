@@ -1,0 +1,65 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import type { StopCondition } from "../src/models.ts";
+import { runToStop } from "../src/session-runner.ts";
+import type { DrivenSession } from "../src/session-runner.ts";
+
+let dir: string;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "evals-runner-"));
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const stop: StopCondition = { kind: "file-created", path: "sent.md" };
+
+/**
+ * A session whose prompt optionally writes the stop file and whose run lasts until it is interrupted, or ends at once
+ * when `endsAlone`. `interrupt` reports whether a run was still going.
+ */
+function fakeSession(options: { writes: boolean; endsAlone: boolean; interruptFinds: boolean }) {
+  const calls: Array<string> = [];
+  const { promise: ended, resolve: end } = Promise.withResolvers<void>();
+  const session: DrivenSession = {
+    async prompt() {
+      calls.push("prompt");
+      if (options.writes) {
+        await writeFile(join(dir, "sent.md"), "brief");
+      }
+    },
+    idle: () => (options.endsAlone ? Promise.resolve() : ended),
+    async interrupt() {
+      calls.push("interrupt");
+      end();
+      return options.interruptFinds;
+    },
+  };
+  return { session, calls };
+}
+
+describe("runToStop", () => {
+  test("interrupts the run once its stop file appears, and reports it stopped only if the interrupt ended the run", async () => {
+    for (const interruptFinds of [true, false]) {
+      const { session, calls } = fakeSession({ writes: true, endsAlone: false, interruptFinds });
+      expect(await runToStop(stop, dir, session)).toBe(interruptFinds ? "interrupted" : "idle");
+      expect(calls).toEqual(["prompt", "interrupt"]);
+      await rm(join(dir, "sent.md"));
+    }
+  });
+
+  test("a session that goes idle by itself without the stop file is not interrupted", async () => {
+    const { session, calls } = fakeSession({ writes: false, endsAlone: true, interruptFinds: true });
+    expect(await runToStop(stop, dir, session)).toBe("idle");
+    expect(calls).toEqual(["prompt"]);
+  });
+
+  test("refuses a stop file that exists before the prompt is sent", async () => {
+    await writeFile(join(dir, "sent.md"), "stale");
+    const { session, calls } = fakeSession({ writes: false, endsAlone: true, interruptFinds: true });
+    await expect(runToStop(stop, dir, session)).rejects.toThrow(/exists before the session started/);
+    expect(calls).toEqual([]);
+  });
+});

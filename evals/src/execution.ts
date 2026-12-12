@@ -6,20 +6,21 @@ import { captureFiles, runSession } from "./environment.ts";
 import type { SessionHost, SessionJob } from "./environment.ts";
 import { writeFixture } from "./fixture.ts";
 import type { FixturePlan, Git } from "./fixture.ts";
-import type { ExecutionHarness, Outcome, OutcomeSpec, Trial } from "./models.ts";
+import type { ExecutionHarness, Outcome, OutcomeSpec, StopCondition, Trial } from "./models.ts";
 
 /** Runs one trial of a task and returns its outcome; a harness or session failure becomes an `error` outcome. */
 export async function runTrial(
   host: SessionHost,
   git: Git,
   trial: Trial,
-  task: { prompt: string; harness: ExecutionHarness; outcome: OutcomeSpec; plan: FixturePlan; timeoutMs: number },
+  task: { prompt: string; stopCondition: StopCondition; harness: ExecutionHarness; outcome: OutcomeSpec; plan: FixturePlan; timeoutMs: number },
   signal: AbortSignal,
 ): Promise<Outcome> {
   const job: SessionJob = {
     agent: task.harness.agent,
     permissions: task.harness.permissions,
     prompt: task.prompt,
+    stopCondition: task.stopCondition,
     writableWorkspace: true,
     prepare: (workspace) => writeFixture(git, task.plan, workspace),
     timeoutMs: task.timeoutMs,
