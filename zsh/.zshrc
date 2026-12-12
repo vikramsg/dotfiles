@@ -97,6 +97,7 @@ setopt HIST_REDUCE_BLANKS    # Remove extra blanks from commands
 #########################################
 # Common aliases
 alias vi="nvim"
+alias nvim13="mise exec neovim@0.13.0 -- nvim"
 
 [[ -f ~/.zsh_script ]] && source ~/.zsh_script
 
