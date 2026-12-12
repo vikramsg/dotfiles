@@ -436,37 +436,6 @@ git-doctor:
         echo "Git push.default and branch.autoSetupMerge are correct."; \
         echo "Git identity resolves without printing PII."
 
-# The principles version both machines run: a newer principles writes map formats an older one cannot read.
-principles_version := "0.1.7"
-
-# Install the pinned principles CLI (on mise ruby@3.4), wrapper binary, and OpenCode skill
-principles:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if ! command -v mise >/dev/null 2>&1; then
-        echo "ERROR: mise is required to install principles on Ruby 3.4." >&2
-        exit 1
-    fi
-    GEM_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/principles-gem"
-    echo "Ensuring Ruby 3.4 is installed via mise..."
-    mise install ruby@3.4
-    RUBY_PREFIX="$(mise where ruby@3.4)"
-    gem() {
-        # GEM_PATH limits listing and uninstalling to GEM_DIR; unset, Ruby's own gem folders count too.
-        env -u RUBYOPT -u RUBYLIB -u BUNDLE_GEMFILE GEM_HOME="$GEM_DIR" GEM_PATH="$GEM_DIR" "$RUBY_PREFIX/bin/gem" "$@"
-    }
-    echo "Installing principles {{principles_version}} into $GEM_DIR..."
-    gem install principles --version "{{principles_version}}" --no-document
-    # The binstub runs the newest installed version, so only the pinned one stays, removed once it is installed.
-    for version in $(gem list principles --exact | sed -E 's/^principles \((.*)\)$/\1/; s/,/ /g'); do
-        [ "$version" = "{{principles_version}}" ] || gem uninstall principles --version "$version" --ignore-dependencies
-    done
-    mkdir -p "$HOME/.local/bin" "$HOME/.config/opencode/skills"
-    ln -sfn "{{justfile_directory()}}/bin/principles" "$HOME/.local/bin/principles"
-    ln -sfn "{{justfile_directory()}}/skills/principles" "$HOME/.config/opencode/skills/principles"
-    echo "principles wrapper symlinked at ~/.local/bin/principles -> {{justfile_directory()}}/bin/principles"
-    echo "OpenCode principles skill symlinked at ~/.config/opencode/skills/principles -> {{justfile_directory()}}/skills/principles"
-
 # Set up all symlinks
 all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax agy mux-split
     @echo "All dotfiles symlinked successfully!"
