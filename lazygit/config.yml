@@ -19,7 +19,7 @@ gui:
   wrapLinesInDiffView: true
   splitDiff: auto
   sidePanelWidth: 0.22
-  # TokyoNight Night theme (matches Neovim colorscheme)
+  # TokyoNight Night theme
   theme:
     activeBorderColor:
       - '#ff9e64'
