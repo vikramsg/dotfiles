@@ -7,4 +7,3 @@ Check these first when reviewing a change, your own or someone else's.
 - Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?
 - Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).
 - Reader usefulness: Judge documentation, docstrings and comments by their usefulness to the intended reader, not their coverage of the implementation. Flag implementation notes disguised as documentation, even when technically accurate.
-- Principles: use [stick-to-your-principles](skills/principles/references/stick-to-your-principles.md) to check whether this change follows the applicable mapped principles.
