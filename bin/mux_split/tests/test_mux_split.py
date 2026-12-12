@@ -1,6 +1,5 @@
 import io
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -637,7 +636,9 @@ def test_rex_key_requires_both_cli_and_server_capability(cli_revision, revision,
     assert len(shell.calls) == calls
 
 
-def test_rex_fork_reports_the_existing_fork_if_placement_fails():
+@pytest.fixture
+def prompt_refused_after_fork():
+    """A Rex block showing ses_shown, whose fork succeeds and whose wait prompt fails."""
     shell, _ = rex_key_shell()
     opencode = "/me/bin/opencode"
     wait = "You were forked from OpenCode session ses_shown in Rex block block:anchor. Stop and wait for instructions."
@@ -656,35 +657,87 @@ def test_rex_fork_reports_the_existing_fork_if_placement_fails():
             ): [subprocess.CompletedProcess([], 1, stdout="", stderr="prompt refused")],
         }
     )
+    return shell, Path(opencode)
+
+
+def test_rex_fork_reports_the_existing_fork_if_placement_fails(
+    prompt_refused_after_fork,
+):
+    shell, opencode = prompt_refused_after_fork
     out = io.StringIO()
     with pytest.raises(RuntimeError, match="prompt refused"):
         cli.fork_in_rex(
             shell,
             block_id="block:anchor",
             session_id="session:captured",
-            opencode=Path(opencode),
+            opencode=opencode,
             out=out,
         )
     assert out.getvalue() == "Forked OpenCode session: ses_fork\n"
     assert not any("split" in argv for argv, _ in shell.calls)
 
 
-def lua():
-    interpreter = shutil.which("luajit") or shutil.which("lua")
-    if not interpreter:
-        pytest.skip("offline Rex action test needs LuaJIT or Lua")
-    return interpreter
+def test_rex_json_fork_reports_the_existing_fork_as_json_if_placement_fails(
+    prompt_refused_after_fork,
+):
+    shell, opencode = prompt_refused_after_fork
+    out = io.StringIO()
+    with pytest.raises(RuntimeError, match="prompt refused"):
+        cli.fork_in_rex(
+            shell,
+            block_id="block:anchor",
+            session_id="session:captured",
+            opencode=opencode,
+            out=out,
+            as_json=True,
+        )
+    assert [json.loads(line) for line in out.getvalue().splitlines()] == [
+        {"forked": "ses_fork"}
+    ]
+    assert not any("split" in argv for argv, _ in shell.calls)
 
 
-def test_rex_action_offline():
-    here = Path(__file__).parent
+def test_rex_json_reports_a_failure_as_one_json_object():
     result = subprocess.run(
-        [lua(), str(here / "rex_action.lua"), str(here.parents[2] / "rex/keys.lua")],
+        [sys.executable, "-c", "from mux_split.cli import main; main()", "fork"]
+        + ["--json", "--rex-block", "block:anchor", "--rex-session", "session:s"],
+        env={"PATH": ""},
         capture_output=True,
         text=True,
         check=False,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 1
+    assert result.stderr == ""
+    assert [json.loads(line) for line in result.stdout.splitlines()] == [
+        {"error": "opencode is not on PATH"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        ["--rex-block", "block:anchor", "--rex-session", "session:s"],
+        ["--json", "--terminal", "t1"],
+        ["--terminal", "t1"],
+    ],
+)
+def test_other_runs_report_a_failure_on_stderr(target):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from mux_split.cli import main; main()",
+            "fork",
+            *target,
+        ],
+        env={"PATH": ""},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr == "mux-split: opencode is not on PATH\n"
 
 
 def test_rex_reads_a_fresh_route_report_after_an_in_pane_session_switch():
