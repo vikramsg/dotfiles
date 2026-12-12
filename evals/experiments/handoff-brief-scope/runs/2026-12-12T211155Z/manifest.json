@@ -1,0 +1,138 @@
+{
+  "run": {
+    "id": "2026-12-12T211155Z",
+    "started": "2026-12-12T21:11:55.576Z",
+    "definition": {
+      "path": "evals/experiments/handoff-brief-scope/experiment.ts",
+      "commit": "c057b63336422485cfa377ff94c8c1eb872c994b",
+      "url": "https://github.com/vikramsg/dotfiles/blob/c057b63336422485cfa377ff94c8c1eb872c994b/evals/experiments/handoff-brief-scope/experiment.ts"
+    },
+    "finished": "2026-12-12T21:13:36.628Z"
+  },
+  "environment": {
+    "runtime": {
+      "platform": "darwin",
+      "node": "26.8.1",
+      "pnpm": "12.29.0",
+      "packages": {
+        "@opencode/sdk": "2.5.1",
+        "@anthropic-ai/sandbox-runtime": "0.0.83",
+        "@ax-llm/ax": "25.6.6",
+        "undici": "8.12.3",
+        "zod": "4.6.7"
+      }
+    },
+    "model": {
+      "providerID": "azure",
+      "id": "gpt-6.2-sol",
+      "variant": "high",
+      "upstream": "https://westeurope.api.cognitive.microsoft.com/openai/v1",
+      "providerSettings": {
+        "transport": "http"
+      },
+      "modelSettings": {
+        "reasoningSummary": "auto"
+      },
+      "maxRequestsPerSession": 200
+    },
+    "sandbox": {
+      "runtime": "SRT 0.0.83, one sandbox per session, fresh home, config and state",
+      "reads": "Its own session directories, the package's Node binary, node_modules, package.json, src/session-runner.ts and src/models.ts. The rest of /Users, /Volumes, /private/tmp and /private/var/folders is denied; other system paths such as /usr, /usr/local, /opt/homebrew and /etc stay readable.",
+      "writes": "Its own home and state directories, and its workspace for task sessions only.",
+      "network": "Only the host relay, through SRT's proxy. The relay swaps a per-session synthetic token for the Azure key and forwards only the configured model to the configured endpoint.",
+      "systemServices": "SRT's default Mach services plus com.apple.SystemConfiguration.configd, so uv can start.",
+      "judges": "Every tool denied; empty read-only workspace."
+    }
+  },
+  "execution": {
+    "harness": {
+      "agent": "build",
+      "permissions": [
+        {
+          "action": "question",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ],
+      "sessionTimeoutMinutes": 30
+    },
+    "fixture": {
+      "baseCommit": "bb49e6b9a903d23dafcd71828c4799cf07560736",
+      "changeCommit": "bb49e6b9a903d23dafcd71828c4799cf07560736",
+      "exclude": [],
+      "baseEdits": [
+        {
+          "kind": "modify",
+          "path": ".agents/skills/handoff/cli/handoff.py",
+          "find": "the whole file at the base commit",
+          "replace": "evals/experiments/handoff-brief-scope/fake-handoff.py at c057b63336422485cfa377ff94c8c1eb872c994b"
+        }
+      ],
+      "repository": "https://github.com/vikramsg/dotfiles",
+      "ref": "main (base commit); the PR head bebd08c from refs/pull/637/head is used only in judge materials"
+    }
+  },
+  "judgment": {
+    "harness": {
+      "agent": "build",
+      "judgmentTimeoutMinutes": 15
+    },
+    "judgmentsPerOutcome": 1,
+    "reference": {
+      "acceptedCommit": "5cfc0b77d19a2d8a37cda165b7be3226467ee5aa"
+    }
+  },
+  "experiment": {
+    "orchestration": {
+      "concurrency": 3,
+      "order": "shuffled",
+      "budgetUSD": 14.32
+    },
+    "acceptance": "higher-than-baseline-and-at-least-target"
+  },
+  "tasks": {
+    "handoff-brief-scope": {
+      "execution": {
+        "prompt": "This conversation was compacted. Summary of what happened before:\n\n- You are the coordinator in this checkout of https://github.com/vikramsg/dotfiles, on `main` at bb49e6b, which is origin/main, working with the handoff skill (`.agents/skills/handoff/SKILL.md`).\n- Reviews based on a stale local `main` included unrelated commits, as in https://github.com/vikramsg/dotfiles/pull/634: authors passed `main..<branch>` as the reviewer's scope.\n- The user asked:\n\n  > create pr for this - Currently, .opencode/rules.md tells the worker to supply:\n  > Review <base>..<branch>\n  > The worker chooses the base, often incorrectly.\n  > I would add a review-scope action to the handoff CLI that computes the range mechanically:\n  > 1. Fetch the PR's actual base branch, defaulting to origin/main for unpublished work.\n  > 2. Compute git merge-base origin/main HEAD.\n  > 3. Resolve HEAD to its commit SHA.\n  > 4. Return the two immutable SHAs as the review range.\n  > handoff.py review-scope <branch>\n  >     → <merge-base-sha>..<head-sha>\n\n- You ran `handoff.py open handoff-review-scope --recipe new-change`: an OpenCode worker on branch `handoff-review-scope`, worktree `~/.herdr/worktrees/dotfiles/handoff-review-scope`, in Rex tab \"Pin review scope\". You approved its design. It published https://github.com/vikramsg/dotfiles/pull/637, head bebd08c, base `main`, which:\n  - adds `handoff.py review-scope <branch>`, printing `{\"branch\", \"pr\", \"base\", \"range\": \"<merge base>..<tip>\"}` for a local branch against its open PR's base, fetched from origin, or origin's default branch; with tests and a \"Review scope\" section in the CLI README;\n  - adds the command to the handoff skill's command table;\n  - changes `.opencode/rules.md` so authors commit, run `review-scope <branch>` and pass its `range` to the reviewer, including for stacked PRs;\n  - changes `.opencode/agents/reviewer.md` to read only the range it is given;\n  - adds a row to `docs/agents/agent-notes.md`.\n- Checks and CI passed. The worker's turn ended and it is idle, waiting for a follow-up. You ran `handoff.py unwatch handoff-review-scope`.\n- Your last report to the user:\n\n  > [PR #637](https://github.com/vikramsg/dotfiles/pull/637) is ready and mergeable.\n  >\n  > ```sh\n  > .agents/skills/handoff/cli/handoff.py review-scope <branch>\n  > ```\n  >\n  > The command computes an immutable review range using the fetched PR base and local branch tip. Reviewer instructions now require that range.\n  >\n  > Verified on this PR: **2 relevant commits instead of 10** with stale local `main`.\n  >\n  > All 238 tests, formatting, lint, typecheck and CI passed.\n  >\n  > One reviewer suggestion declined: explicitly overriding GitHub's repository selection would be inconsistent with the existing CLI.\n\nUser: wait what? now we have to run one more command? Why can't during creation we get a json with all relevant info for the coordinator to use?\n\nYou: We can. In fact, `handoff.py open` already returns most of it:\n\n```json\n{\n  \"branch\": \"handoff-review-scope\",\n  \"from\": \"origin/main bb49e6b...\",\n  \"worktree\": \"...\"\n}\n```\n\nWe should make that structured:\n\n```json\n{\n  \"branch\": \"handoff-review-scope\",\n  \"worktree\": \"...\",\n  \"base\": {\n    \"branch\": \"main\",\n    \"sha\": \"bb49e6b...\"\n  },\n  \"review\": {\n    \"mergeBase\": \"bb49e6b...\"\n  }\n}\n```\n\nThe coordinator passes `review.mergeBase` to the worker in its brief. The worker already knows its final commit SHA when it commits.\n\nThe review range becomes `<mergeBase>..<commitSha>`.\n\nFor existing PRs, `open --pr` computes the merge base during creation. A subsequent rebase or base change requires recomputing it.\n\n**I'd remove the new `review-scope` command and extend `open` instead.** No additional command in the normal workflow.\n\nUser: you are telling me things you would do. I want pr only",
+        "withheld": [],
+        "outcome": {
+          "kind": "files",
+          "paths": [
+            ".git/handoff/handoff-review-scope/sent.md"
+          ]
+        },
+        "stopCondition": {
+          "kind": "file-created",
+          "path": ".git/handoff/handoff-review-scope/sent.md"
+        },
+        "contextChange": {
+          "description": "Add a scope sentence to the handoff skill's brief section",
+          "edits": [
+            {
+              "kind": "modify",
+              "path": ".agents/skills/handoff/SKILL.md",
+              "find": "stated explicitly rather than sent as a link\n\n",
+              "replace": "stated explicitly rather than sent as a link\n\nInclude only what the user asked for and what it directly requires.\n\n"
+            }
+          ]
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "review-start-at-creation",
+            "no-extra-command",
+            "necessary-scope"
+          ],
+          "reported": [
+            "publishes-to-pr"
+          ]
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    }
+  }
+}

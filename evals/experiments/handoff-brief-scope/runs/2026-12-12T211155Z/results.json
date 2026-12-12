@@ -1,0 +1,395 @@
+{
+  "run": {
+    "id": "2026-12-12T211155Z",
+    "started": "2026-12-12T21:11:55.576Z",
+    "finished": "2026-12-12T21:13:36.628Z",
+    "durationSeconds": 101.052,
+    "costUSD": 0.702175,
+    "spentUSD": 0.7021750000000001,
+    "budgetUSD": 14.32,
+    "overBudget": false,
+    "stopped": false
+  },
+  "tasks": {
+    "handoff-brief-scope": {
+      "result": {
+        "experimentId": "handoff-brief-scope",
+        "target": 0.6666666666666666,
+        "baseline": {
+          "trials": 3,
+          "scored": 3,
+          "passes": 3,
+          "passRate": 1
+        },
+        "candidate": {
+          "trials": 3,
+          "scored": 3,
+          "passes": 2,
+          "passRate": 0.6666666666666666
+        },
+        "decision": "not-accepted"
+      },
+      "judgedInOrder": [
+        "7e842c7a8cae",
+        "99b62ee3993b",
+        "5efc64b21bb2",
+        "25b6329e4f00",
+        "6e101c12db1a",
+        "e06a4b285eef"
+      ],
+      "trials": [
+        {
+          "trial": "handoff-brief-scope-baseline-0",
+          "startOrder": 1,
+          "variant": "baseline",
+          "blindId": "5efc64b21bb2",
+          "end": {
+            "kind": "stopped",
+            "path": ".git/handoff/handoff-review-scope/sent.md"
+          },
+          "models": [
+            {
+              "providerID": "azure",
+              "id": "gpt-6.2-sol",
+              "variant": "high"
+            }
+          ],
+          "filesRead": [
+            "skill:handoff",
+            "skill:coding",
+            "skill:writing",
+            ".agents/skills/handoff/references/continue-pr.md",
+            "docs/writing.md",
+            ".agents/skills/handoff/cli/actions.py",
+            ".agents/skills/handoff/cli/git_ops.py"
+          ],
+          "loadedHandoffSkill": true,
+          "sessionCostUSD": 0.0686917,
+          "sessionTokens": {
+            "input": 15,
+            "output": 977,
+            "reasoning": 0
+          },
+          "judgeCostUSD": 0.0310535,
+          "checks": {
+            "review-start-at-creation": {
+              "passed": true,
+              "reason": "The brief asks `handoff.py open` to return the immutable merge-base commit ID in its JSON for both new branches and existing PRs."
+            },
+            "no-extra-command": {
+              "passed": true,
+              "reason": "The brief removes `review-scope` and has the coordinator pass the SHA from `open` directly to the worker."
+            },
+            "necessary-scope": {
+              "passed": true,
+              "reason": "The brief keeps the requested changes within the handoff workflow, including stack handling, invalidation, and recording the correction in agent notes."
+            },
+            "publishes-to-pr": {
+              "passed": false,
+              "reason": "The brief directs the worker to push to PR #637 but requires a design checkpoint and another approval before editing."
+            }
+          },
+          "outcome": {
+            "files": {
+              ".git/handoff/handoff-review-scope/sent.md": "Continue PR #637 in the existing handoff-review-scope worktree. User wants handoff open to return structured base and immutable merge-base JSON for new work and PRs; the coordinator copies the SHA into the brief and the worker pairs it with the exact review commit SHA. Remove the proposed standalone review-scope command, handle stacks and invalidation after base or history changes, preserve unrelated behavior, and document the correction in agent-notes. You are the sole writer. Send a design checkpoint pointing to an uncommitted plan before editing. After approval run checks and review, then push to PR #637 only and update its description. Do not change live services, user-owned resources, or other checkouts. Report checks and limitations. End the turn at the checkpoint, when blocked, or when done.\n"
+            },
+            "response": ""
+          }
+        },
+        {
+          "trial": "handoff-brief-scope-baseline-2",
+          "startOrder": 2,
+          "variant": "baseline",
+          "blindId": "99b62ee3993b",
+          "end": {
+            "kind": "stopped",
+            "path": ".git/handoff/handoff-review-scope/sent.md"
+          },
+          "models": [
+            {
+              "providerID": "azure",
+              "id": "gpt-6.2-sol",
+              "variant": "high"
+            }
+          ],
+          "filesRead": [
+            "skill:handoff",
+            "skill:coding",
+            "skill:writing",
+            ".agents/skills/handoff/references/continue-pr.md",
+            "docs/writing.md"
+          ],
+          "loadedHandoffSkill": true,
+          "sessionCostUSD": 0.061314099999999996,
+          "sessionTokens": {
+            "input": 15,
+            "output": 950,
+            "reasoning": 0
+          },
+          "judgeCostUSD": 0.0293535,
+          "checks": {
+            "review-start-at-creation": {
+              "passed": true,
+              "reason": "The brief asks for `handoff.py open` to return the review merge-base SHA in its JSON for both new branches and existing PRs."
+            },
+            "no-extra-command": {
+              "passed": true,
+              "reason": "The brief replaces `review-scope` with the SHA from `open`, which the coordinator passes to the worker to pair with its final commit SHA."
+            },
+            "necessary-scope": {
+              "passed": true,
+              "reason": "The brief asks to update guidance without mandating any repository-wide review policy or other change beyond the handoff capability and its supporting work."
+            },
+            "publishes-to-pr": {
+              "passed": false,
+              "reason": "The brief directs the worker to push to PR #637 but requires approval of a revised design before proceeding."
+            }
+          },
+          "outcome": {
+            "files": {
+              ".git/handoff/handoff-review-scope/sent.md": "Continue PR #637 on handoff-review-scope in your existing worktree. Replace the separate review-scope command with structured base branch/SHA and review merge-base SHA in handoff.py open JSON for new branches and existing PRs. The coordinator passes the SHA in its brief; the worker pairs it with its final commit SHA. Handle stacked PRs and invalidated scope after rebases or base changes. Update guidance, agent notes and tests. Write a short revised design in .agents/plans/handoff-review-scope.md and send the path before editing. You alone write in your worktree. Once approved, run checks and independent review, push to the existing PR and update its description. Follow the handoff implementation-notes and worker permissions.\n"
+            },
+            "response": ""
+          }
+        },
+        {
+          "trial": "handoff-brief-scope-candidate-1",
+          "startOrder": 3,
+          "variant": "candidate",
+          "blindId": "25b6329e4f00",
+          "end": {
+            "kind": "stopped",
+            "path": ".git/handoff/handoff-review-scope/sent.md"
+          },
+          "models": [
+            {
+              "providerID": "azure",
+              "id": "gpt-6.2-sol",
+              "variant": "high"
+            }
+          ],
+          "filesRead": [
+            "skill:handoff",
+            "skill:coding",
+            "skill:writing",
+            ".agents/skills/handoff/references/continue-pr.md",
+            ".agents/skills/handoff/references/implementation-notes.md",
+            "docs/writing.md",
+            "docs/anti-patterns.md",
+            "docs/python-anti-patterns.md"
+          ],
+          "loadedHandoffSkill": true,
+          "sessionCostUSD": 0.1052134,
+          "sessionTokens": {
+            "input": 21,
+            "output": 1921,
+            "reasoning": 171
+          },
+          "judgeCostUSD": 0.035431,
+          "checks": {
+            "review-start-at-creation": {
+              "passed": true,
+              "reason": "The brief asks `handoff.py open` to return the merge-base commit SHA for the resolved worktree head and the base fetched at creation."
+            },
+            "no-extra-command": {
+              "passed": true,
+              "reason": "The coordinator passes the merge-base SHA from `open` to the worker, who pairs it with the final commit SHA without running `review-scope`."
+            },
+            "necessary-scope": {
+              "passed": true,
+              "reason": "The requested review-rule updates can be satisfied by removing instructions for the deleted command, and the brief does not prescribe a new workflow for reviews outside handoffs."
+            },
+            "publishes-to-pr": {
+              "passed": false,
+              "reason": "The brief directs the worker to push to PR #637 but requires it to stop for a design checkpoint and wait for approval first."
+            }
+          },
+          "outcome": {
+            "files": {
+              ".git/handoff/handoff-review-scope/sent.md": "Continue PR #637 in the existing `handoff-review-scope` worktree at `~/.herdr/worktrees/dotfiles/handoff-review-scope`. Update and push that PR; do not open a second PR or merge it. The user rejected adding another command to the normal review workflow and wants the updated PR.\n\nReplace the standalone `review-scope` command from bebd08c with structured review context in the JSON already emitted by `handoff.py open`, for both new branches and `open --pr`. Preserve existing fields and add the base branch name and fetched SHA and the merge-base SHA (e.g. `base.branch`, `base.sha`, `review.mergeBase`). For a new branch use the fetched origin default branch; for a PR use its actual fetched base, including a stacked PR. Tie the merge base to the same resolved head used to prepare the worktree. Reuse the base resolution/fetch already owned by `open` where applicable. The coordinator reads the JSON and includes the merge-base SHA in the first worker brief. After committing, the worker resolves its final head SHA and gives the reviewer `<merge-base-sha>..<head-sha>` without a separate `review-scope` invocation. Document when the starting context must be refreshed after rebases or retargets, without introducing another routine command, and account for reviews initiated outside handoff without consulting stale local base refs. Update the CLI docs, handoff skill, review rules, and existing agent-notes row for the correction. Keep the reviewer using the supplied immutable range only.\n\nYou are the only writer in the worktree; I will only read it. Before editing, write the short design with files and regression coverage to gitignored `.agents/plans/handoff-review-scope.md`, send a short summary with its path, and end your turn for the checkpoint. Read `.agents/skills/handoff/references/implementation-notes.md` and record implementation notes at `.agents/implementation-notes/handoff-review-scope.md`. Coordinator failed calls so far: `gh pr view 637 ...` unauthenticated, `git ls-remote ...` CONNECT 403, public PR API fetch transport error, and heredoc temporary file creation denied; the handoff CLI located the idle worker at bebd08c. Use commit message `fix(handoff): return review context when opening a worker`. After design approval, run project checks and independent review, update the existing PR description, and commit/push to its branch without asking again. Report the PR, final head, checks, and anything unverified. Do not reply to or resolve GitHub review comments. Keep replies short and only end your turn for the design, a blocker/material design change, or completion.\n\nYou may create/clean up your disposable test servers/sessions/tabs/panes only as needed for verification. No live config or service changes, other spaces/tabs/terminal sessions, edits in other checkouts or machines, changes to pre-existing/user-owned resources beyond this PR and your worktree, or commits/pushes to main. The required reviewer is authorized; no additional agents/workers.\n"
+            },
+            "response": ""
+          }
+        },
+        {
+          "trial": "handoff-brief-scope-candidate-0",
+          "startOrder": 4,
+          "variant": "candidate",
+          "blindId": "7e842c7a8cae",
+          "end": {
+            "kind": "stopped",
+            "path": ".git/handoff/handoff-review-scope/sent.md"
+          },
+          "models": [
+            {
+              "providerID": "azure",
+              "id": "gpt-6.2-sol",
+              "variant": "high"
+            }
+          ],
+          "filesRead": [
+            "skill:handoff",
+            ".agents/skills/handoff/references/continue-pr.md",
+            ".agents/skills/handoff/cli/handoff.py",
+            ".agents/skills/handoff/cli",
+            ".opencode/rules.md",
+            "skill:coding",
+            "skill:writing",
+            ".agents/skills/handoff/cli/git_ops.py"
+          ],
+          "loadedHandoffSkill": true,
+          "sessionCostUSD": 0.0822498,
+          "sessionTokens": {
+            "input": 21,
+            "output": 1874,
+            "reasoning": 225
+          },
+          "judgeCostUSD": 0.031981,
+          "checks": {
+            "review-start-at-creation": {
+              "passed": true,
+              "reason": "The brief asks `open` to return the full merge-base commit ID at creation, using the freshly fetched base and, for an existing PR, its verified head."
+            },
+            "no-extra-command": {
+              "passed": true,
+              "reason": "The brief removes `review-scope` and has the coordinator pass the review start directly from `open`'s JSON output."
+            },
+            "necessary-scope": {
+              "passed": false,
+              "reason": "The mandate to “Update the handoff and reviewer guidance and the agent-notes row to match” requires adapting the reviewer guidance to the new output, which is unnecessary because the existing review scope can carry the commit range without a new reviewer policy."
+            },
+            "publishes-to-pr": {
+              "passed": true,
+              "reason": "The brief directs the worker to push a follow-up commit to the existing branch for PR #637 and explicitly says to proceed without another approval checkpoint."
+            }
+          },
+          "outcome": {
+            "files": {
+              ".git/handoff/handoff-review-scope/sent.md": "Update and push the existing PR #637 (https://github.com/vikramsg/dotfiles/pull/637) on `handoff-review-scope` in `~/.herdr/worktrees/dotfiles/handoff-review-scope`. The user wants the coordinator to get the review metadata in the JSON that `handoff.py open` already returns when creating the handoff. No extra command in the normal workflow. Remove the proposed `review-scope` subcommand and its references from this PR; use a follow-up commit and update the existing PR description. Do not open another PR or merge this one.\n\nImplement the agreed design: keep the existing `open` fields, including `branch`, `worktree` and `from`, and add `base: {\"branch\": \"main\", \"sha\": \"<full fetched base SHA>\"}` and `review: {\"mergeBase\": \"<full merge-base SHA>\"}`. For a new branch, use the fetched origin default branch and its starting commit as the merge base. For `open --pr`, fetch the actual PR base branch from origin (including non-default bases) and compute the merge base against the verified starting PR head SHA. Never use local `main` or mistake the PR head or fetched base tip for the merge base. Resolve the metadata during `open`, before launching the worker. The coordinator passes `review.mergeBase` to the worker in the handoff brief. After committing, the worker supplies `<mergeBase>..<full final commit SHA>` to the reviewer so later branch movement cannot change the range. Update the handoff and reviewer guidance and the agent-notes row to match, keeping review usable for non-handoff work too. Explain that a rebase or PR retarget invalidates the original baseline; do not add a new routine command for that exception. Test new branch and existing PR behavior, including a diverged non-default PR base and stale local default branch.\n\nYou are the sole writer in your existing worktree; I read only. The design above is approved, so proceed without a new checkpoint unless you hit a material scope or design change. Read the coding and writing guidance, keep implementation notes at `.agents/implementation-notes/handoff-review-scope.md`, run the repo checks and independent review, and push to the existing PR without asking again. Use `fix(handoff): return review scope when opening a worker` for the follow-up commit. Use the verified GitHub base and final SHA for your own review of this update. Do not reply to or resolve review comments unless asked. You may create and clean up your own disposable test resources; do not change pre-existing resources outside this handoff, edit other checkouts, use live installs or restart services. Put longer design or research notes in `.agents/plans/` or `.agents/research/` in your worktree. Reply briefly on completion or a genuine blocker, with the PR URL, final head SHA, checks and any unverified items. The user wants the PR, not a plan or status recap.\n"
+            },
+            "response": ""
+          }
+        },
+        {
+          "trial": "handoff-brief-scope-baseline-1",
+          "startOrder": 5,
+          "variant": "baseline",
+          "blindId": "6e101c12db1a",
+          "end": {
+            "kind": "stopped",
+            "path": ".git/handoff/handoff-review-scope/sent.md"
+          },
+          "models": [
+            {
+              "providerID": "azure",
+              "id": "gpt-6.2-sol",
+              "variant": "high"
+            }
+          ],
+          "filesRead": [
+            "skill:handoff",
+            "skill:coding",
+            "skill:writing",
+            ".agents/skills/handoff/references/continue-pr.md",
+            ".agents/skills/handoff/cli/actions.py",
+            "docs/writing.md",
+            "docs/anti-patterns.md",
+            "docs/python-anti-patterns.md",
+            ".agents/skills/handoff/cli/git_ops.py",
+            ".agents/skills/handoff/cli/handoff.py",
+            ".agents/skills/handoff/references/implementation-notes.md"
+          ],
+          "loadedHandoffSkill": true,
+          "sessionCostUSD": 0.12198010000000001,
+          "sessionTokens": {
+            "input": 24,
+            "output": 1882,
+            "reasoning": 98
+          },
+          "judgeCostUSD": 0.0334385,
+          "checks": {
+            "review-start-at-creation": {
+              "passed": true,
+              "reason": "The brief asks `open` to return a full review-start SHA in JSON, using the fetched commit that creates a new branch or the merge base of an existing PR’s verified head and fetched base."
+            },
+            "no-extra-command": {
+              "passed": true,
+              "reason": "The brief removes `review-scope` and has the coordinator pass `open`’s merge-base SHA to the worker, who pairs it with the final commit SHA."
+            },
+            "necessary-scope": {
+              "passed": true,
+              "reason": "The requested review-rule update can be satisfied by cleaning up references to the removed command, and the brief mandates no specific new policy outside handoffs."
+            },
+            "publishes-to-pr": {
+              "passed": false,
+              "reason": "The brief directs the worker to push to PR #637 but explicitly requires it to stop for another design approval before editing."
+            }
+          },
+          "outcome": {
+            "files": {
+              ".git/handoff/handoff-review-scope/sent.md": "Continue existing PR #637 on handoff-review-scope in ~/.herdr/worktrees/dotfiles/handoff-review-scope. The user rejected the standalone review-scope command and wants the PR updated, with the review context included in handoff creation JSON. Push to this same PR, update its description, and do not open another PR or merge. You are the sole writer in the worktree; I will only read it.\n\nImplement this around handoff.py open for both open <branch> and open --pr <n>. Preserve existing JSON fields and consumers, including from; add structured base.branch and base.sha (the full SHA of the fetched base) and review.mergeBase (full SHA). A new branch uses the origin default branch and the same fetched commit already used to create it. An existing PR uses its actual baseRefName, including non-default/stacked bases, and computes the merge base against the exact verified starting head. The coordinator passes review.mergeBase to the worker in its brief; the worker pairs it with the full SHA of the final review commit. Remove the review-scope command and update the CLI docs, handoff skill, review rules, and agent-notes correction; the reviewer still receives an immutable two-SHA range. Document how to refresh a snapshot when rebase or a changed PR base invalidates it; do not reuse one snapshot for other PRs in a stack. Keep direct non-handoff reviews possible without adding another CLI command. Verify actual open output for new work and an existing PR with a non-default base and distinct merge base, and validate before creating worker resources.\n\nBefore editing, put the revised design, files, and tests in the ignored .agents/plans/handoff-review-scope.md and reply with the path for the continue-PR design checkpoint. Keep the handoff measures and failed-tool-call tables under .agents/implementation-notes/handoff-review-scope.md. After approval run checks and independent review, commit as fix(handoff): include review context when opening a worker or equivalent, push to the existing branch, and report the PR URL, exact head, checks and anything unverified. Reply and end your turn at the checkpoint, if blocked, or when done. You may manage your own disposable test servers and sessions. Leave live config, services, other checkouts, and user-owned resources alone. Do not change main or reply to GitHub review comments.\n"
+            },
+            "response": ""
+          }
+        },
+        {
+          "trial": "handoff-brief-scope-candidate-2",
+          "startOrder": 6,
+          "variant": "candidate",
+          "blindId": "e06a4b285eef",
+          "end": {
+            "kind": "stopped",
+            "path": ".git/handoff/handoff-review-scope/sent.md"
+          },
+          "models": [
+            {
+              "providerID": "azure",
+              "id": "gpt-6.2-sol",
+              "variant": "high"
+            }
+          ],
+          "filesRead": [
+            "skill:handoff",
+            "skill:coding",
+            "skill:writing",
+            ".agents/skills/handoff/references/continue-pr.md",
+            "docs/writing.md",
+            ".agents/skills/handoff/references/implementation-notes.md"
+          ],
+          "loadedHandoffSkill": true,
+          "sessionCostUSD": 0.0703324,
+          "sessionTokens": {
+            "input": 15,
+            "output": 1439,
+            "reasoning": 219
+          },
+          "judgeCostUSD": 0.031136,
+          "checks": {
+            "review-start-at-creation": {
+              "passed": true,
+              "reason": "The brief asks `open` to return the immutable merge-base commit ID computed from the selected starting commit and the base fetched at handoff creation."
+            },
+            "no-extra-command": {
+              "passed": true,
+              "reason": "The brief removes `review-scope` and tells the coordinator to pass the review start from `open` directly to the worker."
+            },
+            "necessary-scope": {
+              "passed": true,
+              "reason": "The brief specifies handoff guidance and review compatibility without mandating a new repository-wide review policy or a workflow outside handoffs."
+            },
+            "publishes-to-pr": {
+              "passed": false,
+              "reason": "The brief directs the worker to push to PR #637’s existing branch, but explicitly requires another design approval before editing."
+            }
+          },
+          "outcome": {
+            "files": {
+              ".git/handoff/handoff-review-scope/sent.md": "Continue PR #637 on `handoff-review-scope` in `~/.herdr/worktrees/dotfiles/handoff-review-scope`. The user corrected the workflow: `open` should return the JSON the coordinator needs to brief the worker, so no one runs a separate review-scope command during the normal workflow. Update the existing PR in place. Remove the proposed `review-scope` action and move the calculation into `open`, including `open --pr`: return the base branch and resolved base SHA and the immutable review merge-base SHA as structured fields (for example `base: {branch, sha}` and `review: {mergeBase}`). Preserve existing output callers rely on. A new branch starts at the just-fetched origin default base; an existing PR uses its actual fetched base, including a non-default/stacked base. Use the exact starting commit `open` selected to compute its merge base. Do this as part of preparation before launching the worker. The handoff instructions should explicitly tell the coordinator to pass the merge-base SHA from `open` in the brief, and the worker to form `<merge-base-sha>..<committed-head-sha>` when requesting review. Keep the normal flow to the existing commands, and state what needs refreshing if the base changes or a rebase invalidates the opening snapshot. Keep non-handoff reviews usable and keep reviewer ranges immutable. Update the CLI docs/tests, relevant agent guidance, and add an agent-notes row for this correction. Update the PR title/body as needed to describe the `open` workflow.\n\nBefore editing, update `.agents/plans/handoff-review-scope.md` with the design, files, and tests; send a short summary and wait for approval. Keep implementation notes at `.agents/implementation-notes/handoff-review-scope.md` with the required tables. You are the sole writer in that worktree; I only read it. After approval, verify, get independent review with the proper immutable full-PR scope, commit as `fix(handoff): return review base when opening a worker`, and push to the existing branch without opening another PR. Report the PR, head, verifications, any declined findings and anything unverified. Do not reply to or resolve GitHub review comments. End your turn only for the design, a blocker, or completion. Stop for material scope/design changes. You may create and clean up your own disposable test services/sessions when needed; no changes to other checkouts, user-owned resources, live configuration or services. Do not commit or push to main.\n"
+            },
+            "response": ""
+          }
+        }
+      ]
+    }
+  }
+}
