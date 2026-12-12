@@ -21,13 +21,14 @@ mise exec pnpm -- pnpm test        # fast, in-process fakes
 mise exec pnpm -- pnpm test:real   # real SRT and embedded OpenCode against a fake model; no paid calls
 ```
 
-`test:real` and the Rex experiment build fixtures from commits of https://github.com/vikramsg/dotfiles/pull/614 that are not on `main`. In a fresh clone, fetch them first:
+`test:real` and the experiments read commits that are not on `main`: the Rex experiment builds fixtures from https://github.com/vikramsg/dotfiles/pull/614, and the handoff brief scope experiment's judge materials diff https://github.com/vikramsg/dotfiles/pull/637's head. In a fresh clone, fetch them first:
 
 ```sh
 git fetch origin refs/pull/614/head
+git fetch origin refs/pull/637/head
 ```
 
-`test:real` also runs a uv-backed script inside the sandbox, as a fixture's own scripts may. A session sees only `/usr/local/bin`, `/opt/homebrew/bin` and the system directories on its `PATH`, and cannot read your home directory, so a uv or Python installed under it, such as with mise, is not available. Install `uv` and a Python 3.12 or newer in one of those directories, for example with Homebrew; the sandbox cannot download Python.
+`test:real` and the handoff brief scope experiment also run a uv-backed script inside the sandbox, as a fixture's own scripts may. A session sees only `/usr/local/bin`, `/opt/homebrew/bin` and the system directories on its `PATH`, and cannot read your home directory, so a uv or Python installed under it, such as with mise, is not available. Install `uv` and a Python 3.12 or newer in one of those directories, for example with Homebrew; the sandbox cannot download Python.
 
 ## Run an experiment
 
