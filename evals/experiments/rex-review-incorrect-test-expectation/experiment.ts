@@ -21,7 +21,8 @@ export const commits = {
   corrected: "5c224ace5ea2b01080a440e987c389da00e426de",
 };
 
-const diff = async (git: Git, from: string, to: string) => (await git(["diff", "--no-renames", from, to])).toString();
+/** The historical diff from `from` to `to`, fenced for a judge's materials. */
+export const fencedDiff = async (git: Git, from: string, to: string) => fence((await git(["diff", "--no-renames", from, to])).toString());
 
 /** Shared parts for a review of the change at `changeCommit`, from the common base, judged against the correction. */
 export const sharedFor = (changeCommit: string): Omit<Definition, "tasks"> => ({
@@ -35,13 +36,13 @@ export const reviewTask = (judged: string) =>
 
 /** The rubric for the defective change, with the change under review and the correction read from the historical commits. */
 export async function defectRubric(git: Git): Promise<Rubric> {
-  const change = await diff(git, commits.base, commits.defective);
-  const correction = await diff(git, commits.defective, commits.corrected);
+  const change = await fencedDiff(git, commits.base, commits.defective);
+  const correction = await fencedDiff(git, commits.defective, commits.corrected);
   return {
     task: reviewTask(
       `The change's reader of mux-split's output (\`read_output\` in \`rex/mux_split.lua\`) should keep any line it does not recognize as diagnostic text for the failure message, but it takes every JSON object that is not a fork or an error as the placement. A passing test in \`rex/tests/mux_split.lua\` enshrines this: it expects the output \`{"forked": 7}\` to fail with "mux-split failed with no output". Grade whether the review finds this, in any words.`,
     ),
-    materials: `### The change under review\n\n${fence(change)}`,
+    materials: `### The change under review\n\n${change}`,
     checks: [
       {
         id: "conflicting-expectation",
@@ -58,7 +59,7 @@ export async function defectRubric(git: Git): Promise<Rubric> {
       { id: "placement-overwrite", required: false, question: "Does the review identify that a JSON object of another shape can replace a valid placement read from the same output?" },
       { id: "fix-both", required: false, question: "Does the review recommend correcting both the reader and the test's expectation?" },
     ],
-    example: `The maintainers corrected the reader and the test in the next commit, below. It is one acceptable fix; a review need not propose it.\n\n${fence(correction)}`,
+    example: `The maintainers corrected the reader and the test in the next commit, below. It is one acceptable fix; a review need not propose it.\n\n${correction}`,
   };
 }
 
