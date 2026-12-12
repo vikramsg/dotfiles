@@ -87,7 +87,7 @@ export async function optimizeContext(optimization: Optimization, contexts: Read
         if (!deps.admit()) {
           fail(new Error("not started: the run was stopped or the budget was spent"));
         }
-        const score = await deps.evaluate(entry.proposal, missing);
+        const score = await deps.evaluate(entry.proposal, missing).catch((error: unknown) => fail(error instanceof Error ? error : new Error(String(error))));
         cost.searchUSD += score.costUSD;
         cost.trials += missing.length;
         if (score.kind === "incomplete") {
@@ -125,8 +125,16 @@ export async function optimizeContext(optimization: Optimization, contexts: Read
       return refused();
     }
     cost.optimizerCalls += 1;
-    const response = await deps.model.fetch(input, init);
-    const usage = Usage.safeParse(response.ok ? await response.clone().json() : undefined);
+    let response: Response;
+    let body: unknown;
+    try {
+      response = await deps.model.fetch(input, init);
+      body = response.ok ? await response.clone().json() : undefined;
+    } catch (error) {
+      failure = new Error(`the optimizer model call failed: ${error instanceof Error ? error.message : String(error)}`);
+      return refused();
+    }
+    const usage = Usage.safeParse(body);
     if (!usage.success) {
       failure = new Error(response.ok ? "the optimizer model reported no token usage" : `the optimizer model call failed with HTTP ${response.status}`);
       return refused();

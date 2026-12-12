@@ -104,6 +104,37 @@ describe("optimizeContext", () => {
     expect(model.calls.length).toBe(2);
   });
 
+  test("fails when evaluating a proposal rejects or an optimizer call throws, without starting more work", async () => {
+    const model = fakeModel(["- Coding\n- Name what to cut.\n", "- Coding\n- Ask who reads it.\n"]);
+    const rejecting = fakeDeps(model, () => false, {
+      evaluate: async (proposal, slots) => {
+        rejecting.seen.evaluated.push({ id: proposal?.id ?? "starting", slots: [...slots] });
+        if (proposal) {
+          throw new Error("could not write judgments.json");
+        }
+        return { kind: "scored", passes: 0, trials: 2, costUSD: 0.5, feedback: slots.map((slot) => ({ trialId: `t${slot}`, passed: false, response: "r", reasons: [] })) };
+      },
+    });
+    await expect(optimizeContext(optimization, contexts, rejecting.deps)).rejects.toThrow(/could not write judgments.json/);
+    expect(rejecting.seen.evaluated.map(({ id }) => id)).toEqual(["starting", "p1"]);
+    expect(model.calls.length).toBe(2);
+
+    let calls = 0;
+    const throwing = fakeDeps(fakeModel([]), () => false, {
+      model: {
+        url: "http://relay.invalid/v1",
+        token: "token",
+        fetch: async () => {
+          calls += 1;
+          throw new Error("connection reset");
+        },
+      },
+    });
+    await expect(optimizeContext(optimization, contexts, throwing.deps)).rejects.toThrow(/connection reset/);
+    expect(calls).toBe(1);
+    expect(throwing.seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
+  });
+
   test("fails on a failed optimizer model call and on a spent budget, without starting more work", async () => {
     const failing = fakeModel(["- Coding\n- Name what to cut.\n"], (call) => (call === 1 ? 500 : 200));
     const failed = fakeDeps(failing, () => false);
