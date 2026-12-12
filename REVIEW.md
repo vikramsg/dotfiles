@@ -3,7 +3,7 @@
 Check these first when reviewing a change, your own or someone else's.
 
 - Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).
-- Tests: for each behavioral defect, read the relevant assertions, even if the tests pass. If a test expects the faulty behavior, cite it in the same finding and say what it should assert instead. Ask for regression coverage for any distinct failure the corrected assertion would not catch.
+- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.
 - Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).
 - Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?
 - Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).
