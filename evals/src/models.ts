@@ -233,7 +233,7 @@ export type Context = z.infer<typeof Context>;
 export const Proposal = z.object({ id: z.string(), contextChange: ContextChange });
 export type Proposal = z.infer<typeof Proposal>;
 
-/** One judged search trial, as the optimizer learns from it: the agent's response and the judge's reasons. */
+/** One judged search trial, as the optimizer learns from it: the agent's response and the judge's reasons for the required checks it failed. */
 export const TrialFeedback = z.object({ trialId: z.string(), passed: z.boolean(), response: z.string(), reasons: z.array(z.string()) });
 export type TrialFeedback = z.infer<typeof TrialFeedback>;
 

@@ -56,6 +56,13 @@ function fakeSteps(passes: (trial: Trial) => boolean, failTrial?: string) {
   return { steps, seen };
 }
 
+/** Verdicts for three checks, each reason naming its trial: `b` passes only on trial 1, optional `c` always fails. */
+const verdicts = (trialId: string) => ({
+  a: { passed: true, reason: `${trialId} passed a` },
+  b: { passed: trialId.endsWith("1"), reason: `${trialId} b` },
+  c: { passed: false, reason: `${trialId} failed c` },
+});
+
 describe("runExperiment", () => {
   test("accepts a candidate whose pass rate is strictly higher and meets the target", async () => {
     const { steps, seen } = fakeSteps((trial) => trial.variant === "candidate" || trial.index === 0);
@@ -89,11 +96,31 @@ describe("runExperiment", () => {
 describe("evaluateProposal", () => {
   const trials = [0, 1].map((index): Trial => ({ id: `demo-search-p1-${index}`, experimentId: "demo-search", variant: "candidate", index }));
 
-  test("scores each trial with its response and judge reasons, after freezing the judgments", async () => {
-    const { steps, seen } = fakeSteps((trial) => trial.index === 1);
-    const { judged, score } = await evaluateProposal(task.judgment, trials, steps);
+  test("gives each trial its response and only the reasons of failed required checks, after freezing every judgment", async () => {
+    const rubric = {
+      ...task.judgment,
+      checks: [
+        { id: "a", question: "A?", required: true },
+        { id: "b", question: "B?", required: true },
+        { id: "c", question: "C?", required: false },
+      ],
+    };
+    const { steps, seen } = fakeSteps(() => true);
+    steps.judge = async (blindId, submission) => ({ kind: "scored", blindId, checks: verdicts(submission.files["README.md"]!.slice("docs ".length)), session });
+    const { judged, score } = await evaluateProposal(rubric, trials, steps);
     expect(seen.frozen).toEqual([judged.judgments]);
-    expect(score).toMatchObject({ kind: "scored", feedback: [{ trialId: "demo-search-p1-0", passed: false, response: "done" }, { trialId: "demo-search-p1-1", passed: true }] });
+    expect(judged.judgments).toHaveLength(2);
+    for (const judgment of judged.judgments) {
+      expect(judgment).toMatchObject({ kind: "scored", checks: verdicts(judged.assignment[judgment.blindId]!) });
+    }
+    expect(score).toEqual({
+      kind: "scored",
+      costUSD: 0,
+      feedback: [
+        { trialId: "demo-search-p1-0", passed: false, response: "done", reasons: ["demo-search-p1-0 b"] },
+        { trialId: "demo-search-p1-1", passed: true, response: "done", reasons: [] },
+      ],
+    });
   });
 
   test("reports a trial without an outcome as incomplete, not as a failure, and judges nothing", async () => {
