@@ -395,8 +395,6 @@ local function reveal_current_file_in_explorer()
 		return
 	end
 
-	local reveal_hidden = path_has_hidden_segment(file)
-	local reveal_ignored = path_is_git_ignored(file)
 	local explorer = Snacks.picker.get({ source = "explorer" })[1]
 
 	if explorer then
@@ -404,12 +402,13 @@ local function reveal_current_file_in_explorer()
 
 		-- Hidden and ignored are independent filters: an ignored file may not be dot-prefixed,
 		-- and hidden may already be enabled while ignored is still filtering the target out.
-		if reveal_hidden and not explorer.opts.hidden then
+		-- Options are checked first so `git check-ignore` runs only while ignored files are hidden.
+		if not explorer.opts.hidden and path_has_hidden_segment(file) then
 			set_snacks_explorer_hidden(explorer, true)
 			filters_changed = true
 		end
 
-		if reveal_ignored and not explorer.opts.ignored then
+		if not explorer.opts.ignored and path_is_git_ignored(file) then
 			set_snacks_explorer_ignored(explorer, true)
 			filters_changed = true
 		end
@@ -422,10 +421,8 @@ local function reveal_current_file_in_explorer()
 		return
 	end
 
+	-- A fresh explorer already shows hidden and ignored files by default.
 	Snacks.explorer({
-		-- nil keeps the source's default, which already shows hidden files.
-		hidden = reveal_hidden or nil,
-		ignored = reveal_ignored,
 		on_show = function(picker)
 			reveal_file_in_explorer(picker, file)
 		end,
@@ -586,8 +583,10 @@ require("lazy").setup({
 						},
 					},
 					explorer = {
-						-- Dotfiles show by default; `.` still toggles hidden and ignored together.
+						-- Dotfiles and Git-ignored files show by default, so an ignored directory such as
+						-- `.agents/plans` lists its untracked files; `.` toggles both together.
 						hidden = true,
+						ignored = true,
 						layout = { layout = { position = "right" } },
 						win = {
 							list = {
