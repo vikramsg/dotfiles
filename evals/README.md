@@ -29,7 +29,7 @@ git fetch origin refs/pull/614/head
 
 ## Run an experiment
 
-Each experiment lives in [`experiments/`](experiments/README.md), which also says how to record a run. Its `experiment.ts` default export returns the model endpoint and the tasks to run. Running it calls the paid model for every trial and every judgment.
+Each experiment lives in [`experiments/`](experiments/README.md), which also says how to record a run. Its `experiment.ts` default export returns the model endpoint and either the experiments to run or one optimization. Running it calls the paid model for every trial, every judgment and every optimizer model call.
 
 ```sh
 mkdir -p ~/evals-runs
@@ -39,7 +39,7 @@ EVALS_AZURE_API_KEY=… mise exec pnpm -- pnpm exec node src/cli.ts experiments/
 `--out` must name a directory that does not exist yet, in a parent that does, outside the repository: it holds raw output, not a recorded run.
 
 - `--only <task id>` runs one of the definition's tasks, such as `rex-review`; `--trials <n>` overrides the trials per variant, for a pilot.
-- Sessions stop starting once the recorded cost passes `--budget-usd`; the comparison is then incomplete. Recorded cost covers sessions that wrote a report and judgments that parsed; a failed session's usage is not counted, so the per-session limits below bound it.
+- `--budget-usd` is an admission threshold, not a cap: once the recorded cost passes it, no new session or optimizer model call starts, and work already running finishes. The comparison is then incomplete. Recorded cost covers sessions that wrote a report, judgments that parsed and optimizer model calls; a failed session's usage is not counted, so the per-session limits below bound it.
 - Each session is stopped after 30 minutes, each judgment after 15, and each session's model requests are capped at 200.
 
 The output directory gets one directory per experiment:
@@ -52,6 +52,22 @@ The output directory gets one directory per experiment:
 | `result.json` | Pass counts and rates per variant and the decision |
 
 `run.json` at the top records the harnesses, times, budget and total cost.
+
+### Search for a context change
+
+A definition can declare an optimization instead of experiments: a task, the context files a change may edit, and a search budget of proposals and trials per proposal. [`rex-review-context-search`](experiments/rex-review-context-search/experiment.ts) is one. Running it:
+
+1. Runs the starting context's search trials, then lets [Ax](https://github.com/ax-llm/ax)'s GEPA optimizer propose new text for the editable files from the agents' responses and the blind judge's reasons. Each proposal runs on fresh search trials, judged blind like an experiment's.
+2. Selects the proposal with the highest search pass rate, the first generated on ties, even when the starting context scored higher. A proposal that names a file of the task's change is refused before it runs.
+3. Writes `optimization.json` with every search score and the selected change, then runs the selected change as a fresh experiment against the starting context. Only that experiment's result says whether the change helps.
+
+The search stops, and the run fails without a selected change, at the first search trial without an outcome or judgment, failed optimizer model call or spent budget.
+
+| File | Holds |
+| --- | --- |
+| `search/<proposal>-<slots>/` | One searched context's outcomes, frozen judgments and blind assignment; `starting` is the starting context |
+| `optimization.json` | Each searched context's pass rate and judge feedback, refused proposals, the selected change and the search cost |
+| `<task id>/` | The final experiment, as above |
 
 ## What a session can reach
 

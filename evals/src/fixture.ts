@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { ContextChange, FileEdit, Fixture, Variant } from "./models.ts";
+import type { Context, ContextChange, FileEdit, Fixture } from "./models.ts";
 
 export type FileEntry = { content: Buffer; executable: boolean };
 export type Tree = ReadonlyMap<string, FileEntry>;
@@ -106,20 +106,14 @@ const isExcluded = (path: string, prefixes: ReadonlyArray<string>) =>
   prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 
 /**
- * Plans a fixture for one variant. The context change is part of the committed base, so the task's change, which the
- * agent sees as uncommitted, is the same in both variants.
+ * Plans a fixture with the starting context (`contextChange` null) or with a context change applied. The change is part
+ * of the committed base, so the task's change, which the agent sees as uncommitted, is the same either way.
  */
-export function planFixture(
-  fixture: Fixture,
-  base: Tree,
-  change: Tree,
-  contextChange: ContextChange,
-  variant: Variant,
-): FixturePlan {
+export function planFixture(fixture: Fixture, base: Tree, change: Tree, contextChange: ContextChange | null): FixturePlan {
   const kept = (tree: Tree) => new Map([...tree].filter(([path]) => !isExcluded(path, fixture.exclude)));
   const baseKept = kept(base);
   const baseEdited = applyEdits(baseKept, fixture.baseEdits);
-  const committed = variant === "candidate" ? applyEdits(baseEdited, contextChange.edits) : baseEdited;
+  const committed = contextChange ? applyEdits(baseEdited, contextChange.edits) : baseEdited;
   const changeKept = kept(change);
   const uncommitted = new Map<string, FileEntry | null>();
   const changedPaths = new Set([...baseKept.keys(), ...changeKept.keys()]);
@@ -132,12 +126,38 @@ export function planFixture(
     if (before && after && before.content.equals(after.content) && before.executable === after.executable) {
       continue;
     }
-    if (contextChange.edits.some((edit) => edit.path === path) || fixture.baseEdits.some((edit) => edit.path === path)) {
+    if (contextChange?.edits.some((edit) => edit.path === path) || fixture.baseEdits.some((edit) => edit.path === path)) {
       throw new Error(`${path} is both edited in the fixture and part of the task's change`);
     }
     uncommitted.set(path, after);
   }
   return { committed, uncommitted };
+}
+
+/** Reads a starting context file from a plan with the starting context. Fails when the file does not exist. */
+export function readContext(plan: FixturePlan, path: string): Context {
+  const entry = plan.committed.get(path);
+  if (!entry) {
+    throw new Error(`the fixture has no ${path} to start from`);
+  }
+  return { path, content: entry.content.toString() };
+}
+
+/**
+ * Paths a context proposal must not name, so learned guidance stays general: each file of the task's change and each
+ * directory of two or more segments that holds one, such as `bin/tool`. Single segments such as `bin` are common words,
+ * and anything the starting contexts already name is part of them, so neither counts.
+ */
+export function taskPaths(plan: FixturePlan, contexts: ReadonlyArray<Context>): Array<string> {
+  const paths = new Set<string>();
+  for (const path of plan.uncommitted.keys()) {
+    const segments = path.split("/");
+    paths.add(path);
+    for (let end = 2; end < segments.length; end++) {
+      paths.add(segments.slice(0, end).join("/"));
+    }
+  }
+  return [...paths].filter((path) => !contexts.some((context) => context.content.includes(path))).sort();
 }
 
 async function writeTree(root: string, files: Iterable<[string, FileEntry]>): Promise<void> {

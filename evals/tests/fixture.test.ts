@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { applyEdits, planFixture, readTree } from "../src/fixture.ts";
+import { applyEdits, planFixture, readContext, readTree, taskPaths } from "../src/fixture.ts";
 import type { Git, Tree } from "../src/fixture.ts";
 import type { ContextChange, Fixture } from "../src/models.ts";
 
@@ -37,8 +37,8 @@ const contextChange: ContextChange = {
 
 describe("planFixture", () => {
   test("commits the context change into the base and leaves the same task change uncommitted in both variants", () => {
-    const baseline = planFixture(fixture, base, change, contextChange, "baseline");
-    const candidate = planFixture(fixture, base, change, contextChange, "candidate");
+    const baseline = planFixture(fixture, base, change, null);
+    const candidate = planFixture(fixture, base, change, contextChange);
     expect(text(baseline.committed.get("AGENTS.md"))).toBe("Rules\n");
     expect(text(candidate.committed.get("AGENTS.md"))).toBe("Rules\nWrite for the reader.\n");
     expect([...candidate.uncommitted.keys()].sort()).toEqual(["added.lua", "code.py", "gone.py"]);
@@ -49,8 +49,7 @@ describe("planFixture", () => {
   });
 
   test("leaves out excluded paths and withheld edits, and applies the fixed base edits to both variants", () => {
-    for (const variant of ["baseline", "candidate"] as const) {
-      const plan = planFixture(fixture, base, change, contextChange, variant);
+    for (const plan of [planFixture(fixture, base, change, null), planFixture(fixture, base, change, contextChange)]) {
       expect([...plan.committed.keys(), ...plan.uncommitted.keys()].some((path) => path.startsWith(".agents/plans"))).toBe(false);
       expect(text(plan.committed.get("README.md"))).toBe("Old docs\n");
       expect(plan.uncommitted.has("README.md")).toBe(false);
@@ -60,7 +59,21 @@ describe("planFixture", () => {
 
   test("refuses a context change to a file the task's change also touches", () => {
     const overlapping: ContextChange = { description: "x", edits: [{ kind: "modify", path: "code.py", find: "old", replace: "older" }] };
-    expect(() => planFixture(fixture, base, change, overlapping, "candidate")).toThrow(/code.py/);
+    expect(() => planFixture(fixture, base, change, overlapping)).toThrow(/code.py/);
+  });
+});
+
+describe("readContext", () => {
+  test("starts from the fixture's file after its base edits", () => {
+    expect(readContext(planFixture(fixture, base, change, null), "REVIEW.md")).toEqual({ path: "REVIEW.md", content: "- Coding\n" });
+  });
+});
+
+describe("taskPaths", () => {
+  test("names the task's changed files and their multi-segment directories, but not single segments or what the context already names", () => {
+    const plan = { committed: new Map(), uncommitted: new Map([["bin/tool/main.py", file("x")], ["bin/tool/README.md", file("y")], ["docs/guide.md", null], ["setup.py", file("z")]]) };
+    const contexts = [{ path: "REVIEW.md", content: "See docs/guide.md for style.\n" }];
+    expect(taskPaths(plan, contexts)).toEqual(["bin/tool", "bin/tool/README.md", "bin/tool/main.py", "setup.py"]);
   });
 });
 

@@ -11,9 +11,9 @@ experiments/<experiment-name>/runs/<run-id>/REPORT.md
 
 | File | Holds |
 | --- | --- |
-| `experiment.ts` | The definition: fixture, prompt, context change, rubric and acceptance target. Its default export is what `src/cli.ts` runs. |
+| `experiment.ts` | The definition: fixture, prompt, rubric and acceptance target, and either the context change or the optimization that searches for one. Its default export is what `src/cli.ts` runs. |
 | `manifest.json` | The run's exact configuration and versions: a commit where the definition can be read as it ran, runtime and package versions, model and settings, harness and sandbox, and each task's inputs and refs. It must identify the inputs even after `experiment.ts` changes. |
-| `results.json` | Per-trial outcomes, judgments, metrics and costs, by task, with the run's total time and cost. |
+| `results.json` | Per-trial outcomes, judgments, metrics and costs, by task, with the run's total time and cost. For an optimization, also each searched context's trials, the selected change, and search and final costs kept apart. |
 | `REPORT.md` | Findings, decision, limits and cost, with links to `results.json` and `manifest.json`. |
 
 A run record is never edited after it is added; a new run gets a new `<run-id>`, the UTC start time such as `2026-12-12T170544Z`.
@@ -28,8 +28,8 @@ The CLI writes raw output to a scratch `--out` directory outside the repository;
 Recording the run afterwards is manual:
 
 1. Create `runs/<run-id>/` from `started` in the raw `run.json`.
-2. Write `results.json` from each experiment's `result.json`, `assignment.json`, `judgments.json` and `outcome-<trial>.json`, plus the totals in `run.json`. Keep every trial, and leave out local paths, session IDs and credentials.
+2. Write `results.json` from each experiment's `result.json`, `assignment.json`, `judgments.json` and `outcome-<trial>.json`, plus the totals in `run.json`; for an optimization, also from `optimization.json` and each `search/` directory. Keep every trial, and leave out local paths, session IDs and credentials.
 3. Write `manifest.json` from `run.json` and the notes above.
 4. Write `REPORT.md`.
 
-[`rex-split-and-fork-docs`](rex-split-and-fork-docs/experiment.ts) is the first experiment; its [run report](rex-split-and-fork-docs/runs/2026-12-12T170544Z/REPORT.md) shows a recorded run.
+[`rex-split-and-fork-docs`](rex-split-and-fork-docs/experiment.ts) is the first experiment; its [run report](rex-split-and-fork-docs/runs/2026-12-12T170544Z/REPORT.md) shows a recorded run. [`rex-review-context-search`](rex-review-context-search/experiment.ts) searches for a change to its review task's `REVIEW.md`.

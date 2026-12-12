@@ -13,3 +13,5 @@ Terms used across `evals/`. Each names one thing; the code's data models use the
 | Judge model | The model that scores one outcome against the rubric, in a fresh session that never sees the variant. |
 | Metric | A number computed from judgments, such as a variant's pass rate. |
 | Trial | One fresh session of one variant, from fixture to outcome. |
+| Optimization | A search for a context change: an optimizer proposes changes to the editable context files and each proposal runs on fresh, blindly judged search trials. Search pass rates only select a change; the selected change is then compared with the starting context in a fresh experiment. |
+| Proposal | One context change an optimization generated and ran on search trials. The starting context is the reference, never a proposal. |

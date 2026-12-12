@@ -86,7 +86,7 @@ describe("trial", () => {
       ]);
       const before = upstream.requests.length;
       const trial: Trial = { id: `t-${variant}`, experimentId: "real", variant, index: 0 };
-      const plan = planFixture(fixture, base, change, contextChange, variant);
+      const plan = planFixture(fixture, base, change, variant === "candidate" ? contextChange : null);
       const task = { prompt: "Update the documentation for these changes.", harness, outcome: { kind: "files" as const, paths: ["rex/README.md"] }, plan, timeoutMs: 120_000 };
       const outcome = await runTrial(host, git, trial, task, AbortSignal.timeout(150_000));
       const requests = upstream.requests.slice(before);
