@@ -22,7 +22,7 @@ What a pane shows is decided from its foreground process and the OSC 7577 report
 | A shell or any other program, including a pane with a stale report left by an app that exited and a program other than OpenCode or agy that reports for itself | A shell in the foreground's directory; when that cannot be read, Rex's default directory or, in Herdr, the focused pane's; focused | Refused, naming the foreground program |
 | A report from OpenCode or agy with an argument the keys do not know, a missing or repeated session, or a flag without its value; more than one live report; nothing running; a Rex anchor that is not a placed terminal | Fails with an error | Fails with an error |
 
-- A refusal or error happens before anything is created: no fork, no pane, no message.
+- A refusal, or an error while reading the pane and checking what it shows, happens before anything is created: no fork, no pane, no message.
 - A fork that fails after OpenCode created it prints `Forked OpenCode session: <id>` first, or `{"forked": "<id>"}` in a [Rex `--json` run](#rex), so it can still be opened; mux-split does not delete it or retry.
 - The new program is started by name, through the pane machine's login shell, so `opencode` and `agy` resolve to their [osc7577 wrappers](../osc7577/README.md) and report their sessions in turn.
 - agy reports only under the osc7577 wrapper. An agy started any other way, such as through mise's shim when that comes first on `PATH`, is always "without a reported session".
