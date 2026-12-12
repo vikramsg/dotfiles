@@ -18,3 +18,7 @@ dev = ["pytest"]
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
 testpaths = ["tests"]
+
+# The package's imports stay first-party when Ruff runs from the repository root too.
+[tool.ruff.lint.isort]
+known-first-party = ["mux_split"]
