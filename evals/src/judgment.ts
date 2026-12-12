@@ -18,7 +18,7 @@ function renderSubmission(submission: Submission): string {
     return `## Submitted response\n\n${submission.response}`;
   }
   return files
-    .map(([path, content]) => `## Submitted \`${path}\`\n\n${content === null ? "(deleted)" : "````markdown\n" + content + "\n````"}`)
+    .map(([path, content]) => `## Submitted \`${path}\`\n\n${content === null ? "(the file does not exist)" : "````markdown\n" + content + "\n````"}`)
     .join("\n\n");
 }
 
@@ -66,7 +66,7 @@ export async function judgeOutcome(
   try {
     return await runSession(
       host,
-      { agent: judge.agent, permissions: [{ action: "*", resource: "*", effect: "deny" }], prompt: judgePrompt(rubric, submission), writableWorkspace: false, prepare: async () => {}, ...limits },
+      { agent: judge.agent, permissions: [{ action: "*", resource: "*", effect: "deny" }], prompt: judgePrompt(rubric, submission), stopCondition: { kind: "completion" }, writableWorkspace: false, prepare: async () => {}, ...limits },
       async (_workspace, session) => ({ kind: "scored", blindId, checks: parseVerdict(rubric, session.response), session }),
     );
   } catch (error) {

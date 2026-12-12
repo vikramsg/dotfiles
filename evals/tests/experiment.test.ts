@@ -18,7 +18,7 @@ const task: Pick<Task, "judgment" | "experiment"> = {
 };
 const session: SessionReport = {
   response: "done",
-  finish: "succeeded",
+  end: { kind: "finished", outcome: "succeeded" },
   models: [{ providerID: "p", id: "m", variant: "high" }],
   filesRead: [],
   costUSD: 0,
