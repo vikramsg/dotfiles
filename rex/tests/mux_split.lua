@@ -72,6 +72,8 @@ rex = {
         ["7"] = 7,
         ['"forked"'] = "forked",
         ['{"forked": 7}'] = { forked = 7 },
+        ['["block:x"]'] = { "block:x" },
+        ['{"new": "block:other"}'] = { new = "block:other" },
       }
       if values[text] ~= nil then return values[text] end
       return nil, "not JSON"
@@ -156,10 +158,15 @@ for key, expected in pairs({
   assert(not ok and result == fail)
   fail = nil
 
-  -- A fork's success returns the fork with its placement.
-  exec_result = { ok = true, code = 0, output = '{"forked": "ses_fork"}\n' .. placement .. "\n" }
+  -- A fork's success returns the fork with its placement; an object without the placement's
+  -- shape does not replace it.
+  exec_result = {
+    ok = true, code = 0,
+    output = '{"forked": "ses_fork"}\n' .. placement .. '\n{"new": "block:other"}\n["block:x"]\n',
+  }
   ok, result = run(ctx())
-  assert(ok and result.forked == "ses_fork" and result.placement.where == "case / Agents")
+  assert(ok and result.forked == "ses_fork" and result.placement.new == "block:new")
+  assert(result.placement.where == "case / Agents")
 
   -- The diagnostic comes first, on one line, in its order; a fork made before the failure
   -- follows so it can still be opened. Lines that are not mux-split's JSON objects are text.
@@ -190,7 +197,8 @@ for key, expected in pairs({
     },
     -- JSON that is not one of mux-split's objects is text, not a fork or an error.
     { output = '7\n"forked"\n', error = '7 "forked"' },
-    { output = '{"forked": 7}\n', error = "mux-split failed with no output" },
+    { output = '{"forked": 7}\n', error = '{"forked": 7}' },
+    { output = '["block:x"]\n{"new": "block:other"}\n', error = '["block:x"] {"new": "block:other"}' },
     { output = '{"forked": "ses_fork"}\n', error = "mux-split failed after forking" .. forked },
     {
       output = '{"forked": "ses_fork"}\n', timed_out = true,

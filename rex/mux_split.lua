@@ -36,14 +36,15 @@ local function read_output(output)
   for raw in output:gmatch("[^\n]+") do
     local line = raw:match("^%s*(.-)%s*$")
     local value = line ~= "" and rex.json.decode(line)
-    if type(value) ~= "table" then
-      if line ~= "" then report.text[#report.text + 1] = line end
-    elseif type(value.forked) == "string" then
+    if type(value) == "table" and type(value.forked) == "string" then
       report.forked = value.forked
-    elseif type(value.error) == "string" then
+    elseif type(value) == "table" and type(value.error) == "string" then
       report.error = value.error
-    else
+    elseif type(value) == "table" and type(value.new) == "string"
+      and type(value.anchor) == "string" and type(value.where) == "string" then
       report.placement = value
+    elseif line ~= "" then
+      report.text[#report.text + 1] = line
     end
   end
   return report
