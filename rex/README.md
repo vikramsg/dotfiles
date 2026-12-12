@@ -23,7 +23,7 @@ See [record verification](../bin/osc7577/README.md#verification) and Rex's [resu
 
 Both are actions in [mux_split.lua](mux_split.lua). They run [`mux-split`](../bin/mux_split/README.md#rex) in the pane's Rex session, on the machine that session runs on, so a pane on another machine needs an up-to-date `mux-split` installed there. Rex starts it from that machine's login shell, whose PATH must find `mux-split`. The action passes the local Unix socket the session's server listens on first as `REX_SERVER`, which wins over a `REX_SERVER` that the login files set, so `mux-split` talks to that server.
 
-A failure shows mux-split's message in Rex's error toast, followed by the session ID of a fork OpenCode already made. mux-split is stopped after 25 s, which keeps that ID; Rex itself ends an action after 30 s, and if that happens first the output, fork ID included, is lost. Run from the CLI, `rex do mux_split_fork --json` prints `{"placement": …, "forked": "<id>"}` (`mux_split_new` prints only the placement), decoded from [mux-split's JSON lines](../bin/mux_split/README.md#rex). With an older `mux-split` installed, `forked` is missing.
+A failure shows mux-split's message in Rex's error toast, followed by the session ID of a fork OpenCode already made. mux-split is stopped after 25 s, which keeps that ID; Rex itself ends an action after 30 s, and if that happens first the output, fork ID included, is lost. Run from the CLI, `rex do mux_split_fork --json` prints `{"placement": …, "forked": "<id>"}` (`mux_split_new` prints only the placement), decoded from [mux-split's JSON lines](../bin/mux_split/README.md#rex). With an older `mux-split` installed, the toast shows its text as it printed it, and `forked` is missing.
 
 They have two version requirements:
 

@@ -636,8 +636,9 @@ def test_rex_key_requires_both_cli_and_server_capability(cli_revision, revision,
     assert len(shell.calls) == calls
 
 
-@pytest.mark.parametrize("as_json", [False, True])
-def test_rex_fork_reports_the_existing_fork_if_placement_fails(as_json):
+@pytest.fixture
+def prompt_refused_after_fork():
+    """A Rex block showing ses_shown, whose fork succeeds and whose wait prompt fails."""
     shell, _ = rex_key_shell()
     opencode = "/me/bin/opencode"
     wait = "You were forked from OpenCode session ses_shown in Rex block block:anchor. Stop and wait for instructions."
@@ -656,22 +657,43 @@ def test_rex_fork_reports_the_existing_fork_if_placement_fails(as_json):
             ): [subprocess.CompletedProcess([], 1, stdout="", stderr="prompt refused")],
         }
     )
+    return shell, Path(opencode)
+
+
+def test_rex_fork_reports_the_existing_fork_if_placement_fails(
+    prompt_refused_after_fork,
+):
+    shell, opencode = prompt_refused_after_fork
     out = io.StringIO()
     with pytest.raises(RuntimeError, match="prompt refused"):
         cli.fork_in_rex(
             shell,
             block_id="block:anchor",
             session_id="session:captured",
-            opencode=Path(opencode),
+            opencode=opencode,
             out=out,
-            as_json=as_json,
         )
-    if as_json:
-        assert [json.loads(line) for line in out.getvalue().splitlines()] == [
-            {"forked": "ses_fork"}
-        ]
-    else:
-        assert out.getvalue() == "Forked OpenCode session: ses_fork\n"
+    assert out.getvalue() == "Forked OpenCode session: ses_fork\n"
+    assert not any("split" in argv for argv, _ in shell.calls)
+
+
+def test_rex_json_fork_reports_the_existing_fork_as_json_if_placement_fails(
+    prompt_refused_after_fork,
+):
+    shell, opencode = prompt_refused_after_fork
+    out = io.StringIO()
+    with pytest.raises(RuntimeError, match="prompt refused"):
+        cli.fork_in_rex(
+            shell,
+            block_id="block:anchor",
+            session_id="session:captured",
+            opencode=opencode,
+            out=out,
+            as_json=True,
+        )
+    assert [json.loads(line) for line in out.getvalue().splitlines()] == [
+        {"forked": "ses_fork"}
+    ]
     assert not any("split" in argv for argv, _ in shell.calls)
 
 

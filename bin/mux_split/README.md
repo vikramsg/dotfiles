@@ -46,7 +46,7 @@ With `--json`, a Rex run prints one JSON object per line on stdout:
 - `{"forked": "<id>"}` as soon as OpenCode has made the fork;
 - then the placement, `{"new": <block>, "anchor": <block>, "where": "<session> / <tab>"}`, or `{"error": "<message>"}` with exit status 1.
 
-Rex returns stdout and stderr as one stream, and the action shows the error first and the fork after it. A line that is not one of these objects, such as the shell's `command not found` or a traceback, is shown as text. The actions pass `--json`, so after updating this checkout run `just mux-split` on every machine whose panes the keys act on; an older `mux-split` prints text, which the action shows as it is.
+Rex returns stdout and stderr as one stream, and the action shows the error first and the fork after it. A line that is not one of these objects, such as the shell's `command not found` or a traceback, is shown as text. The actions pass `--json`, so after updating this checkout run `just mux-split` on every machine whose panes the keys act on; [Split and fork](../../rex/README.md#split-and-fork) says what an older `mux-split` still reports.
 
 The Lua checks for the actions are in [`rex/tests/mux_split.lua`](../../rex/tests/mux_split.lua), run by `just --justfile rex/justfile test`; the tests here run against fake commands.
 
