@@ -7,7 +7,8 @@
     "model.cycle_favorite_reverse": "<leader>left",
     "model.list": "ctrl+m",
     "prompt.editor": "ctrl+e",
-    "prompt.queue": "<leader>return"
+    "prompt.queue": "<leader>return",
+    "session.find": "ctrl+f"
   },
   "tabs": {
     "enabled": false
@@ -18,12 +19,22 @@
   "session": {
     "sidebar": "hide",
     "scrollbar": false,
-    "thinking": "hide"
+    "thinking": "hide",
+    "markdown": "rendered",
+    "image_preview": true,
+    "footer_cost": true
+  },
+  "prompt": {
+    "image_preview": true
   },
   "mini": {
     "thinking": "hide",
     "tools": "show",
     "turn_summary": "show"
   },
-  "animations": true
+  "animations": true,
+  "experimental": {
+    "rich_media": true,
+    "session-find": true
+  }
 }
