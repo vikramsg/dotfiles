@@ -15,7 +15,8 @@
 import { AxAIOpenAIResponsesBase, AxGEPA, AxSignature, axAIOpenAIResponsesDefaultConfig } from "@ax-llm/ax";
 import type { AxAIFeatures, AxAIOpenAIResponsesRequest, AxGEPAAdapter, AxLoggerData, AxOptimizableComponent, AxProgrammable } from "@ax-llm/ax";
 import { z } from "zod";
-import type { Context, ContextChange, ContextOptimization, ContextScore, ModelRef, OptimizationResult, Proposal, ProposalResult, TrialFeedback } from "./models.ts";
+import { ReasoningEffort } from "./models.ts";
+import type { Context, ContextChange, ContextOptimization, ContextScore, ModelRef, OptimizationResult, Proposal, ProposalResult, TokenPrice, TrialFeedback } from "./models.ts";
 
 export type SearchDeps = {
   /**
@@ -38,7 +39,6 @@ export type Example = { task: string; slot: number };
 type Prediction = { review: string; judgeReasons: Array<string> };
 
 const Usage = z.object({ usage: z.object({ input_tokens: z.number(), output_tokens: z.number() }) });
-const ReasoningEffort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 const componentKey = (path: string) => `context:${path}`;
 const notRun = () => new Error("contexts are scored through the GEPA adapter");
@@ -63,11 +63,11 @@ export function selectProposal(startingScore: number, proposals: ReadonlyArray<P
 
 /**
  * Searches for a change to `contexts`, the starting content of the editable files, for `tasks`, each with the prompt
- * its agent gets. The optimizer model is `model`, the one model the run's sessions use.
+ * its agent gets. The optimizer model is `model`, the one model the run's sessions use, billed at its price.
  */
 export async function optimizeContext(
   optimization: ContextOptimization,
-  search: { tasks: ReadonlyArray<{ id: string; prompt: string }>; model: ModelRef },
+  search: { tasks: ReadonlyArray<{ id: string; prompt: string }>; model: ModelRef & { price: TokenPrice } },
   contexts: ReadonlyArray<Context>,
   deps: SearchDeps,
 ): Promise<OptimizationResult> {
@@ -177,7 +177,8 @@ export async function optimizeContext(
       return refused();
     }
     const tokens = usage.data.usage;
-    const costUSD = (tokens.input_tokens * optimization.price.inputUSDPerMillion + tokens.output_tokens * optimization.price.outputUSDPerMillion) / 1e6;
+    const { price } = search.model;
+    const costUSD = (tokens.input_tokens * price.inputUSDPerMillion + tokens.output_tokens * price.outputUSDPerMillion) / 1e6;
     cost.optimizerUSD += costUSD;
     deps.spend(costUSD);
     return response;

@@ -83,11 +83,22 @@ export type SandboxPolicy = z.infer<typeof SandboxPolicy>;
 export const ModelRef = z.object({ providerID: z.string(), id: z.string(), variant: z.string() });
 export type ModelRef = z.infer<typeof ModelRef>;
 
-/** The one model every task and judge session runs on, the endpoint that serves it and the settings its config receives. */
+/** The Responses API reasoning efforts a model's `variant` names, for model calls made outside a session. */
+export const ReasoningEffort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
+/** USD per million tokens, for model calls made outside a session, which report tokens but no cost. */
+export const TokenPrice = z.object({ inputUSDPerMillion: z.number().nonnegative(), outputUSDPerMillion: z.number().nonnegative() });
+export type TokenPrice = z.infer<typeof TokenPrice>;
+
+/**
+ * The one model every task session, judge call and optimizer call runs on, the endpoint that serves it and the settings
+ * a session's config receives. Judge and optimizer calls are billed at `price`; a session reports its own cost.
+ */
 export const Model = ModelRef.extend({
   upstream: z.url(),
   providerSettings: z.record(z.string(), z.json()),
   modelSettings: z.record(z.string(), z.json()),
+  price: TokenPrice,
 });
 export type Model = z.infer<typeof Model>;
 
@@ -101,10 +112,6 @@ export type PermissionRule = z.infer<typeof PermissionRule>;
 /** The OpenCode agent task sessions run, and its permissions. Held fixed across variants. */
 export const ExecutionHarness = z.object({ agent: z.string(), permissions: z.array(PermissionRule) });
 export type ExecutionHarness = z.infer<typeof ExecutionHarness>;
-
-/** The OpenCode agent judge sessions run. Judges get no permissions to configure: every tool is denied. */
-export const JudgmentHarness = z.object({ agent: z.string() });
-export type JudgmentHarness = z.infer<typeof JudgmentHarness>;
 
 /** A judge-only reference outcome, such as the commit the maintainers accepted. Agents never see it. */
 export const Reference = z.object({ acceptedCommit: CommitId });
@@ -138,19 +145,14 @@ export const Rubric = z.object({
 });
 export type Rubric = z.infer<typeof Rubric>;
 
-/** USD per million tokens, for model calls made outside a session, which report tokens but no cost. */
-export const TokenPrice = z.object({ inputUSDPerMillion: z.number().nonnegative(), outputUSDPerMillion: z.number().nonnegative() });
-export type TokenPrice = z.infer<typeof TokenPrice>;
-
 /**
  * A search for the context change instead of a given one. Each proposal edits only `editablePaths`, starting from the
  * fixture's files, and runs on `trialsPerProposal` fresh trials of each task it searches on. The environment's model
- * writes the proposals, billed at `price`. Search scores only select a change; the experiment then compares it afresh.
+ * writes the proposals, billed at its price. Search scores only select a change; the experiment then compares it afresh.
  * GEPA needs at least two examples, and each task's trial slot is one.
  */
 export const ContextOptimization = z.object({
   editablePaths: z.array(FixturePath).min(1),
-  price: TokenPrice,
   maxProposals: z.int().positive(),
   trialsPerProposal: z.int().positive(),
 });
@@ -236,7 +238,7 @@ export const Definition = z
   .object({
     environment: z.object({ model: Model }),
     execution: z.object({ harness: ExecutionHarness, fixture: FixtureSource }),
-    judgment: z.object({ harness: JudgmentHarness, reference: Reference.optional() }),
+    judgment: z.object({ reference: Reference.optional() }),
     search: DefinitionSearch.optional(),
     holdout: Holdout.optional(),
     tasks: z.record(TaskId, Task).refine((tasks) => Object.keys(tasks).length > 0, "a definition needs at least one task"),
@@ -276,7 +278,7 @@ export const RunConfiguration = z.object({
   }),
   execution: z.object({ harness: ExecutionHarness.extend({ sessionTimeoutMinutes: z.number().positive() }), fixture: FixtureSource }),
   judgment: z.object({
-    harness: JudgmentHarness.extend({ judgmentTimeoutMinutes: z.number().positive() }),
+    judgmentTimeoutMinutes: z.number().positive(),
     judgmentsPerOutcome: z.literal(1),
     reference: Reference.optional(),
   }),
@@ -400,20 +402,29 @@ export const Outcome = z.discriminatedUnion("kind", [
 ]);
 export type Outcome = z.infer<typeof Outcome>;
 
-/** A judge session whose reply did not parse or validate as a verdict: why, and what the judge wrote and cost. */
-export const InvalidReply = z.object({ error: z.string(), session: SessionReport });
+/** What one model call made outside a session, such as a judge call, answered, and its usage. */
+export const ModelReport = z.object({
+  response: z.string(),
+  model: ModelRef,
+  costUSD: z.number(),
+  tokens: z.object({ input: z.int(), output: z.int(), reasoning: z.int() }),
+});
+export type ModelReport = z.infer<typeof ModelReport>;
+
+/** A judge call that the model refused, or whose reply did not validate as a verdict: why, and what it answered and cost. */
+export const InvalidReply = z.object({ error: z.string(), report: ModelReport });
 export type InvalidReply = z.infer<typeof InvalidReply>;
 
 /**
  * A judge's answer for one blinded outcome, keyed by its blind ID so the judge never sees the variant.
- * `invalidReplies`, oldest first, is present only when a judge session's reply was not a valid verdict.
+ * `invalidReplies`, oldest first, is present only when a judge call's reply was not a valid verdict.
  */
 export const Judgment = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("scored"),
     blindId: z.string(),
     checks: z.record(z.string(), z.object({ passed: z.boolean(), reason: z.string() })),
-    session: SessionReport,
+    report: ModelReport,
     invalidReplies: z.array(InvalidReply).optional(),
   }),
   z.object({ kind: z.literal("error"), blindId: z.string(), error: z.string(), invalidReplies: z.array(InvalidReply).optional() }),

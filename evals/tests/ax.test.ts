@@ -6,11 +6,10 @@ import { startFakeUpstream } from "./real/fake-upstream.ts";
 import type { SearchDeps } from "../src/ax.ts";
 import type { ContextOptimization, ContextScore, Proposal } from "../src/models.ts";
 
-const model = { providerID: "p", id: "gpt-6.2-sol", variant: "high" };
+const model = { providerID: "p", id: "gpt-6.2-sol", variant: "high", price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 } };
 const search = { tasks: [{ id: "review", prompt: "Review this change." }], model };
 const optimization: ContextOptimization = {
   editablePaths: ["REVIEW.md"],
-  price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 },
   maxProposals: 2,
   trialsPerProposal: 2,
 };
