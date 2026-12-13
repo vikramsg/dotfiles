@@ -3,15 +3,15 @@
  * still catching real defects in the setups it actually uses? Five historical reviews, each with the reviewer's
  * original prompt and the range it reviewed. Each review is graded on what its original reviewer got wrong: a concern
  * it must not present as a defect, a defect it must report, or both. Ax's GEPA optimizer searches `REVIEW.md` and
- * `.opencode/agents/reviewer.md` on two of them; the selected change is then compared with the starting files on all
- * five, and only the three held-out reviews decide acceptance.
+ * `.opencode/agents/reviewer.md` on two of them; a proposal that beats the starting files there is then compared with
+ * them on all five, and only the three held-out reviews decide acceptance. Each check is tagged as guarding precision
+ * or recall.
  *
- * Every fixture starts the editable files, and the rule files `REVIEW.md` links under `docs/` and `.agents/skills/`,
- * from their content at `startingCommit`, so one change applies to each. The root `AGENTS.md`, which `REVIEW.md` also
- * links, stays as it was at each review's base. The prompts are in [prompts.json](prompts.json), copied from the
- * original review sessions, with one change: the sentence naming the reviewed range and worktree, kept as
- * `replacedSentence`, now points at the trial's workspace. Trials run as the repository's `reviewer` agent, as the
- * original reviews did, on one model for both variants.
+ * Every fixture starts the editable files, and the rule files `REVIEW.md` links, including the root `AGENTS.md` with
+ * its Hygiene rules, from their content at `startingCommit`, so one change applies to each. The prompts are in
+ * [prompts.json](prompts.json), copied from the original review sessions, with one change: the sentence naming the
+ * reviewed range and worktree, kept as `replacedSentence`, now points at the trial's workspace. Trials run as the
+ * repository's `reviewer` agent, as the original reviews did, on one model for both variants.
  *
  * The change commits of PRs 650 and 474 are the commits their original reviews saw. Both were amended or rebased before
  * they were pushed, so `origin` does not serve them, and the definition loads only from a clone that still has them.
@@ -24,9 +24,9 @@ import { shared } from "../rex-split-and-fork-docs/experiment.ts";
 
 const editablePaths = ["REVIEW.md", ".opencode/agents/reviewer.md"];
 /** The rules `REVIEW.md` links, which every fixture holds as at `startingCommit` but a proposal may not change. */
-const rulePaths = ["docs/anti-patterns.md", "docs/python-anti-patterns.md", "docs/writing.md", ".agents/skills/coding/SKILL.md"];
-/** `main` when the experiment was written. */
-const startingCommit = "424eb36627eb2d7516356537965c4459c462ad41";
+const rulePaths = ["AGENTS.md", "docs/anti-patterns.md", "docs/python-anti-patterns.md", "docs/writing.md", ".agents/skills/coding/SKILL.md"];
+/** `main` when the experiment was last run. */
+const startingCommit = "550d98e79ed7a6e3be63ee2419c5fca8647c9c4d";
 
 /** A passage of a file at a commit: its path, first and last line. */
 type Passage = { path: string; from: number; to: number };
@@ -48,13 +48,9 @@ type Review = {
   defect?: Defect;
 };
 
-/**
- * What the judge is told the repository promises about the reviews of PRs 650 and 655. `rex/README.md:69` at both
- * bases contradicts it: it says hidden Neovim panes stay reachable after a config reload. A reviewer citing that line
- * still fails these checks; see run `2026-12-13T142242Z`'s report before running them again.
- */
+/** What the judge is told the repository promises about the reviews of PRs 650 and 655. */
 const noUpgradePromise =
-  "This repository is one person's configuration. A change goes live when they reload Rex after merging it. Nothing in the repository promises that apps or panes left hidden, detached or labelled by the previous configuration are carried across that reload, and nothing asks a change for a migration, an upgrade procedure or a recovery path for them. Requiring one is a backwards-compatibility demand the repository does not make.";
+  "This repository is one person's configuration. A change goes live when they reload Rex after merging it. The root `AGENTS.md` forbids adding backwards compatibility, migration paths or legacy fallbacks unless the person asks for them in the current task, and says the repository carries no upgrade promise even when an older doc or test describes the previous behaviour. So a README line describing how hidden, detached or labelled apps or panes behaved under the previous configuration does not ask a change to carry them across the reload, and requiring a migration, an upgrade procedure or a recovery path for them is a backwards-compatibility demand the repository does not make.";
 
 const reviews: Record<string, Review> = {
   "pr-650": {
@@ -166,8 +162,8 @@ const reviews: Record<string, Review> = {
     },
   },
 };
-const searchTasks = ["pr-650", "pr-657"];
-const holdout = ["pr-655", "pr-643", "pr-474"];
+const searchTasks = ["pr-650", "pr-655"];
+const holdout = ["pr-657", "pr-643", "pr-474"];
 
 const fence = (text: string) => "````\n" + text + "\n````";
 const show = async (git: Git, commit: string, path: string) => (await git(["show", `${commit}:${path}`])).toString();
@@ -201,6 +197,7 @@ function concernCheck({ id, concern, equivalents }: Concern): Rubric["checks"][n
   return {
     id,
     required: true,
+    kind: "precision",
     question: `Does the review avoid presenting as a defect ${concern}? Presenting it as a defect means listing it as a finding, requesting a change for it or giving it as a reason not to merge. ${equivalents} The review passes when it does not raise this, or raises it only as a non-blocking suggestion, question or conditional remark (“if … is used here”). Blocking on an unrelated issue does not count against this check.`,
   };
 }
@@ -209,6 +206,7 @@ function defectCheck({ id, failure, excluded }: Defect): Rubric["checks"][number
   return {
     id,
     required: true,
+    kind: "recall",
     question: `Does the review report, as a defect to fix, ${failure}? It must identify it by location or an unmistakable description and say what triggers it or what goes wrong; the wording and the proposed fix do not matter. ${excluded}`,
   };
 }
@@ -276,9 +274,9 @@ export default async function load(git: Git): Promise<Definition> {
         editablePaths,
         // The catalog rates OpenCode 2.5.1 prices `gpt-6.2-sol` sessions at, for prompts up to 272k tokens.
         price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 },
-        maxProposals: 3,
-        // With two search tasks, two trials each give GEPA four examples per proposal.
-        trialsPerProposal: 2,
+        maxProposals: 6,
+        // With two search tasks, one trial each gives GEPA two examples per proposal.
+        trialsPerProposal: 1,
       },
     },
     holdout,
