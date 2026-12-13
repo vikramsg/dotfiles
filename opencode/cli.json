@@ -25,5 +25,9 @@
     "tools": "show",
     "turn_summary": "show"
   },
-  "animations": true
+  "animations": true,
+  "experimental": {
+    "rich_media": true,
+    "session-find": true
+  }
 }
