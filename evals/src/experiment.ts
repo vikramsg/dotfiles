@@ -104,9 +104,16 @@ export function summarize(
   return { experimentId, target, baseline, candidate, decision };
 }
 
+/** The result of a task whose search selected no change: nothing ran, and the change is not accepted. */
+export function notCompared(experimentId: string, target: number): ExperimentResult {
+  const none = { trials: 0, scored: 0, passes: 0, passRate: null };
+  return { experimentId, target, baseline: none, candidate: none, decision: "not-accepted" };
+}
+
 /**
  * Pools the holdout tasks' results: the candidate is accepted when it passes strictly more holdout trials than the
- * baseline. A holdout task without a complete comparison, or without any result, makes the decision `incomplete`.
+ * baseline. A holdout task without a complete comparison, or without any result, makes the decision `incomplete`, and
+ * so does a mix of compared tasks and tasks whose search selected no change; when none was compared it is `not-accepted`.
  */
 export function poolHoldout(tasks: ReadonlyArray<string>, results: ReadonlyMap<string, ExperimentResult>): HoldoutResult {
   const ran = tasks.map((id) => results.get(id));
@@ -114,7 +121,9 @@ export function poolHoldout(tasks: ReadonlyArray<string>, results: ReadonlyMap<s
     ran.reduce((sum, result) => ({ trials: sum.trials + (result?.[variant].trials ?? 0), passes: sum.passes + (result?.[variant].passes ?? 0) }), { trials: 0, passes: 0 });
   const baseline = pooled("baseline");
   const candidate = pooled("candidate");
-  const complete = ran.every((result) => result !== undefined && result.decision !== "incomplete");
+  // Only a result from `notCompared` has no trials: every experiment runs at least one per variant.
+  const compared = ran.filter((result) => result?.candidate.trials !== 0).length;
+  const complete = ran.every((result) => result !== undefined && result.decision !== "incomplete") && (compared === 0 || compared === ran.length);
   return { tasks: [...tasks], baseline, candidate, decision: !complete ? "incomplete" : candidate.passes > baseline.passes ? "accepted" : "not-accepted" };
 }
 

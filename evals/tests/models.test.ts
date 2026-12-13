@@ -59,10 +59,11 @@ describe("Definition with a search and a holdout", () => {
     expect(Definition.safeParse({ ...base, search: search(["a", "b"]), holdout: ["c"], tasks: { a: shared(), b: shared(), c: shared() } }).success).toBe(true);
   });
 
-  test("refuses a task that runs no change, a search with fewer than two examples or on an editable outcome, and a holdout task it searches on", () => {
+  test("refuses a task that runs no change, a search with fewer than two examples, a repeated task or an editable outcome, and a holdout task it searches on", () => {
     for (const definition of [
       { ...base, tasks: { a: shared() } },
       { ...base, search: search(["a"]), tasks: { a: shared() } },
+      { ...base, search: search(["a", "a"]), tasks: { a: shared() } },
       { ...base, search: search(["a", "b"]), tasks: { a: shared(), b: shared({ kind: "files", paths: ["REVIEW.md"] }) } },
       { ...base, search: search(["a", "b"]), holdout: ["b"], tasks: { a: shared(), b: shared() } },
       { ...base, search: search(["a", "missing"]), tasks: { a: shared() } },

@@ -8,6 +8,9 @@
  *
  * Ax catches adapter and model-call failures and carries on. So the first failure, including an incomplete score or a
  * spent budget, is kept here: no trial or model call starts after it, and `optimizeContext` rejects with it.
+ *
+ * The search also halts once a context, the starting one or a proposal, passes every search trial: nothing can score
+ * higher, so no trial or optimizer model call starts after it and `optimizeContext` returns what was scored.
  */
 import { AxAIOpenAIResponsesBase, AxGEPA, AxSignature, axAIOpenAIResponsesDefaultConfig } from "@ax-llm/ax";
 import type { AxAIFeatures, AxAIOpenAIResponsesRequest, AxGEPAAdapter, AxLoggerData, AxOptimizableComponent, AxProgrammable } from "@ax-llm/ax";
@@ -50,9 +53,12 @@ export function proposalProblem(value: string, taskPaths: ReadonlyArray<string>)
   return undefined;
 }
 
-/** Selects the proposal with the highest search score, the first generated on ties. */
-export function selectProposal(proposals: ReadonlyArray<ProposalResult>): ProposalResult | undefined {
-  return proposals.reduce<ProposalResult | undefined>((best, result) => (best === undefined || result.score > best.score ? result : best), undefined);
+/**
+ * Selects the proposal with the highest search score, the first generated on ties, among those that score strictly
+ * higher than the starting context; undefined when none does.
+ */
+export function selectProposal(startingScore: number, proposals: ReadonlyArray<ProposalResult>): ProposalResult | undefined {
+  return proposals.reduce<ProposalResult | undefined>((best, result) => (result.score > (best?.score ?? startingScore) ? result : best), undefined);
 }
 
 /**
@@ -65,11 +71,13 @@ export async function optimizeContext(
   contexts: ReadonlyArray<Context>,
   deps: SearchDeps,
 ): Promise<OptimizationResult> {
-  let failure: Error | undefined;
+  /** Why the search halted, once it has: the first failure, or a context that passed every search trial. */
+  let halt: { kind: "failed"; error: Error } | { kind: "perfect" } | undefined;
   const fail = (error: Error): never => {
-    failure ??= error;
-    throw failure;
+    halt ??= { kind: "failed", error };
+    throw halt.kind === "failed" ? halt.error : error;
   };
+  const examples = search.tasks.flatMap((task) => Array.from({ length: optimization.trialsPerProposal }, (_, slot) => ({ task: task.id, slot })));
   const cost = { searchUSD: 0, optimizerUSD: 0, trials: 0, optimizerCalls: 0 };
   const rejected: Array<string> = [];
   /** Each distinct set of texts GEPA evaluated, in order: its proposal (none for the starting texts) and judged examples. */
@@ -87,12 +95,18 @@ export async function optimizeContext(
 
   const adapter: AxGEPAAdapter<Example, Prediction, Prediction> = {
     async evaluate(batch, candidate, captureTraces) {
-      if (failure) {
-        throw failure;
+      if (halt?.kind === "failed") {
+        throw halt.error;
       }
       const texts = textsOf(candidate);
       const key = JSON.stringify(texts);
       let entry = evaluated.get(key);
+      const missing = [...new Map(batch.map((example) => [exampleKey(example), { task: example.task, slot: example.slot }])).values()].filter(
+        (example) => !entry?.examples.has(exampleKey(example)),
+      );
+      if (missing.length > 0 && halt) {
+        throw new Error("not started: a context already passed every search trial");
+      }
       if (!entry) {
         const change = changeOf(texts);
         const proposals = [...evaluated.values()].filter((value) => value.proposal !== null).length;
@@ -102,10 +116,7 @@ export async function optimizeContext(
         entry = { proposal: change ? { id: `p${proposals + 1}`, contextChange: change } : null, examples: new Map() };
         evaluated.set(key, entry);
       }
-      const { examples } = entry;
-      const missing = [...new Map(batch.map((example) => [exampleKey(example), { task: example.task, slot: example.slot }])).values()].filter(
-        (example) => !examples.has(exampleKey(example)),
-      );
+      const judged = entry.examples;
       if (missing.length > 0) {
         if (!deps.admit()) {
           fail(new Error("not started: the run was stopped or the budget was spent"));
@@ -121,12 +132,15 @@ export async function optimizeContext(
             if (!feedback) {
               fail(new Error(`no feedback for ${exampleKey(example)}`));
             } else {
-              examples.set(exampleKey(example), feedback);
+              judged.set(exampleKey(example), feedback);
             }
           });
         }
+        if (judged.size === examples.length && [...judged.values()].every((feedback) => feedback.passed)) {
+          halt ??= { kind: "perfect" };
+        }
       }
-      const rows = batch.map((example) => examples.get(exampleKey(example)) ?? fail(new Error(`no feedback for ${exampleKey(example)}`)));
+      const rows = batch.map((example) => judged.get(exampleKey(example)) ?? fail(new Error(`no feedback for ${exampleKey(example)}`)));
       const outputs = rows.map((row) => ({ review: row.response, judgeReasons: row.reasons }));
       return { outputs, scores: rows.map((row) => (row.passed ? 1 : 0)), trajectories: captureTraces ? outputs : null };
     },
@@ -137,14 +151,14 @@ export async function optimizeContext(
   };
 
   /**
-   * Calls the optimizer model and bills the call. Once the search has failed, or paid work may not start, it answers
+   * Calls the optimizer model and bills the call. Once the search has halted, or paid work may not start, it answers
    * with a local 403 instead: Ax retries thrown errors and server errors, but not a refusal.
    */
   const meteredFetch: typeof fetch = async (input, init) => {
-    if (!failure && !deps.admit()) {
-      failure = new Error("not started: the run was stopped or the budget was spent");
+    if (!halt && !deps.admit()) {
+      halt = { kind: "failed", error: new Error("not started: the run was stopped or the budget was spent") };
     }
-    if (failure) {
+    if (halt) {
       return refused();
     }
     cost.optimizerCalls += 1;
@@ -154,12 +168,12 @@ export async function optimizeContext(
       response = await deps.model.fetch(input, init);
       body = response.ok ? await response.clone().json() : undefined;
     } catch (error) {
-      failure = new Error(`the optimizer model call failed: ${error instanceof Error ? error.message : String(error)}`);
+      halt = { kind: "failed", error: new Error(`the optimizer model call failed: ${error instanceof Error ? error.message : String(error)}`) };
       return refused();
     }
     const usage = Usage.safeParse(body);
     if (!usage.success) {
-      failure = new Error(response.ok ? "the optimizer model reported no token usage" : `the optimizer model call failed with HTTP ${response.status}`);
+      halt = { kind: "failed", error: new Error(response.ok ? "the optimizer model reported no token usage" : `the optimizer model call failed with HTTP ${response.status}`) };
       return refused();
     }
     const tokens = usage.data.usage;
@@ -222,9 +236,9 @@ export async function optimizeContext(
   // GEPA reads and updates components through this program but scores only through the adapter, so it never runs.
   const program: AxProgrammable<Example, Prediction> = {
     getSignature: () => signature,
-    forward: () => Promise.reject(failure ?? notRun()),
+    forward: () => Promise.reject(halt?.kind === "failed" ? halt.error : notRun()),
     async *streamingForward() {
-      yield await Promise.reject(failure ?? notRun());
+      yield await Promise.reject(halt?.kind === "failed" ? halt.error : notRun());
     },
     getId: () => "context",
     setId: () => {},
@@ -238,25 +252,25 @@ export async function optimizeContext(
     resetUsage: () => {},
   };
 
-  const examples = search.tasks.flatMap((task) => Array.from({ length: optimization.trialsPerProposal }, (_, slot) => ({ task: task.id, slot })));
   const optimizer = new AxGEPA({
     studentAI: model,
     teacherAI: model,
     numTrials: optimization.maxProposals,
     earlyStoppingTrials: optimization.maxProposals,
     minibatch: false,
-    // Ax reports a failed optimizer model call here and otherwise keeps the current text.
+    // Ax reports a failed optimizer model call here and otherwise keeps the current text. A call refused because the
+    // search halted at a perfect score is not a failure.
     logger: (data: AxLoggerData) => {
       if (data.name === "Notification" && data.id === "gepa_teacher") {
-        failure ??= new Error(data.value);
+        halt ??= { kind: "failed", error: new Error(data.value) };
       }
     },
   });
   // Every distinct text is run once per example; the bound only has to cover GEPA's repeated, remembered evaluations.
   const maxMetricCalls = examples.length * (1 + 5 * optimization.maxProposals);
   await optimizer.compile(program, examples, () => 0, { gepaAdapter: adapter, validationExamples: examples, maxMetricCalls, skipPerfectScore: false });
-  if (failure) {
-    throw failure;
+  if (halt?.kind === "failed") {
+    throw halt.error;
   }
 
   const scored = [...evaluated.values()].map(({ proposal, examples: judged }) => {
@@ -272,7 +286,7 @@ export async function optimizeContext(
     starting: { score: starting.score, feedback: starting.feedback },
     proposals,
     rejected,
-    selectedChange: selectProposal(proposals)?.proposal.contextChange ?? null,
+    selectedChange: selectProposal(starting.score, proposals)?.proposal.contextChange ?? null,
     cost,
   };
 }
