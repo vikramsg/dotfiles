@@ -35,6 +35,7 @@ const model: Model = {
   variant: "high",
   providerSettings: {},
   modelSettings: {},
+  price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 },
 };
 const report: SessionReport = {
   response: "done",

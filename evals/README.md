@@ -29,9 +29,9 @@ Each experiment lives in [`experiments/`](experiments/README.md), which also say
 
 | Section | Holds |
 | --- | --- |
-| `environment` | The model every session runs on, and its endpoint and settings |
+| `environment` | The model every session, judge call and optimizer call runs on, its endpoint and settings, and the token price judge and optimizer calls are billed at |
 | `execution` | The task sessions' agent and permissions, and the fixture source: base and change commits, excluded paths, base edits and, optionally, upstream repositories |
-| `judgment` | The judge's agent and, when there is one, a judge-only reference such as the accepted commit |
+| `judgment` | When there is one, a judge-only reference such as the accepted commit |
 | `search`, `holdout` | Optional: one search across several tasks and the tasks whose pooled result decides acceptance; see [`DefinitionSearch` and `Holdout`](src/models.ts) |
 | `tasks.<id>.execution` | The prompt, the withheld paths, the outcome to capture, optionally a `stopCondition` and the task's own `fixture`, and the context change, an `optimization` that searches for one, or neither when the task runs the definition's `search` |
 | `tasks.<id>.judgment` | The rubric: the task as the judge sees it, its materials, its checks and an example |
@@ -46,7 +46,7 @@ EVALS_AZURE_API_KEY=… mise exec pnpm -- pnpm exec node src/cli.ts experiments/
 The run writes raw output, not a recorded run, to `.agents/evals/<run id>/` at the repository root, which git ignores.
 
 - `--only <task id>` runs one of the definition's tasks, such as `rex-review`; `--trials <n>` overrides the trials per variant, for a pilot.
-- `--budget-usd` is an admission threshold, not a cap: once the recorded cost passes it, no new session or optimizer model call starts, and work already running finishes. The comparison is then incomplete. Recorded cost covers sessions that wrote a report, including judge sessions whose reply was not a valid verdict, and optimizer model calls; a failed session's usage is not counted, so the per-session limits below bound it.
+- `--budget-usd` is an admission threshold, not a cap: once the recorded cost passes it, no new session, judgment or optimizer model call starts, and work already running finishes. The comparison is then incomplete, even when every outcome was captured but some are unjudged. Recorded cost covers sessions that wrote a report, judge calls that answered, including replies that were not a valid verdict, and optimizer model calls; a failed session's or failed judge call's usage is not counted, so the limits below bound it.
 - Each session is stopped after 30 minutes, each judgment after 15, and each session's model requests are capped at 200.
 - A task session runs until the agent finishes, unless the task's `stopCondition` is `{"kind": "file-created", "path": …}`. Then the runner checks for that fixture file about every quarter second and, once it is a regular file, interrupts the session; the outcome is captured after the session has stopped.
   - Nothing may exist at the path when the session starts.
@@ -76,7 +76,7 @@ When a task needs another project's history, such as the tool a change updates, 
 
 ### Search for a context change
 
-A task's `execution` can hold an `optimization` instead of a context change: the context files a change may edit, the optimizer's token price, and a search budget of proposals and trials per proposal. The editable files cannot be the task's outcome files or files it withholds, so a proposal cannot write the answer. The optimizer uses the definition's one model, and the search judges with the task's rubric and the definition's judge. [`rex-review-context-search`](experiments/rex-review-context-search/experiment.ts) is one. Running the task:
+A task's `execution` can hold an `optimization` instead of a context change: the context files a change may edit and a search budget of proposals and trials per proposal. The editable files cannot be the task's outcome files or files it withholds, so a proposal cannot write the answer. The optimizer uses the definition's one model, and the search judges with the task's rubric. [`rex-review-context-search`](experiments/rex-review-context-search/experiment.ts) is one. Running the task:
 
 1. Runs the starting context's search trials, then lets [Ax](https://github.com/ax-llm/ax)'s GEPA optimizer propose new text for the editable files from each search trial's full response, whether it passed and the blind judge's reasons for the required checks it failed; the frozen judgments keep every check's reason. Each proposal runs on fresh search trials, judged blind like an experiment's. A proposal that names a file of the task's change is refused before it runs.
 2. Selects, among the proposals whose search pass rate is higher than the starting context's, the one with the highest, the first generated on ties.
@@ -94,10 +94,10 @@ A definition's `search` writes the same files to `shared-search/` at the top, an
 ## What a session can reach
 
 - **Reads:** its own fresh directories, the package-local Node, `node_modules`, and the two source files the session runner imports. The rest of `/Users`, `/Volumes` and the temporary directories is denied. System paths such as `/usr`, `/etc` and `/Applications` stay readable, because SRT's reads are deny-list based.
-- **Writes:** its own home and state directories, and its workspace unless it is a judge. A task session's upstream repositories are read-only.
+- **Writes:** its own home and state directories, and its workspace. A task session's upstream repositories are read-only.
 - **Network:** only the host's model relay, through SRT's proxy. The relay accepts the session's synthetic token, forwards only the configured model to the configured endpoint, and adds the real key there.
 - **System services:** the Mach services SRT allows, plus `com.apple.SystemConfiguration.configd`, so uv can read the system proxy settings when it starts; without it, uv-backed scripts in a fixture cannot run.
-- **Starting state:** no OpenCode config, sessions or credentials from the host. A task session gets the fixture's own `AGENTS.md`, skills and `.opencode/` config. A judge gets an empty workspace and no tools.
+- **Starting state:** no OpenCode config, sessions or credentials from the host. A task session gets the fixture's own `AGENTS.md`, skills and `.opencode/` config.
 
 ## Notes
 

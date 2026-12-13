@@ -32,7 +32,7 @@ Recording the run afterwards is manual:
 3. Write `manifest.json` from `run.json` without `totals`, and add what the CLI does not record:
    - in `run.definition`, the commit and its URL;
    - in `environment.runtime`, the pnpm version and the package versions from `pnpm-lock.yaml`;
-   - `environment.sandbox`: the sandbox runtime and what a session can read, write and reach, from [What a session can reach](../README.md#what-a-session-can-reach), and that judges have every tool denied;
+   - `environment.sandbox`: the sandbox runtime and what a session can read, write and reach, from [What a session can reach](../README.md#what-a-session-can-reach);
    - in `execution.fixture`, the repository and the ref the commits come from.
 4. Write `REPORT.md`.
 

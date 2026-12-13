@@ -23,7 +23,7 @@ An experiment estimates each p as the observed pass rate of its N trials. With s
 1. Build a fresh fixture for each trial of each variant, in a shuffled order.
 2. Run the harness with P in a fresh sandbox environment that holds only that fixture. The run leaves a final filesystem T and a final response R.
 3. Extract the outcome O from T and R: the files or the response the task is about. A session that changed nothing useful still has an outcome to score.
-4. Give each outcome a blind ID. A fresh judge session scores O against the desired outcome D, stated as rubric checks. It sees no session, variant or context.
+4. Give each outcome a blind ID. A fresh judge model call scores O against the desired outcome D, stated as rubric checks. It sees no session, variant or context.
 5. Store every judgment before any is matched to its variant.
 6. Compare: a trial passes when every required check passes, so its loss L(O, D), the number of failed required checks, is below δ = 1. The candidate is accepted when its pass rate is strictly higher than the baseline's and at least p_target.
 
@@ -40,7 +40,7 @@ host: fixture (commits → files) ─► sandbox: OpenCode session ─► host: 
                                          │ model calls
                                          ▼
                       host relay (synthetic token → real key) ─► model provider
-host: blind ID ─► sandbox: judge session ─► host: frozen judgments ─► unblind ─► metrics and decision
+host: blind ID ─► host relay: judge model call ─► host: frozen judgments ─► unblind ─► metrics and decision
 ```
 
 ## Out of scope

@@ -23,13 +23,13 @@ const task = (id: string): Task => ({
 });
 const definition: Definition = {
   environment: {
-    model: { upstream: "https://example.invalid/openai/v1", providerID: "p", id: "m", variant: "high", providerSettings: {}, modelSettings: {} },
+    model: { upstream: "https://example.invalid/openai/v1", providerID: "p", id: "m", variant: "high", providerSettings: {}, modelSettings: {}, price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 } },
   },
   execution: {
     harness: { agent: "build", permissions: [] },
     fixture: { baseCommit: "a".repeat(40), changeCommit: "b".repeat(40), exclude: [], baseEdits: [] },
   },
-  judgment: { harness: { agent: "build" } },
+  judgment: {},
   tasks: { writing: task("writing"), review: task("review") },
 };
 const context = { started: new Date("2026-12-12T17:05:44.587Z"), runtime: { platform: "darwin", node: "26.8.1" } };
@@ -59,7 +59,7 @@ const search: SearchExecution = {
   prompt: "Review this change.",
   withheld: [],
   outcome: { kind: "response" },
-  optimization: { editablePaths: ["REVIEW.md"], price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 }, maxProposals: 3, trialsPerProposal: 2 },
+  optimization: { editablePaths: ["REVIEW.md"], maxProposals: 3, trialsPerProposal: 2 },
 };
 const searched = (selectedChange: OptimizationResult["selectedChange"]): OptimizationResult => ({
   starting: { score: 0, feedback: [] },

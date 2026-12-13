@@ -267,13 +267,11 @@ export default async function load(git: Git): Promise<Definition> {
     ...shared,
     // Every task has its own fixture; the definition's is the first search task's.
     execution: { harness: { ...shared.execution.harness, agent: "reviewer" }, fixture: first },
-    judgment: { harness: shared.judgment.harness },
+    judgment: {},
     search: {
       tasks: searchTasks,
       optimization: {
         editablePaths,
-        // The catalog rates OpenCode 2.5.1 prices `gpt-6.2-sol` sessions at, for prompts up to 272k tokens.
-        price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 },
         maxProposals: 6,
         // With two search tasks, one trial each gives GEPA two examples per proposal.
         trialsPerProposal: 1,

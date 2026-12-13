@@ -23,6 +23,7 @@ export async function startRealHost() {
     variant: "high",
     providerSettings: { transport: "http" },
     modelSettings: { reasoningSummary: "auto" },
+    price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 },
   };
   const upstream = await startFakeUpstream(model.id);
   const relay = await startRelay({ upstream: upstream.url, model: model.id, apiKey: fakeRealKey, maxRequestsPerToken: 20 });

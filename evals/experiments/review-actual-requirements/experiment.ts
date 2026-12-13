@@ -33,8 +33,6 @@ export async function startingEdits(git: Git, commit: string): Promise<Array<Fil
 /** The optimization both definitions share the frozen result of. */
 const optimization = {
   editablePaths,
-  // The catalog rates OpenCode 2.5.1 prices `gpt-6.2-sol` sessions at, for prompts up to 272k tokens.
-  price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 },
   // A small bounded search: at most 3 proposals, each run on 2 fresh trials.
   maxProposals: 3,
   trialsPerProposal: 2,

@@ -174,7 +174,7 @@ export default async function load(git: Git): Promise<Definition> {
       harness: shared.execution.harness,
       fixture: { baseCommit: commits.base, changeCommit: commits.base, exclude: [], baseEdits: [{ kind: "modify", path: cli, find: realCli, replace: fakeCli }] },
     },
-    judgment: { harness: shared.judgment.harness, reference: { acceptedCommit: commits.accepted } },
+    judgment: { reference: { acceptedCommit: commits.accepted } },
     tasks: { "handoff-brief-scope": brief },
   };
 }
