@@ -3,7 +3,7 @@
  * outcome, then the comparison and the acceptance decision. Also runs one context's search trials for an optimization,
  * judged the same way. Judgments are handed to `freeze` before any judgment is matched to its trial.
  */
-import { passes } from "./judgment.ts";
+import { judgmentCostUSD, passes } from "./judgment.ts";
 import type { Submission } from "./judgment.ts";
 import type { ContextScore, ExperimentResult, Judgment, Outcome, Rubric, Task, Trial, Variant } from "./models.ts";
 
@@ -147,7 +147,7 @@ export function scoreProposal(rubric: Rubric, outcomes: ReadonlyArray<Outcome>, 
   const byTrial = new Map(judged.judgments.map((judgment) => [judged.assignment[judgment.blindId], judgment]));
   const costUSD =
     outcomes.reduce((sum, outcome) => sum + (outcome.kind === "captured" ? outcome.session.costUSD : 0), 0) +
-    judged.judgments.reduce((sum, judgment) => sum + (judgment.kind === "scored" ? judgment.session.costUSD : 0), 0);
+    judged.judgments.reduce((sum, judgment) => sum + judgmentCostUSD(judgment), 0);
   const errors = outcomes.flatMap((outcome) => {
     if (outcome.kind === "error") {
       return [`${outcome.trialId}: ${outcome.error}`];

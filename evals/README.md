@@ -53,7 +53,7 @@ EVALS_AZURE_API_KEY=… mise exec pnpm -- pnpm exec node src/cli.ts experiments/
 `--out` must name a directory that does not exist yet, in a parent that does, outside the repository: it holds raw output, not a recorded run.
 
 - `--only <task id>` runs one of the definition's tasks, such as `rex-review`; `--trials <n>` overrides the trials per variant, for a pilot.
-- `--budget-usd` is an admission threshold, not a cap: once the recorded cost passes it, no new session or optimizer model call starts, and work already running finishes. The comparison is then incomplete. Recorded cost covers sessions that wrote a report, judgments that parsed and optimizer model calls; a failed session's usage is not counted, so the per-session limits below bound it.
+- `--budget-usd` is an admission threshold, not a cap: once the recorded cost passes it, no new session or optimizer model call starts, and work already running finishes, including a judgment's one retry of a reply that was not a valid verdict. The comparison is then incomplete. Recorded cost covers sessions that wrote a report, including judge sessions whose reply was not a valid verdict, and optimizer model calls; a failed session's usage is not counted, so the per-session limits below bound it.
 - Each session is stopped after 30 minutes, each judgment after 15, and each session's model requests are capped at 200.
 - A task session runs until the agent finishes, unless the task's `stopCondition` is `{"kind": "file-created", "path": …}`. Then the runner checks for that fixture file about every quarter second and, once it is a regular file, interrupts the session; the outcome is captured after the session has stopped.
   - Nothing may exist at the path when the session starts.

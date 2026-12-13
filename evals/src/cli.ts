@@ -22,7 +22,7 @@ import { evaluateProposal, runExperiment } from "./experiment.ts";
 import type { ExperimentSteps } from "./experiment.ts";
 import { hostGit, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
 import type { FixturePlan, Git, Tree } from "./fixture.ts";
-import { judgeOutcome, passes } from "./judgment.ts";
+import { judgeOutcome, judgmentCostUSD, passes } from "./judgment.ts";
 import { Definition } from "./models.ts";
 import type { FixedExecution, Judgment, OptimizationResult, Outcome, Rubric, RunConfiguration, SearchExecution, Task, TaskExecution, Trial } from "./models.ts";
 import { linePrinter } from "./print.ts";
@@ -133,12 +133,11 @@ function trialSteps(
       const judgment: Judgment = !run.admit()
         ? { kind: "error", blindId, error: notStarted }
         : await judgeOutcome(run.host, judging.harness, task.judgment, blindId, submission, { timeoutMs: judging.harness.judgmentTimeoutMinutes * 60_000, signal: run.signal });
-      if (judgment.kind === "scored") {
-        run.spend(judgment.session.costUSD);
-      }
+      const costUSD = judgmentCostUSD(judgment);
+      run.spend(costUSD);
       // The blind ID and verdict only: a trial ID or variant would unblind the judgment.
       const verdict = judgment.kind === "scored" ? (passes(task.judgment, judgment) ? "passed" : "failed") : "error";
-      run.log.info({ blindId, verdict, costUSD: judgment.kind === "scored" ? judgment.session.costUSD : 0 }, "judgment recorded");
+      run.log.info({ blindId, verdict, costUSD }, "judgment recorded");
       return judgment;
     },
     freeze: (judgments) => writeFile(join(dir, "judgments.json"), JSON.stringify(judgments, null, 2), { flag: "wx" }),
