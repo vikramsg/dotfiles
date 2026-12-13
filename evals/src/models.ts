@@ -32,9 +32,11 @@ export type ContextChange = z.infer<typeof ContextChange>;
 const CommitId = z.string().regex(/^[0-9a-f]{40}$/);
 
 /**
- * A public Git repository a task session can read beside its workspace, such as the upstream of a tool the change updates.
- * Only `refs` reach the session, each as a tag on its pinned commit with that commit's history, and `HEAD` is detached
- * at the last ref listed. A ref name is one tag name segment, such as `v0.21.2`.
+ * A public Git repository a task session can read, such as the upstream of a tool the change updates. The CLI fetches
+ * each ref's commit once per run, by commit ID, so a later push upstream changes nothing. Every task session gets a
+ * fresh, read-only bare copy at `../upstream/<name>` from its workspace, with no remote: a tag per ref on its pinned
+ * commit with that commit's history, and `HEAD` detached at the last ref listed. Judges get no copy. A ref name is one
+ * tag name segment, such as `v0.21.2`.
  */
 export const UpstreamRepository = z.strictObject({
   // Public HTTPS only: git would fetch over SSH with the host's SSH config and keys.
@@ -48,8 +50,8 @@ export type UpstreamRepository = z.infer<typeof UpstreamRepository>;
 /**
  * Where every task's starting filesystem comes from: two commits of a host repository. The base commit, minus
  * `exclude` prefixes and after `baseEdits`, becomes the fixture's single commit; the change commit's other changed
- * files are left uncommitted, except the task's withheld paths. Each of `upstreamRepositories` is a read-only bare
- * repository at `../upstream/<name>` from the workspace in every task session, never in a judge's.
+ * files are left uncommitted, except the task's withheld paths. `upstreamRepositories` are keyed by the `<name>` in
+ * {@link UpstreamRepository}'s path.
  */
 export const FixtureSource = z.object({
   baseCommit: CommitId,

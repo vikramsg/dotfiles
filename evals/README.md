@@ -80,18 +80,7 @@ The output directory gets one directory per task:
 
 ### Give task sessions an upstream repository
 
-A review of a change that updates a tool may need the tool's own history. The fixture source's `upstreamRepositories` names each such repository with its URL and pinned refs:
-
-```ts
-upstreamRepositories: {
-  leaf: { url: "https://github.com/DeepanshuMishraa/leaf.git", refs: { "v0.20.2": "9dfeb0a…", "v0.21.2": "7c7d1ff…" } },
-},
-```
-
-- Before any session, the CLI fetches each repository's pinned commits once, by commit ID, over public HTTPS with no user git config or credentials. Other URL schemes, such as SSH, and URLs with credentials are refused. A ref moved or pushed upstream later cannot change what a session sees.
-- Every task session gets a fresh bare copy at `../upstream/<name>` from its workspace: a tag per ref, the history of those commits and nothing else, `HEAD` detached at the last ref listed, and no remote. Git commands such as `git -C ../upstream/leaf log v0.20.2..v0.21.2` work in it, and OpenCode's tools read it without a permission prompt. The task's prompt says where it is.
-- Judges never get a copy.
-- The pins are part of `execution.fixture` in `run.json`.
+When a task needs another project's history, such as the tool a change updates, add the repository with its pinned refs to the fixture source's `upstreamRepositories`, and say in the task's prompt where it is. [`UpstreamRepository`](src/models.ts) describes what each session gets.
 
 ### Search for a context change
 
