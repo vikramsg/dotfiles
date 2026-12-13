@@ -37,7 +37,7 @@ local function is_sidebar_nvim(block, hidden_label)
   return (process.child or {}).name == "nvim"
 end
 
--- The tab around ctx's block: window_id, root (its tiled layout), root_id, hidden_label
+-- The tab around ctx's block: root (its tiled layout), root_id, hidden_label
 -- (its Neovim's label while hidden), reaper (whether the session has one) and sidebar, one of
 -- { kind = "absent" }, { kind = "hidden", block_id = … } and { kind = "shown", block_id = … }.
 local function read(ctx)
@@ -50,7 +50,7 @@ local function read(ctx)
     end
   end
   if not window then error("Focus a pane in a tab first.", 0) end
-  local tab = { window_id = window.window_id, hidden_label = "sidebar:nvim:" .. window.window_id }
+  local tab = { hidden_label = "sidebar:nvim:" .. window.window_id }
   for _, layer in ipairs(window.layers or {}) do
     if layer.kind == "tiled" then tab.root = layer.layout end
   end

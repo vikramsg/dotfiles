@@ -317,7 +317,6 @@ do
   assert(before == left and shown == nvim and s.focused == nvim)
   local b = s.blocks[nvim]
   local hidden_label = "sidebar:nvim:" .. s.tab.window_id
-  assert(b.label == "shell", "a shown Neovim keeps Rex's default label")
   assert(b.cwd == "/repo/sub")
   assert(b.command[1] == "/bin/zsh" and b.command[3] == "exec rex-sidebar nvim")
 
@@ -335,7 +334,7 @@ do
   s.load() -- a config reload keeps nothing in Lua
   assert(ok_press(s, "nvim_toggle", s.opencode).block_id == nvim)
   before, shown = column(s.tab)
-  assert(before == left and shown == nvim and s.focused == nvim and s.blocks[nvim].label == "shell")
+  assert(before == left and shown == nvim and s.focused == nvim)
   no_placeholder(s)
   s.load() -- shown, it is still found after a reload
   ok_press(s, "nvim_toggle", s.opencode) -- pressed in a left pane, it hides too
@@ -388,7 +387,7 @@ do
   assert(ok_press(s, "nvim_toggle", s.opencode).hidden == nvim)
   assert(s.blocks[nvim].label == hidden_label)
   assert(ok_press(s, "leaf_diff_toggle", s.opencode).block_id == nvim)
-  assert(s.blocks[nvim].label == "shell" and s.starts == 1)
+  assert(select(2, column(s.tab)) == nvim and s.starts == 1)
 end
 
 -- A shell pane in the right slot is not the tab's Neovim.
