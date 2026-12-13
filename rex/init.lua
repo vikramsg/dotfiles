@@ -21,3 +21,8 @@ rex.set("resume.trust.agy", {
   command = { "agy", "--conversation", rex.match.uuid },
   flags = agy_flags,
 })
+
+-- Mirrors Rex's built-in opencode rule.
+rex.set("resume.trust.opencode-native", {
+  command = { "opencode-native", "--session", rex.match.id },
+})
