@@ -3,8 +3,9 @@
 A pane is in one of three states, each of which answers both keys itself:
 
 - `ActiveSession`: a live OSC 7577 report from the pane's foreground names an `App` session.
-- `AppWithoutSession`: an `App` runs in the foreground without such a report, such as
-  OpenCode's Home or Mini.
+- `AppWithoutSession`: an `App` runs in the foreground and no live report names its
+  session, such as OpenCode Mini, which reports nothing, or `opencode-native`'s Home,
+  whose report names no session.
 - `NoApp`: a shell or any other program, including one that reports OSC 7577 for itself.
 
 Rex and Herdr decide which report is live (see `rex.py` and `herdr.py`); this module only
@@ -85,12 +86,12 @@ class Process(BaseModel):
         if live is not None:
             app = App.of_report(live.argv)
             if app is not None:
-                return ActiveSession(session=app.session(live))
+                return app.reported_state(live)
             # A program mux-split has no driver for reports itself: treat it as any other.
             return NoApp(program=self.program, cwd=self.cwd)
         app = App.of_process(self)
         if app is not None:
-            return AppWithoutSession(app=app, cwd=self.cwd)
+            return AppWithoutSession(app=app, launch=app.bare(self.cwd))
         return NoApp(program=self.program, cwd=self.cwd)
 
 
@@ -105,9 +106,10 @@ class ReportedCommand(BaseModel):
 
 class App(StrEnum):
     """The CLIs with a driver. Another CLI needs a member here, its recognition in `runs`,
-    and a session model for its report."""
+    and a parser for its report in `reported_state`."""
 
     OPENCODE = "opencode"
+    OPENCODE_NATIVE = "opencode-native"
     AGY = "agy"
 
     @classmethod
@@ -123,6 +125,8 @@ class App(StrEnum):
         match self:
             case App.OPENCODE:
                 return bool(process.names & {"opencode", "opencode.exe"})
+            case App.OPENCODE_NATIVE:
+                return "opencode-native" in process.names
             case App.AGY:
                 # Herdr names agy's job leader node; its script identifies the OSC runtime.
                 runtime = process.script is not None and posixpath.normpath(
@@ -130,12 +134,15 @@ class App(StrEnum):
                 ).endswith("/osc7577/plugins/agy/runtime/agy")
                 return runtime or bool(process.names & {"agy", "antigravity"})
 
-    def session(self, reported: ReportedCommand) -> OpenCodeSession | AgySession:
+    def reported_state(
+        self, reported: ReportedCommand
+    ) -> ActiveSession | AppWithoutSession:
+        """What this app's live report shows. A malformed report raises ValueError."""
         match self:
-            case App.OPENCODE:
-                return OpenCodeSession.from_report(reported)
+            case App.OPENCODE | App.OPENCODE_NATIVE:
+                return OpenCodeTui.from_report(self, reported)
             case App.AGY:
-                return AgySession.from_report(reported)
+                return ActiveSession(session=AgySession.from_report(reported))
 
     def bare(self, cwd: Path | None) -> Launch:
         return Launch(cwd=cwd, argv=(self.value,))
@@ -189,10 +196,11 @@ class RemoteOrigin(BaseModel):
 
 class ForkableOpenCode(BaseModel):
     """An OpenCode session on a server `opencode api` can reach: the shared local service,
-    or a remote one."""
+    or a remote one. `opencode-native` uses the same servers."""
 
     model_config = ConfigDict(frozen=True)
 
+    app: Literal[App.OPENCODE, App.OPENCODE_NATIVE]
     session_id: str
     auto: bool
     remote: RemoteOrigin | None
@@ -202,24 +210,27 @@ class ForkableOpenCode(BaseModel):
         return self.remote.url if self.remote else None
 
     def launch(self, fork: Fork) -> Launch:
-        """The fork with this session's persistent flags: in the fork's directory on the
-        shared service, in the reported directory on a remote one."""
+        """The fork in the source's program with its persistent flags: in the fork's
+        directory on the shared service, in the reported directory on a remote one."""
         flags = ("--auto",) if self.auto else ()
         cwd = fork.directory
         if self.remote is not None:
             flags += ("--server", str(self.remote.url))
             cwd = self.remote.cwd
-        return Launch(cwd=cwd, argv=("opencode", *flags, "--session", fork.id))
+        return Launch(cwd=cwd, argv=(self.app.value, *flags, "--session", fork.id))
 
 
-class OpenCodeSession(BaseModel):
-    """`opencode [--auto] [--standalone | --server <url>] --session <id>`, as the osc7577
-    OpenCode plugin (bin/osc7577/plugins/opencode/models.js) reports the shown session."""
+class OpenCodeTui(BaseModel):
+    """What an OpenCode report says besides its session: the program, its persistent
+    flags and the directory it runs in. The osc7577 OpenCode plugin
+    (bin/osc7577/plugins/opencode/models.js) reports `opencode [--auto] [--standalone |
+    --server <url>] --session <id>`. `opencode-native` reports for itself
+    `opencode-native [--session <id>] [--standalone]`, without `--session` on its Home,
+    and reports nothing under `--server`. Either shape is read with the same rules."""
 
     model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
 
-    app: Literal[App.OPENCODE] = App.OPENCODE
-    session_id: str = Field(pattern=r"^ses_[A-Za-z0-9_-]+$")
+    app: Literal[App.OPENCODE, App.OPENCODE_NATIVE]
     auto: bool
     server: Annotated[
         SharedServer | StandaloneServer | RemoteServer, Field(discriminator="kind")
@@ -227,7 +238,12 @@ class OpenCodeSession(BaseModel):
     cwd: Path
 
     @classmethod
-    def from_report(cls, reported: ReportedCommand) -> OpenCodeSession:
+    def from_report(
+        cls,
+        app: Literal[App.OPENCODE, App.OPENCODE_NATIVE],
+        reported: ReportedCommand,
+    ) -> ActiveSession | AppWithoutSession:
+        """The reported session, or the app without one when the report names none."""
         session = None
         server = None
         standalone = False
@@ -238,18 +254,14 @@ class OpenCodeSession(BaseModel):
             if flag in ("--session", "-s", "--server"):
                 argument = value if equals else next(words, "")
                 if not argument or argument.startswith("-"):
-                    raise ValueError(f"the opencode report has no value for {flag}")
+                    raise ValueError(f"the {app} report has no value for {flag}")
                 if flag == "--server":
                     if server is not None:
-                        raise ValueError(
-                            "the opencode report has more than one --server"
-                        )
+                        raise ValueError(f"the {app} report has more than one --server")
                     server = argument
                 else:
                     if session is not None:
-                        raise ValueError(
-                            "the opencode report has more than one session"
-                        )
+                        raise ValueError(f"the {app} report has more than one session")
                     session = argument
             elif flag in ("--auto", "--standalone"):
                 on = not equals or value.lower() not in ("false", "0", "no", "off")
@@ -260,41 +272,57 @@ class OpenCodeSession(BaseModel):
             elif flag in ("--no-auto", "--no-standalone") and not equals:
                 continue
             else:
-                raise ValueError(
-                    f"the opencode report has an unsupported argument {flag}"
-                )
-        if session is None:
-            raise ValueError("the opencode report names no session")
+                raise ValueError(f"the {app} report has an unsupported argument {flag}")
         if standalone and server is not None:
-            raise ValueError("the opencode report has both --standalone and --server")
+            raise ValueError(f"the {app} report has both --standalone and --server")
         if server is not None:
             connection = RemoteServer(url=server)
         elif standalone:
             connection = StandaloneServer()
         else:
             connection = SharedServer()
-        return cls(session_id=session, auto=auto, server=connection, cwd=reported.cwd)
+        tui = cls(app=app, auto=auto, server=connection, cwd=reported.cwd)
+        if session is None:
+            return AppWithoutSession(app=app, launch=tui.new())
+        return ActiveSession(session=OpenCodeSession(tui=tui, session_id=session))
 
     def new(self) -> Launch:
-        """A new OpenCode with the same persistent flags, in the reported directory."""
+        """A new TUI with the same persistent flags, in the reported directory."""
         auto = ("--auto",) if self.auto else ()
-        return Launch(cwd=self.cwd, argv=("opencode", *auto, *self.server.flags()))
+        return Launch(cwd=self.cwd, argv=(self.app.value, *auto, *self.server.flags()))
+
+
+class OpenCodeSession(BaseModel):
+    """The session an OpenCode report shows, and the TUI that shows it."""
+
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+
+    tui: OpenCodeTui
+    # OpenCode's session IDs only start with `ses`; `--session` can create one by name.
+    session_id: str = Field(pattern=r"^ses")
+
+    def new(self) -> Launch:
+        return self.tui.new()
 
     def forkable(self) -> ForkableOpenCode:
-        match self.server:
+        match self.tui.server:
             case StandaloneServer():
                 raise ForkRefused(
                     "this OpenCode runs --standalone; its private server cannot be reached to fork the session"
                 )
             case RemoteServer(url=url):
                 return ForkableOpenCode(
+                    app=self.tui.app,
                     session_id=self.session_id,
-                    auto=self.auto,
-                    remote=RemoteOrigin(url=url, cwd=self.cwd),
+                    auto=self.tui.auto,
+                    remote=RemoteOrigin(url=url, cwd=self.tui.cwd),
                 )
             case SharedServer():
                 return ForkableOpenCode(
-                    session_id=self.session_id, auto=self.auto, remote=None
+                    app=self.tui.app,
+                    session_id=self.session_id,
+                    auto=self.tui.auto,
+                    remote=None,
                 )
 
 
@@ -335,7 +363,6 @@ class AgySession(BaseModel):
 
     model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
 
-    app: Literal[App.AGY] = App.AGY
     conversation_id: str = Field(min_length=1)
     flags: tuple[str, ...]
     cwd: Path
@@ -387,7 +414,7 @@ class AgySession(BaseModel):
 class ActiveSession(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    session: Annotated[OpenCodeSession | AgySession, Field(discriminator="app")]
+    session: OpenCodeSession | AgySession
 
     def new(self) -> Launch:
         return self.session.new()
@@ -400,10 +427,11 @@ class AppWithoutSession(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     app: App
-    cwd: Path | None
+    # The app, with the persistent flags its report names, if any.
+    launch: Launch
 
     def new(self) -> Launch:
-        return self.app.bare(self.cwd)
+        return self.launch
 
     def forkable(self) -> ForkableOpenCode:
         raise ForkRefused(f"{self.app} has no active session to fork")
