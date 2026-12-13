@@ -1,11 +1,3 @@
-Load the `coding` skill before designing, writing, editing or reviewing code or tests in this repository.
-
-Load the `writing` skill before planning or writing prose for this repository or its PRs, including when writing agent guidance. Follow [docs/writing.md](docs/writing.md) even when the surrounding text does not.
-
-Write documentation, docstrings and comments from the reader’s perspective, not the implementer’s. Start with what the reader needs to understand or do, not what you implemented.
-
-When the user's correction of agent work leads you to change agent instructions, such as an `AGENTS.md`, a skill, `REVIEW.md` or a doc they send agents to, add a row to [docs/agents/agent-notes.md](docs/agents/agent-notes.md) in the same PR.
-
 ## Config
 
 This repo contains the settings for the tools in [README.md](README.md#map).
@@ -68,3 +60,7 @@ In addition we also have custom binaries managed through this repo for managing 
 ## Hygiene
 
 - **Do Not** offer, suggest or act upon creating an issues or PR in any other repo besides this one.
+- Load the `coding` skill before designing, writing, editing or reviewing code or tests in this repository.
+- Load the `writing` skill before planning or writing prose for this repository or its PRs, including when writing agent guidance. Follow [docs/writing.md](docs/writing.md) even when the surrounding text does not.
+- Do not add backwards compatibility, migration paths, legacy fallbacks, or old-format/old-config support unless the user explicitly asks for it in the current task. This repository is one person's configuration and carries no upgrade promise by default, even if an older doc or test describes the previous behaviour.
+- Do not restate code, docstrings, or CLI flags in a README or guide. When a code or CLI change contradicts an existing README passage that describes mechanics owned by the code, delete the passage or replace it with a link to the code instead of updating it in place.
