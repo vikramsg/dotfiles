@@ -57,7 +57,8 @@ In the Leaf or rexdiff float:
 - Leaf and rexdiff run in Neovim's working directory, not in the directory of the pane you pressed the key in. After `:cd` in Neovim, the key starts a second instance for the new directory.
 - rexdiff has no agent attached, so its send-to-agent key has nowhere to send. It runs only on the Mac: mise installs it on macOS (see [`mise/config.toml`](../mise/config.toml)). In a session on another machine, `Cmd+R` shows Neovim and then fails with "rexdiff is not installed on this machine".
 - Neovim as a tab's only pane is not hidden, as that would close the tab; quit it instead.
-- A Neovim pane moved out of the column, into the left panes, a floating layer or another tab, is an ordinary pane from then on, and the next key starts a new sidebar Neovim.
+- A Neovim pane moved out of the column, into the left panes, a floating layer or another tab's left panes, is an ordinary pane from then on, and the next key starts a new sidebar Neovim. One moved into another tab's right column becomes that tab's sidebar Neovim.
+- A shown Neovim's pane header shows the app and path, as other panes do. A pane in the right column that runs `nvim` directly, such as one started with `rex run -- nvim`, also counts as the tab's sidebar Neovim.
 - Closing a tab closes its Neovim, hidden or shown. A tab moved to another session leaves its hidden Neovim behind: `Cmd+E` in the moved tab starts a new one, and the old one closes once the moved tab has closed and another tab of the old session closes.
 
 The keys run [rex-sidebar](../bin/rex_sidebar/README.md) on the machine of the session, so run `just rex-sidebar` on every machine whose panes you use them in; `just rex` runs it too.
