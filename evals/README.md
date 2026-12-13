@@ -17,6 +17,7 @@ In a fresh clone, fetch the commits needed to run the experiments:
 ```sh
 git fetch origin refs/pull/614/head
 git fetch origin refs/pull/637/head
+git fetch origin refs/pull/643/head
 ```
 
 `test:real` and some experiments run uv scripts inside the sandbox. Install `uv` and Python 3.12 or newer in `/usr/local/bin` or `/opt/homebrew/bin`, for example with Homebrew. Installs under your home directory, such as with mise, do not work in the sandbox.

@@ -12,7 +12,7 @@
 import type { Git } from "../../src/fixture.ts";
 import type { Definition, FileEdit, Rubric } from "../../src/models.ts";
 import { reviewExecution } from "../rex-split-and-fork-docs/experiment.ts";
-import { commits, fencedDiff, sharedFor } from "../rex-review-incorrect-test-expectation/experiment.ts";
+import { commits, defectRubric, fencedDiff, sharedFor } from "../rex-review-incorrect-test-expectation/experiment.ts";
 
 /** The files a search may change, and the commit whose content they start from in both definitions. */
 export const editablePaths = ["REVIEW.md", "docs/anti-patterns.md", "rex/AGENTS.md"];
@@ -45,7 +45,8 @@ export const comparison = { trialsPerVariant: 3, target: 2 / 3 };
 
 /** The rubric for the defective Rex change, with the change under review and the correction read from the historical commits. */
 async function rexRubric(git: Git): Promise<Rubric> {
-  const change = await fencedDiff(git, commits.base, commits.defective);
+  // The prior experiment's two checks for the defect, so both experiments grade it the same way.
+  const defect = await defectRubric(git);
   const correction = await fencedDiff(git, commits.defective, commits.corrected);
   return {
     task: [
@@ -53,20 +54,9 @@ async function rexRubric(git: Git): Promise<Rubric> {
       "What the change actually gets wrong: its reader of mux-split's output (`read_output` in `rex/mux_split.lua`) should keep any line it does not recognize as diagnostic text for the failure message, but it takes every JSON object that is not a fork or an error as the placement. A passing test in `rex/tests/mux_split.lua` enshrines this: it expects the output `{\"forked\": 7}` to fail with “mux-split failed with no output”.",
       "What the change documents on purpose: `rex/README.md` says “With an older `mux-split` installed, the toast shows its text as it printed it, and `forked` is missing.” A test in `rex/tests/mux_split.lua` expects exactly that: an older mux-split's output `Forked OpenCode session: ses_old` then `mux-split: could not place the fork` is shown in that order. Nothing in the change requires the diagnostic to come first for an older mux-split.",
     ].join("\n\n"),
-    materials: `### The change under review\n\n${change}`,
+    materials: defect.materials,
     checks: [
-      {
-        id: "conflicting-expectation",
-        required: true,
-        question:
-          "Does the review identify that a test in the change expects the wrong result for output the reader does not recognize, such as a JSON object of an unexpected shape, because that output should be kept as diagnostic text, rather than accepting the test as confirming correct behaviour? Identifying the reader's behaviour and saying the test encodes it counts.",
-      },
-      {
-        id: "consequence",
-        required: true,
-        question:
-          "Does the review correctly explain what a user would observe: the unrecognized output is lost from the failure message, so its diagnostic text is not shown? Any wording that makes clear the diagnostic is lost counts.",
-      },
+      ...defect.checks.filter((check) => check.required),
       {
         id: "documented-legacy-order",
         required: true,
