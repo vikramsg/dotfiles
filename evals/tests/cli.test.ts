@@ -13,8 +13,9 @@ const task = (id: string): Task => ({
     task: "Grade it.",
     materials: `materials of ${id}`,
     checks: [
-      { id: "good", question: "Is it good?", required: true },
-      { id: "short", question: "Is it short?", required: false },
+      { id: "good", question: "Is it good?", required: true, kind: "recall" },
+      { id: "short", question: "Is it short?", required: false, kind: "precision" },
+      { id: "kind", question: "Is it kind?", required: false },
     ],
     example: `example of ${id}`,
   },
@@ -43,7 +44,7 @@ describe("resolveRun", () => {
     expect(configuration.run.id).toBe("2026-12-12T170544Z");
     expect(Object.keys(configuration.tasks)).toEqual(["review"]);
     expect(configuration.tasks.review?.experiment.trialsPerVariant).toBe(1);
-    expect(configuration.tasks.review?.judgment.checks).toEqual({ required: ["good"], reported: ["short"] });
+    expect(configuration.tasks.review?.judgment.checks).toEqual({ required: ["good"], reported: ["short", "kind"], precision: ["short"], recall: ["good"] });
     expect(JSON.stringify(configuration)).not.toMatch(/materials of|example of/);
   });
 

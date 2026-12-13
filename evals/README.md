@@ -79,10 +79,10 @@ When a task needs another project's history, such as the tool a change updates, 
 A task's `execution` can hold an `optimization` instead of a context change: the context files a change may edit, the optimizer's token price, and a search budget of proposals and trials per proposal. The editable files cannot be the task's outcome files or files it withholds, so a proposal cannot write the answer. The optimizer uses the definition's one model, and the search judges with the task's rubric and the definition's judge. [`rex-review-context-search`](experiments/rex-review-context-search/experiment.ts) is one. Running the task:
 
 1. Runs the starting context's search trials, then lets [Ax](https://github.com/ax-llm/ax)'s GEPA optimizer propose new text for the editable files from each search trial's full response, whether it passed and the blind judge's reasons for the required checks it failed; the frozen judgments keep every check's reason. Each proposal runs on fresh search trials, judged blind like an experiment's. A proposal that names a file of the task's change is refused before it runs.
-2. Selects the proposal with the highest search pass rate, the first generated on ties, even when the starting context scored higher.
-3. Writes `optimization.json` with every search score and the selected change, then runs the task's experiment with the selected change against the starting context. Only that experiment's result says whether the change helps.
+2. Selects, among the proposals whose search pass rate is higher than the starting context's, the one with the highest, the first generated on ties.
+3. Writes `optimization.json` with every search score and the selected change, then runs the task's experiment with the selected change against the starting context. Only that experiment's result says whether the change helps. When no proposal beats the starting context, no experiment runs and the result is `not-accepted`.
 
-The search stops, and the task fails without a selected change, at the first search trial without an outcome or judgment, failed optimizer model call or spent budget. A searched task's directory also holds:
+The search ends early, with no further proposals, once the starting context or a proposal passes every search trial. It stops, and the task fails without a selected change, at the first search trial without an outcome or judgment, failed optimizer model call or spent budget. A searched task's directory also holds:
 
 | File | Holds |
 | --- | --- |

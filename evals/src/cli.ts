@@ -20,7 +20,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import { runTrial } from "./execution.ts";
 import { optimizeContext } from "./ax.ts";
-import { evaluateProposal, poolHoldout, runExperiment } from "./experiment.ts";
+import { evaluateProposal, notCompared, poolHoldout, runExperiment } from "./experiment.ts";
 import type { ExperimentSteps } from "./experiment.ts";
 import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
 import type { FixturePlan, Git, Tree } from "./fixture.ts";
@@ -92,8 +92,14 @@ export function resolveRun(
     },
     tasks: Object.fromEntries(
       selected.map(([id, task]) => {
-        const ids = (required: boolean) => task.judgment.checks.filter((check) => check.required === required).map((check) => check.id);
-        return [id, { execution: task.execution, judgment: { checks: { required: ids(true), reported: ids(false) } }, experiment: task.experiment }];
+        const ids = (keep: (check: Rubric["checks"][number]) => boolean) => task.judgment.checks.filter(keep).map((check) => check.id);
+        const checks = {
+          required: ids((check) => check.required),
+          reported: ids((check) => !check.required),
+          precision: ids((check) => check.kind === "precision"),
+          recall: ids((check) => check.kind === "recall"),
+        };
+        return [id, { execution: task.execution, judgment: { checks }, experiment: task.experiment }];
       }),
     ),
   };
@@ -118,8 +124,8 @@ const notStarted = "not started: the run was stopped or the budget was spent";
 /**
  * The execution a task's experiment runs. A given context change is used as is; an optimization runs `search`, which
  * must have frozen its result before it returns, and its selected change takes the optimization's place; a task that
- * runs its definition's search takes `shared`, that search's selected change. Null when the search selected nothing, so
- * there is nothing to compare.
+ * runs its definition's search takes `shared`, that search's selected change. Null when the search selected no change
+ * that beat the starting context, so there is nothing to compare.
  */
 export async function fixedExecution(
   execution: TaskExecution,
@@ -401,6 +407,11 @@ async function main(print: (line: string) => void): Promise<void> {
         shared,
       );
       if (!fixed) {
+        const skipped = notCompared(id, task.experiment.target);
+        await writeFile(join(dir, "result.json"), JSON.stringify(skipped, null, 2));
+        log.info({ taskId: id, decision: skipped.decision, spentUSD }, "comparison skipped: no proposal beat the starting context");
+        results.set(id, skipped);
+        print(JSON.stringify(skipped));
         continue;
       }
       const plans = {
