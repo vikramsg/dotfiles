@@ -175,7 +175,7 @@ async function searchContext(
       await writeFile(join(searchDir, "assignment.json"), JSON.stringify({ blindIds: evaluated.judged.assignment }, null, 2));
       const { score } = evaluated;
       const passed = score.kind === "scored" ? score.feedback.filter((feedback) => feedback.passed).length : null;
-      run.log.info({ taskId: task.id, proposalId: name, slots, score: score.kind, passed, costUSD: score.costUSD }, "proposal scored");
+      run.log.info({ taskId: task.id, proposalId: name, slots, passed, costUSD: score.costUSD }, score.kind === "scored" ? "proposal scored" : "proposal incomplete");
       return score;
     },
   });
@@ -247,7 +247,7 @@ async function main(print: (line: string) => void): Promise<void> {
         const searched = await searchContext(run, { id, execution, judgment: task.judgment }, { configuration, base, change, relay, dir });
         searches[id] = { ...searched.cost, selected: searched.selectedChange !== null };
         const selected = searched.proposals.find(({ proposal }) => proposal.contextChange === searched.selectedChange);
-        log.info({ taskId: id, proposalId: selected?.proposal.id ?? null, score: selected?.score ?? null, ...searched.cost }, "change selected");
+        log.info({ taskId: id, proposalId: selected?.proposal.id ?? null, score: selected?.score ?? null, ...searched.cost }, selected ? "change selected" : "no change selected");
         print(JSON.stringify({ search: id, starting: searched.starting.score, proposals: searched.proposals.map(({ proposal, score }) => ({ id: proposal.id, score })) }));
         return searched;
       });
