@@ -98,20 +98,22 @@ describe("judgeOutcome", () => {
 
   test("the retry shares the judgment's time limit with the first session", async () => {
     const { host } = scriptedHost([]);
-    const aborted: Array<boolean> = [];
+    const abortedAtStart: Array<boolean> = [];
     host.sandbox.run = async (_policy, argv, _env, signal) => {
       const request = SessionRequest.parse(JSON.parse(await readFile(argv.at(-1)!, "utf8")));
-      // The first session ends at 150 ms, inside the 200 ms limit; the retry looks at 250 ms, past it.
-      await new Promise((resolve) => {
-        setTimeout(resolve, aborted.length === 0 ? 150 : 100);
-      });
-      aborted.push(signal.aborted);
+      abortedAtStart.push(signal.aborted);
+      // The first session uses up the time limit, then still writes an invalid reply.
+      if (!signal.aborted) {
+        await new Promise((resolve) => {
+          signal.addEventListener("abort", resolve, { once: true });
+        });
+      }
       const report: SessionReport = { response: malformed, end: { kind: "finished", outcome: "succeeded" }, models: [], filesRead: [], costUSD: 0, tokens: { input: 1, output: 1, reasoning: 0 } };
       await writeFile(join(request.state, "report.json"), JSON.stringify(report));
       return { exitCode: 0, stderr: "" };
     };
-    await judgeOutcome(host, { agent: "judge" }, rubric, "blind-1", { files: {}, response: "done" }, { timeoutMs: 200, signal: new AbortController().signal });
-    expect(aborted).toEqual([false, true]);
+    await judgeOutcome(host, { agent: "judge" }, rubric, "blind-1", { files: {}, response: "done" }, { timeoutMs: 50, signal: new AbortController().signal });
+    expect(abortedAtStart).toEqual([false, true]);
   });
 
   test("a failed judge session is an error judgment and is not retried", async () => {
