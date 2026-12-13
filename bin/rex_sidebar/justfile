@@ -1,0 +1,15 @@
+root := "../.."
+
+default:
+    @just --list
+
+# A copy, not editable: pulling or editing this checkout does not change the installed command.
+install:
+    uv tool install "{{justfile_directory()}}" --force --no-cache
+
+test:
+    uv run --directory "{{root}}" --package rex-sidebar --frozen pytest -c bin/rex_sidebar/pyproject.toml bin/rex_sidebar/tests
+
+# Check the reaper against real events on an explicitly selected disposable server; creates and removes test sessions
+test-native endpoint:
+    rex --autostart=false -S "{{endpoint}}" do "{{justfile_directory()}}/tests/reaper_native.lua" reaper="{{justfile_directory()}}/rex_sidebar/reaper.lua" endpoint="{{endpoint}}"
