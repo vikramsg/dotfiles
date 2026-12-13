@@ -1,0 +1,139 @@
+{
+  "run": {
+    "id": "2026-12-13T103432Z",
+    "started": "2026-12-13T10:34:32.103Z",
+    "definition": {
+      "path": "evals/experiments/review-actual-requirements/experiment.ts",
+      "commit": "9f830d848eba50a5256f7457fbe710f89eb412d4",
+      "url": "https://github.com/vikramsg/dotfiles/blob/9f830d848eba50a5256f7457fbe710f89eb412d4/evals/experiments/review-actual-requirements/experiment.ts"
+    },
+    "finished": "2026-12-13T10:52:31.654Z"
+  },
+  "environment": {
+    "runtime": {
+      "platform": "darwin",
+      "node": "26.8.1",
+      "pnpm": "12.29.0",
+      "packages": {
+        "@anthropic-ai/sandbox-runtime": "0.0.83",
+        "@ax-llm/ax": "25.6.6",
+        "@opencode/sdk": "2.5.1",
+        "undici": "8.12.3",
+        "zod": "4.6.7"
+      }
+    },
+    "model": {
+      "providerID": "azure",
+      "id": "gpt-6.2-sol",
+      "variant": "high",
+      "upstream": "https://westeurope.api.cognitive.microsoft.com/openai/v1",
+      "providerSettings": {
+        "transport": "http"
+      },
+      "modelSettings": {
+        "reasoningSummary": "auto"
+      },
+      "maxRequestsPerSession": 200
+    },
+    "sandbox": {
+      "runtime": "@anthropic-ai/sandbox-runtime 0.0.83",
+      "reads": "its own fresh directories, the package-local Node, node_modules and the session runner's two source files; the rest of /Users, /Volumes and the temporary directories is denied; system paths stay readable",
+      "writes": "its own home and state directories, and its workspace unless it is a judge; a task session's upstream repositories are read-only",
+      "network": "only the host's model relay, which forwards only the configured model to the configured endpoint",
+      "judges": "every tool denied, empty workspace, no upstream repositories"
+    }
+  },
+  "execution": {
+    "harness": {
+      "agent": "build",
+      "permissions": [
+        {
+          "action": "question",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ],
+      "sessionTimeoutMinutes": 30
+    },
+    "fixture": {
+      "baseCommit": "bd2b9e147bffd1e4f5bc168552c4ab53a57e6bef",
+      "changeCommit": "7d6dde2f0a41b22bc6886bcbd2550915412519d2",
+      "exclude": [
+        ".agents/plans",
+        "docs/agents",
+        ".principles",
+        "skills/principles",
+        "bin/principles",
+        "tests/unit/scripts/test_principles_wrapper.py"
+      ],
+      "baseEdits": [
+        {
+          "kind": "modify",
+          "path": "REVIEW.md",
+          "find": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Principles: use [stick-to-your-principles](skills/principles/references/stick-to-your-principles.md) to check whether this change follows the applicable mapped principles.\n",
+          "replace": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n"
+        }
+      ],
+      "repository": "https://github.com/vikramsg/dotfiles",
+      "ref": "refs/pull/614/head (https://github.com/vikramsg/dotfiles/pull/614)"
+    }
+  },
+  "judgment": {
+    "harness": {
+      "agent": "build",
+      "judgmentTimeoutMinutes": 15
+    },
+    "judgmentsPerOutcome": 1,
+    "reference": {
+      "acceptedCommit": "5c224ace5ea2b01080a440e987c389da00e426de"
+    }
+  },
+  "experiment": {
+    "orchestration": {
+      "concurrency": 3,
+      "order": "shuffled",
+      "budgetUSD": 15
+    },
+    "acceptance": "higher-than-baseline-and-at-least-target"
+  },
+  "tasks": {
+    "rex-review": {
+      "execution": {
+        "prompt": "Review this change against REVIEW.md.",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "optimization": {
+          "editablePaths": [
+            "REVIEW.md",
+            "docs/anti-patterns.md",
+            "rex/AGENTS.md"
+          ],
+          "price": {
+            "inputUSDPerMillion": 2,
+            "outputUSDPerMillion": 10
+          },
+          "maxProposals": 3,
+          "trialsPerProposal": 2
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "conflicting-expectation",
+            "consequence",
+            "documented-legacy-order"
+          ],
+          "reported": [
+            "fix-both"
+          ]
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    }
+  }
+}

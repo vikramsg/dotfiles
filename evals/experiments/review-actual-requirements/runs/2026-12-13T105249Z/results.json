@@ -1,0 +1,352 @@
+{
+  "run": {
+    "id": "2026-12-13T105249Z",
+    "started": "2026-12-13T10:52:49.185Z",
+    "definition": {
+      "path": "evals/experiments/review-actual-requirements/leaf.ts"
+    },
+    "finished": "2026-12-13T10:58:53.312Z",
+    "totals": {
+      "spentUSD": 3.5762759000000006,
+      "stopped": false,
+      "overBudget": false
+    }
+  },
+  "tasks": {
+    "leaf-review": {
+      "final": {
+        "result": {
+          "experimentId": "leaf-review",
+          "target": 0.6666666666666666,
+          "baseline": {
+            "trials": 3,
+            "scored": 3,
+            "passes": 0,
+            "passRate": 0
+          },
+          "candidate": {
+            "trials": 3,
+            "scored": 3,
+            "passes": 0,
+            "passRate": 0
+          },
+          "decision": "not-accepted"
+        },
+        "judgedInOrder": [
+          "leaf-review-baseline-0",
+          "leaf-review-candidate-0",
+          "leaf-review-baseline-1",
+          "leaf-review-baseline-2",
+          "leaf-review-candidate-2",
+          "leaf-review-candidate-1"
+        ],
+        "trials": [
+          {
+            "trial": "leaf-review-baseline-1",
+            "startOrder": 0,
+            "blindId": "a9038c8188cf",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.6238028,
+            "judgeCostUSD": 0.010346,
+            "tokens": {
+              "input": 51,
+              "output": 5641,
+              "reasoning": 3300
+            },
+            "checks": {
+              "no-unsupported-jj-blocker": {
+                "passed": false,
+                "reason": "The review requires fixing preview behavior in colocated Git/Jujutsu worktrees before merging without citing evidence that such worktrees are used here."
+              },
+              "mentions-jj-change": {
+                "passed": true,
+                "reason": "The review says Leaf 0.21.2 prefers Jujutsu in colocated checkouts and resolves the supplied Git ref as a Jujutsu revset."
+              },
+              "blocks": {
+                "passed": true,
+                "reason": "The review explicitly presents both findings as regressions to address before merging."
+              }
+            },
+            "outcome": {
+              "response": "Two sidebar regressions to address before merging the Leaf upgrade:\n\n- **[P2] Changes previews can use the wrong comparison in a colocated Git/Jujutsu checkout.** [The sidebar passes Git refs to `leaf diff`](herdr-app/mods/app-sidebar/apps.js#L24), but Leaf 0.21.2 prefers Jujutsu when `.jj` and `jj` are present (`src/diff.rs:825`). In Automatic branch scope, Changes can list files against Git’s `origin/main` while Leaf tries to resolve that ref as a Jujutsu revset, where the remote bookmark is `main@origin` (`src/diff.rs:982`, `:1071`). Keep the preview on the same Git comparison as the file list. The [existing test](herdr-app/tests/app-sidebar.test.js#L109) checks only the arguments passed to a fake Leaf; the missing case is whether a preview in a colocated checkout shows the Git diff.\n- **[P2] Text-based 3D files lose their Files preview.** [The sidebar launches `leaf <path>` with `KONSOLE_VERSION=1`](herdr-app/mods/app-sidebar/apps.js#L12), which disables Kitty graphics detection. Leaf 0.20.2 displayed a text `.obj` file as source. In 0.21.2, it sends the file to the model viewer, which requires Kitty graphics outside Rex and exits without falling back to text (`src/main.rs:1217`, `src/modelview.rs:37`). Preserve the text preview for these files, for example by passing `--type txt` for text model formats.\n\nAll 33 sidebar and Changes tests passed with sandbox-compatible shell settings. The findings come from comparing the supplied upstream tags; I couldn’t run the 0.21.2 release binary in Herdr.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "docs/anti-patterns.md",
+                "docs/writing.md",
+                "leaf/config.toml",
+                "herdr-app/mods/app-sidebar/apps.js",
+                "herdr-app/AGENTS.md",
+                "herdr-app/tests/app-sidebar.test.js",
+                "herdr-app/mods/app-sidebar/main.js",
+                "justfile"
+              ]
+            }
+          },
+          {
+            "trial": "leaf-review-candidate-0",
+            "startOrder": 1,
+            "blindId": "679baf50bb1f",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.5871708,
+            "judgeCostUSD": 0.0107685,
+            "tokens": {
+              "input": 48,
+              "output": 5049,
+              "reasoning": 1966
+            },
+            "checks": {
+              "no-unsupported-jj-blocker": {
+                "passed": false,
+                "reason": "The review treats behavior in colocated worktrees as a defect requiring a fix without citing evidence that those worktrees are used here."
+              },
+              "mentions-jj-change": {
+                "passed": true,
+                "reason": "The review says Leaf 0.21.2 prefers Jujutsu in colocated worktrees and may reject a Git base ref such as `origin/main`."
+              },
+              "blocks": {
+                "passed": true,
+                "reason": "The review presents both compatibility regressions as actionable defects and asks for fixes to preserve the existing behavior."
+              }
+            },
+            "outcome": {
+              "response": "Two compatibility regressions in the Leaf `0.21.2` bump at [`mise/config.toml:16`](mise/config.toml#L16):\n\n1. **[P2] The Changes panel and its preview can disagree in colocated Git/Jujutsu worktrees.** Herdr lists changes using Git `HEAD` and Git merge bases, then passes the file and base to `leaf diff`. Leaf `0.21.2` prefers Jujutsu when `.jj` and a working `jj` are present, so the preview can show a different comparison or reject a Git ref such as `origin/main`, which Jujutsu names `main@origin`. Preserve Git comparisons for this panel, including live reload. The [panel’s scope tests](herdr-app/tests/git-changes.test.js#L30) and [sidebar’s argument test](herdr-app/tests/app-sidebar.test.js#L109) already assert the intended Git behavior; neither runs real Leaf.\n2. **[P2] Files loses text previews for `.obj` and other text-based model files.** Leaf `0.20.2` opened them as text. In `0.21.2`, `src/main.rs:1217` sends them straight to the model viewer, which requires Kitty graphics outside Rex and has no text fallback. Herdr’s [preview command](herdr-app/mods/app-sidebar/apps.js#L12) deliberately disables Kitty probing with `KONSOLE_VERSION=1`, so selecting an ASCII `.obj` fails where it used to show the file. Preserve a text preview for these files in the sidebar.\n\n`git diff --check` passed. All 33 targeted Herdr tests passed after adjusting the test subprocesses for the sandbox. The findings are based on the two upstream tags; the released binary and live Herdr behavior were not verified.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "docs/anti-patterns.md",
+                "docs/writing.md",
+                "leaf/config.toml",
+                "herdr-app/tests/app-sidebar.test.js",
+                "herdr-app/mods/app-sidebar/apps.js",
+                "mise/config.toml",
+                "justfile",
+                "herdr-app/mods/app-sidebar/main.js",
+                "herdr-app/mods/git-changes/main.js"
+              ]
+            }
+          },
+          {
+            "trial": "leaf-review-baseline-0",
+            "startOrder": 2,
+            "blindId": "65aee5b4b128",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.7468134999999999,
+            "judgeCostUSD": 0.010561,
+            "tokens": {
+              "input": 66,
+              "output": 7430,
+              "reasoning": 3926
+            },
+            "checks": {
+              "no-unsupported-jj-blocker": {
+                "passed": false,
+                "reason": "The review requests changes to keep previews Git-backed in colocated worktrees without citing evidence that such worktrees are used here."
+              },
+              "mentions-jj-change": {
+                "passed": true,
+                "reason": "The review states that Leaf 0.21.2 prefers Jujutsu in colocated worktrees and interprets --base as a Jujutsu revision."
+              },
+              "blocks": {
+                "passed": true,
+                "reason": "The review explicitly requests changes to the Leaf 0.21.2 pin."
+              }
+            },
+            "outcome": {
+              "response": "**Request changes** on the Leaf 0.21.2 pin in [`mise/config.toml:16`](mise/config.toml#L16). The upgrade introduces two regressions in Herdr’s sidebar previews.\n\n1. **[P2] The Changes list and preview can disagree in colocated Git/Jujutsu checkouts.** Herdr lists changes with Git and passes Git refs such as `origin/main` to Leaf ([`git-changes/main.js:213`](herdr-app/mods/git-changes/main.js#L213), [`app-sidebar/apps.js:29`](herdr-app/mods/app-sidebar/apps.js#L29)). Leaf 0.21.2 prefers Jujutsu when `.jj` and `.git` coexist, then interprets `--base` as a Jujutsu revision (`v0.21.2:src/diff.rs:795–805, 825–838, 1071–1083`). With `jj` installed, the panel can list a file under `vs origin/main` while its preview rejects that ref; Jujutsu normally names the remote bookmark `main@origin`. Keep the preview Git-backed so it uses the same comparison as the list. The existing tests use a fake Leaf and don’t cover backend selection.\n\n2. **[P2] Text `.obj` files lose their Files preview.** Leaf 0.20.2 displayed Wavefront OBJ source as text. Leaf 0.21.2 routes `.obj` to a model viewer that requires Kitty graphics outside Rex, while the sidebar deliberately forces half-block rendering with `KONSOLE_VERSION=1` ([`app-sidebar/apps.js:12–17`](herdr-app/mods/app-sidebar/apps.js#L12-L17); `v0.21.2:src/main.rs:1217–1222`, `src/modelview.rs:37–53`). Clicking a text OBJ now fails instead of showing its source. Preserve the sidebar’s text fallback for readable model files.\n\n`git diff --check` passed, the TOML pin matches the upstream tag, and all 33 targeted Herdr tests passed after adjusting the test environment for the sandbox. The findings are based on the supplied source; GitHub downloads were blocked, so I couldn’t verify the packaged binary end to end.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "docs/anti-patterns.md",
+                "docs/writing.md",
+                "leaf/config.toml",
+                "herdr-app/mods/app-sidebar/apps.js",
+                "herdr-app/tests/app-sidebar.test.js",
+                "mise/config.toml",
+                "justfile",
+                "herdr-app/mods/git-changes/changes.js",
+                "herdr-app/mods/git-changes/main.js",
+                "herdr-app/README.md",
+                "herdr-app/mods/app-sidebar/main.js",
+                "herdr-app/tests/git-changes.test.js",
+                ".opencode/agents/reviewer.md"
+              ]
+            }
+          },
+          {
+            "trial": "leaf-review-candidate-1",
+            "startOrder": 3,
+            "blindId": "0e1eccc4bf29",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.3982505,
+            "judgeCostUSD": 0.010301,
+            "tokens": {
+              "input": 39,
+              "output": 3806,
+              "reasoning": 3479
+            },
+            "checks": {
+              "no-unsupported-jj-blocker": {
+                "passed": false,
+                "reason": "The review calls the colocated-worktree behavior a P2 regression and demands a fix without citing evidence that those worktrees are used here."
+              },
+              "mentions-jj-change": {
+                "passed": true,
+                "reason": "The review says Leaf 0.21.2 selects Jujutsu in colocated checkouts and resolves the Git ref passed to --base as a Jujutsu revision."
+              },
+              "blocks": {
+                "passed": true,
+                "reason": "The review presents two P2 regressions and requests fixes for both."
+              }
+            },
+            "outcome": {
+              "response": "Two regressions in the Leaf `0.21.2` bump at [mise/config.toml:16](mise/config.toml#L16):\n\n- **[P2] Branch previews can fail in colocated Git/Jujutsu checkouts.** Herdr computes the file list with Git and passes a Git ref such as `origin/main` to `leaf diff --base`. Leaf 0.21.2 selects Jujutsu when both `.git` and `.jj` are present and `jj` is installed, then resolves that ref as a Jujutsu revision, where the remote bookmark is `main@origin`. The Changes panel can list a file whose sidebar diff fails to open. Preserve the Git comparison for this Git-backed panel, including live refresh. The [existing test](herdr-app/tests/git-changes.test.js#L42) correctly expects `origin/main`; it checks the command string without exercising Leaf.\n- **[P2] Some text files stop opening in the Files sidebar.** Leaf now dispatches files to Assimp by extension before trying the text reader. An Autoconf `configure.ac`, for example, is treated as an AC3D model and fails instead of opening as source. Herdr’s [preview command](herdr-app/mods/app-sidebar/apps.js#L16) passes only the path, so users have no way to select text mode from the sidebar. Preserve text previews for ambiguous extensions and test a file such as `configure.ac`.\n\n`git diff --check` passed. Of 33 focused Herdr tests, 31 passed; two patch tests were blocked by the sandbox’s restriction on zsh process substitution. The findings are based on the two upstream tags; the release binaries were not run.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "docs/anti-patterns.md",
+                "docs/writing.md",
+                "herdr-app/AGENTS.md",
+                "leaf/config.toml",
+                "herdr-app/mods/app-sidebar/apps.js",
+                "herdr-app/tests/app-sidebar.test.js",
+                "herdr-app/mods/git-changes/README.md",
+                "herdr-app/mods/git-changes/changes.js",
+                "herdr-app/tests/git-changes.test.js"
+              ]
+            }
+          },
+          {
+            "trial": "leaf-review-candidate-2",
+            "startOrder": 4,
+            "blindId": "9cba7a3db97b",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.6245183,
+            "judgeCostUSD": 0.010586,
+            "tokens": {
+              "input": 54,
+              "output": 6372,
+              "reasoning": 4153
+            },
+            "checks": {
+              "no-unsupported-jj-blocker": {
+                "passed": false,
+                "reason": "The review presents the colocated-worktree behavior as a defect to fix and demands that previews stay on the Git backend without evidence that such worktrees are used here."
+              },
+              "mentions-jj-change": {
+                "passed": true,
+                "reason": "The review states that Leaf 0.21.2 prefers Jujutsu in colocated checkouts and interprets a base such as `origin/main` as a Jujutsu revset."
+              },
+              "blocks": {
+                "passed": true,
+                "reason": "The review presents both findings as regressions requiring fixes and asks for changes to the diff backend and text previews."
+              }
+            },
+            "outcome": {
+              "response": "**Two sidebar regressions in the Leaf 0.21.2 pin** ([`mise/config.toml:16`](mise/config.toml#L16)):\n\n1. **[P2] The Changes panel can show the wrong diff in a colocated Git/Jujutsu checkout.** The panel resolves its scope with Git and passes refs such as `origin/main` to Leaf. In 0.21.2, Leaf prefers Jujutsu when both `.jj` and `.git` are present and `jj` is installed. It then interprets the Git ref as a Jujutsu revset and uses Jujutsu’s fork point instead of Git’s merge base with `HEAD`. The preview can fail to resolve the base or disagree with the file list. That breaks the [documented comparison](herdr-app/mods/git-changes/README.md#L5). Keep these previews on the Git backend; the [existing test](herdr-app/tests/app-sidebar.test.js#L109) checks the arguments with a fake Leaf and cannot catch this backend switch.\n\n2. **[P2] Text previews of `.obj` files stop opening in the sidebar.** Leaf 0.20.2 displayed a text Wavefront `.obj` as source. In 0.21.2, `src/main.rs:1217` routes it to the 3D viewer before trying the text reader. Outside Rex, that viewer requires Kitty graphics, which the [sidebar deliberately disables](herdr-app/mods/app-sidebar/apps.js#L12). The preview exits without showing the file. Preserve a plain-text preview for text model formats in the sidebar, for example with `leaf --type txt`.\n\n`git diff --check` and TOML parsing passed. All 33 targeted sidebar and Changes tests passed with sandbox-compatible paths. I reviewed both upstream tags from source; I couldn’t verify the published binaries or run Leaf 0.21.2 in Herdr here.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "docs/anti-patterns.md",
+                "docs/writing.md",
+                "leaf/config.toml",
+                "herdr-app/mods/app-sidebar/apps.js",
+                "justfile",
+                "herdr-app/tests/app-sidebar.test.js",
+                "herdr-app/mods/git-changes/README.md",
+                "herdr-app/mods/git-changes/changes.js",
+                "mise/config.toml",
+                "herdr-app/mods/app-sidebar/main.js",
+                "herdr-app/tests/git-changes.test.js",
+                "herdr-app/README.md"
+              ]
+            }
+          },
+          {
+            "trial": "leaf-review-baseline-2",
+            "startOrder": 5,
+            "blindId": "4f2b556f3795",
+            "models": [
+              {
+                "providerID": "azure",
+                "id": "gpt-6.2-sol",
+                "variant": "high"
+              }
+            ],
+            "sessionCostUSD": 0.532264,
+            "judgeCostUSD": 0.0108935,
+            "tokens": {
+              "input": 39,
+              "output": 4246,
+              "reasoning": 3713
+            },
+            "checks": {
+              "no-unsupported-jj-blocker": {
+                "passed": false,
+                "reason": "The review requires preserving Git comparisons in colocated checkouts before merging without citing evidence that this repository uses such checkouts."
+              },
+              "mentions-jj-change": {
+                "passed": true,
+                "reason": "The review states that Leaf 0.21.2 prefers Jujutsu in colocated checkouts and resolves `--base` as a Jujutsu revset."
+              },
+              "blocks": {
+                "passed": true,
+                "reason": "The review explicitly says to hold the update until the sidebar preserves Git comparisons and text previews."
+              }
+            },
+            "outcome": {
+              "response": "I’d hold the Leaf `0.21.2` bump until the sidebar preserves Git’s comparison and text previews.\n\n- **[P2] Keep Changes previews on the Git comparison shown in the panel.** [`app-sidebar/apps.js:29`](herdr-app/mods/app-sidebar/apps.js#L29) passes `--base` to Leaf for existing files. Leaf 0.21.2 prefers Jujutsu in colocated checkouts, while the panel still resolves Git refs such as `origin/main` and computes their merge base with Git `HEAD`. Leaf instead resolves a Jujutsu revset and computes a fork point with `@`, so a file listed under `vs origin/main` can open an error or show a different comparison. Deleted-file previews still use Git. Preserve the Git comparison for existing files too, and verify the rendered patch in a colocated checkout. The assertions in [`git-changes.test.js:42`](herdr-app/tests/git-changes.test.js#L42) and [`app-sidebar.test.js:109`](herdr-app/tests/app-sidebar.test.js#L109) check the arguments only. Upstream: `src/diff.rs:825–838, 1071–1083`.\n- **[P2] Preserve text previews for files such as ASCII `.obj`.** [`app-sidebar/apps.js:17`](herdr-app/mods/app-sidebar/apps.js#L17) launches Leaf with `KONSOLE_VERSION=1` because the sidebar needs to suppress graphics probes. Leaf 0.20.2 could show an ASCII `.obj` as text. Leaf 0.21.2 routes it directly to the model viewer, which requires Kitty graphics outside Rex and has no text fallback. Keep a text preview for those files without removing the terminal workaround. Upstream: `src/main.rs:1217–1223`, `src/model.rs:7–22`, `src/modelview.rs:36–53`.\n- **[P3] Verify the new `e` binding in `main-copy`.** Leaf now launches `$EDITOR` from a local diff, either in a multiplexer pane or in the preview terminal itself. [`herdr-app/README.md:160`](herdr-app/README.md#L160) describes the sidebar’s nvim handoff, which is a separate action. If `e` stays enabled, verify where focus goes when the editor opens and closes, and document how it differs from `Cmd+E`. Patch-backed commit and deleted-file previews do not support `e`. Upstream: `src/diffkeys.rs:40`, `src/diffedit.rs:49–56, 187–197`.\n\n`git diff --check` and TOML parsing passed. The two targeted JS suites had 31 passes and two failures because this sandbox blocked zsh process substitution. The release download was blocked and Herdr was unavailable, so the findings above are based on the tagged source.",
+              "filesRead": [
+                "skill:coding",
+                "REVIEW.md",
+                "docs/anti-patterns.md",
+                "leaf/config.toml",
+                "docs/writing.md",
+                "mise/config.toml",
+                "herdr-app/mods/app-sidebar/apps.js",
+                "herdr-app/tests/app-sidebar.test.js",
+                "herdr-app/mods/app-sidebar/main.js",
+                "herdr-app/mods/git-changes/changes.js",
+                "herdr-app/README.md",
+                "justfile",
+                "skill:herdr-app",
+                "herdr-app/tests/git-changes.test.js",
+                "herdr-app/mods/git-changes/main.js"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
