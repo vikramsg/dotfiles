@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { runSession } from "./environment.ts";
 import type { SessionHost } from "./environment.ts";
-import type { Judgment, JudgmentHarness, Outcome, Rubric } from "./models.ts";
+import type { InvalidReply, Judgment, JudgmentHarness, Outcome, Rubric } from "./models.ts";
 
 /** What the judge sees of an outcome: no trial ID, variant or session details. */
 export type Submission = { files: Extract<Outcome, { kind: "captured" }>["files"]; response: string };
@@ -54,7 +54,20 @@ export function passes(rubric: Rubric, judgment: Extract<Judgment, { kind: "scor
   return rubric.checks.every((check) => !check.required || judgment.checks[check.id]?.passed === true);
 }
 
-/** Judges one blinded submission in a fresh session with every tool denied. A session or parse failure becomes an `error` judgment. */
+/** What a judgment cost: its scored session, if any, and every judge session whose reply was not a valid verdict. */
+export function judgmentCostUSD(judgment: Judgment): number {
+  const invalid = (judgment.invalidReplies ?? []).reduce((sum, reply) => sum + reply.session.costUSD, 0);
+  return invalid + (judgment.kind === "scored" ? judgment.session.costUSD : 0);
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Judges one blinded submission in a fresh session with every tool denied. When the reply is not a valid verdict, a
+ * second fresh session judges the same prompt once more; each invalid reply is kept in `invalidReplies`. A session
+ * failure, or a second invalid reply, becomes an `error` judgment. Session failures are not retried. `limits.timeoutMs`
+ * bounds the whole judgment, retry included.
+ */
 export async function judgeOutcome(
   host: SessionHost,
   judge: JudgmentHarness,
@@ -63,13 +76,33 @@ export async function judgeOutcome(
   submission: Submission,
   limits: { timeoutMs: number; signal: AbortSignal },
 ): Promise<Judgment> {
-  try {
-    return await runSession(
+  const deadline = AbortSignal.any([limits.signal, AbortSignal.timeout(limits.timeoutMs)]);
+  const judgeOnce = () =>
+    runSession(
       host,
-      { agent: judge.agent, permissions: [{ action: "*", resource: "*", effect: "deny" }], prompt: judgePrompt(rubric, submission), stopCondition: { kind: "completion" }, writableWorkspace: false, prepare: async () => {}, ...limits },
-      async (_workspace, session) => ({ kind: "scored", blindId, checks: parseVerdict(rubric, session.response), session }),
+      { agent: judge.agent, permissions: [{ action: "*", resource: "*", effect: "deny" }], prompt: judgePrompt(rubric, submission), stopCondition: { kind: "completion" }, writableWorkspace: false, prepare: async () => {}, timeoutMs: limits.timeoutMs, signal: deadline },
+      async (_workspace, session): Promise<Extract<Judgment, { kind: "scored" }> | { kind: "invalid"; reply: InvalidReply }> => {
+        try {
+          return { kind: "scored", blindId, checks: parseVerdict(rubric, session.response), session };
+        } catch (error) {
+          return { kind: "invalid", reply: { error: message(error), session } };
+        }
+      },
     );
+  const invalidReplies: Array<InvalidReply> = [];
+  try {
+    const first = await judgeOnce();
+    if (first.kind === "scored") {
+      return first;
+    }
+    invalidReplies.push(first.reply);
+    const retry = await judgeOnce();
+    if (retry.kind === "scored") {
+      return { ...retry, invalidReplies };
+    }
+    invalidReplies.push(retry.reply);
+    return { kind: "error", blindId, error: retry.reply.error, invalidReplies };
   } catch (error) {
-    return { kind: "error", blindId, error: error instanceof Error ? error.message : String(error) };
+    return { kind: "error", blindId, error: message(error), ...(invalidReplies.length > 0 && { invalidReplies }) };
   }
 }
