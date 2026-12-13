@@ -70,6 +70,10 @@ Changes are shown relative to the local `main` branch, so lines already committe
 
 - `Space + lz`: Open Ziggity in the same floating window as LazyGit.
 
+### Rex right sidebar
+
+In Rex, each tab's sidebar Neovim shows Leaf and rexdiff in the same floating window as LazyGit, and their `e` opens the file in this Neovim. [`lua/config/rex_sidebar.lua`](lua/config/rex_sidebar.lua) does both when [rex-sidebar](../bin/rex_sidebar/README.md) calls it; the keys are in [Rex's README](../rex/README.md#right-sidebar).
+
 ### Mac issues
 
 To bind keys with things like `Cmd`, we need to do a 2 step process. 

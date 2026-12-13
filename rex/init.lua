@@ -1,7 +1,7 @@
 -- Rex configuration, read by the Rex server from ~/.config/rex/init.lua.
 -- Apply changes with `rex config reload`; check them with `rex config check`.
 require("keys")
-require("sidebar_apps")
+require("sidebar")
 require("mux_split")
 
 -- Rex's strict launch-argv allowlist needs all 15 flags; unlisted flags fail trust with flag_not_listed.
