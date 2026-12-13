@@ -12,6 +12,16 @@ require("sidebar")({
     command = function() return { "/bin/zsh", "-lc", "exec nvim" } end,
   },
   {
+    name = "leaf_diff_toggle",
+    title = "Toggle Leaf Diff",
+    description = "Show or hide this tab's Leaf diff of the branch, untracked files included, against its merge base",
+    app = "leaf_diff",
+    -- mise's Leaf, not an unrelated `leaf` earlier on PATH, such as Homebrew's leaf-markdown-viewer.
+    command = function()
+      return { "/bin/zsh", "-lc", 'bin=$(mise which leaf) && exec "$bin" diff --branch' }
+    end,
+  },
+  {
     name = "rexdiff_toggle",
     title = "Toggle rexdiff",
     description = "Review the left agent's changes in the right sidebar and send comments back",

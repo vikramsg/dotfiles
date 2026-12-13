@@ -10,22 +10,7 @@
 -- printed, fork included; 25 s stops mux-split first, so the action can still report it.
 local timeout = 25
 
--- The local Unix socket the server owning the action's session listens on first. Config Lua's
--- API calls go to that server, so for a pane on another machine this is that machine's socket.
-local function owning_endpoint()
-  local status, err = rex.call("server.status")
-  if not status then error(err, 0) end
-  for _, listener in ipairs(status.listeners or {}) do
-    if listener.primary then
-      if listener.transport ~= "unix" then
-        error("the Rex server owning this pane listens first on " .. listener.endpoint
-          .. ", not a local Unix socket", 0)
-      end
-      return listener.endpoint
-    end
-  end
-  error("the Rex server owning this pane reports no primary endpoint", 0)
-end
+local owning_endpoint = require("owning_endpoint")
 
 -- `mux-split --json` prints one JSON object per line for a Rex block: {"forked": <id>} once
 -- the fork exists, then the placement or {"error": <message>}. Rex returns stdout and stderr

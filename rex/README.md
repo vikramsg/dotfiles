@@ -34,17 +34,20 @@ Each tab has one full-height column on the right, beside all of the tab's panes,
 | --- | --- | --- |
 | `Cmd+E` | **Toggle Neovim** | Neovim, in the directory of the pane you pressed it in |
 | `Cmd+R` | **Toggle rexdiff** | [rexdiff](https://github.com/rednafi/rexdiff), reviewing the agent in the pane you pressed it in. `Cmd+R` replaces the default shortcut for **Refresh Sessions**. |
+| `Cmd+G` | **Toggle Leaf Diff** | [Leaf](https://github.com/DeepanshuMishraa/leaf)'s `leaf diff --branch`: the working tree, untracked files included, against the branch's merge base, in the directory of the pane you pressed it in. `Cmd+G` replaces the default shortcut for **Find Next**. |
 
-| Current right column | `Cmd+R` — Toggle rexdiff | `Cmd+E` — Toggle Neovim |
+Pressing an app's key:
+
+| Current right column | The app's own key | Another app's key |
 | --- | --- | --- |
-| Hidden | Show rexdiff | Show Neovim |
-| Showing rexdiff | Hide the column | Switch to Neovim |
-| Showing Neovim | Switch to rexdiff | Hide the column |
+| Hidden | Show the app | Show that app |
+| Showing the app | Hide the column | Switch to that app |
 
 - Switching keeps the column's width. Hiding restores the same left pane tree and gives it the column's width back.
 - Switching and hiding leave the app running, with its unsaved buffers or draft comments. The key shows the same app again until you quit it.
 - From the sidebar, a key starts its app for the left pane you last pressed a sidebar key in. Right after a config reload that pane isn't known, so press the key in a left pane.
-- Each tab has its own Neovim and rexdiff; a key never shows another tab's.
+- Each tab has its own Neovim, rexdiff and Leaf diff; a key never shows another tab's.
+- Leaf's `e` opens an editor beside Leaf inside the column. While that editor is open, `Cmd+G` doesn't find the Leaf pane and starts another one, so close the editor first.
 - Showing rexdiff again keeps its original agent and working directory, even if the key is pressed in a different left pane.
 - rexdiff runs only in sessions on the Mac. mise installs it on macOS (see [`mise/config.toml`](../mise/config.toml)); to upgrade, change its version there.
 

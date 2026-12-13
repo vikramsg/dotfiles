@@ -343,7 +343,22 @@ do
   no_placeholder(s)
   ok_press(s, "nvim_toggle", nvim)
   assert(s.focused == s.shell, "hiding returns to the last left pane")
-  assert(s.launches.nvim == 1 and s.launches.rexdiff == 1)
+
+  -- Leaf diff starts in the pressed pane's directory and switches like the others.
+  assert(s.actions.leaf_diff_toggle.title == "Toggle Leaf Diff")
+  local leaf = ok_press(s, "leaf_diff_toggle", s.shell).block_id
+  before, shown = column(s.tab)
+  assert(before == left and shown == leaf and s.focused == leaf)
+  assert(s.blocks[leaf].label == "sidebar:leaf_diff:" .. s.tab.window_id)
+  assert(s.blocks[leaf].cwd == "/repo/sub" and s.blocks[leaf].command[3] ==
+    'bin=$(mise which leaf) && exec "$bin" diff --branch')
+  ok_press(s, "nvim_toggle", leaf)
+  assert(select(2, column(s.tab)) == nvim and not s.blocks[leaf].window_id)
+  ok_press(s, "leaf_diff_toggle", nvim)
+  assert(select(2, column(s.tab)) == leaf)
+  ok_press(s, "leaf_diff_toggle", leaf)
+  assert(shape(s.tab.root) == left and s.focused == s.shell)
+  assert(s.launches.nvim == 1 and s.launches.rexdiff == 1 and s.launches.leaf_diff == 1)
 end
 
 -- The renamed process, not its generic label, survives every toggle and reload.
@@ -454,7 +469,7 @@ do
 end
 
 -- Native moves leave the moved pane user-controlled, even as another tab's only pane.
-for _, name in ipairs({ "nvim_toggle", "rexdiff_toggle" }) do
+for _, name in ipairs({ "nvim_toggle", "rexdiff_toggle", "leaf_diff_toggle" }) do
   local s = new_session()
   local left = shape(s.tab.root)
   local moved = ok_press(s, name, s.opencode).block_id
@@ -503,7 +518,7 @@ do
 end
 
 -- Same-tab moves into the left tree, and floating panes, remain user-controlled.
-for _, name in ipairs({ "nvim_toggle", "rexdiff_toggle" }) do
+for _, name in ipairs({ "nvim_toggle", "rexdiff_toggle", "leaf_diff_toggle" }) do
   for _, placement in ipairs({ "left", "floating" }) do
     local s = new_session()
     local moved = ok_press(s, name, s.opencode).block_id

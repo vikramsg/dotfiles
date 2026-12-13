@@ -1,6 +1,7 @@
 -- Loads mux_split.lua and keys.lua against a fake `rex` and checks the two mux-split actions.
 -- Usage: luajit mux_split.lua REX_CONFIG_DIR
 local dir = assert(arg[1], "usage: luajit mux_split.lua REX_CONFIG_DIR")
+package.path = dir .. "/?.lua;" .. package.path
 local actions, bindings = {}, {}
 local runs, calls, fail = {}, {}, nil
 local placement = '{"new":"block:new","anchor":"block:captured","where":"case / Agents"}'

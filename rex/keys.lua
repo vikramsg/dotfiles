@@ -11,12 +11,17 @@
 --   Shift+Cmd+Enter                    zoom or unzoom the pane
 --   Alt+Cmd+=                          balance splits
 --   Ctrl+Cmd+T                         new floating pane
+--   Shift+Cmd+G                        open Ziggity in a floating pane, in the pane's directory;
+--                                      quitting it returns focus to that pane
+--                                      (replaces Rex's defaults Go to Directory and Find Previous)
 --   Shift+Cmd+N                        split right with a new copy of the pane's agent
 --                                      (opencode or agy, with its flags), or a shell
 --   Shift+Cmd+F                        fork the pane's OpenCode session to the right
 --
 -- Right sidebar (sidebar_apps.lua): one full-height column per tab, beside its panes
 --   Cmd+E                              show or hide Neovim
+--   Cmd+G                              show or hide a Leaf diff of the branch against its merge base
+--                                      (replaces Rex's default Cmd+G, Find Next)
 --   Cmd+R                              show or hide rexdiff for the agent on the left
 --                                      (replaces Rex's default Cmd+R, Refresh Sessions)
 --
@@ -29,7 +34,6 @@
 --   Shift+Cmd+4 ($)                    rename the tab
 --   Cmd+B                              show or hide the tab sidebar
 --   Alt+Cmd+F                          type in the sidebar's tab filter (show the sidebar first)
---   Cmd+G                              open Ziggity in a new tab, in the pane's directory
 --
 -- Sessions
 --   Cmd+K                              switch session
@@ -70,12 +74,55 @@ rex.bind("shift+cmd+enter", "pane.zoom")
 rex.bind("alt+cmd+=", "pane.balance")
 rex.bind("ctrl+cmd+t", "pane.new_floating")
 
+local owning_endpoint = require("owning_endpoint")
+
+-- Opens Ziggity in a floating pane over the invoking pane's tab, in the directory
+-- of that pane's foreground program, or the home directory when it isn't a
+-- terminal. The pane closes when Ziggity exits. Rex then focuses another pane of
+-- its own choosing, so a clean exit focuses the invoking pane again.
+rex.action{
+  name = "ziggity",
+  title = "Open Ziggity",
+  category = "Pane",
+  run = function(ctx)
+    if not ctx.session_id or not ctx.block_id then return end
+    local current, err = rex.session.describe_block{
+      session_id = ctx.session_id,
+      block_id = ctx.block_id,
+    }
+    if err then error(err) end
+    local window = current.block.window_id
+    if not window then return end
+    local process = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id }) or {}
+    local _, err = rex.session.new_layer{
+      window_id = window,
+      bounds = { 0.05, 0.05, 0.9, 0.9 },
+      focus = true,
+      layout = rex.layout.block{
+        flavor = "com.superlogical.terminal.shell",
+        options = {
+          cwd = (process.foreground or {}).cwd,
+          -- The Rex server's PATH lacks mise's shims, so start Ziggity from a
+          -- login zsh, which sets PATH and ZIGGITY_CONFIG. Its login files may set
+          -- REX_SERVER to another server, so the focus names the owning one.
+          command = {
+            "/bin/zsh", "-lc", 'ziggity && rex -S "$2" focus "$1"', "zsh", ctx.block_id, owning_endpoint(),
+          },
+        },
+      },
+    }
+    if err then error(err) end
+  end,
+}
+rex.bind("shift+cmd+g", "ziggity")
+
 -- New Split and Fork Session are defined in mux_split.lua.
 rex.bind("shift+cmd+n", "mux_split_new")
 rex.bind("shift+cmd+f", "mux_split_fork")
 
 -- Right sidebar
 rex.bind("cmd+e", "nvim_toggle")
+rex.bind("cmd+g", "leaf_diff_toggle")
 rex.bind("cmd+r", "rexdiff_toggle")
 
 -- Tabs
@@ -187,35 +234,6 @@ rex.bind("alt+cmd+p", "find_tab")
 rex.bind("shift+cmd+[Digit4]", "client.tab.rename")
 rex.bind("cmd+b", "client.sidebar.toggle")
 rex.bind("alt+cmd+f", "client.sidebar.filter.focus")
--- Rex has no action that runs a command in a new tab, so open a window whose
--- only terminal runs Ziggity. The terminal closes when Ziggity exits, and the
--- window with it. It starts in the directory of the focused pane's foreground
--- program, or in the home directory when that pane isn't a terminal.
-rex.action{
-  name = "ziggity",
-  title = "Open Ziggity",
-  category = "Tab",
-  run = function()
-    local process = rex.block.call("com.superlogical.terminal", "process") or {}
-    local foreground = process.foreground or {}
-    local _, err = rex.session.new_window{
-      window_label = "Ziggity",
-      layout = rex.layout.block{
-        flavor = "com.superlogical.terminal.shell",
-        options = {
-          cwd = foreground.cwd,
-          -- The Rex server's PATH lacks mise's shims, so start Ziggity from a
-          -- login zsh, which sets PATH and ZIGGITY_CONFIG.
-          command = { "/bin/zsh", "-lc", "exec ziggity" },
-        },
-      },
-    }
-    if err then
-      error(err)
-    end
-  end,
-}
-rex.bind("cmd+g", "ziggity")
 
 -- Sessions
 rex.bind("cmd+k", "session.switch")
