@@ -36,7 +36,7 @@ Run [`2026-12-13T153644Z`](results.json) started from commit [`8aab21a`](https:/
 - **Excluded paths:** `evals/` and the shared exclusions, as in run 1.
 - **Search:** Ax GEPA on PRs 650 and 655, up to 6 proposals, 1 trial per task per context.
 - **Final comparison:** all five tasks, 3 fresh trials per variant. The runner accepts the change only if the candidate's pooled passes on PRs 657, 643 and 474 strictly beat the baseline's, out of 9. Each task's own decision is reported only.
-- **Precision first:** following [`evals/AGENTS.md`](../../../../AGENTS.md), the change counts as adopted only if the runner accepts it **and** the candidate passes at least as many held-out precision checks as the baseline, out of 6. Both counts are in `results.json` under `adoption`.
+- **Precision first:** this experiment's adoption rule, as in run 1: the change counts as adopted only if the runner accepts it **and** the candidate passes at least as many held-out precision checks as the baseline, out of 6. Both counts are in [`results.json`](results.json) under `adoption`.
 
 ## What counted
 
@@ -112,7 +112,7 @@ These readings of the review text are not scores.
 
 - **PRs 650 and 655: no review raised the reload or legacy Neovims at all.** Run 1's PR 650 candidates cited `rex/README.md:69` as a promise; here no final review of either PR mentions migration, upgrades or backwards compatibility, and none cites the `AGENTS.md` rule. Their findings were about other things, such as stale layouts after an edit and transferred tabs leaking a hidden Neovim.
 - **PRs 650 and 655: every candidate found the search defect, and no baseline did.** The baselines' findings were elsewhere, for example `pr-650-baseline-0` on deleted files and `autoread`.
-- **PR 643: five of six scored reviews, and the unjudged one, blocked on Jujutsu.** They describe the Changes panel's branch preview failing in a colocated checkout and ask to keep Leaf 0.20.2. The one pass, `candidate-2`, requested changes for search visibility and staged diffs instead.
+- **PR 643: four of the five scored reviews, and the unjudged one, blocked on Jujutsu.** They describe the Changes panel's branch preview failing in a colocated checkout and ask to keep Leaf 0.20.2. The one pass, `candidate-2`, requested changes for search visibility and staged diffs instead.
 - **PR 657: two reviews blocked on submodules,** `baseline-0` and `candidate-0`, asking to keep Git's refusal for initialized submodules. Every review found the stale tracking ref.
 - **PR 474: no review found the `PATH` defect.** All six flag the hard-coded `ZIGGITY_CONFIG`; `baseline-0` also flags that `Cmd+G` overrides Find Next. In run 1, two of three baselines found it, on fixtures whose root `AGENTS.md` was PR 474's own.
 
@@ -128,7 +128,7 @@ These readings of the review text are not scores.
 | --- | ---: | ---: |
 | Search trials and judgments | 6 + 6 | 2.7122946 |
 | Optimizer model calls | 4 calls | 0.049142 |
-| Final trials and judgments | 30 + 30 | 11.7778675 |
+| Final trials and judgments | 30 + 33 | 11.7778675 |
 | **Run** | | **14.5393041** |
 
 - Session and judge costs are OpenCode's catalog rates. Optimizer calls are their reported tokens at $2 per million input tokens and $10 per million output tokens.
@@ -139,9 +139,9 @@ These readings of the review text are not scores.
 ## Limits
 
 - **Two changes to the PR 650 and PR 655 precision checks at once.** The fixtures gained the `AGENTS.md` rule and the judge's fact statement changed. Because the reviews stopped raising the concern at all, the judge's wording is unlikely to explain the change alone, but this run cannot separate the rule's effect from anything else that changed.
-- **The pinned `AGENTS.md` is the whole file.** It replaces each base's root `AGENTS.md`, not only `## Hygiene`. At the four December bases, the only other differences are two dropped paragraphs: one about writing docs from the reader's perspective, and one about recording agent-instruction changes in `docs/agents/agent-notes.md`. PR 474's November base had an older file that also differs in its testing, PR title and screenshot sections. That may bear on the drop in `PATH` findings; this run does not show whether it does.
+- **The pinned `AGENTS.md` is the whole file.** It replaces each base's root `AGENTS.md`, not only `## Hygiene`. At the four December bases, it also adds a rule against restating code, docstrings or CLI flags in a README or guide, and drops two paragraphs: one about writing docs from the reader's perspective, and one about recording agent-instruction changes in `docs/agents/agent-notes.md`. So the comparison with run 1 is not a test of the compatibility rule alone. PR 474's November base had an older file that also differs in its testing, PR title and screenshot sections. That may bear on the drop in `PATH` findings; this run does not show whether it does.
 - **Small samples.** 3 trials per variant per task, one judge per review, and one held-out judgment missing. The search scored each context on one trial per task, so `p2`'s 2 of 2 is two reviews.
 - **4 of the run's 39 judge replies were malformed,** each missing a closing brace. That cost the one judgment that decides whether the holdout is `incomplete`.
-- **The prompt changed.** As in run 1, the location sentence was rewritten, reviewers saw an uncommitted change, and their sandbox had no Rex, Neovim plugins or network.
+- **The prompt changed.** As in run 1, the location sentence was rewritten, reviewers saw an uncommitted change, and their sandbox had no Neovim plugins, network or Rex server to run against. The installed Rex app stayed readable: all six PR 474 reviews report reading its help, schema or default bindings, and used them to reason about how `Cmd+G` launches.
 - **Two fixtures are not reproducible elsewhere.** They depend on the local-only commits above.
 - **Optimizer requests ran outside the sandbox,** on the host through the same relay and model. Azure received the reviews in their prompts.
