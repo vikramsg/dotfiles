@@ -1,8 +1,9 @@
 -- Checks action requests and failures, not native history insertion or bouncing.
 -- The real-server suite in last_used_tab.lua verifies those behaviors.
 local dir = assert(arg[1], "usage: luajit keys.lua REX_CONFIG_DIR")
+package.path = dir .. "/?.lua;" .. package.path
 local actions, bindings, calls = {}, {}, {}
-local queued = {}
+local queued, layers = {}, {}
 local reply, failure, placement = { reversed = false }, nil, "window:current"
 rex = {
   action = function(action) actions[action.name] = action end,
@@ -12,7 +13,20 @@ rex = {
       queued[#queued + 1] = { action = action, args = args }
     end,
   },
+  block = {
+    call = function(creator, method, args)
+      assert(creator == "com.superlogical.terminal" and method == "process")
+      assert(args.block_id == "block:invoking")
+      return { foreground = { cwd = "/repo" } }
+    end,
+  },
+  layout = { block = function(spec) return { block = spec } end },
   session = {
+    new_layer = function(args)
+      calls[#calls + 1] = "layer"
+      layers[#layers + 1] = args
+      return { layer_id = "layer:new", block_ids = { "block:ziggity" } }
+    end,
     describe_block = function(args)
       assert(args.session_id == "session:invoking")
       assert(args.block_id == "block:invoking")
@@ -22,6 +36,9 @@ rex = {
     end,
   },
   call = function(method, args)
+    if method == "server.status" then
+      return { listeners = { { primary = true, transport = "unix", endpoint = "unix:///owner.sock" } } }
+    end
     assert(method == "focus_history.reverse")
     assert(args.session_id == "session:invoking")
     assert(args.not_window_id == "window:current")
@@ -71,6 +88,22 @@ for _, method in ipairs({ "describe", "reverse" }) do
   local ok, err = pcall(action.run, ctx)
   assert(not ok and err:find(method .. " failed", 1, true), "API failure must surface")
 end
+-- Open Ziggity floats over the invoking pane's tab and, after a clean exit, refocuses that
+-- pane through the owning server.
+assert(bindings["cmd+g"].name == "leaf_diff_toggle")
+local ziggity = actions[assert(bindings["shift+cmd+g"]).name]
+assert(ziggity.title == "Open Ziggity" and ziggity.category == "Pane")
+failure, placement = nil, "window:current"
+ziggity.run(ctx)
+local layer = assert(layers[1])
+local options = layer.layout.block.options
+assert(#layers == 1 and layer.window_id == "window:current" and layer.focus == true)
+assert(options.cwd == "/repo" and options.command[3] == 'ziggity && rex -S "$2" focus "$1"')
+assert(options.command[5] == ctx.block_id and options.command[6] == "unix:///owner.sock")
+placement = nil
+ziggity.run(ctx)
+ziggity.run({})
+assert(#layers == 1, "a detached or missing invoking pane opens nothing")
 print("keys: action scope, queued tab selection, no cursor, missing context, detached pane and failures passed")
 
 local function tab(id, label, block, creator)
