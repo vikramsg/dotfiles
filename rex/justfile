@@ -51,9 +51,11 @@ reload:
 # Check configuration decisions without a Rex server
 test:
     luajit "{{justfile_directory()}}/tests/sidebar.lua" "{{justfile_directory()}}"
+    luajit "{{justfile_directory()}}/tests/sidebar_watch.lua" "{{justfile_directory()}}"
     luajit "{{justfile_directory()}}/tests/keys.lua" "{{justfile_directory()}}"
     luajit "{{justfile_directory()}}/tests/mux_split.lua" "{{justfile_directory()}}"
 
-# Verify Last Used Tab on an explicitly selected disposable server; creates and removes test sessions
+# Verify Last Used Tab and the sidebar's tab lifetime on an explicitly selected disposable server; creates and removes test sessions
 test-native endpoint:
     rex --autostart=false -S "{{endpoint}}" do "{{justfile_directory()}}/tests/last_used_tab.lua" cwd="{{justfile_directory()}}"
+    rex --autostart=false -S "{{endpoint}}" do "{{justfile_directory()}}/tests/sidebar_lifetime.lua" cwd="{{justfile_directory()}}"

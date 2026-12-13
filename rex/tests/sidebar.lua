@@ -1,18 +1,22 @@
 -- Runs the right sidebar's actions against a fake Rex session that keeps a
 -- layout tree. The fake follows `rex api describe` for new_split, move_block,
--- detach_block and block.close, and assumes what the docs don't state: a
--- removed block's sibling takes its parent split's place, keeping the
--- sibling's own splits and ratios. It checks this config's decisions, not Rex.
+-- detach_block, block.close and client.list, and assumes what the docs don't
+-- state: a removed block's sibling takes its parent split's place, keeping the
+-- sibling's own splits and ratios. A started watcher labels its client at once.
+-- It checks this config's decisions, not Rex.
 local dir = assert(arg[1], "usage: luajit sidebar.lua REX_CONFIG_DIR")
 package.path = dir .. "/?.lua;" .. package.path
 
 local SESSION = "session:test"
+local REX = os.getenv("HOME")
+  .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 
 -- A session with one tab: OpenCode above a shell, both in /repo.
 local function new_session()
   local s = {
     blocks = {}, windows = {}, count = 0, fail = {}, execs = {}, actions = {},
-    process_calls = {}, launches = {},
+    process_calls = {}, launches = {}, opens = {}, watchers = {}, clients = {},
+    endpoint = "unix:///server.sock",
   }
 
   function s.id(kind)
@@ -105,6 +109,10 @@ local function new_session()
     action = function(a) s.actions[a.name] = a end,
     layout = { block = function(spec) return { block = spec } end },
     call = function(method, args)
+      if method == "server.status" then
+        return { listeners = { { primary = true, transport = "unix", endpoint = s.endpoint } } }
+      end
+      if method == "client.list" then return { clients = s.clients } end
       assert(method == "block.close" and args.session_id == SESSION)
       if not s.blocks[args.block_id] then return nil, "not_found" end
       s.unplace(args.block_id)
@@ -119,20 +127,38 @@ local function new_session()
           s.process_calls[#s.process_calls + 1] = args.block_id
           local err = failing("process:" .. args.block_id)
           if err then return nil, err end
-          return b.process or {
-            foreground = { cwd = b.cwd, argv0 = b.argv0, pid = b.pid },
-            child = { cwd = b.cwd, argv0 = b.argv0, pid = b.pid },
+          return {
+            foreground = { cwd = b.cwd, pid = b.pid },
+            child = { cwd = b.cwd, pid = b.pid },
           }
         end
-        if method == "title" then return { title = b.title } end
         error("unexpected terminal method " .. method)
       end,
     },
-    exec = function(argv, opts)
-      s.execs[#s.execs + 1] = { argv = argv, opts = opts }
-      return s.exec_result or { ok = true, stdout = "", stderr = "" }
-    end,
-    ui = { pick = function(args) return s.pick(args.items) end },
+    -- rex.exec and rex.exec.start on the config's machine; rex.exec.session on the session's
+    -- host, where the fake records each Neovim open on the block its socket is named after.
+    exec = setmetatable({
+      session = function(argv, opts)
+        local open = { block_id = argv[5], expr = argv[6], argv = argv, opts = opts }
+        s.opens[#s.opens + 1] = open
+        local result = s.open_result or { ok = true, code = 0, output = "1" }
+        if result.ok and s.blocks[open.block_id] then s.blocks[open.block_id].opened = open.expr end
+        return result
+      end,
+      start = function(argv, opts)
+        local err = failing("exec.start")
+        if err then return nil, err end
+        s.watchers[#s.watchers + 1] = { argv = argv, opts = opts }
+        local window_id = argv[#argv]:match("^window=(.*)$")
+        s.clients[#s.clients + 1] = { client_id = s.id("client"), info = { label = "sidebar-watch:" .. window_id } }
+        return { pid = s.count }
+      end,
+    }, {
+      __call = function(_, argv, opts)
+        s.execs[#s.execs + 1] = { argv = argv, opts = opts }
+        return s.exec_result or { ok = true, stdout = "", stderr = "" }
+      end,
+    }),
     session = {
       view = function()
         local windows = {}
@@ -185,10 +211,6 @@ local function new_session()
         s.blocks[id].window_id = w.window_id
         local app = (spec.label or ""):match("^sidebar:([%w_]+):")
         if app then s.launches[app] = (s.launches[app] or 0) + 1 end
-        if app == "rexdiff" then
-          s.blocks[id].argv0 = spec.options.command[5]
-          if not s.delay_rexdiff_start then s.start_rexdiff(id) end
-        end
         if args.focus then s.focused = id end
         if s.on_new_split then s.on_new_split() end
         return { anchor_id = args.anchor_id, block_ids = { id }, split_ids = { split_id } }
@@ -215,19 +237,13 @@ local function new_session()
         s.focused = args.block_id
         return {}
       end,
-      set_block_label = function(args)
-        local err = failing("set_block_label")
-        if err then return nil, err end
-        s.blocks[args.block_id].label = args.label
-        return {}
-      end,
     },
   }
 
-  -- rexdiff v0.5.3 changes its own block label during startModel.
-  function s.start_rexdiff(id)
-    s.blocks[id].argv0 = s.blocks[id].command[5]
-    assert(s.rex.session.set_block_label{ block_id = id, label = "rexdiff" })
+  -- Runs an open action as sidebar-edit does, from the review app's block.
+  function s.open(block_id, path, line)
+    return pcall(s.actions.nvim_open_file.run, { session_id = SESSION, block_id = block_id },
+      { path = path, line = line })
   end
 
   -- Loads the config's sidebar as a config reload would: fresh Lua state.
@@ -301,6 +317,11 @@ local function no_placeholder(s)
   for _, b in pairs(s.blocks) do assert(b.label ~= "sidebar", "placeholder left behind") end
 end
 
+-- Whether a block is running and outside every tab, as a hidden app is.
+local function hidden(s, id)
+  return s.blocks[id] ~= nil and not s.blocks[id].window_id
+end
+
 -- Open, switch, switch back, hide, reopen: same blocks, same left tree.
 do
   local s = new_session()
@@ -311,30 +332,29 @@ do
   assert(s.tab.root.split.ratio == 0.45)
   local root_split = s.tab.root.split.split_id
   assert(s.blocks[nvim].label == "sidebar:nvim:" .. s.tab.window_id)
-  assert(s.blocks[nvim].cwd == "/repo" and s.blocks[nvim].command[3] == "exec nvim")
+  assert(s.blocks[nvim].cwd == "/repo" and s.blocks[nvim].command[3]:find("exec nvim --listen", 1, true))
 
-  -- From the focused sidebar, rexdiff takes the last left pane as its agent.
+  -- From the focused sidebar, rexdiff starts in the last left pane's directory.
   local rexdiff = ok_press(s, "rexdiff_toggle", nvim).block_id
   before, shown = column(s.tab)
   assert(before == left and shown == rexdiff and s.tab.root.split.split_id == root_split)
-  assert(s.blocks[rexdiff].label == "rexdiff")
-  assert(s.blocks[rexdiff].command[5] == "sidebar:rexdiff:" .. s.tab.window_id)
-  assert(s.blocks[rexdiff].command[6] == s.opencode and s.blocks[rexdiff].cwd == "/repo")
-  assert(s.blocks[rexdiff].command[3] ==
-    'bin=$(mise which rexdiff) && exec -a "$1" "$bin" --agent "$2"')
+  assert(s.blocks[rexdiff].label == "sidebar:rexdiff:" .. s.tab.window_id)
+  local command = s.blocks[rexdiff].command
+  assert(s.blocks[rexdiff].cwd == "/repo" and command[5] == "rexdiff" and command[6] == s.endpoint)
+  assert(#command == 6, "rexdiff gets no agent")
   assert(s.execs[1].opts.cwd == "/repo" and s.execs[1].argv[3] ==
     'bin=$(mise which rexdiff) && exec "$bin" -check')
-  assert(s.blocks[nvim] and not s.blocks[nvim].window_id, "nvim should be hidden and alive")
+  assert(hidden(s, nvim), "nvim should be hidden and alive")
 
   ok_press(s, "nvim_toggle", rexdiff)
   before, shown = column(s.tab)
   assert(before == left and shown == nvim and s.focused == nvim)
   assert(s.tab.root.split.split_id == root_split)
-  assert(s.blocks[rexdiff] and not s.blocks[rexdiff].window_id)
+  assert(hidden(s, rexdiff))
 
   ok_press(s, "nvim_toggle", nvim)
   assert(shape(s.tab.root) == left and s.focused == s.opencode)
-  assert(s.blocks[nvim] and not s.blocks[nvim].window_id)
+  assert(hidden(s, nvim))
 
   -- Nothing visible, app hidden: back at full height through a placeholder.
   ok_press(s, "nvim_toggle", s.shell)
@@ -350,10 +370,11 @@ do
   before, shown = column(s.tab)
   assert(before == left and shown == leaf and s.focused == leaf)
   assert(s.blocks[leaf].label == "sidebar:leaf_diff:" .. s.tab.window_id)
-  assert(s.blocks[leaf].cwd == "/repo/sub" and s.blocks[leaf].command[3] ==
-    'bin=$(mise which leaf) && exec "$bin" diff --branch')
+  command = s.blocks[leaf].command
+  assert(s.blocks[leaf].cwd == "/repo/sub" and command[5] == "leaf" and command[6] == s.endpoint)
+  assert(command[7] == "diff" and command[8] == "--branch")
   ok_press(s, "nvim_toggle", leaf)
-  assert(select(2, column(s.tab)) == nvim and not s.blocks[leaf].window_id)
+  assert(select(2, column(s.tab)) == nvim and hidden(s, leaf))
   ok_press(s, "leaf_diff_toggle", nvim)
   assert(select(2, column(s.tab)) == leaf)
   ok_press(s, "leaf_diff_toggle", leaf)
@@ -361,7 +382,7 @@ do
   assert(s.launches.nvim == 1 and s.launches.rexdiff == 1 and s.launches.leaf_diff == 1)
 end
 
--- The renamed process, not its generic label, survives every toggle and reload.
+-- Hidden apps keep their state through every toggle and reload.
 do
   local s = new_session()
   local left = shape(s.tab.root)
@@ -381,32 +402,18 @@ do
     assert(ok_press(s, "nvim_toggle", rexdiff).block_id == nvim)
     assert(select(2, column(s.tab)) == nvim)
   end
-  assert(s.blocks[rexdiff] == process and process.draft == "unsent review")
-  assert(process.command[6] == s.opencode and process.cwd == "/repo")
+  assert(s.blocks[rexdiff] == process and process.draft == "unsent review" and process.cwd == "/repo")
   assert(s.blocks[nvim].buffer == "unsaved buffer")
   assert(s.launches.rexdiff == 1 and s.launches.nvim == 1 and #s.execs == 1)
   assert(count_blocks(s) == 4)
   no_placeholder(s)
 end
 
--- Startup can rename an app after it was already hidden using its initial label.
-do
-  local s = new_session()
-  s.delay_rexdiff_start = true
-  local rexdiff = ok_press(s, "rexdiff_toggle", s.opencode).block_id
-  assert(s.blocks[rexdiff].label == "sidebar:rexdiff:" .. s.tab.window_id)
-  ok_press(s, "rexdiff_toggle", rexdiff)
-  s.start_rexdiff(rexdiff)
-  s.load()
-  assert(ok_press(s, "rexdiff_toggle", s.shell).block_id == rexdiff)
-  assert(s.launches.rexdiff == 1)
-end
-
--- Legacy exactly labeled Neovim stays reachable without any process probe.
+-- A labelled Neovim the sidebar didn't start this run is reached without a process probe.
 do
   local s = new_session()
   local nvim = s.add_block("sidebar:nvim:" .. s.tab.window_id)
-  s.blocks[nvim].buffer = "legacy edits"
+  s.blocks[nvim].buffer = "earlier edits"
   s.load()
   assert(ok_press(s, "nvim_toggle", s.opencode).block_id == nvim)
   s.process_calls = {}
@@ -414,44 +421,27 @@ do
   s.load()
   assert(ok_press(s, "nvim_toggle", s.shell).block_id == nvim)
   assert(#s.process_calls == 0 and not s.launches.nvim)
-  assert(s.blocks[nvim].buffer == "legacy edits")
+  assert(s.blocks[nvim].buffer == "earlier edits")
 end
 
--- Tabs keep their own apps.
-do
-  local s = new_session()
-  local other = s.add_tab("other")
-  local pane = s.add_block("shell", other.window_id, "/other")
-  other.root = { block_id = pane }
-  local first = shape(s.tab.root)
-  local nvim2 = ok_press(s, "nvim_toggle", pane).block_id
-  assert(shape(s.tab.root) == first and s.blocks[nvim2].cwd == "/other")
-  local nvim1 = ok_press(s, "nvim_toggle", s.opencode).block_id
-  assert(nvim1 ~= nvim2 and select(2, column(other)) == nvim2)
-  ok_press(s, "nvim_toggle", nvim1)
-  assert(shape(s.tab.root) == first and select(2, column(other)) == nvim2)
-end
-
--- Each tab keeps its own renamed rexdiff, including when both are hidden.
-do
+-- Tabs keep their own apps, shown or hidden, through a reload.
+for _, name in ipairs({ "nvim_toggle", "rexdiff_toggle", "leaf_diff_toggle" }) do
   local s = new_session()
   local other = s.add_tab("other")
   local pane = s.add_block("opencode", other.window_id, "/other")
   other.root = { block_id = pane }
   local first_left = shape(s.tab.root)
-  local first = ok_press(s, "rexdiff_toggle", s.opencode).block_id
-  local second = ok_press(s, "rexdiff_toggle", pane).block_id
-  assert(first ~= second and s.blocks[first].label == "rexdiff" and s.blocks[second].label == "rexdiff")
-  ok_press(s, "rexdiff_toggle", first)
+  local first = ok_press(s, name, s.opencode).block_id
+  local second = ok_press(s, name, pane).block_id
+  assert(first ~= second and select(2, column(other)) == second)
+  ok_press(s, name, first)
   assert(shape(s.tab.root) == first_left and select(2, column(other)) == second)
-  ok_press(s, "rexdiff_toggle", second)
+  ok_press(s, name, second)
   s.load()
-  assert(ok_press(s, "rexdiff_toggle", pane).block_id == second)
+  assert(ok_press(s, name, pane).block_id == second)
   assert(shape(s.tab.root) == first_left)
-  assert(ok_press(s, "rexdiff_toggle", s.shell).block_id == first)
-  assert(s.blocks[first].command[6] == s.opencode and s.blocks[first].cwd == "/repo")
-  assert(s.blocks[second].command[6] == pane and s.blocks[second].cwd == "/other")
-  assert(s.launches.rexdiff == 2)
+  assert(ok_press(s, name, s.shell).block_id == first)
+  assert(s.blocks[first].cwd == "/repo" and s.blocks[second].cwd == "/other")
 end
 
 -- A floating-only tab has no right slot and cannot break actions in other tabs.
@@ -489,14 +479,14 @@ for _, name in ipairs({ "nvim_toggle", "rexdiff_toggle", "leaf_diff_toggle" }) d
   assert(other.root.block_id == moved and s.window_of(moved) == other and #s.windows == 2)
 
   ok_press(s, name, own)
-  assert(shape(s.tab.root) == left and not s.blocks[own].window_id)
+  assert(shape(s.tab.root) == left and hidden(s, own))
   assert(ok_press(s, name, s.opencode).block_id == own)
   assert(select(2, column(s.tab)) == own)
   assert(s.blocks[moved].window_id == other.window_id and s.blocks[moved].label == label)
   assert(other.root.block_id == moved and s.window_of(moved) == other and #s.windows == 2)
 end
 
--- After a reload, hidden apps are found by exact label or argv0; a start needs a left origin.
+-- After a reload, hidden apps are found by exact label; a start needs a left origin.
 do
   local s = new_session()
   local nvim = ok_press(s, "nvim_toggle", s.opencode).block_id
@@ -542,61 +532,6 @@ for _, name in ipairs({ "nvim_toggle", "rexdiff_toggle", "leaf_diff_toggle" }) d
   end
 end
 
--- Only plausible relabeled terminals are probed; generic panes are not adopted.
-do
-  local s = new_session()
-  local ordinary = s.add_block("rexdiff")
-  s.blocks[ordinary].argv0 = "rexdiff"
-  assert(s.rex.session.move_block{
-    block_id = ordinary, anchor_block_id = s.opencode, direction = "vertical", side = "after",
-  })
-  local leaked = s.add_block("rexdiff")
-  s.blocks[leaked].argv0 = "/mise/installs/rexdiff"
-  local unrelated = s.add_block("notes")
-  s.blocks[unrelated].argv0 = "sidebar:rexdiff:" .. s.tab.window_id
-  local nonterminal = s.add_block("rexdiff")
-  s.blocks[nonterminal].creator_name = "com.superlogical.fs"
-  local wrong_app = s.add_block("rexdiff")
-  s.blocks[wrong_app].argv0 = "sidebar:nvim:" .. s.tab.window_id
-  local marked = ok_press(s, "rexdiff_toggle", s.shell).block_id
-  local before = shape(s.tab.root.split.before)
-  s.process_calls = {}
-  ok_press(s, "rexdiff_toggle", marked)
-  assert(shape(s.tab.root) == before)
-  local probed = {}
-  for _, id in ipairs(s.process_calls) do probed[id] = true end
-  assert(probed[ordinary] and probed[leaked] and probed[marked] and probed[wrong_app])
-  assert(not probed[s.opencode] and not probed[s.shell] and not probed[unrelated] and not probed[nonterminal])
-  assert(s.blocks[ordinary].window_id == s.tab.window_id and s.blocks[ordinary].label == "rexdiff")
-  assert(not s.blocks[leaked].window_id and s.blocks[leaked].argv0 == "/mise/installs/rexdiff")
-  s.pick = function() error("no unmarked pane should be offered") end
-  failed_press(s, "sidebar_recover", s.shell, "No hidden sidebar app")
-  assert(s.launches.rexdiff == 1)
-end
-
--- An in-pane editor can move rexdiff out of foreground without losing its owner.
-for _, field in ipairs({ "child", "ancestors" }) do
-  local s = new_session()
-  local rexdiff = ok_press(s, "rexdiff_toggle", s.opencode).block_id
-  local marker = { argv0 = s.blocks[rexdiff].argv0, cwd = "/repo" }
-  s.blocks[rexdiff].process = { foreground = { argv0 = "nvim", cwd = "/repo" } }
-  s.blocks[rexdiff].process[field] = field == "ancestors" and { marker } or marker
-  assert(ok_press(s, "rexdiff_toggle", rexdiff).hidden == rexdiff)
-  s.load()
-  assert(ok_press(s, "rexdiff_toggle", s.shell).block_id == rexdiff)
-  assert(s.launches.rexdiff == 1)
-end
-
--- Failure to read a relabeled process cannot silently launch a duplicate.
-do
-  local s = new_session()
-  local rexdiff = ok_press(s, "rexdiff_toggle", s.opencode).block_id
-  local tree, blocks = shape(s.tab.root), count_blocks(s)
-  s.fail["process:" .. rexdiff] = "process unavailable"
-  failed_press(s, "rexdiff_toggle", rexdiff, "process unavailable")
-  assert(shape(s.tab.root) == tree and count_blocks(s) == blocks and s.launches.rexdiff == 1)
-end
-
 -- Quitting the app ends it; the next press starts a new one.
 do
   local s = new_session()
@@ -608,139 +543,21 @@ do
   assert(again ~= nvim and select(2, column(s.tab)) == again)
 end
 
--- Rehoming a renamed hidden rexdiff overrides its immutable original argv0.
-do
-  local s = new_session()
-  local original_window = s.tab.window_id
-  local rexdiff = ok_press(s, "rexdiff_toggle", s.opencode).block_id
-  local process = s.blocks[rexdiff]
-  process.draft = "keep review"
-  ok_press(s, "rexdiff_toggle", rexdiff)
-  s.rex.call("block.close", { session_id = SESSION, block_id = s.shell })
-  s.rex.call("block.close", { session_id = SESSION, block_id = s.opencode })
-  local next_tab = s.add_tab("next")
-  local pane = s.add_block("opencode", next_tab.window_id, "/next")
-  next_tab.root = { block_id = pane }
-  s.load()
-  local own = ok_press(s, "rexdiff_toggle", pane).block_id
-  local offered
-  s.pick = function(items) offered = items; return items[1].id end
-  failed_press(s, "sidebar_recover", pane, "already has rexdiff")
-  assert(#offered == 1 and offered[1].id == rexdiff and offered[1].detail == "closed tab")
-  s.rex.call("block.close", { session_id = SESSION, block_id = own })
-  s.fail.set_block_label = "label unavailable"
-  failed_press(s, "sidebar_recover", pane, "label unavailable")
-  assert(not process.window_id and next_tab.root.block_id == pane)
-  assert(ok_press(s, "sidebar_recover", pane).block_id == rexdiff)
-  assert(process.label == "sidebar:rexdiff:" .. next_tab.window_id)
-  assert(process.argv0 == "sidebar:rexdiff:" .. original_window)
-  assert(process.command[6] == s.opencode and process.cwd == "/repo" and process.draft == "keep review")
-  s.load()
-  s.process_calls = {}
-  assert(ok_press(s, "rexdiff_toggle", rexdiff).hidden == rexdiff)
-  assert(ok_press(s, "rexdiff_toggle", pane).block_id == rexdiff)
-  assert(#s.process_calls == 0 and s.launches.rexdiff == 2)
-
-  -- Moving it to a third tab must not fall back to the original argv0 owner.
-  local third = s.add_tab("moved")
-  local third_pane = s.add_block("shell", third.window_id)
-  third.root = { block_id = third_pane }
-  assert(s.rex.session.move_block{
-    block_id = rexdiff, anchor_block_id = third_pane, direction = "horizontal", side = "after",
-  })
-  s.load()
-  assert(ok_press(s, "rexdiff_toggle", pane).block_id ~= rexdiff)
-  assert(select(2, column(third)) == rexdiff and process.label == "sidebar:rexdiff:" .. next_tab.window_id)
-end
-
--- Recovery must not race startup, whether the shell has exec'd rexdiff yet or not.
-for _, exec_completed in ipairs({ false, true }) do
-  local s = new_session()
-  s.delay_rexdiff_start = true
-  local rexdiff = ok_press(s, "rexdiff_toggle", s.opencode).block_id
-  if not exec_completed then s.blocks[rexdiff].argv0 = "/bin/zsh" end
-  ok_press(s, "rexdiff_toggle", rexdiff)
-  s.rex.call("block.close", { session_id = SESSION, block_id = s.shell })
-  s.rex.call("block.close", { session_id = SESSION, block_id = s.opencode })
-  local tab = s.add_tab("next")
-  local pane = s.add_block("shell", tab.window_id)
-  tab.root = { block_id = pane }
-  s.pick = function(items) return items[1].id end
-  failed_press(s, "sidebar_recover", pane, "startup rename")
-  assert(tab.root.block_id == pane and not s.blocks[rexdiff].window_id)
-  s.start_rexdiff(rexdiff)
-  assert(ok_press(s, "sidebar_recover", pane).block_id == rexdiff)
-  s.load()
-  assert(ok_press(s, "rexdiff_toggle", rexdiff).hidden == rexdiff)
-  assert(ok_press(s, "rexdiff_toggle", pane).block_id == rexdiff)
-  assert(s.launches.rexdiff == 1)
-end
-
--- Recovery back to the launch tab must not recreate an ambiguous startup label.
-do
-  local s = new_session()
-  local rexdiff = ok_press(s, "rexdiff_toggle", s.opencode).block_id
-  local original_window = s.tab.window_id
-  local second = s.add_tab("second")
-  local second_pane = s.add_block("shell", second.window_id)
-  second.root = { block_id = second_pane }
-  assert(s.rex.session.move_block{
-    block_id = rexdiff, anchor_block_id = second_pane, direction = "horizontal", side = "after",
-  })
-  local replacement = ok_press(s, "rexdiff_toggle", s.opencode).block_id
-  assert(replacement ~= rexdiff)
-  s.rex.session.detach_block{ block_id = rexdiff }
-  s.pick = function(items) return items[1].id end
-  assert(ok_press(s, "sidebar_recover", second_pane).block_id == rexdiff)
-  assert(s.blocks[rexdiff].label == "sidebar:rexdiff:" .. second.window_id)
-  ok_press(s, "rexdiff_toggle", rexdiff)
-  s.rex.call("block.close", { session_id = SESSION, block_id = second_pane })
-  s.rex.call("block.close", { session_id = SESSION, block_id = replacement })
-  assert(ok_press(s, "sidebar_recover", s.opencode).block_id == rexdiff)
-  assert(s.blocks[rexdiff].label == "rexdiff")
-  assert(s.blocks[rexdiff].argv0 == "sidebar:rexdiff:" .. original_window)
-  s.load()
-  ok_press(s, "rexdiff_toggle", rexdiff)
-  s.rex.call("block.close", { session_id = SESSION, block_id = s.opencode })
-  s.rex.call("block.close", { session_id = SESSION, block_id = s.shell })
-  local third = s.add_tab("third")
-  local pane = s.add_block("shell", third.window_id)
-  third.root = { block_id = pane }
-  s.load()
-  assert(ok_press(s, "sidebar_recover", pane).block_id == rexdiff)
-  assert(s.blocks[rexdiff].label == "sidebar:rexdiff:" .. third.window_id)
-  assert(s.launches.rexdiff == 2)
-end
-
--- A closed tab's hidden app stays alive; only the recover action shows it.
+-- A closed tab's hidden app, if its watcher missed the close, never shows in another tab.
 do
   local s = new_session()
   local nvim = ok_press(s, "nvim_toggle", s.opencode).block_id
   ok_press(s, "nvim_toggle", nvim)
-  s.blocks[nvim].title = "notes.md"
   s.rex.call("block.close", { session_id = SESSION, block_id = s.shell })
   s.rex.call("block.close", { session_id = SESSION, block_id = s.opencode })
-  assert(#s.windows == 0 and s.blocks[nvim])
-
+  assert(#s.windows == 0 and hidden(s, nvim))
   local tab = s.add_tab("next")
   local pane = s.add_block("shell", tab.window_id, "/next")
   tab.root = { block_id = pane }
   local own = ok_press(s, "nvim_toggle", pane).block_id
-  assert(own ~= nvim and s.blocks[own].cwd == "/next" and not s.blocks[nvim].window_id)
-
-  local offered
-  s.pick = function(items) offered = items; return items[1].id end
-  failed_press(s, "sidebar_recover", pane, "already has nvim")
-  assert(#offered == 1 and offered[1].id == nvim and offered[1].detail == "closed tab")
-  assert(offered[1].subtitle == "/repo" and offered[1].title == "nvim: notes.md")
-  assert(not s.blocks[nvim].window_id)
-
-  s.rex.call("block.close", { session_id = SESSION, block_id = own })
-  ok_press(s, "sidebar_recover", pane)
-  assert(select(2, column(tab)) == nvim and s.focused == nvim)
-  assert(s.blocks[nvim].label == "sidebar:nvim:" .. tab.window_id)
-  ok_press(s, "nvim_toggle", nvim)
-  assert(shape(tab.root) == pane and s.blocks[nvim])
+  assert(own ~= nvim and s.blocks[own].cwd == "/next" and hidden(s, nvim))
+  ok_press(s, "nvim_toggle", own)
+  assert(shape(tab.root) == pane and hidden(s, nvim) and hidden(s, own))
 end
 
 -- A failed switch keeps the current app in the column and leaves nothing behind.
@@ -765,12 +582,12 @@ do
   local rexdiff = ok_press(s, "rexdiff_toggle", s.opencode).block_id
   s.fail.move_block = "conflict"
   failed_press(s, "nvim_toggle", rexdiff, "conflict")
-  assert(select(2, column(s.tab)) == rexdiff and not s.blocks[nvim].window_id)
+  assert(select(2, column(s.tab)) == rexdiff and hidden(s, nvim))
 
   ok_press(s, "rexdiff_toggle", rexdiff)
   s.fail.move_block = "conflict"
   failed_press(s, "nvim_toggle", s.opencode, "conflict")
-  assert(shape(s.tab.root) == left and not s.blocks[nvim].window_id)
+  assert(shape(s.tab.root) == left and hidden(s, nvim))
   no_placeholder(s)
 end
 
@@ -792,9 +609,9 @@ do
   s.rex.call("block.close", { session_id = SESSION, block_id = s.shell })
   s.rex.call("block.close", { session_id = SESSION, block_id = s.opencode })
   ok_press(s, "nvim_toggle", rexdiff)
-  assert(s.tab.root.block_id == nvim and not s.blocks[rexdiff].window_id)
+  assert(s.tab.root.block_id == nvim and hidden(s, rexdiff))
   ok_press(s, "rexdiff_toggle", nvim)
-  assert(s.tab.root.block_id == rexdiff and not s.blocks[nvim].window_id)
+  assert(s.tab.root.block_id == rexdiff and hidden(s, nvim))
 end
 
 -- A press while another sidebar change runs changes nothing.
@@ -809,4 +626,151 @@ do
   assert(nested.busy and count_blocks(s) == 3)
 end
 
-print("passed: sidebar label mutation, argv0 reuse, focused lookup, tabs, legacy Neovim, moves, reload, recovery, launch/check failures, only pane, overlap")
+-- The first press in a tab starts its watcher, detached, on the owning server; later
+-- presses and opens in that tab, including after a reload, find it and start none.
+do
+  local s = new_session()
+  local nvim = ok_press(s, "nvim_toggle", s.opencode).block_id
+  assert(#s.watchers == 1)
+  local watcher = s.watchers[1]
+  local argv = watcher.argv
+  assert(#argv == 9 and argv[1] == REX and argv[2] == "--autostart=false")
+  assert(argv[3] == "-S" and argv[4] == s.endpoint and argv[5] == "do")
+  assert(argv[6] == dir .. "/sidebar_watch.lua")
+  assert(argv[7] == "-s" and argv[8] == SESSION and argv[9] == "window=" .. s.tab.window_id)
+  assert(watcher.opts.detach == true)
+
+  ok_press(s, "nvim_toggle", nvim)
+  ok_press(s, "leaf_diff_toggle", s.shell)
+  s.load()
+  assert(s.open(s.shell, "/repo/a.txt", 1))
+  assert(#s.watchers == 1)
+
+  -- Another tab gets its own.
+  local other = s.add_tab("other")
+  local pane = s.add_block("shell", other.window_id, "/other")
+  other.root = { block_id = pane }
+  ok_press(s, "nvim_toggle", pane)
+  assert(#s.watchers == 2 and s.watchers[2].argv[9] == "window=" .. other.window_id)
+end
+
+-- A watcher that ended, as on a server restart, is started again by the next press, even
+-- one that only shows a hidden app.
+do
+  local s = new_session()
+  local nvim = ok_press(s, "nvim_toggle", s.opencode).block_id
+  ok_press(s, "nvim_toggle", nvim)
+  s.clients = {}
+  assert(ok_press(s, "nvim_toggle", s.opencode).block_id == nvim)
+  assert(#s.watchers == 2 and s.launches.nvim == 1)
+end
+
+-- For a session on another host, the watcher runs here and reaches that host's server.
+do
+  local s = new_session()
+  ok_press(s, "nvim_toggle", s.opencode, { server = "vm-us" })
+  assert(#s.watchers == 1 and s.watchers[1].argv[4] == "vm-us")
+end
+
+-- Without a watcher, a press changes nothing: a hidden app would outlive its tab.
+do
+  local s = new_session()
+  local tree, blocks = shape(s.tab.root), count_blocks(s)
+  s.fail["exec.start"] = "no such file or directory"
+  failed_press(s, "nvim_toggle", s.opencode, "Can't start the sidebar's tab watcher: no such file")
+  assert(shape(s.tab.root) == tree and count_blocks(s) == blocks and not s.launches.nvim)
+end
+
+-- With no Neovim in the tab, opening a file from a review starts one at the file in the
+-- column, focused, and keeps the review running hidden.
+do
+  local s = new_session()
+  local left = shape(s.tab.root)
+  local leaf = ok_press(s, "leaf_diff_toggle", s.shell).block_id
+  local ok, result = s.open(leaf, "/repo/a.txt", 12)
+  assert(ok, tostring(result))
+  local nvim = result.block_id
+  local before, shown = column(s.tab)
+  assert(before == left and shown == nvim and s.focused == nvim)
+  assert(s.blocks[nvim].label == "sidebar:nvim:" .. s.tab.window_id and s.blocks[nvim].cwd == "/repo/sub")
+  local command = s.blocks[nvim].command
+  assert(command[5] == "+12" and command[6] == "+normal! zvzz")
+  assert(command[7] == "--" and command[8] == "/repo/a.txt")
+  assert(hidden(s, leaf) and #s.opens == 0)
+
+  -- The key then toggles that same Neovim, and the review's key brings the review back.
+  assert(ok_press(s, "leaf_diff_toggle", nvim).block_id == leaf)
+  assert(ok_press(s, "nvim_toggle", leaf).block_id == nvim)
+  assert(s.launches.nvim == 1 and s.launches.leaf_diff == 1)
+end
+
+-- A running Neovim opens the file, replaces the review in the column and takes focus; it,
+-- its edits and the review stay the same blocks through switches and reloads.
+for _, review in ipairs({ "leaf_diff_toggle", "rexdiff_toggle" }) do
+  local s = new_session()
+  local left = shape(s.tab.root)
+  local nvim = ok_press(s, "nvim_toggle", s.opencode).block_id
+  s.blocks[nvim].buffer = "unsaved edits"
+  local app = ok_press(s, review, nvim).block_id
+  s.blocks[app].draft = "review state"
+  s.load()
+  local ok, result = s.open(app, "/repo/it's a b.txt", 7)
+  assert(ok, tostring(result))
+  assert(result.block_id == nvim and s.opens[1].block_id == nvim)
+  local before, shown = column(s.tab)
+  assert(before == left and shown == nvim and s.focused == nvim)
+  assert(hidden(s, app))
+  -- The path reaches Neovim as data in a Vim string, quote doubled, never as code.
+  assert(s.blocks[nvim].opened:find(", ['/repo/it''s a b.txt', 7])", 1, true))
+
+  assert(ok_press(s, review, nvim).block_id == app and select(2, column(s.tab)) == app)
+  assert(s.open(app, "/repo/b.txt", 1))
+  assert(select(2, column(s.tab)) == nvim and #s.opens == 2)
+  assert(s.blocks[nvim].buffer == "unsaved edits" and s.blocks[app].draft == "review state")
+  assert(s.launches.nvim == 1 and s.launches[review:gsub("_toggle$", "")] == 1)
+  no_placeholder(s)
+end
+
+-- A shown Neovim opens the file and takes focus without a layout change.
+do
+  local s = new_session()
+  local nvim = ok_press(s, "nvim_toggle", s.opencode).block_id
+  s.focused = s.opencode
+  local tree = shape(s.tab.root)
+  assert(s.open(s.opencode, "/repo/a.txt", 3))
+  assert(shape(s.tab.root) == tree and s.focused == nvim and #s.opens == 1)
+end
+
+-- A failed open in a running Neovim changes nothing in the tab.
+do
+  local s = new_session()
+  local nvim = ok_press(s, "nvim_toggle", s.opencode).block_id
+  local leaf = ok_press(s, "leaf_diff_toggle", nvim).block_id
+  local tree, blocks = shape(s.tab.root), count_blocks(s)
+  s.open_result = { ok = false, code = 2, output = "E5108: Cannot read /repo/a.txt\n" }
+  assert(not s.open(leaf, "/repo/a.txt", 3))
+  assert(shape(s.tab.root) == tree and count_blocks(s) == blocks and s.focused == leaf)
+  assert(hidden(s, nvim) and not s.blocks[nvim].opened)
+
+  -- A path that would end the Vim string never reaches Neovim.
+  s.open_result = nil
+  assert(not s.open(leaf, "/repo/a\nb.txt", 3))
+  assert(#s.opens == 1 and shape(s.tab.root) == tree)
+end
+
+-- Each tab opens files in its own Neovim.
+do
+  local s = new_session()
+  local nvim1 = ok_press(s, "nvim_toggle", s.opencode).block_id
+  ok_press(s, "nvim_toggle", nvim1)
+  local other = s.add_tab("other")
+  local pane = s.add_block("shell", other.window_id, "/other")
+  other.root = { block_id = pane }
+  local leaf2 = ok_press(s, "leaf_diff_toggle", pane).block_id
+  local ok, result = s.open(leaf2, "/other/a.txt", 1)
+  assert(ok, tostring(result))
+  assert(result.block_id ~= nvim1 and select(2, column(other)) == result.block_id)
+  assert(#s.opens == 0 and hidden(s, nvim1) and s.blocks[result.block_id].cwd == "/other")
+end
+
+print("passed: sidebar exact labels, focused lookup, tabs, labelled Neovim, moves, reload, closed tab, launch/check failures, only pane, overlap, tab watcher, open file")

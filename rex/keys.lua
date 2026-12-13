@@ -22,7 +22,7 @@
 --   Cmd+E                              show or hide Neovim
 --   Cmd+G                              show or hide a Leaf diff of the branch against its merge base
 --                                      (replaces Rex's default Cmd+G, Find Next)
---   Cmd+R                              show or hide rexdiff for the agent on the left
+--   Cmd+R                              show or hide rexdiff of the left pane's directory
 --                                      (replaces Rex's default Cmd+R, Refresh Sessions)
 --
 -- Tabs

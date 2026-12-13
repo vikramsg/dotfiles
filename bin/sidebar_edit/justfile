@@ -1,0 +1,10 @@
+default:
+    @just --list
+
+# Link sidebar-edit into ~/.local/bin, which the Rex sidebar's review apps find on PATH
+install:
+    mkdir -p "$HOME/.local/bin"
+    ln -sfn "{{justfile_directory()}}/sidebar_edit.py" "$HOME/.local/bin/sidebar-edit"
+
+test:
+    uv run --directory "{{justfile_directory()}}/../.." --group dev pytest bin/sidebar_edit/tests
