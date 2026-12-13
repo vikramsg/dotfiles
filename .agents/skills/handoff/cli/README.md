@@ -101,7 +101,7 @@ Agy records a stopping transition before Ctrl-C. An outstanding wait defers succ
 `remove <branch>`, run from the coordinator's checkout, in order:
 
 1. Deletes the native watch and interrupts every subagent at every depth, deepest first, then the worker, waiting for each to stop. Idle subagents are included because a cancelled subagent's report wakes its parent.
-2. Refuses lost commits: commits on the branch that are neither on origin nor the head of a merged PR. Uncommitted changes and untracked files in the worktree do not block removal and are discarded in step 6.
+2. Refuses lost commits: commits on the branch that are neither on origin nor the head of a merged PR, and commits at the worktree's HEAD that no branch or remote ref has, such as those a stopped rebase has replayed. Uncommitted changes and untracked files in the worktree do not block removal and are discarded in step 6.
 3. Moves an OpenCode worker's session, and the subagent sessions still in the worktree, to the checkout with `POST /api/session/<id>/move`.
 4. Copies every gitignored file under the worktree's `.agents/`, except `.agents/skills/`, into the checkout. An identical file already there is skipped; a different one is copied as `<stem>.<branch><suffix>`, such as `plan.task.md`, then `plan.task-2.md` and so on, with `/` in the branch written as `-`.
 5. Closes the worker's Herdr space or Rex tab. Herdr kills and removes the terminals in every tab of that space; Rex closes the tab with all its panes.

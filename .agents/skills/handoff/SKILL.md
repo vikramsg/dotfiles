@@ -184,10 +184,10 @@ You are the user's single point of contact: the user talks to you, not to the wo
 
 ### Clean up
 
-1. Run `remove <b>` from your checkout. It discards uncommitted changes and untracked files in the worktree.
+1. Run `remove <b>` from your checkout once the user says the work is done or merged. It discards uncommitted changes and untracked files in the worktree; [the CLI README](cli/README.md#remove) lists what it keeps.
 2. When it refuses, nothing was removed. Tell the user what it says and ask:
-   - **Commits would be lost:** `<b>` has commits that are neither on origin nor the head of a merged PR.
-   - **Queued agy input:** clear it in the pane before retrying. The CLI does not guess a queue-cancellation key.
+   - **Commits would be lost:** `<b>` or the worktree's HEAD has commits that no branch on origin, merged PR or other branch keeps.
+   - **Queued agy input:** clear it in the pane before retrying.
 
 Ask the user before restarting the OpenCode service or killing terminals yourself: the service also runs the user's other sessions.
 

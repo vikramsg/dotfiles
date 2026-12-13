@@ -253,6 +253,7 @@ def remove(env: Environment, services: Services, timing: WaitTiming, branch: str
     interrupted = worker.interrupt(receipt)
     commands = services.commands
     on_origin = git_ops.check_nothing_lost(commands, services.github, env.checkout, branch)
+    git_ops.check_head_kept(commands, handle.worktree)
     # Before any change to the checkout or the worktree, so a failed move leaves both as they were.
     relocation = worker.relocate(env.checkout)
     notes = git_ops.copy_notes(commands, handle.worktree, env.checkout, branch)

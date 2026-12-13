@@ -840,17 +840,49 @@ def test_remove_refuses_unpushed_commits_alongside_uncommitted_files(
 
 
 def test_remove_discards_changes_and_untracked_files(
-    git: Commands, env: Environment, services: Services, timing: WaitTiming, opened: dict[str, Any]
+    env: Environment, services: Services, timing: WaitTiming, opened: dict[str, Any]
 ) -> None:
     worktree = Path(opened["worktree"])
     (worktree / "untracked.txt").write_text("untracked")
-    tracked = git.run(["git", "-C", str(worktree), "ls-files"]).splitlines()[0]
-    (worktree / tracked).write_text("modified")
+    (worktree / "README.md").write_text("modified")
 
     actions.remove(env, services, timing, "task")
 
     assert not worktree.exists()
     assert not env.handle_path("task").exists()
+
+
+def test_remove_refuses_commits_a_stopped_rebase_has_replayed(
+    repo: Repo,
+    git: Commands,
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    herdr: FakeApp,
+    opened: dict[str, Any],
+) -> None:
+    worktree = opened["worktree"]
+
+    def commit(name: str, text: str) -> None:
+        (Path(worktree) / name).write_text(text)
+        git.run(["git", "-C", worktree, "add", name])
+        git.run(["git", "-C", worktree, "commit", "--quiet", "-m", f"{name} {text}"])
+
+    git.run(["git", "-C", worktree, "switch", "--quiet", "-c", "onto"])
+    commit("b.txt", "onto")
+    git.run(["git", "-C", worktree, "switch", "--quiet", "task"])
+    commit("a.txt", "a")
+    commit("b.txt", "task")
+    git.run(["git", "-C", str(repo.checkout), "push", "--quiet", "origin", "task"])
+    # The rebase replays a.txt onto a detached HEAD and stops on b.txt; task stays as pushed.
+    assert git.capture(["git", "-C", worktree, "rebase", "onto"]).returncode != 0
+
+    with pytest.raises(HandoffError, match="no branch keeps"):
+        actions.remove(env, services, timing, "task")
+
+    assert Path(worktree).is_dir()
+    assert env.handle_path("task").is_file()
+    assert not herdr.panes[0].closed
 
 
 def test_remove_accepts_a_merged_pr_at_the_branch_head(
