@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { z } from "zod";
 import { optimizeContext } from "../src/ax.ts";
 import { startRelay } from "../src/relay.ts";
 import { startFakeUpstream } from "./real/fake-upstream.ts";
@@ -16,7 +17,7 @@ const optimization: ContextOptimization = {
 const contexts = [{ path: "REVIEW.md", content: "- Coding\n" }];
 
 /**
- * A fake optimizer model answering in Ax's `field: value` format: feedback summaries, and proposals from `proposals`
+ * A fake optimizer model answering with the JSON object Ax asks for: feedback summaries, and proposals from `proposals`
  * in order. Each call reports 1,000 input and 100 output tokens. `status` gives a call's HTTP status by call number.
  */
 function fakeModel(proposals: Array<string>, status: (call: number) => number = () => 200) {
@@ -24,7 +25,7 @@ function fakeModel(proposals: Array<string>, status: (call: number) => number = 
   const fetch: typeof globalThis.fetch = async (_input, init) => {
     const body = String(init?.body);
     calls.push(body);
-    const text = body.includes("`newValue`") ? `newValue: ${proposals.shift() ?? "- Coding\n"}` : "feedbackSummary: Reviews miss the point.";
+    const text = JSON.stringify(body.includes("`newValue`") ? { newValue: proposals.shift() ?? "- Coding\n" } : { feedbackSummary: "Reviews miss the point." });
     const response = { id: "r", object: "response", created_at: 1, model: "gpt-6.2-sol", status: "completed", output: [{ type: "message", id: "m", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] }], usage: { input_tokens: 1000, output_tokens: 100 } };
     return new Response(JSON.stringify(response), { status: status(calls.length), headers: { "content-type": "application/json" } });
   };
@@ -48,6 +49,9 @@ function fakeDeps(model: ReturnType<typeof fakeModel>, passes: (proposal: Propos
   };
   return { deps, seen };
 }
+
+/** The answer format an optimizer model request asks for. */
+const AnswerFormat = z.object({ text: z.object({ format: z.object({ type: z.string() }) }) });
 
 const textOf = (proposal: Proposal | null) => (proposal?.contextChange.edits[0]?.kind === "modify" ? proposal.contextChange.edits[0].replace : "");
 
@@ -101,15 +105,13 @@ describe("optimizeContext", () => {
     expect(result).toMatchObject({ proposals: [], selectedChange: null });
   });
 
-  test("refuses a proposal that is the file wrapped as a JSON string, before it runs", async () => {
-    const quoted = JSON.stringify("- Coding\n- Name what to cut.\n");
-    const model = fakeModel([quoted, quoted, quoted, quoted]);
-    const { deps, seen } = fakeDeps(model, () => false);
-    const result = await optimizeContext(optimization, search, contexts, deps);
+  test("asks the optimizer model for a JSON object under a strict schema, so a multi-line proposal keeps its line breaks", async () => {
+    const model = fakeModel(["- Coding\n- Name what to cut.\n"]);
+    const { deps } = fakeDeps(model, () => false);
+    const result = await optimizeContext({ ...optimization, maxProposals: 1 }, search, contexts, deps);
 
-    expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
-    expect(result.rejected).toContain(quoted);
-    expect(result).toMatchObject({ proposals: [], selectedChange: null });
+    expect(model.calls.every((body) => AnswerFormat.parse(JSON.parse(body)).text.format.type === "json_schema")).toBe(true);
+    expect(result.proposals.map(({ proposal }) => textOf(proposal))).toEqual(["- Coding\n- Name what to cut."]);
   });
 
   test("stops at an incomplete search score: no trial or model call starts after it, and the search fails", async () => {
@@ -176,7 +178,7 @@ describe("optimizeContext", () => {
   test("optimizer model calls reach the model through the relay with the real key, a parsed answer and no sampling settings", async () => {
     await using upstream = await startFakeUpstream(model.id);
     await using relay = await startRelay({ upstream: upstream.url, model: model.id, apiKey: "real-key", maxRequestsPerToken: 10 });
-    upstream.setScript([{ text: "feedbackSummary: Reviews miss the point." }, { text: "newValue: - Coding\n- Name what to cut." }]);
+    upstream.setScript([{ text: JSON.stringify({ feedbackSummary: "Reviews miss the point." }) }, { text: JSON.stringify({ newValue: "- Coding\n- Name what to cut." }) }]);
     const { deps } = fakeDeps(fakeModel([]), () => false, { model: { url: relay.url, token: relay.issueToken(), fetch } });
     const result = await optimizeContext({ ...optimization, maxProposals: 1 }, search, contexts, deps);
 

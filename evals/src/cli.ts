@@ -1,7 +1,8 @@
 /**
- * Runs the experiment of each task an experiment definition declares, with real models, and writes the results to a new directory.
+ * Runs the experiment of each task an experiment definition declares, with real models, and writes the raw results to
+ * `.agents/evals/<run id>/` in the repository, which git ignores.
  *
- *   node src/cli.ts <experiment.ts> --out <new dir> --budget-usd <n> [--only <task id>] [--trials <n>]
+ *   node src/cli.ts <experiment.ts> --budget-usd <n> [--only <task id>] [--trials <n>]
  *
  * The upstream API key comes from EVALS_AZURE_API_KEY and is used only by the host relay. `--only` runs one task, unless
  * the definition has a `search`, and `--trials` overrides every task's trials per variant, for a pilot. New sessions
@@ -273,18 +274,17 @@ async function searchContext(
 async function main(print: (line: string) => void): Promise<void> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { out: { type: "string" }, "budget-usd": { type: "string" }, only: { type: "string" }, trials: { type: "string" } },
+    options: { "budget-usd": { type: "string" }, only: { type: "string" }, trials: { type: "string" } },
   });
   const options = z
     .object({
       definition: z.string(),
-      out: z.string(),
       budgetUSD: z.coerce.number().positive(),
       only: z.string().optional(),
       trials: z.coerce.number().int().positive().optional(),
       apiKey: z.string().min(1),
     })
-    .parse({ definition: positionals[0], out: values.out, budgetUSD: values["budget-usd"], only: values.only, trials: values.trials, apiKey: process.env.EVALS_AZURE_API_KEY });
+    .parse({ definition: positionals[0], budgetUSD: values["budget-usd"], only: values.only, trials: values.trials, apiKey: process.env.EVALS_AZURE_API_KEY });
   // Only the relay holds the key; no child process inherits it.
   delete process.env.EVALS_AZURE_API_KEY;
 
@@ -298,9 +298,13 @@ async function main(print: (line: string) => void): Promise<void> {
     { definitionPath: relative(repository, resolve(options.definition)), budgetUSD: options.budgetUSD, only: options.only, trials: options.trials },
     { started: new Date(), runtime: { platform: process.platform, node: process.versions.node } },
   );
-  const out = resolve(options.out);
+  const runs = join(repository, ".agents", "evals");
+  await mkdir(runs, { recursive: true });
+  // Not recursive, so a second run started in the same second fails instead of writing into this one's directory.
+  const out = join(runs, configuration.run.id);
   await mkdir(out);
   const log = pino({}, pino.multistream([{ stream: pino.destination(2) }, { stream: pino.destination(join(out, "run.log")) }]));
+  log.info({ runId: configuration.run.id, out }, "run started");
 
   // SIGINT stops running sessions; passing the budget only stops new ones from starting.
   const stop = new AbortController();

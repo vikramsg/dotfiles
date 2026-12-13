@@ -40,11 +40,10 @@ Each experiment lives in [`experiments/`](experiments/README.md), which also say
 Running it calls the paid model for every trial, every judgment and every optimizer model call.
 
 ```sh
-mkdir -p ~/evals-runs
-EVALS_AZURE_API_KEY=… mise exec pnpm -- pnpm exec node src/cli.ts experiments/rex-split-and-fork-docs/experiment.ts --out ~/evals-runs/rex-1 --budget-usd 15
+EVALS_AZURE_API_KEY=… mise exec pnpm -- pnpm exec node src/cli.ts experiments/rex-split-and-fork-docs/experiment.ts --budget-usd 15
 ```
 
-`--out` must name a directory that does not exist yet, in a parent that does, outside the repository: it holds raw output, not a recorded run.
+The run writes raw output, not a recorded run, to `.agents/evals/<run id>/` at the repository root, which git ignores.
 
 - `--only <task id>` runs one of the definition's tasks, such as `rex-review`; `--trials <n>` overrides the trials per variant, for a pilot.
 - `--budget-usd` is an admission threshold, not a cap: once the recorded cost passes it, no new session or optimizer model call starts, and work already running finishes. The comparison is then incomplete. Recorded cost covers sessions that wrote a report, including judge sessions whose reply was not a valid verdict, and optimizer model calls; a failed session's usage is not counted, so the per-session limits below bound it.
@@ -79,7 +78,7 @@ When a task needs another project's history, such as the tool a change updates, 
 
 A task's `execution` can hold an `optimization` instead of a context change: the context files a change may edit, the optimizer's token price, and a search budget of proposals and trials per proposal. The editable files cannot be the task's outcome files or files it withholds, so a proposal cannot write the answer. The optimizer uses the definition's one model, and the search judges with the task's rubric and the definition's judge. [`rex-review-context-search`](experiments/rex-review-context-search/experiment.ts) is one. Running the task:
 
-1. Runs the starting context's search trials, then lets [Ax](https://github.com/ax-llm/ax)'s GEPA optimizer propose new text for the editable files from each search trial's full response, whether it passed and the blind judge's reasons for the required checks it failed; the frozen judgments keep every check's reason. Each proposal runs on fresh search trials, judged blind like an experiment's. A proposal that names a file of the task's change, or that is the file wrapped as a JSON string, is refused before it runs.
+1. Runs the starting context's search trials, then lets [Ax](https://github.com/ax-llm/ax)'s GEPA optimizer propose new text for the editable files from each search trial's full response, whether it passed and the blind judge's reasons for the required checks it failed; the frozen judgments keep every check's reason. Each proposal runs on fresh search trials, judged blind like an experiment's. A proposal that names a file of the task's change is refused before it runs.
 2. Selects the proposal with the highest search pass rate, the first generated on ties, even when the starting context scored higher.
 3. Writes `optimization.json` with every search score and the selected change, then runs the task's experiment with the selected change against the starting context. Only that experiment's result says whether the change helps.
 

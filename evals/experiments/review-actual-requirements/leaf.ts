@@ -5,7 +5,7 @@
  * The historical reviewer blocked that update because Leaf 0.21.2 resolves `--base` as a Jujutsu revset in colocated
  * Git and Jujutsu worktrees, although nothing in the repository shows it is used in one.
  *
- * Set `REVIEW_SEARCH_RUN` to the `--out` directory of an experiment.ts run. The definition refuses a run of another
+ * Set `REVIEW_SEARCH_RUN` to the output directory of an experiment.ts run. The definition refuses a run of another
  * definition or fixture, and one whose search selected no change. The selected change in
  * `rex-review/optimization.json` is used exactly as frozen.
  */
@@ -65,7 +65,7 @@ async function leafRubric(git: Git): Promise<Rubric> {
 export default async function load(git: Git): Promise<Definition> {
   const searchRun = process.env.REVIEW_SEARCH_RUN;
   if (!searchRun) {
-    throw new Error("set REVIEW_SEARCH_RUN to the --out directory of the experiment.ts run");
+    throw new Error("set REVIEW_SEARCH_RUN to the output directory of the experiment.ts run");
   }
   const { run, execution } = await readJson(join(searchRun, "run.json"), RunConfiguration);
   if (!run.definition.path.endsWith("review-actual-requirements/experiment.ts") || execution.fixture.changeCommit !== rexCommits.defective) {

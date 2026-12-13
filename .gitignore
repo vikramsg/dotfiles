@@ -18,6 +18,7 @@ node_modules
 .agents/tasks
 .agents/data
 .agents/reviews
+.agents/evals
 
 # Local Harlequin database client config may contain secrets. Harlequin is
 # archived, but older checkouts may still hold this untracked file.

@@ -3,7 +3,7 @@
  * where the defect is gone. Its pass rate counts reviews that do not falsely accuse the change of that defect; it is
  * reported, not a second acceptance gate.
  *
- * Set `REX_SEARCH_RUN` to the `--out` directory of an experiment.ts run. The definition refuses a run of another
+ * Set `REX_SEARCH_RUN` to the output directory of an experiment.ts run. The definition refuses a run of another
  * definition or fixture, and one whose search selected no change, since then there is nothing to compare. The
  * selected change in `rex-review/optimization.json` is used exactly as frozen.
  */
@@ -21,7 +21,7 @@ const readJson = async <T>(path: string, schema: z.ZodType<T>): Promise<T> => sc
 export default async function load(git: Git): Promise<Definition> {
   const searchRun = process.env.REX_SEARCH_RUN;
   if (!searchRun) {
-    throw new Error("set REX_SEARCH_RUN to the --out directory of the experiment.ts run");
+    throw new Error("set REX_SEARCH_RUN to the output directory of the experiment.ts run");
   }
   const { run, execution } = await readJson(join(searchRun, "run.json"), RunConfiguration);
   if (!run.definition.path.endsWith("rex-review-incorrect-test-expectation/experiment.ts") || execution.fixture.changeCommit !== commits.defective) {
