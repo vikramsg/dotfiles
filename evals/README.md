@@ -87,7 +87,7 @@ upstreamRepositories: {
 },
 ```
 
-- Before any session, the CLI fetches each repository's pinned commits once, by commit ID, with no user git config or credentials. A ref moved or pushed upstream later cannot change what a session sees.
+- Before any session, the CLI fetches each repository's pinned commits once, by commit ID, over public HTTPS with no user git config or credentials. Other URL schemes, such as SSH, and URLs with credentials are refused. A ref moved or pushed upstream later cannot change what a session sees.
 - Every task session gets a fresh bare copy at `../upstream/<name>` from its workspace: a tag per ref, the history of those commits and nothing else, `HEAD` detached at the last ref listed, and no remote. Git commands such as `git -C ../upstream/leaf log v0.20.2..v0.21.2` work in it, and OpenCode's tools read it without a permission prompt. The task's prompt says where it is.
 - Judges never get a copy.
 - The pins are part of `execution.fixture` in `run.json`.

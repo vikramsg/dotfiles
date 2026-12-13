@@ -32,12 +32,13 @@ export type ContextChange = z.infer<typeof ContextChange>;
 const CommitId = z.string().regex(/^[0-9a-f]{40}$/);
 
 /**
- * A Git repository a task session can read beside its workspace, such as the upstream of a tool the change updates.
+ * A public Git repository a task session can read beside its workspace, such as the upstream of a tool the change updates.
  * Only `refs` reach the session, each as a tag on its pinned commit with that commit's history, and `HEAD` is detached
  * at the last ref listed. A ref name is one tag name segment, such as `v0.21.2`.
  */
 export const UpstreamRepository = z.strictObject({
-  url: z.url(),
+  // Public HTTPS only: git would fetch over SSH with the host's SSH config and keys.
+  url: z.url({ protocol: /^https$/ }).refine((url) => !new URL(url).username && !new URL(url).password, "must not embed credentials"),
   refs: z
     .record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/).refine((name) => !name.includes("..") && !name.endsWith(".lock")), CommitId)
     .refine((refs) => Object.keys(refs).length > 0, "an upstream repository needs at least one ref"),
