@@ -18,11 +18,12 @@
 --                                      (opencode or agy, with its flags), or a shell
 --   Shift+Cmd+F                        fork the pane's OpenCode session to the right
 --
--- Right sidebar (sidebar_apps.lua): one full-height column per tab, beside its panes
+-- Right sidebar (sidebar.lua): one Neovim per tab, in a full-height column beside its panes
 --   Cmd+E                              show or hide Neovim
---   Cmd+G                              show or hide a Leaf diff of the branch against its merge base
+--   Cmd+G                              show Neovim with a float of Leaf's diff of the branch against
+--                                      its merge base; in Neovim, hide or show the float
 --                                      (replaces Rex's default Cmd+G, Find Next)
---   Cmd+R                              show or hide rexdiff for the agent on the left
+--   Cmd+R                              the same with rexdiff
 --                                      (replaces Rex's default Cmd+R, Refresh Sessions)
 --
 -- Tabs
