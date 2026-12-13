@@ -175,7 +175,7 @@ async function searchContext(
       await writeFile(join(searchDir, "assignment.json"), JSON.stringify({ blindIds: evaluated.judged.assignment }, null, 2));
       const { score } = evaluated;
       const passed = score.kind === "scored" ? score.feedback.filter((feedback) => feedback.passed).length : null;
-      run.log.info({ taskId: task.id, proposalId: name, slots, passed, costUSD: score.costUSD }, score.kind === "scored" ? "proposal scored" : "proposal incomplete");
+      run.log.info({ taskId: task.id, proposalId: name, contextChange: proposal?.contextChange ?? null, slots, passed, costUSD: score.costUSD }, score.kind === "scored" ? "proposal scored" : "proposal incomplete");
       return score;
     },
   });
