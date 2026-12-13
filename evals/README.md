@@ -60,8 +60,6 @@ EVALS_AZURE_API_KEY=… mise exec pnpm -- pnpm exec node src/cli.ts experiments/
   - The stop lags the file by up to a quarter second plus the interrupt, and the outcome is read afterwards, not at the moment the file appeared. A file written in several steps, or changed during that lag, can be captured part-written or changed. Have whatever writes the file publish it complete and only once, for example by writing a temporary file and hard-linking it into place.
   - A session that ends by itself, without the file or with it, is captured as usual. One that ended by itself without succeeding is an error, never a stop.
 
-While it runs, the runner logs each trial, judgment, proposal score, selected change and decision as JSON lines to stderr and to `run.log` in the output directory.
-
 The output directory gets one directory per task:
 
 | File | Holds |
