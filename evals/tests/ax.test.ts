@@ -56,9 +56,9 @@ const AnswerFormat = z.object({ text: z.object({ format: z.object({ type: z.stri
 const textOf = (proposal: Proposal | null) => (proposal?.contextChange.edits[0]?.kind === "modify" ? proposal.contextChange.edits[0].replace : "");
 
 describe("optimizeContext", () => {
-  test("runs each distinct text once per slot and selects the best generated edit, first on ties, even when the starting text scored higher", async () => {
+  test("runs each distinct text once per slot and selects the best generated edit that beats the starting text, first on ties", async () => {
     const model = fakeModel(["- Coding\n- Name what to cut.\n", "- Coding\n- Ask who reads it.\n"]);
-    const { deps, seen } = fakeDeps(model, (proposal, slot) => proposal === null || slot === 0);
+    const { deps, seen } = fakeDeps(model, (proposal, slot) => proposal !== null && slot === 0);
     const result = await optimizeContext(optimization, search, contexts, deps);
 
     expect(seen.evaluated.map(({ id, slots }) => ({ id, slots }))).toEqual([
@@ -66,7 +66,7 @@ describe("optimizeContext", () => {
       { id: "p1", slots: [0, 1] },
       { id: "p2", slots: [0, 1] },
     ]);
-    expect(result.starting.score).toBe(1);
+    expect(result.starting.score).toBe(0);
     expect(result.proposals.map(({ proposal, score }) => [proposal.id, textOf(proposal), score])).toEqual([
       // Ax trims the text it generates.
       ["p1", "- Coding\n- Name what to cut.", 0.5],
@@ -75,6 +75,38 @@ describe("optimizeContext", () => {
     expect(result.selectedChange).toEqual(result.proposals[0]?.proposal.contextChange);
     expect(result.cost).toEqual({ searchUSD: 1.5, optimizerUSD: model.calls.length * 0.003, trials: 6, optimizerCalls: model.calls.length });
     expect(seen.spent.every((cost) => cost === 0.003)).toBe(true);
+  });
+
+  test("selects nothing when no proposal scores strictly higher than the starting text", async () => {
+    const model = fakeModel(["- Coding\n- Name what to cut.\n", "- Coding\n- Ask who reads it.\n"]);
+    const { deps } = fakeDeps(model, (_proposal, slot) => slot === 0);
+    const result = await optimizeContext(optimization, search, contexts, deps);
+
+    expect(result.starting.score).toBe(0.5);
+    expect(result.proposals.map(({ score }) => score)).toEqual([0.5, 0.5]);
+    expect(result.selectedChange).toBeNull();
+  });
+
+  test("stops at the first proposal that passes every search trial: no trial or optimizer model call starts after it", async () => {
+    const model = fakeModel(["- Coding\n- Name what to cut.\n", "- Coding\n- Ask who reads it.\n"]);
+    const { deps, seen } = fakeDeps(model, (proposal) => proposal !== null);
+    const result = await optimizeContext({ ...optimization, maxProposals: 4 }, search, contexts, deps);
+
+    expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting", "p1"]);
+    // The feedback summary and the proposal that produced p1.
+    expect(model.calls.length).toBe(2);
+    expect(result.cost.optimizerCalls).toBe(2);
+    expect(result.selectedChange).toEqual(result.proposals[0]?.proposal.contextChange);
+  });
+
+  test("proposes nothing when the starting text passes every search trial", async () => {
+    const model = fakeModel(["- Coding\n- Name what to cut.\n"]);
+    const { deps, seen } = fakeDeps(model, () => true);
+    const result = await optimizeContext(optimization, search, contexts, deps);
+
+    expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
+    expect(model.calls.length).toBe(0);
+    expect(result).toMatchObject({ starting: { score: 1 }, proposals: [], selectedChange: null });
   });
 
   test("searches several tasks at once: each task's trial slot is one example, run once per distinct text", async () => {

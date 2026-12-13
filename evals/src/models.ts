@@ -116,8 +116,12 @@ export const OutcomeSpec = z.discriminatedUnion("kind", [
 ]);
 export type OutcomeSpec = z.infer<typeof OutcomeSpec>;
 
-/** One check the judge answers yes or no. Only `required` checks decide a pass; the others are reported. */
-export const RubricCheck = z.object({ id: z.string(), question: z.string(), required: z.boolean() });
+/**
+ * One check the judge answers yes or no. Only `required` checks decide a pass; the others are reported. `kind` says
+ * whether the check guards precision (the outcome says nothing wrong or unneeded) or recall (it covers what it must).
+ * It is recorded in `run.json` for reading results and decides nothing; the judge never sees it.
+ */
+export const RubricCheck = z.object({ id: z.string(), question: z.string(), required: z.boolean(), kind: z.enum(["precision", "recall"]).optional() });
 
 /**
  * The desired outcome D, stated as checks. `materials` is what the judge needs to know about the task, such as the
@@ -217,6 +221,7 @@ const TaskId = z.string().regex(/^[a-z0-9-]+$/);
  */
 export const DefinitionSearch = z
   .object({ tasks: z.array(TaskId).min(1), optimization: ContextOptimization })
+  .refine(({ tasks }) => new Set(tasks).size === tasks.length, "search task IDs must be unique")
   .refine(({ tasks, optimization }) => tasks.length * optimization.trialsPerProposal >= 2, "a search needs at least two examples: tasks times trials per proposal");
 export type DefinitionSearch = z.infer<typeof DefinitionSearch>;
 
@@ -286,7 +291,15 @@ export const RunConfiguration = z.object({
     TaskId,
     z.object({
       execution: TaskExecution,
-      judgment: z.object({ checks: z.object({ required: z.array(z.string()), reported: z.array(z.string()) }) }),
+      judgment: z.object({
+        checks: z.object({
+          required: z.array(z.string()),
+          reported: z.array(z.string()),
+          // Default empty, for run.json files written before checks had a kind.
+          precision: z.array(z.string()).default([]),
+          recall: z.array(z.string()).default([]),
+        }),
+      }),
       experiment: TaskExperiment,
     }),
   ),
@@ -321,7 +334,8 @@ export type ProposalResult = z.infer<typeof ProposalResult>;
 
 /**
  * What a search produced. `starting` is the reference score of the unchanged context. `selectedChange` is the
- * proposal with the highest search score, the first generated on ties, or null when no valid proposal was generated.
+ * proposal with the highest search score, the first generated on ties, among those scoring strictly higher than
+ * `starting`; null when none does.
  */
 export const OptimizationResult = z.object({
   starting: z.object({ score: z.number(), feedback: z.array(TrialFeedback) }),
@@ -412,6 +426,7 @@ export const VariantSummary = z.object({ trials: z.int(), scored: z.int(), passe
 /**
  * The experiment's decision. `incomplete` means at least one trial has no outcome or no judgment, so the variants
  * cannot be compared; `accepted` means the candidate's observed pass rate is strictly higher and meets the target.
+ * `not-accepted` with no trials means its search selected no change, so no comparison ran.
  */
 export const ExperimentResult = z.object({
   experimentId: z.string(),
@@ -423,8 +438,8 @@ export const ExperimentResult = z.object({
 export type ExperimentResult = z.infer<typeof ExperimentResult>;
 
 /**
- * The pooled decision over a definition's holdout tasks. `incomplete` means a holdout task has no complete comparison,
- * including one that never ran because the search selected no change.
+ * The pooled decision over a definition's holdout tasks. `incomplete` means a holdout task has an incomplete comparison
+ * or no result. A task whose search selected no change has a `not-accepted` result with no trials, so it pools no passes.
  */
 export const HoldoutResult = z.object({
   tasks: z.array(z.string()),

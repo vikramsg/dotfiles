@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { evaluateProposal, poolHoldout, runExperiment } from "../src/experiment.ts";
+import { evaluateProposal, notCompared, poolHoldout, runExperiment } from "../src/experiment.ts";
 import type { ExperimentSteps } from "../src/experiment.ts";
 import type { Submission } from "../src/judgment.ts";
 import type { ExperimentResult, Judgment, Outcome, SessionReport, Task, Trial } from "../src/models.ts";
@@ -155,5 +155,11 @@ describe("poolHoldout", () => {
     const results = new Map([["a", resultOf("a", 0, 3)], ["b", resultOf("b", 0, 3, "incomplete")]]);
     expect(poolHoldout(["a", "b"], results).decision).toBe("incomplete");
     expect(poolHoldout(["a", "missing"], results).decision).toBe("incomplete");
+  });
+
+  test("does not accept holdout tasks whose search selected no change, and is incomplete when only some were compared", () => {
+    const results = new Map([["a", notCompared("a", 0.5)], ["b", notCompared("b", 0.5)], ["c", resultOf("c", 0, 3, "accepted")]]);
+    expect(poolHoldout(["a", "b"], results).decision).toBe("not-accepted");
+    expect(poolHoldout(["a", "c"], results).decision).toBe("incomplete");
   });
 });
