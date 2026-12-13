@@ -20,7 +20,7 @@ export type Runtime = {
  * The policy for one session. Reads under the user, volume and temporary directories, the checkout and the sessions
  * root are denied except the session's
  * own root and the runner's runtime: the Node binary, `node_modules`, `package.json` and the two source files the
- * runner imports. `writableWorkspace` is false for judges.
+ * runner imports. With `writableWorkspace` false, the session can read its workspace but not write it.
  */
 export function sessionPolicy(
   environment: SandboxEnvironment,

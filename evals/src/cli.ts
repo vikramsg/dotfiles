@@ -25,6 +25,7 @@ import type { ExperimentSteps } from "./experiment.ts";
 import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
 import type { FixturePlan, Git, Tree } from "./fixture.ts";
 import { judgeOutcome, judgmentCostUSD, passes } from "./judgment.ts";
+import type { Submission } from "./judgment.ts";
 import { Definition } from "./models.ts";
 import type {
   ContextChange,
@@ -83,7 +84,7 @@ export function resolveRun(
       model: { ...definition.environment.model, maxRequestsPerSession: 200 },
     },
     execution: { harness: { ...definition.execution.harness, sessionTimeoutMinutes: 30 }, fixture: definition.execution.fixture },
-    judgment: { harness: { ...definition.judgment.harness, judgmentTimeoutMinutes: 15 }, judgmentsPerOutcome: 1, ...(reference && { reference }) },
+    judgment: { judgmentTimeoutMinutes: 15, judgmentsPerOutcome: 1, ...(reference && { reference }) },
     experiment: {
       orchestration: { concurrency: 3, order: "shuffled", budgetUSD: options.budgetUSD },
       acceptance: "higher-than-baseline-and-at-least-target",
@@ -121,6 +122,18 @@ type RunContext = {
 
 const notStarted = "not started: the run was stopped or the budget was spent";
 
+/** A judgment's verdict for the progress log. */
+function verdictLabel(rubric: Rubric, judgment: Judgment): "passed" | "failed" | "error" {
+  switch (judgment.kind) {
+    case "scored":
+      return passes(rubric, judgment) ? "passed" : "failed";
+    case "error":
+      return "error";
+    default:
+      return judgment satisfies never;
+  }
+}
+
 /**
  * The execution a task's experiment runs. A given context change is used as is; an optimization runs `search`, which
  * must have frozen its result before it returns, and its selected change takes the optimization's place; a task that
@@ -153,50 +166,66 @@ function trialSteps(
 ): ExperimentSteps {
   const { execution, judgment: judging } = configuration;
   const upstream = run.upstreamOf(task.fixture);
+  const attemptTrial = async (trial: Trial): Promise<Outcome> => {
+    if (!run.admit()) {
+      return { kind: "error", trialId: trial.id, error: notStarted };
+    }
+    run.log.info({ trialId: trial.id }, "trial started");
+    return runTrial(
+      run.host,
+      run.git,
+      trial,
+      {
+        prompt: task.execution.prompt,
+        stopCondition: task.execution.stopCondition ?? { kind: "completion" },
+        harness: execution.harness,
+        outcome: task.execution.outcome,
+        plan: planOf(trial),
+        ...(upstream && { upstream }),
+        timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000,
+      },
+      run.signal,
+    );
+  };
+  const attemptJudgment = async (blindId: string, submission: Submission): Promise<Judgment> => {
+    if (!run.admit()) {
+      return { kind: "error", blindId, error: notStarted };
+    }
+    // One token per judgment, so the relay's per-token request cap bounds each judgment's calls.
+    const token = run.host.relay.issueToken();
+    try {
+      const judgeModel = { url: run.host.relay.url, token, fetch, model: configuration.environment.model };
+      return await judgeOutcome(judgeModel, task.judgment, blindId, submission, { timeoutMs: judging.judgmentTimeoutMinutes * 60_000, signal: run.signal });
+    } finally {
+      run.host.relay.revokeToken(token);
+    }
+  };
   return {
     concurrency: run.concurrency,
     random: () => randomInt(2 ** 32) / 2 ** 32,
     blindId: () => randomBytes(6).toString("hex"),
     runTrial: async (trial) => {
-      const admitted = run.admit();
-      if (admitted) {
-        run.log.info({ trialId: trial.id }, "trial started");
-      }
-      const outcome: Outcome = !admitted
-        ? { kind: "error", trialId: trial.id, error: notStarted }
-        : await runTrial(
-            run.host,
-            run.git,
-            trial,
-            {
-              prompt: task.execution.prompt,
-              stopCondition: task.execution.stopCondition ?? { kind: "completion" },
-              harness: execution.harness,
-              outcome: task.execution.outcome,
-              plan: planOf(trial),
-              ...(upstream && { upstream }),
-              timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000,
-            },
-            run.signal,
-          );
-      if (outcome.kind === "captured") {
-        run.spend(outcome.session.costUSD);
-        run.log.info({ trialId: trial.id, costUSD: outcome.session.costUSD }, "trial finished");
-      } else {
-        run.log.info({ trialId: trial.id, error: outcome.error }, "trial errored");
+      const outcome = await attemptTrial(trial);
+      switch (outcome.kind) {
+        case "captured":
+          run.spend(outcome.session.costUSD);
+          run.log.info({ trialId: trial.id, costUSD: outcome.session.costUSD }, "trial finished");
+          break;
+        case "error":
+          run.log.info({ trialId: trial.id, error: outcome.error }, "trial errored");
+          break;
+        default:
+          outcome satisfies never;
       }
       await writeFile(join(dir, `outcome-${trial.id}.json`), JSON.stringify(outcome, null, 2));
       return outcome;
     },
     judge: async (blindId, submission) => {
-      const judgment: Judgment = !run.admit()
-        ? { kind: "error", blindId, error: notStarted }
-        : await judgeOutcome(run.host, judging.harness, task.judgment, blindId, submission, { timeoutMs: judging.harness.judgmentTimeoutMinutes * 60_000, signal: run.signal });
+      const judgment = await attemptJudgment(blindId, submission);
       const costUSD = judgmentCostUSD(judgment);
       run.spend(costUSD);
       // The blind ID and verdict only: a trial ID or variant would unblind the judgment.
-      const verdict = judgment.kind === "scored" ? (passes(task.judgment, judgment) ? "passed" : "failed") : "error";
-      run.log.info({ blindId, verdict, costUSD }, "judgment recorded");
+      run.log.info({ blindId, verdict: verdictLabel(task.judgment, judgment), costUSD }, "judgment recorded");
       return judgment;
     },
     freeze: (judgments) => writeFile(join(dir, "judgments.json"), JSON.stringify(judgments, null, 2), { flag: "wx" }),

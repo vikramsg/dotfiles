@@ -1,5 +1,5 @@
 /**
- * The environment every task and judge session shares, and running one session in it on the host side: a fresh
+ * The environment every task session shares, and running one session in it on the host side: a fresh
  * directory tree per session, a synthetic relay token, the session runner inside the sandbox, and a plain-file capture
  * afterwards. The host never runs git or any other program in a directory a session has written to.
  */

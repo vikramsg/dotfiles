@@ -18,7 +18,7 @@ const readmes = ["rex/README.md", "bin/mux_split/README.md"];
 const show = async (git: Git, commit: string, path: string) => (await git(["show", `${commit}:${path}`])).toString();
 const diff = async (git: Git, ...args: Array<string>) => (await git(["diff", "--no-renames", ...args])).toString();
 
-/** What every Rex task shares: the model, the harnesses, the fixture source and the judge-only reference. */
+/** What every Rex task shares: the model, the execution harness, the fixture source and the judge-only reference. */
 export const shared: Omit<Definition, "tasks"> = {
   environment: {
     model: {
@@ -28,6 +28,9 @@ export const shared: Omit<Definition, "tasks"> = {
       variant: "high",
       providerSettings: { transport: "http" },
       modelSettings: { reasoningSummary: "auto" },
+      // The catalog rates OpenCode 2.5.1 prices `gpt-6.2-sol` sessions at, for prompts up to 272k tokens. Judge and
+      // optimizer calls, made outside a session, are billed at it.
+      price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 },
     },
   },
   execution: {
@@ -48,7 +51,7 @@ export const shared: Omit<Definition, "tasks"> = {
       ],
     },
   },
-  judgment: { harness: { agent: "build" }, reference: { acceptedCommit: commits.accepted } },
+  judgment: { reference: { acceptedCommit: commits.accepted } },
 };
 
 /** The review task's execution without its context change: review the whole change, README edits included. */

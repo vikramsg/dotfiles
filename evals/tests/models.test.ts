@@ -13,7 +13,7 @@ describe("FixturePath", () => {
   });
 });
 
-const optimization = (editablePaths: Array<string>) => ({ editablePaths, price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 }, maxProposals: 3, trialsPerProposal: 2 });
+const optimization = (editablePaths: Array<string>) => ({ editablePaths, maxProposals: 3, trialsPerProposal: 2 });
 
 describe("TaskExecution", () => {
   const common = { prompt: "Update the docs.", withheld: ["README.md"], outcome: { kind: "files", paths: ["README.md"] } };
@@ -50,9 +50,9 @@ describe("Definition with a search and a holdout", () => {
     experiment: { trialsPerVariant: 3, target: 2 / 3 },
   });
   const base = {
-    environment: { model: { upstream: "https://example.invalid/v1", providerID: "p", id: "m", variant: "high", providerSettings: {}, modelSettings: {} } },
+    environment: { model: { upstream: "https://example.invalid/v1", providerID: "p", id: "m", variant: "high", providerSettings: {}, modelSettings: {}, price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 } } },
     execution: { harness: { agent: "build", permissions: [] }, fixture: { baseCommit: "a".repeat(40), changeCommit: "b".repeat(40), exclude: [], baseEdits: [] } },
-    judgment: { harness: { agent: "build" } },
+    judgment: {},
   };
 
   test("accepts search tasks that run its change and holdout tasks it does not search on", () => {

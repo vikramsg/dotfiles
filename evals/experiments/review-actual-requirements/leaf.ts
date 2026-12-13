@@ -93,7 +93,7 @@ export default async function load(git: Git): Promise<Definition> {
         },
       },
     },
-    judgment: { harness: shared.judgment.harness },
+    judgment: {},
     tasks: {
       "leaf-review": {
         execution: { prompt, withheld: [], outcome: { kind: "response" }, contextChange: selectedChange },

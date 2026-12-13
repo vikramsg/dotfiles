@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { evaluateProposal, notCompared, poolHoldout, runExperiment } from "../src/experiment.ts";
 import type { ExperimentSteps } from "../src/experiment.ts";
 import type { Submission } from "../src/judgment.ts";
-import type { ExperimentResult, Judgment, Outcome, SessionReport, Task, Trial } from "../src/models.ts";
+import type { ExperimentResult, Judgment, ModelReport, Outcome, SessionReport, Task, Trial } from "../src/models.ts";
 
 const task: Pick<Task, "judgment" | "experiment"> = {
   judgment: {
@@ -24,6 +24,7 @@ const session: SessionReport = {
   costUSD: 0,
   tokens: { input: 0, output: 0, reasoning: 0 },
 };
+const report: ModelReport = { response: "{}", model: { providerID: "p", id: "m", variant: "high" }, costUSD: 0, tokens: { input: 0, output: 0, reasoning: 0 } };
 
 /**
  * Fake steps: each trial "writes" a README naming its own trial, and the judge passes a submission when `passes`
@@ -47,7 +48,7 @@ function fakeSteps(passes: (trial: Trial) => boolean, failTrial?: string) {
     async judge(blindId, submission) {
       seen.judged.push({ blindId, submission });
       const trial = trials.get(submission.files["README.md"]!.slice("docs ".length))!;
-      return { kind: "scored", blindId, checks: { good: { passed: passes(trial), reason: "" }, short: { passed: false, reason: "" } }, session };
+      return { kind: "scored", blindId, checks: { good: { passed: passes(trial), reason: "" }, short: { passed: false, reason: "" } }, report };
     },
     async freeze(judgments) {
       seen.frozen.push([...judgments]);
@@ -106,7 +107,7 @@ describe("evaluateProposal", () => {
       ],
     };
     const { steps, seen } = fakeSteps(() => true);
-    steps.judge = async (blindId, submission) => ({ kind: "scored", blindId, checks: verdicts(submission.files["README.md"]!.slice("docs ".length)), session });
+    steps.judge = async (blindId, submission) => ({ kind: "scored", blindId, checks: verdicts(submission.files["README.md"]!.slice("docs ".length)), report });
     const { judged, score } = await evaluateProposal(rubric, trials, steps);
     expect(seen.frozen).toEqual([judged.judgments]);
     expect(judged.judgments).toHaveLength(2);
