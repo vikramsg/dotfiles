@@ -21,7 +21,7 @@ An experiment estimates each p as the observed pass rate of its N trials. With s
 ## Steps
 
 1. Build a fresh fixture for each trial of each variant, in a shuffled order.
-2. Run the harness with P in a fresh sandbox environment that holds only that fixture and a read-only copy of each upstream repository it pins. The run leaves a final filesystem T and a final response R.
+2. Run the harness with P in a fresh sandbox environment that holds only that fixture. The run leaves a final filesystem T and a final response R.
 3. Extract the outcome O from T and R: the files or the response the task is about. A session that changed nothing useful still has an outcome to score.
 4. Give each outcome a blind ID. A fresh judge session scores O against the desired outcome D, stated as rubric checks. It sees no session, variant or context.
 5. Store every judgment before any is matched to its variant.
