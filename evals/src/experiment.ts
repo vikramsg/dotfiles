@@ -5,7 +5,7 @@
  */
 import { passes } from "./judgment.ts";
 import type { Submission } from "./judgment.ts";
-import type { ContextScore, ExperimentResult, Judgment, Outcome, Rubric, Task, Trial, Variant } from "./models.ts";
+import type { ContextScore, ExperimentResult, HoldoutResult, Judgment, Outcome, Rubric, Task, Trial, Variant } from "./models.ts";
 
 export type ExperimentSteps = {
   runTrial: (trial: Trial) => Promise<Outcome>;
@@ -102,6 +102,20 @@ export function summarize(
         ? "accepted"
         : "not-accepted";
   return { experimentId, target, baseline, candidate, decision };
+}
+
+/**
+ * Pools the holdout tasks' results: the candidate is accepted when it passes strictly more holdout trials than the
+ * baseline. A holdout task without a complete comparison, or without any result, makes the decision `incomplete`.
+ */
+export function poolHoldout(tasks: ReadonlyArray<string>, results: ReadonlyMap<string, ExperimentResult>): HoldoutResult {
+  const ran = tasks.map((id) => results.get(id));
+  const pooled = (variant: Variant) =>
+    ran.reduce((sum, result) => ({ trials: sum.trials + (result?.[variant].trials ?? 0), passes: sum.passes + (result?.[variant].passes ?? 0) }), { trials: 0, passes: 0 });
+  const baseline = pooled("baseline");
+  const candidate = pooled("candidate");
+  const complete = ran.every((result) => result !== undefined && result.decision !== "incomplete");
+  return { tasks: [...tasks], baseline, candidate, decision: !complete ? "incomplete" : candidate.passes > baseline.passes ? "accepted" : "not-accepted" };
 }
 
 type Judged = { assignment: Record<string, string>; judgments: Array<Judgment> };
