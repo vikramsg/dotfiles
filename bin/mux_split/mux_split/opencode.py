@@ -3,6 +3,7 @@ Every call goes through `opencode api`."""
 
 import json
 from pathlib import Path
+from urllib.parse import quote
 
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict
 
@@ -31,7 +32,7 @@ def fork_session(
     server: AnyHttpUrl | None = None,
 ) -> Fork:
     """Forks all of the session."""
-    path = f"/api/session/{parent_id}/fork"
+    path = f"/api/session/{quote(parent_id, safe='')}/fork"
     reply = run_json(
         shell,
         OpenCodeClient(program=opencode, server=server).command(
@@ -52,7 +53,7 @@ def admit_message(
     """Adds a user message to the fork and starts its turn. OpenCode admits it and
     returns without waiting for a reply."""
     body = json.dumps({"text": text, "resume": True})
-    path = f"/api/session/{fork.id}/prompt"
+    path = f"/api/session/{quote(fork.id, safe='')}/prompt"
     run_json(
         shell,
         OpenCodeClient(program=opencode, server=server).command(
