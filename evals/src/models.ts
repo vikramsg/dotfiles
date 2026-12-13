@@ -32,15 +32,33 @@ export type ContextChange = z.infer<typeof ContextChange>;
 const CommitId = z.string().regex(/^[0-9a-f]{40}$/);
 
 /**
+ * A public Git repository a task session can read, such as the upstream of a tool the change updates. The CLI fetches
+ * each ref's commit once per run, by commit ID, so a later push upstream changes nothing. Every task session gets a
+ * fresh, read-only bare copy at `../upstream/<name>` from its workspace, with no remote: a tag per ref on its pinned
+ * commit with that commit's history, and `HEAD` detached at the last ref listed. Judges get no copy. A ref name is one
+ * tag name segment, such as `v0.21.2`.
+ */
+export const UpstreamRepository = z.strictObject({
+  // Public HTTPS only: git would fetch over SSH with the host's SSH config and keys.
+  url: z.url({ protocol: /^https$/ }).refine((url) => !new URL(url).username && !new URL(url).password, "must not embed credentials"),
+  refs: z
+    .record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/).refine((name) => !name.includes("..") && !name.endsWith(".lock")), CommitId)
+    .refine((refs) => Object.keys(refs).length > 0, "an upstream repository needs at least one ref"),
+});
+export type UpstreamRepository = z.infer<typeof UpstreamRepository>;
+
+/**
  * Where every task's starting filesystem comes from: two commits of a host repository. The base commit, minus
  * `exclude` prefixes and after `baseEdits`, becomes the fixture's single commit; the change commit's other changed
- * files are left uncommitted, except the task's withheld paths.
+ * files are left uncommitted, except the task's withheld paths. `upstreamRepositories` are keyed by the `<name>` in
+ * {@link UpstreamRepository}'s path.
  */
 export const FixtureSource = z.object({
   baseCommit: CommitId,
   changeCommit: CommitId,
   exclude: z.array(FixturePath),
   baseEdits: z.array(FileEdit),
+  upstreamRepositories: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]*$/), UpstreamRepository).optional(),
 });
 export type FixtureSource = z.infer<typeof FixtureSource>;
 

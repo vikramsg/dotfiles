@@ -13,7 +13,7 @@ export async function runTrial(
   host: SessionHost,
   git: Git,
   trial: Trial,
-  task: { prompt: string; stopCondition: StopCondition; harness: ExecutionHarness; outcome: OutcomeSpec; plan: FixturePlan; timeoutMs: number },
+  task: { prompt: string; stopCondition: StopCondition; harness: ExecutionHarness; outcome: OutcomeSpec; plan: FixturePlan; upstream?: SessionJob["upstream"]; timeoutMs: number },
   signal: AbortSignal,
 ): Promise<Outcome> {
   const job: SessionJob = {
@@ -23,6 +23,7 @@ export async function runTrial(
     stopCondition: task.stopCondition,
     writableWorkspace: true,
     prepare: (workspace) => writeFixture(git, task.plan, workspace),
+    ...(task.upstream && { upstream: task.upstream }),
     timeoutMs: task.timeoutMs,
     signal,
   };

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { FixturePath, TaskExecution } from "../src/models.ts";
+import { FixturePath, TaskExecution, UpstreamRepository } from "../src/models.ts";
 
 describe("FixturePath", () => {
   test("accepts nested relative paths", () => {
@@ -27,5 +27,15 @@ describe("TaskExecution", () => {
 
   test("refuses an optimization that may edit the task's outcome or withheld files", () => {
     expect(TaskExecution.safeParse({ ...common, optimization: optimization(["README.md"]) }).success).toBe(false);
+  });
+});
+
+describe("UpstreamRepository", () => {
+  test("accepts only a public HTTPS URL, so a fetch cannot use the host's SSH keys or embedded credentials", () => {
+    const refs = { "v1.0.0": "0".repeat(40) };
+    expect(UpstreamRepository.safeParse({ url: "https://github.com/o/r.git", refs }).success).toBe(true);
+    for (const url of ["ssh://git@github.com/o/r.git", "git://github.com/o/r.git", "file:///tmp/r", "https://user:token@github.com/o/r.git"]) {
+      expect(UpstreamRepository.safeParse({ url, refs }).success).toBe(false);
+    }
   });
 });
