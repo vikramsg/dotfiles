@@ -179,6 +179,8 @@ local function new_session()
       new_split = function(args)
         local err = failing("new_split")
         if err then return nil, err end
+        -- A split that asks for a ratio makes Rex.app's autobalance show a toast.
+        assert(args.ratio == nil, "the column's width is left to Rex")
         local id = create(args.layout.block)
         local w, split_id = beside(args.anchor_id, { block_id = id }, args)
         if not w then s.blocks[id] = nil; return nil, split_id end
@@ -299,7 +301,6 @@ do
   local nvim = ok_press(s, "nvim_toggle", s.shell).block_id
   local before, shown = column(s.tab)
   assert(before == left and shown == nvim and s.focused == nvim)
-  assert(s.tab.root.split.ratio == 0.45)
   local b = s.blocks[nvim]
   assert(b.label == "sidebar:nvim:" .. s.tab.window_id and b.cwd == "/repo/sub")
   assert(b.command[1] == "/bin/zsh" and b.command[3] == "exec rex-sidebar nvim")

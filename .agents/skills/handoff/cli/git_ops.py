@@ -83,6 +83,20 @@ def check_nothing_lost(commands: Commands, github: GitHub, checkout: Path, branc
     return on_origin
 
 
+def check_head_kept(commands: Commands, worktree: Path, branch: str, on_origin: bool) -> None:
+    """Refuse when the worktree's HEAD has commits no branch or remote ref keeps, as in a rebase in progress.
+
+    The branch counts, as `check_nothing_lost` has vetted it; `origin/<branch>` counts only while the branch is on
+    origin, as `remove` drops it otherwise.
+    """
+    dropped = [] if on_origin else [f"--exclude=origin/{branch}"]
+    detached = commands.run(
+        ["git", "-C", str(worktree), "log", "--oneline", "HEAD", "--not", "--branches", *dropped, "--remotes"]
+    )
+    if detached:
+        raise HandoffError(f"{worktree} has commits at HEAD that no branch keeps:\n{detached}")
+
+
 def copy_notes(commands: Commands, worktree: Path, checkout: Path, branch: str) -> CopiedNotes:
     """Copy gitignored .agents files except skill caches, preserving differing coordinator notes."""
     ignored = commands.run(
