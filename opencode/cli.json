@@ -18,7 +18,13 @@
   "session": {
     "sidebar": "hide",
     "scrollbar": false,
-    "thinking": "hide"
+    "thinking": "hide",
+    "markdown": "rendered",
+    "image_preview": true,
+    "footer_cost": true
+  },
+  "prompt": {
+    "image_preview": true
   },
   "mini": {
     "thinking": "hide",
