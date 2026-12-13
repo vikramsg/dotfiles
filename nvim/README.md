@@ -70,6 +70,10 @@ Changes are shown relative to the local `main` branch, so lines already committe
 
 - `Space + lz`: Open Ziggity in the same floating window as LazyGit.
 
+### Rex right sidebar
+
+In Rex's right sidebar, Leaf and rexdiff open in the same floating window as LazyGit, and their `e` opens the file in this Neovim at the selected line. The keys are in [Rex's README](../rex/README.md#right-sidebar).
+
 ### Mac issues
 
 To bind keys with things like `Cmd`, we need to do a 2 step process. 
