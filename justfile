@@ -232,8 +232,12 @@ ghostty:
     ln -sfn {{justfile_directory()}}/ghostty/config ~/.config/ghostty/config
     @echo "Ghostty symlink created at ~/.config/ghostty/config -> {{justfile_directory()}}/ghostty/config"
 
+# Install sidebar-edit, which the Rex sidebar's Leaf diff and rexdiff run as their editor
+sidebar-edit:
+    just --justfile "{{justfile_directory()}}/bin/sidebar_edit/justfile" install
+
 # Link the Rex config, install rexdiff on macOS, and reload the local Rex server
-rex: mise mux-split
+rex: mise mux-split sidebar-edit
     just --justfile "{{justfile_directory()}}/rex/justfile" link
 
 # Set up lch config symlink and install tool
