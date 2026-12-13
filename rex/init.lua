@@ -21,3 +21,9 @@ rex.set("resume.trust.agy", {
   command = { "agy", "--conversation", rex.match.uuid },
   flags = agy_flags,
 })
+
+-- Mirrors Rex's built-in opencode rule; --standalone keeps a restored client on its private server.
+rex.set("resume.trust.opencode-native", {
+  command = { "opencode-native", "--session", rex.match.id },
+  flags = { ["--standalone"] = "keep" },
+})
