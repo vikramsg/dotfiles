@@ -1,6 +1,6 @@
 # New change
 
-The worker implements a change that has no PR yet, from scratch or from an issue, on a new branch started from origin's default branch. It ends with an open PR whose checks pass.
+The worker implements a change that has no PR yet, from scratch or from an issue, on a new branch started from origin's default branch. It ends with an open PR whose checks pass and that has no merge conflicts.
 
 ## Brief
 
