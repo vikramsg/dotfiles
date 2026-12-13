@@ -387,15 +387,23 @@ export const Outcome = z.discriminatedUnion("kind", [
 ]);
 export type Outcome = z.infer<typeof Outcome>;
 
-/** A judge's answer for one blinded outcome, keyed by its blind ID so the judge never sees the variant. */
+/** A judge session whose reply did not parse or validate as a verdict: why, and what the judge wrote and cost. */
+export const InvalidReply = z.object({ error: z.string(), session: SessionReport });
+export type InvalidReply = z.infer<typeof InvalidReply>;
+
+/**
+ * A judge's answer for one blinded outcome, keyed by its blind ID so the judge never sees the variant.
+ * `invalidReplies`, oldest first, is present only when a judge session's reply was not a valid verdict.
+ */
 export const Judgment = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("scored"),
     blindId: z.string(),
     checks: z.record(z.string(), z.object({ passed: z.boolean(), reason: z.string() })),
     session: SessionReport,
+    invalidReplies: z.array(InvalidReply).optional(),
   }),
-  z.object({ kind: z.literal("error"), blindId: z.string(), error: z.string() }),
+  z.object({ kind: z.literal("error"), blindId: z.string(), error: z.string(), invalidReplies: z.array(InvalidReply).optional() }),
 ]);
 export type Judgment = z.infer<typeof Judgment>;
 
