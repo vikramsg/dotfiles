@@ -73,14 +73,19 @@ const model: Model = {
 const valid = JSON.stringify({ checks: { good: { passed: true, reason: "r" }, short: { passed: true, reason: "r" } } });
 const malformed = '{"checks": {"good": {"passed": true "reason": "r"}}}';
 
-/** A scripted judge reply: answer text, a refusal, or an HTTP error status. */
-type Reply = { text: string } | { refusal: string } | { status: number };
+/** A scripted judge reply: answer text, a refusal, text cut off at the token limit, or an HTTP error status. */
+type Reply = { text: string } | { refusal: string } | { truncated: string } | { status: number };
 
 /** Each call costs 1,000 input and 100 output tokens, so $0.003 at the model's price. */
-const replyBody = (reply: { text: string } | { refusal: string }) => ({
+const replyBody = (reply: Exclude<Reply, { status: number }>) => ({
+  ...("truncated" in reply ? { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } } : { status: "completed", incomplete_details: null }),
   output: [
     { type: "reasoning", id: "rs", summary: [] },
-    { type: "message", role: "assistant", content: ["text" in reply ? { type: "output_text", text: reply.text, annotations: [] } : { type: "refusal", refusal: reply.refusal }] },
+    {
+      type: "message",
+      role: "assistant",
+      content: ["refusal" in reply ? { type: "refusal", refusal: reply.refusal } : { type: "output_text", text: "text" in reply ? reply.text : reply.truncated, annotations: [] }],
+    },
   ],
   usage: { input_tokens: 1000, output_tokens: 100, output_tokens_details: { reasoning_tokens: 40 } },
 });
@@ -104,6 +109,7 @@ function scriptedJudge(replies: Array<Reply>) {
 
 const RequestBody = z.object({
   model: z.string(),
+  store: z.boolean(),
   reasoning: z.object({ effort: z.string() }),
   input: z.string(),
   text: z.object({ format: z.object({ type: z.string(), strict: z.boolean(), name: z.string(), schema: z.unknown() }) }),
@@ -128,6 +134,7 @@ describe("judgeOutcome", () => {
     const body = RequestBody.parse(request?.body);
     expect(body.model).toBe("model");
     expect(body.reasoning.effort).toBe("high");
+    expect(body.store).toBe(false);
     expect(body.input).toContain("Docs");
     expect(body.input).not.toMatch(/baseline|candidate/);
     expect(body.text.format).toEqual({ type: "json_schema", strict: true, name: "verdict", schema: z.toJSONSchema(verdictSchema(rubric), { target: "draft-7" }) });
@@ -145,6 +152,13 @@ describe("judgeOutcome", () => {
     const { judge } = scriptedJudge([{ refusal: "I cannot grade this." }, { text: valid }]);
     const judgment = await judge();
     expect(judgment).toMatchObject({ kind: "scored", invalidReplies: [{ error: expect.stringMatching(/refused: I cannot grade this/), report: { response: "I cannot grade this." } }] });
+  });
+
+  test("a response cut off at its token limit is not scored, even when its text is a valid verdict", async () => {
+    const { judge } = scriptedJudge([{ truncated: valid }, { text: valid }]);
+    const judgment = await judge();
+    expect(judgment).toMatchObject({ kind: "scored", invalidReplies: [{ error: expect.stringMatching(/incomplete: max_output_tokens/), report: { response: valid } }] });
+    expect(judgmentCostUSD(judgment)).toBeCloseTo(0.006);
   });
 
   test("a second invalid reply gives an error judgment with both replies, and no third call", async () => {

@@ -5,7 +5,6 @@
  * session that produced the outcome.
  */
 import { z } from "zod";
-import { ReasoningEffort } from "./models.ts";
 import type { InvalidReply, Judgment, Model, ModelReport, Outcome, Rubric } from "./models.ts";
 
 /** What the judge sees of an outcome: no trial ID, variant or session details. */
@@ -83,8 +82,10 @@ export function judgmentCostUSD(judgment: Judgment): number {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The parts of a Responses API reply the judge reads: its output items and its usage. */
+/** The parts of a Responses API reply the judge reads: whether it completed, its output items and its usage. */
 const JudgeResponse = z.object({
+  status: z.string(),
+  incomplete_details: z.object({ reason: z.string() }).nullish(),
   output: z.array(z.looseObject({ type: z.string() })),
   usage: z.object({ input_tokens: z.int(), output_tokens: z.int(), output_tokens_details: z.object({ reasoning_tokens: z.int() }).optional() }),
 });
@@ -94,8 +95,11 @@ const Message = z.object({
   content: z.array(z.discriminatedUnion("type", [z.object({ type: z.literal("output_text"), text: z.string() }), z.object({ type: z.literal("refusal"), refusal: z.string() })])),
 });
 
-/** One judge call's answer: its text, or the model's refusal, with what the call cost. */
-type JudgeReply = { kind: "text" | "refusal"; report: ModelReport };
+/**
+ * One judge call's answer with what it cost: `answered` when the response completed with text, `unanswered` with why
+ * when it did not complete, such as at its token limit, or the model refused.
+ */
+type JudgeReply = { kind: "answered"; report: ModelReport } | { kind: "unanswered"; reason: string; report: ModelReport };
 
 /**
  * Calls the judge model once and bills the call at the model's price. Rejects when the call fails, returns an HTTP
@@ -108,7 +112,9 @@ async function callJudge(judgeModel: JudgeModel, rubric: Rubric, prompt: string,
     headers: { "content-type": "application/json", authorization: `Bearer ${judgeModel.token}` },
     body: JSON.stringify({
       model: model.id,
-      reasoning: { effort: ReasoningEffort.parse(model.variant) },
+      reasoning: { effort: model.variant },
+      // Judge prompts hold the rubric, its reference material and the outcome; the provider keeps none of them.
+      store: false,
       input: prompt,
       text: { format: { type: "json_schema", strict: true, name: "verdict", schema: z.toJSONSchema(verdictSchema(rubric), { target: "draft-7" }) } },
     }),
@@ -117,7 +123,7 @@ async function callJudge(judgeModel: JudgeModel, rubric: Rubric, prompt: string,
   if (!response.ok) {
     throw new Error(`the judge model call failed with HTTP ${response.status}`);
   }
-  const { output, usage } = JudgeResponse.parse(await response.json());
+  const { status, incomplete_details: incomplete, output, usage } = JudgeResponse.parse(await response.json());
   const content = output.flatMap((item) => (item.type === "message" ? Message.parse(item).content : []));
   const refusal = content.flatMap((part) => (part.type === "refusal" ? [part.refusal] : []));
   const text = content.flatMap((part) => (part.type === "output_text" ? [part.text] : []));
@@ -127,13 +133,20 @@ async function callJudge(judgeModel: JudgeModel, rubric: Rubric, prompt: string,
     costUSD: (usage.input_tokens * model.price.inputUSDPerMillion + usage.output_tokens * model.price.outputUSDPerMillion) / 1e6,
     tokens: { input: usage.input_tokens, output: usage.output_tokens, reasoning: usage.output_tokens_details?.reasoning_tokens ?? 0 },
   };
-  return { kind: refusal.length > 0 ? "refusal" : "text", report };
+  // A response cut off at its token limit can still end in a valid verdict, so only a completed one is scored.
+  if (status !== "completed") {
+    return { kind: "unanswered", reason: `the judge's response is ${status}${incomplete ? `: ${incomplete.reason}` : ""}`, report };
+  }
+  if (refusal.length > 0) {
+    return { kind: "unanswered", reason: `the judge refused: ${report.response}`, report };
+  }
+  return { kind: "answered", report };
 }
 
 /** A reply as a scored judgment, or why it is not a valid verdict. */
 function verdictOf(rubric: Rubric, blindId: string, reply: JudgeReply): Extract<Judgment, { kind: "scored" }> | InvalidReply {
-  if (reply.kind === "refusal") {
-    return { error: `the judge refused: ${reply.report.response}`, report: reply.report };
+  if (reply.kind === "unanswered") {
+    return { error: reply.reason, report: reply.report };
   }
   const verdict = parseVerdict(rubric, reply.report.response);
   if (!verdict.success) {
@@ -142,11 +155,11 @@ function verdictOf(rubric: Rubric, blindId: string, reply: JudgeReply): Extract<
   return { kind: "scored", blindId, checks: verdict.data.checks, report: reply.report };
 }
 
-/** Judge calls per judgment: one, and one more when the first reply is refused or is not a valid verdict. */
+/** Judge calls per judgment: one, and one more when the first is unanswered or is not a valid verdict. */
 const maxCalls = 2;
 
 /**
- * Judges one blinded submission. When the reply is refused or is not a valid verdict, a second call judges the same
+ * Judges one blinded submission. When the response is unanswered or is not a valid verdict, a second call judges the same
  * prompt once more; each invalid reply is kept in `invalidReplies`. A failed call, or a second invalid reply, becomes an
  * `error` judgment. Failed calls are not retried. `limits.timeoutMs` bounds the whole judgment, retry included.
  */

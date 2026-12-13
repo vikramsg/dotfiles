@@ -15,8 +15,7 @@
 import { AxAIOpenAIResponsesBase, AxGEPA, AxSignature, axAIOpenAIResponsesDefaultConfig } from "@ax-llm/ax";
 import type { AxAIFeatures, AxAIOpenAIResponsesRequest, AxGEPAAdapter, AxLoggerData, AxOptimizableComponent, AxProgrammable } from "@ax-llm/ax";
 import { z } from "zod";
-import { ReasoningEffort } from "./models.ts";
-import type { Context, ContextChange, ContextOptimization, ContextScore, ModelRef, OptimizationResult, Proposal, ProposalResult, TokenPrice, TrialFeedback } from "./models.ts";
+import type { Context, ContextChange, ContextOptimization, ContextScore, Model, OptimizationResult, Proposal, ProposalResult, TrialFeedback } from "./models.ts";
 
 export type SearchDeps = {
   /**
@@ -67,7 +66,7 @@ export function selectProposal(startingScore: number, proposals: ReadonlyArray<P
  */
 export async function optimizeContext(
   optimization: ContextOptimization,
-  search: { tasks: ReadonlyArray<{ id: string; prompt: string }>; model: ModelRef & { price: TokenPrice } },
+  search: { tasks: ReadonlyArray<{ id: string; prompt: string }>; model: Pick<Model, "id" | "variant" | "price"> },
   contexts: ReadonlyArray<Context>,
   deps: SearchDeps,
 ): Promise<OptimizationResult> {
@@ -208,7 +207,7 @@ export async function optimizeContext(
   const model = new AxAIOpenAIResponsesBase<string, string, string, AxAIOpenAIResponsesRequest<string>>({
     apiKey: deps.model.token,
     apiURL: deps.model.url,
-    config: { ...axAIOpenAIResponsesDefaultConfig(), model: search.model.id, reasoningEffort: ReasoningEffort.parse(search.model.variant), stream: false },
+    config: { ...axAIOpenAIResponsesDefaultConfig(), model: search.model.id, reasoningEffort: search.model.variant, stream: false },
     options: { fetch: meteredFetch },
     supportFor: features,
     // Ax knows nothing about this deployment, so it would send sampling settings the model rejects.

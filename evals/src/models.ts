@@ -83,7 +83,7 @@ export type SandboxPolicy = z.infer<typeof SandboxPolicy>;
 export const ModelRef = z.object({ providerID: z.string(), id: z.string(), variant: z.string() });
 export type ModelRef = z.infer<typeof ModelRef>;
 
-/** The Responses API reasoning efforts a model's `variant` names, for model calls made outside a session. */
+/** The Responses API reasoning efforts. Judge and optimizer calls send the run's model `variant` as one, so it must name one. */
 export const ReasoningEffort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 /** USD per million tokens, for model calls made outside a session, which report tokens but no cost. */
@@ -95,6 +95,7 @@ export type TokenPrice = z.infer<typeof TokenPrice>;
  * a session's config receives. Judge and optimizer calls are billed at `price`; a session reports its own cost.
  */
 export const Model = ModelRef.extend({
+  variant: ReasoningEffort,
   upstream: z.url(),
   providerSettings: z.record(z.string(), z.json()),
   modelSettings: z.record(z.string(), z.json()),
@@ -411,7 +412,7 @@ export const ModelReport = z.object({
 });
 export type ModelReport = z.infer<typeof ModelReport>;
 
-/** A judge call that the model refused, or whose reply did not validate as a verdict: why, and what it answered and cost. */
+/** A judge call that did not complete, that the model refused, or whose reply did not validate as a verdict: why, and what it answered and cost. */
 export const InvalidReply = z.object({ error: z.string(), report: ModelReport });
 export type InvalidReply = z.infer<typeof InvalidReply>;
 
