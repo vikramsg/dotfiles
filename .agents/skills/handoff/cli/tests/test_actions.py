@@ -645,7 +645,7 @@ def test_external_opencode_worker_uses_only_the_api(
     actions.send(agy_env, services, timing, "task", "brief")
     opencode.complete(worker, "Done")
     waited = actions.wait(agy_env, services, timing, "task")
-    removed = actions.remove(agy_env, services, timing, "task", False)
+    removed = actions.remove(agy_env, services, timing, "task")
 
     assert (waited["kind"], waited["report"]) == ("completed", "Done")
     assert removed["session_kept"] == worker
@@ -686,7 +686,7 @@ def test_remove_copies_notes_and_removes_every_resource(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
 
-    removed = actions.remove(env, services, timing, "task", False)
+    removed = actions.remove(env, services, timing, "task")
 
     assert removed["copied_notes"] == [".agents/implementation-notes/task.md"]
     assert removed["identical_notes"] == [".agents/plans/task.md"]
@@ -711,7 +711,7 @@ def test_remove_ignores_an_origin_branch_whose_name_only_ends_with_the_branch(
         env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
     )
 
-    removed = actions.remove(env, services, timing, "task", False)
+    removed = actions.remove(env, services, timing, "task")
 
     assert removed["remote_ref_dropped"] is False
     assert not Path(opened["worktree"]).exists()
@@ -729,7 +729,7 @@ def test_remove_closes_the_workers_rex_tab(
     )
     actions.open_worker(env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11))
 
-    actions.remove(env, services, timing, "task", False)
+    actions.remove(env, services, timing, "task")
 
     [pane] = rex.panes
     assert pane.closed
@@ -754,7 +754,7 @@ def test_remove_interrupts_subagents_deepest_first_then_the_worker_before_the_lo
     ]:
         opencode.sessions[session_id] = {"id": session_id, "parentID": parent, "time": {}, "running": running}
 
-    removed = actions.remove(env, services, timing, "task", False)
+    removed = actions.remove(env, services, timing, "task")
 
     assert removed["interrupted"] == ["ses_nested", "ses_reviewer", worker]
     stops = [call for call in calls if call[1] in ("interrupt", "wait_until_idle", "pull_requests_for_head")]
@@ -783,7 +783,7 @@ def test_remove_refused_when_the_session_cannot_move_changes_nothing_else(
     opencode.failures["move_session"] = "move refused"
 
     with pytest.raises(HandoffError, match="move refused"):
-        actions.remove(env, services, timing, "task", False)
+        actions.remove(env, services, timing, "task")
 
     assert Path(opened["worktree"]).is_dir()
     assert git.capture(["git", "-C", str(repo.checkout), "show-ref", "--verify", "refs/heads/task"]).returncode == 0
@@ -809,7 +809,7 @@ def test_remove_refused_after_the_interrupt_leaves_the_worker_stopped(
     git.run(["git", "-C", opened["worktree"], "commit", "--quiet", "--allow-empty", "-m", "unpushed"])
 
     with pytest.raises(HandoffError, match="not on origin/main"):
-        actions.remove(env, services, timing, "task", False)
+        actions.remove(env, services, timing, "task")
 
     assert not opencode.sessions[worker]["running"]
     assert not opencode.sessions["ses_reviewer"]["running"]
@@ -819,7 +819,7 @@ def test_remove_refused_after_the_interrupt_leaves_the_worker_stopped(
     assert git.capture(["git", "-C", str(repo.checkout), "show-ref", "--verify", "refs/heads/task"]).returncode == 0
 
 
-def test_remove_refuses_unpushed_commits_even_with_force(
+def test_remove_refuses_unpushed_commits_alongside_uncommitted_files(
     repo: Repo,
     git: Commands,
     env: Environment,
@@ -829,27 +829,87 @@ def test_remove_refuses_unpushed_commits_even_with_force(
     opened: dict[str, Any],
 ) -> None:
     git.run(["git", "-C", opened["worktree"], "commit", "--quiet", "--allow-empty", "-m", "unpushed"])
+    (Path(opened["worktree"]) / "untracked.txt").write_text("untracked")
 
-    for force in (False, True):
-        with pytest.raises(HandoffError, match="not on origin/main"):
-            actions.remove(env, services, timing, "task", force)
+    with pytest.raises(HandoffError, match="not on origin/main"):
+        actions.remove(env, services, timing, "task")
 
-    assert Path(opened["worktree"]).is_dir()
+    assert (Path(opened["worktree"]) / "untracked.txt").is_file()
     assert env.handle_path("task").is_file()
     assert not herdr.panes[0].closed
 
 
-def test_remove_refuses_changes_without_force_and_discards_them_with_force(
-    env: Environment, services: Services, timing: WaitTiming, herdr: FakeApp, opened: dict[str, Any]
+def test_remove_discards_changes_and_untracked_files(
+    env: Environment, services: Services, timing: WaitTiming, opened: dict[str, Any]
 ) -> None:
-    (Path(opened["worktree"]) / "untracked.txt").write_text("untracked")
+    worktree = Path(opened["worktree"])
+    (worktree / "untracked.txt").write_text("untracked")
+    (worktree / "README.md").write_text("modified")
 
-    with pytest.raises(HandoffError, match="changes or untracked files"):
-        actions.remove(env, services, timing, "task", False)
+    actions.remove(env, services, timing, "task")
+
+    assert not worktree.exists()
+    assert not env.handle_path("task").exists()
+
+
+def test_remove_refuses_commits_a_stopped_rebase_has_replayed(
+    repo: Repo,
+    git: Commands,
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    herdr: FakeApp,
+    opened: dict[str, Any],
+) -> None:
+    worktree = opened["worktree"]
+
+    def commit(name: str, text: str) -> None:
+        (Path(worktree) / name).write_text(text)
+        git.run(["git", "-C", worktree, "add", name])
+        git.run(["git", "-C", worktree, "commit", "--quiet", "-m", f"{name} {text}"])
+
+    git.run(["git", "-C", worktree, "switch", "--quiet", "-c", "onto"])
+    commit("b.txt", "onto")
+    git.run(["git", "-C", worktree, "switch", "--quiet", "task"])
+    commit("a.txt", "a")
+    commit("b.txt", "task")
+    git.run(["git", "-C", str(repo.checkout), "push", "--quiet", "origin", "task"])
+    # The rebase replays a.txt onto a detached HEAD and stops on b.txt; task stays as pushed.
+    assert git.capture(["git", "-C", worktree, "rebase", "onto"]).returncode != 0
+    replayed = git.run(["git", "-C", worktree, "rev-parse", "HEAD"])
+
+    with pytest.raises(HandoffError):
+        actions.remove(env, services, timing, "task")
+
+    assert git.run(["git", "-C", worktree, "rev-parse", "HEAD"]) == replayed
+    assert env.handle_path("task").is_file()
     assert not herdr.panes[0].closed
-    actions.remove(env, services, timing, "task", True)
 
-    assert not Path(opened["worktree"]).exists()
+
+def test_remove_refuses_a_detached_commit_kept_only_by_the_origin_ref_it_drops(
+    repo: Repo,
+    git: Commands,
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    herdr: FakeApp,
+    opened: dict[str, Any],
+) -> None:
+    worktree = opened["worktree"]
+    start = git.run(["git", "-C", worktree, "rev-parse", "HEAD"])
+    git.run(["git", "-C", worktree, "commit", "--quiet", "--allow-empty", "-m", "pushed"])
+    git.run(["git", "-C", str(repo.checkout), "push", "--quiet", "origin", "task"])
+    git.run(["git", "-C", str(repo.origin), "branch", "-D", "task"])
+    git.run(["git", "-C", worktree, "switch", "--quiet", "--detach"])
+    git.run(["git", "-C", worktree, "branch", "--quiet", "--force", "task", start])
+
+    with pytest.raises(HandoffError):
+        actions.remove(env, services, timing, "task")
+
+    assert git.capture(["git", "-C", worktree, "show-ref", "--verify", "refs/remotes/origin/task"]).returncode == 0
+    assert Path(worktree).is_dir()
+    assert env.handle_path("task").is_file()
+    assert not herdr.panes[0].closed
 
 
 def test_remove_accepts_a_merged_pr_at_the_branch_head(
@@ -859,7 +919,7 @@ def test_remove_accepts_a_merged_pr_at_the_branch_head(
     tip = git.run(["git", "-C", opened["worktree"], "rev-parse", "HEAD"])
     github.prs[7] = {"headRefName": "task", "state": "MERGED", "headRefOid": tip}
 
-    actions.remove(env, services, timing, "task", False)
+    actions.remove(env, services, timing, "task")
 
     assert not Path(opened["worktree"]).exists()
 
@@ -878,7 +938,7 @@ def test_remove_copies_a_differing_note_under_the_first_free_name_with_the_branc
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
 
-    removed = actions.remove(env, services, timing, "feature/task", False)
+    removed = actions.remove(env, services, timing, "feature/task")
 
     assert removed["renamed_notes"] == {".agents/plans/task.md": ".agents/plans/task.feature-task-2.md"}
     assert (repo.checkout / ".agents/plans/task.feature-task-2.md").read_text() == "worker's plan"
@@ -891,10 +951,39 @@ def test_failed_pane_close_keeps_the_worktree_and_handle(
     herdr.panes[0].close_error = "doc.set herdr-app kept losing to other writes"
 
     with pytest.raises(HandoffError, match="kept losing"):
-        actions.remove(env, services, timing, "task", False)
+        actions.remove(env, services, timing, "task")
 
     assert Path(opened["worktree"]).is_dir()
     assert env.handle_path("task").is_file()
+
+
+def test_agy_remove_refuses_queued_input_alongside_uncommitted_files(
+    repo: Repo, agy_env: Environment, services: Services, timing: WaitTiming, herdr: FakeApp
+) -> None:
+    opened = actions.open_worker(
+        agy_env, services, None, "task", "", "agy", None, "new-change", None, date(2026, 12, 11)
+    )
+    ref = AgyWorkerRef.for_handle(agy_env.handle_path("task"))
+    transcript = repo.root / "transcript.jsonl"
+    transcript.write_text("")
+    ref.state_path.write_text(
+        json.dumps(
+            {
+                "conversation_id": "conv-1",
+                "agent_state": "idle",
+                "transcript_path": str(transcript),
+                "pending_input_count": 1,
+            }
+        )
+    )
+    (Path(opened["worktree"]) / "untracked.txt").write_text("untracked")
+
+    with pytest.raises(HandoffError, match="clear them in its pane"):
+        actions.remove(agy_env, services, timing, "task")
+
+    assert (Path(opened["worktree"]) / "untracked.txt").is_file()
+    assert agy_env.handle_path("task").is_file()
+    assert not herdr.panes[0].closed
 
 
 def test_agy_remove_waits_for_background_work_then_cleans_the_workers_files(
@@ -913,11 +1002,11 @@ def test_agy_remove_waits_for_background_work_then_cleans_the_workers_files(
     note.write_text("notes")
 
     with pytest.raises(HandoffError, match="subagents/background tasks"):
-        actions.remove(agy_env, services, timing, "task", False)
+        actions.remove(agy_env, services, timing, "task")
     assert ("github", "pull_requests_for_head", "task") not in calls
     assert not herdr.panes[0].closed
     ref.state_path.write_text(json.dumps(state))
-    removed = actions.remove(agy_env, services, timing, "task", False)
+    removed = actions.remove(agy_env, services, timing, "task")
 
     assert removed["copied_notes"] == [".agents/implementation-notes/task.md"]
     assert not Path(opened["worktree"]).exists()
@@ -950,7 +1039,7 @@ def test_without_a_tracking_issue_open_track_and_remove_touch_no_issue(
     env: Environment, services: Services, timing: WaitTiming, calls: Calls, opened: dict[str, Any]
 ) -> None:
     tracked = actions.track(env, services, date(2026, 12, 11), "task", None, None, None, "implementing")
-    removed = actions.remove(env, services, timing, "task", False)
+    removed = actions.remove(env, services, timing, "task")
 
     assert opened["tracker"] == tracked["tracker"] == removed["tracker"] == {"kind": "disabled"}
     assert [call for call in calls if call[1] in ("issue_body", "set_issue_body")] == []
@@ -1047,7 +1136,7 @@ def test_remove_deletes_only_its_row(
         tracked_env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
     )
 
-    removed = actions.remove(tracked_env, services, timing, "task", False)
+    removed = actions.remove(tracked_env, services, timing, "task")
 
     assert removed["tracker"] == {"issue": 5, "kind": "synced"}
     assert TrackerBoard.from_issue_body(github.issues[5]).entries == (other,)
@@ -1061,7 +1150,7 @@ def test_remove_finishes_locally_when_the_tracking_issue_cannot_be_read(
     )
     del github.issues[5]
 
-    removed = actions.remove(tracked_env, services, timing, "task", False)
+    removed = actions.remove(tracked_env, services, timing, "task")
 
     assert removed["tracker"]["kind"] == "failed"
     assert not Path(opened["worktree"]).exists()
@@ -1084,7 +1173,7 @@ def test_an_unusable_tracking_setting_fails_only_the_tracking(
     )
     with pytest.raises(HandoffError, match="HANDOFF_TRACKER_ISSUE"):
         actions.track(env, services, date(2026, 12, 11), "task", None, None, None, "blocked")
-    removed = actions.remove(env, services, timing, "task", False)
+    removed = actions.remove(env, services, timing, "task")
 
     assert opened["tracker"]["kind"] == removed["tracker"]["kind"] == "failed"
     assert not Path(opened["worktree"]).exists()
@@ -1100,7 +1189,7 @@ def test_remove_of_a_branch_without_a_row_leaves_the_issue_unedited(
     github.issues[5] = "Notes without a table.\n"
     edits = calls.count(("github", "set_issue_body", 5))
 
-    removed = actions.remove(tracked_env, services, timing, "task", False)
+    removed = actions.remove(tracked_env, services, timing, "task")
 
     assert removed["tracker"] == {"issue": 5, "kind": "synced"}
     assert calls.count(("github", "set_issue_body", 5)) == edits

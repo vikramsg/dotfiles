@@ -240,7 +240,7 @@ def stop(env: Environment, services: Services, timing: WaitTiming, branch: str) 
     return {**worker.stop(receipt), "deleted_watches": deleted}
 
 
-def remove(env: Environment, services: Services, timing: WaitTiming, branch: str, force: bool) -> dict[str, Any]:
+def remove(env: Environment, services: Services, timing: WaitTiming, branch: str) -> dict[str, Any]:
     handle = git_ops.load_handle(env, branch)
     app = services.app(handle.placement)
     worker = workers.for_ref(handle.worker, services.opencode, env.home, app, timing)
@@ -253,25 +253,13 @@ def remove(env: Environment, services: Services, timing: WaitTiming, branch: str
     interrupted = worker.interrupt(receipt)
     commands = services.commands
     on_origin = git_ops.check_nothing_lost(commands, services.github, env.checkout, branch)
-    if not force:
-        changes = commands.run(["git", "-C", str(handle.worktree), "status", "--porcelain"])
-        if changes:
-            raise HandoffError(f"{handle.worktree} has changes or untracked files:\n{changes}")
+    git_ops.check_head_kept(commands, handle.worktree, branch, on_origin)
     # Before any change to the checkout or the worktree, so a failed move leaves both as they were.
     relocation = worker.relocate(env.checkout)
     notes = git_ops.copy_notes(commands, handle.worktree, env.checkout, branch)
     app.close()
-    commands.run(
-        [
-            "git",
-            "-C",
-            str(env.checkout),
-            "worktree",
-            "remove",
-            *(["--force"] if force else []),
-            str(handle.worktree),
-        ]
-    )
+    # Committed work is safe after the check above; uncommitted changes and untracked files go.
+    commands.run(["git", "-C", str(env.checkout), "worktree", "remove", "--force", str(handle.worktree)])
     commands.run(["git", "-C", str(env.checkout), "branch", "-D", branch])
     drop_remote = not on_origin and git_ops.ref_exists(commands, env.checkout, f"refs/remotes/origin/{branch}")
     if drop_remote:

@@ -58,50 +58,12 @@ The issue number comes from `HANDOFF_TRACKER_ISSUE`, or else from `.agents/skill
 
 Concurrent writers are not coordinated: the last `gh issue edit` wins.
 
-## Messages and results
-
-OpenCode `send` uses its steer-message API. Agy `send` saves stdin as markdown and submits one line, `Read and follow <path>`, through the pane runtime, only while idle with no queued input. The first send waits up to 15 seconds for idle boot state. Later sends require a resolved previous receipt as well as idle state, so a delayed statusline redraw cannot admit overlapping inputs. Wait for completion or confirm interruption with `stop` before sending another brief.
-
-An agy-coordinated OpenCode worker also requires a resolved previous receipt before another send. Its terminal result is stored per submitted input, and stop cancels that input if it is still in the inbox before interrupting. Native OpenCode coordinators retain unrestricted steer delivery and native results.
-
-The turn is reserved before typing. Failed boot retains only the message file; an uncertain submission also retains its pending receipt. Inspect the pane before retrying an Enter failure rather than blindly submitting another message.
-
-Agy delivery requires the default non-modal editor. A statusline `vim` field causes send to refuse before reservation or terminal input, retaining the markdown file and any previous receipt. Active stop/remove also refuse unverified Vim key handling. Select **Editor Mode → default** through `/settings` in the worker pane before retrying. Handoff does not change global editor preferences or add editor keys to the two-key overlay.
-
-For agy coordinators, launch `wait <branch>` through a background-shell facility after sending work. It exits with one JSON object when a turn finishes, a permission/question/review is pending, the worker fails or its process/session exits:
-
-```json
-{"branch": "task", "kind": "completed", "worker": {"kind": "opencode", "session_id": "ses_..."}, "report": "..."}
-```
-
-`kind` is `completed`, `blocked`, `failed` or `exited`; each result includes its applicable evidence. Worker failure/exit is a successful observation with exit code zero. CLI refusals or invalid inputs print `{"error": ...}` on stderr and exit one.
-
-Results for submitted agy turns include `handoff_message_id`. A new send replaces the current receipt reference, while existing waits remain bound to their original message. Repeated waits return its recorded terminal result. Blocked observations, invalid-state reads and conversation changes leave the turn pending rather than admitting another send.
-
-OpenCode results for agy coordinators carry the submitted `message_id` and retain the same per-input lifetime across stop/follow-up. The native coordinator path uses no receipt or result files.
-
-OpenCode completion remains pending while subagents run or queue work, and until the parent's completed run is at least as recent as its subagents' completed runs. An intermediate reply before a background review cannot become the cached final report.
-
-An idle agy TUI can have no conversation ID before its first input. The first send stores an unbound receipt; `wait` or `stop` records its first observed conversation in a per-message binding file. That binding survives blocked waits and is reused by subsequent waits/stops. Switching conversations, including resetting to an empty ID, leaves the original turn pending; resume its bound conversation before observing or stopping it. `initializing` and `authenticating` are boot states, not failures. A nonzero `pending_input_count` keeps wait running. Mid-turn agy delivery is refused so a preceding task cannot produce the new receipt's report.
-
-`wait` checks snapshots internally every second and has no ordinary-turn deadline. It does not use OpenCode's session wait endpoint alone, which can remain waiting while a permission request is pending. Agy completion requires idle state after observed activity or a final transcript row newer than the send watermark. Tool-call prose is not a final report; an interrupted turn can become idle without a new report.
-
-`diagnose <branch>` reads state, subagents and the last 40 nonblank screen lines. `stop <branch>` interrupts work without closing resources.
-
-For agy, `stop`/`remove` refuse a nonzero `pending_input_count`, including a queue appearing while interruption settles. Clear queued inputs in the pane before retrying. No unverified queue-cancellation gesture is sent, and `--force` does not bypass this refusal. A pending receipt with no completed report or observed active turn also refuses; idle alone does not establish quiescence. Confirmed interruption records a failed/interrupted result for outstanding waits. Commit-safety checks run only after quiescence is established.
-
-An idle agy parent can still have background work. Running subagents, subagents without a verified lifecycle status, and a nonzero `task_count` prevent idle completion and refuse stop/remove. Stop that work in the pane and retry once subagents report `completed` and `task_count` is zero. Parent Ctrl-C is not treated as proof that background work was cancelled.
-
-Agy activity is recorded per input, including a blocked confirmation, and survives queued-input observations. If that confirmation is cancelled in the pane and the worker becomes idle without a final report, a later wait or stop can settle the same input with `report: null`. An idle snapshot without recorded activity or a newer report remains pending.
-
-Agy records a stopping transition before Ctrl-C. An outstanding wait defers successful completion while stop owns that transition, continuing to observe blocks/errors until stop records its result. Failed key dispatch removes its newly created request; later stop attempts can settle an earlier request once the worker is quiescent.
-
 ## Remove
 
-`remove <branch> [--force]`, run from the coordinator's checkout, in order:
+`remove <branch>`, run from the coordinator's checkout, in order:
 
 1. Deletes the native watch and interrupts every subagent at every depth, deepest first, then the worker, waiting for each to stop. Idle subagents are included because a cancelled subagent's report wakes its parent.
-2. Refuses lost commits: commits on the branch that are neither on origin nor the head of a merged PR. Refuses dirty or untracked files in the worktree unless `--force` is given.
+2. Refuses lost commits.
 3. Moves an OpenCode worker's session, and the subagent sessions still in the worktree, to the checkout with `POST /api/session/<id>/move`.
 4. Copies every gitignored file under the worktree's `.agents/`, except `.agents/skills/`, into the checkout. An identical file already there is skipped; a different one is copied as `<stem>.<branch><suffix>`, such as `plan.task.md`, then `plan.task-2.md` and so on, with `/` in the branch written as `-`.
 5. Closes the worker's Herdr space or Rex tab. Herdr kills and removes the terminals in every tab of that space; Rex closes the tab with all its panes.
@@ -145,17 +107,3 @@ just check
 
 It runs `ruff format --check`, `ruff check`, `ty check` and `pytest` across the CLI modules and tests, including extensionless fake executables, with the development tools in `pyproject.toml` and `uv.lock`. That project is not a member of the repository's uv workspace, and nothing in CI runs it.
 
-## Tests
-
-Most tests run in-process. `actions`, `workers` and the app classes take their dependencies as arguments, so tests pass the in-memory fakes in `tests/fake_services.py` (`FakeOpenCode`, `FakeGitHub`, `FakeAgy`, `FakeApp` with its `FakePane`, and a `Clock` that advances only when the code pauses) and nothing sleeps or patches globals. The fakes that take part in one test share a `calls` list, so a test can check the order of effects across services.
-
-- `tests/test_actions.py` runs each command on a real git repository with a bare `origin`, copied per test from a template built once, with the services faked. Tests that need only a saved handle, such as `watch`, `send` or `track`, write it without a branch or worktree.
-- `tests/test_workers.py` checks OpenCode and agy turns: launch ordering, boot deadlines, completion correlation, interruption and the agy statusline mirror.
-- `tests/test_apps.py` runs the Herdr and Rex classes on `ScriptedCommands`, which answers `hc` and `rex` in-process, to check the Herdr layout, its retried writes and teardown, and the Rex window and process handling.
-- `tests/test_services.py` checks each command-line service's command and error mapping.
-- `tests/test_models.py` checks parsing, status rules, receipts and the tracking-issue table.
-- `tests/test_cli.py` runs `handoff.py` as a process: the `uv run --script` entrypoint, and one open, send and remove with the fakes in `tests/fakes/` (`hc`, `opencode`, `gh`) first on `PATH`. Each keeps its state as JSON in `$FAKE_STATE` and fails on any call that flow does not make.
-
-The implementation separates pure Pydantic models (`models.py`), git operations (`git_ops.py`), the Herdr and Rex apps and their panes (`apps.py`), worker runtimes (`workers.py`) and effect ordering (`actions.py`). Each OpenCode session target owns both its parentage payload and TUI attachment arguments. `services.py` owns the OpenCode, GitHub and agy services, their command-line implementations, and the `Services` bundle the actions take. `processes.py` owns subprocess execution with the entrypoint-supplied environment. `handoff.py` owns argparse and is the only place that builds the real services.
-
-When the CLI calls a new endpoint or subcommand, add a method to the service it belongs to, and to that service's fake only when a test relies on it.
