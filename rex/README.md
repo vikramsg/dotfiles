@@ -28,49 +28,39 @@ See [mux-split](../bin/mux_split/README.md) for supported applications, requirem
 
 ## Right sidebar
 
-Each tab has one full-height column on the right, beside all of the tab's panes, which shows one app at a time:
+Each tab can show one Neovim in a full-height column on the right, beside all of the tab's panes. Leaf and rexdiff open in a float inside that Neovim, so any key below works from any pane of the tab.
 
-| Key | Action | App |
+| Key | Action |
+| --- | --- |
+| `Cmd+E` | **Toggle Neovim**: show or hide this tab's Neovim. |
+| `Cmd+G` | **Toggle Leaf Diff**: [Leaf](https://github.com/DeepanshuMishraa/leaf)'s `leaf diff --branch`, the working tree, untracked files included, against the branch's merge base. Replaces the default shortcut for **Find Next**. |
+| `Cmd+R` | **Toggle rexdiff**: [rexdiff](https://github.com/rednafi/rexdiff) reviewing the changes in Neovim's directory. Replaces the default shortcut for **Refresh Sessions**. |
+
+What a key does depends on the tab's sidebar:
+
+| State | `Cmd+E` | `Cmd+G` / `Cmd+R` |
 | --- | --- | --- |
-| `Cmd+E` | **Toggle Neovim** | Neovim, in the directory of the pane you pressed it in |
-| `Cmd+R` | **Toggle rexdiff** | [rexdiff](https://github.com/rednafi/rexdiff), reviewing the agent in the pane you pressed it in. `Cmd+R` replaces the default shortcut for **Refresh Sessions**. |
-| `Cmd+G` | **Toggle Leaf Diff** | [Leaf](https://github.com/DeepanshuMishraa/leaf)'s `leaf diff --branch`: the working tree, untracked files included, against the branch's merge base, in the directory of the pane you pressed it in. `Cmd+G` replaces the default shortcut for **Find Next**. |
+| No Neovim yet | Start Neovim in the directory of the pane you pressed it in, and focus it | Start Neovim the same way, then open the tool's float, focused |
+| Neovim hidden | Show it, focused | Show Neovim and the tool's float, focused |
+| Neovim shown, pressed in another pane | Hide Neovim; the pane focused before it gets the focus back | Focus Neovim and show the tool's float |
+| Neovim shown, pressed in Neovim | Hide Neovim | Hide the tool's float if it has the cursor, else show it |
 
-Pressing an app's key:
+In the Leaf or rexdiff float:
 
-| Current right column | The app's own key | Another app's key |
-| --- | --- | --- |
-| Hidden | Show the app | Show that app |
-| Showing the app | Hide the column | Switch to that app |
+| Key | Action |
+| --- | --- |
+| `e` | Open the file at the selected line in Neovim and hide the float. The key shows the float again as you left it. |
+| `q` | Quit the tool; the float closes and the cursor is back in Neovim. The next key press starts the tool again. |
+| `Ctrl+W` or a click outside | Hide the float; the tool keeps running. |
 
-- Switching keeps the column's width. Hiding restores the same left pane tree and gives it the column's width back.
-- Switching and hiding leave the app running, with its unsaved buffers or draft comments. The key shows the same app again until you quit it.
-- From the sidebar, a key starts its app for the left pane you last pressed a sidebar key in. Right after a config reload that pane isn't known, so press the key in a left pane.
-- Each tab has its own Neovim, rexdiff and Leaf diff; a key never shows another tab's.
-- Leaf's `e` opens an editor beside Leaf inside the column. While that editor is open, `Cmd+G` doesn't find the Leaf pane and starts another one, so close the editor first.
-- Showing rexdiff again keeps its original agent and working directory, even if the key is pressed in a different left pane.
-- rexdiff runs only in sessions on the Mac. mise installs it on macOS (see [`mise/config.toml`](../mise/config.toml)); to upgrade, change its version there.
+- Hiding keeps Neovim running, with its unsaved buffers and its hidden floats. The column opens at 55% of the tab's width.
+- Leaf and rexdiff run in Neovim's working directory, not in the directory of the pane you pressed the key in. After `:cd` in Neovim, the key starts a second instance for the new directory.
+- rexdiff has no agent attached, so its send-to-agent key has nowhere to send. It runs only on the Mac: mise installs it on macOS (see [`mise/config.toml`](../mise/config.toml)). In a session on another machine, `Cmd+R` shows Neovim and then fails with "rexdiff is not installed on this machine".
+- Neovim as a tab's only pane is not hidden, as that would close the tab; quit it instead.
+- A Neovim pane moved out of the column, into the left panes, a floating layer or another tab, is an ordinary pane from then on, and the next key starts a new sidebar Neovim.
+- Closing a tab closes its Neovim, hidden or shown. A hidden Neovim is closed by a hidden `sidebar:reaper` pane, one per session, which the first sidebar key in the session starts. A tab moved to another session leaves its hidden Neovim in the old session, which closes once that tab closes and the old session next loses a tab.
 
-The apps and their commands are in [sidebar_apps.lua](sidebar_apps.lua); [sidebar.lua](sidebar.lua) places them. `just --justfile rex/justfile test` checks the actions against a fake Rex session.
-
-### Recovering an app from a closed tab
-
-Closing a tab closes the app showing in its column, like any pane. A hidden app is not in the tab, so it keeps running. To get it back:
-
-1. In any tab without that app, choose **Recover Sidebar App** in the command palette.
-2. Pick the app. Each entry shows its terminal title, directory and original tab ("closed tab" once the tab is gone).
-
-The app shows in the current tab's column and belongs to that tab from then on. To end a hidden app, recover it and quit it. An app recovered from another agent's tab is still bound to that agent.
-
-Recovery of a newly launched rexdiff must wait until its startup rename finishes. If that rename fails, recovery can refuse the app rather than risk assigning it to the wrong tab.
-
-### Ownership and limits
-
-Exact sidebar labels keep existing Neovim panes reachable, including hidden panes after a config reload. Sidebar-launched rexdiff carries its original tab ID in its process argv0 when it renames its pane to `rexdiff`. An exact label assigned by recovery takes precedence over that original ID.
-
-Ordinary rexdiff panes and leaked duplicates with only the generic `rexdiff` label are not adopted, closed or detached. There is no safe automatic migration for those unmarked panes; manage them manually. A pane moved to another tab or outside its tab's full-height right slot stays user-controlled while placed there. A later manual detachment cannot be distinguished from sidebar hiding.
-
-rexdiff's in-app update can replace both ownership signals. Quit the updated pane, then press `Cmd+R` in a left pane to open a managed instance again.
+The keys run [rex-sidebar](../bin/rex_sidebar/README.md) on the machine of the session, so run `just rex-sidebar` on every machine whose panes you use them in; `just rex` runs it too. The actions are in [sidebar.lua](sidebar.lua); `just --justfile rex/justfile test` checks them against a fake Rex session.
 
 ## Profiles
 

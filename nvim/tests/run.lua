@@ -6,6 +6,8 @@ local specs = {
 	"tests.snacks_equalize_spec",
 	-- Verifies leaving a LazyGit or Ziggity float hides it while its program keeps running.
 	"tests.snacks_terminal_float_spec",
+	-- Verifies the Rex sidebar's tool floats and that its editor opens files in an editable window.
+	"tests.rex_sidebar_spec",
 	-- Exercises CodeDiff's working-tree default and review-mode toggle in a real Git repository.
 	"tests.codediff_review_spec",
 	-- Verifies the ty LSP configuration and startup command for Python files.
