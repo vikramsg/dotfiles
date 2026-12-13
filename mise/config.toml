@@ -20,5 +20,8 @@ uv = "latest"
 # pnpm installs and runs the evals package (evals/), which pins its own Node runtime.
 pnpm = "12.29.0"
 "pypi:pydantic-ai-pax" = { version = "latest", auto_update = true }
+# Rust OpenCode client. The repo has other releases, so pin the full tag and bump it to upgrade
+# (not `opencode-native update`). filter_bins keeps the bundled server from shadowing `opencode`.
+"github:anomalyco/opencode" = { version = "cli-rs-v0.1.0-preview.6", filter_bins = "opencode-native" }
 # Google Antigravity CLI and TUI. mise installs it once; agy then updates itself in the background.
 agy = "latest"
