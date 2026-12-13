@@ -26,20 +26,36 @@ def process(*names, script=None):
             ("opencode", "--server", "http://host:1234/"),
         ),
         (("opencode", "--no-auto", "--standalone=false", "-s", "ses_a"), ("opencode",)),
+        (("opencode-native", "--session", "ses_a"), ("opencode-native",)),
+        # A session ID only starts with `ses`: `--session` creates one by any such name.
+        (("opencode-native", "--session", "ses b"), ("opencode-native",)),
+        (
+            ("opencode-native", "--session", "ses_a", "--standalone"),
+            ("opencode-native", "--standalone"),
+        ),
     ],
 )
 def test_a_new_opencode_keeps_the_reported_flags_but_not_the_session(argv, new):
-    session = apps.OpenCodeSession.from_report(reported(*argv))
-    assert session.new() == apps.Launch(cwd=Path("/reported"), argv=new)
+    state = process(argv[0]).state(reported(*argv))
+    assert isinstance(state, apps.ActiveSession)
+    assert state.new() == apps.Launch(cwd=Path("/reported"), argv=new)
 
 
-@pytest.mark.parametrize("server", [None, "http://host:1234/"])
-def test_an_opencode_fork_opens_with_the_reported_flags_on_this_machine(server):
+@pytest.mark.parametrize(
+    ("program", "flags", "server"),
+    [
+        ("opencode", ("--auto",), None),
+        ("opencode", ("--auto",), "http://host:1234/"),
+        # opencode-native reports neither --auto nor a --server.
+        ("opencode-native", (), None),
+    ],
+)
+def test_an_opencode_fork_opens_with_the_reported_flags_on_this_machine(
+    program, flags, server
+):
     connection = ("--server", server) if server else ()
-    session = apps.OpenCodeSession.from_report(
-        reported("opencode", "--auto", *connection, "--session", "ses_a")
-    )
-    source = session.forkable()
+    argv = (program, *flags, *connection, "--session", "ses_a")
+    source = process(program).state(reported(*argv)).forkable()
     fork = apps.Fork.model_validate(
         {"id": "ses_fork", "location": {"directory": "/fork"}}
     )
@@ -49,16 +65,36 @@ def test_an_opencode_fork_opens_with_the_reported_flags_on_this_machine(server):
     # A remote server's fork directory may be on that server's machine.
     assert source.launch(fork) == apps.Launch(
         cwd=Path("/reported") if server else Path("/fork"),
-        argv=("opencode", "--auto", *connection, "--session", "ses_fork"),
+        argv=(program, *flags, *connection, "--session", "ses_fork"),
     )
 
 
-def test_a_standalone_opencode_cannot_be_forked():
-    session = apps.OpenCodeSession.from_report(
-        reported("opencode", "--standalone", "--session", "ses_a")
+@pytest.mark.parametrize("program", ["opencode", "opencode-native"])
+def test_a_standalone_opencode_cannot_be_forked(program):
+    state = process(program).state(
+        reported(program, "--standalone", "--session", "ses_a")
     )
     with pytest.raises(apps.ForkRefused, match="standalone"):
-        session.forkable()
+        state.forkable()
+
+
+@pytest.mark.parametrize(
+    ("argv", "new"),
+    [
+        (("opencode-native",), ("opencode-native",)),
+        (("opencode-native", "--standalone"), ("opencode-native", "--standalone")),
+        (("opencode", "--auto"), ("opencode", "--auto")),
+    ],
+)
+def test_a_session_less_opencode_report_opens_the_app_with_its_flags_and_cannot_fork(
+    argv, new
+):
+    state = process(argv[0]).state(reported(*argv))
+
+    # The reported directory, not the foreground's.
+    assert state.new() == apps.Launch(cwd=Path("/reported"), argv=new)
+    with pytest.raises(apps.ForkRefused, match="no active session"):
+        state.forkable()
 
 
 def test_a_new_agy_keeps_every_persistent_flag_as_spelled_but_not_the_conversation():
@@ -80,7 +116,6 @@ def test_a_new_agy_keeps_every_persistent_flag_as_spelled_but_not_the_conversati
 @pytest.mark.parametrize(
     "argv",
     [
-        ("opencode",),
         ("opencode", "-s"),
         ("opencode", "--session", "--auto"),
         ("opencode", "-s", "../ses_wrong"),
@@ -89,6 +124,11 @@ def test_a_new_agy_keeps_every_persistent_flag_as_spelled_but_not_the_conversati
         ("opencode", "-s", "ses_a", "--server", "file:///not-a-server"),
         ("opencode", "-s", "ses_a", "--standalone", "--server", "http://one"),
         ("opencode", "-s", "ses_a", "--prompt", "hello"),
+        ("opencode-native", "--prompt", "hello"),
+        ("opencode-native", "-s"),
+        ("opencode-native", "-s", "ses_a", "--session", "ses_b"),
+        ("opencode-native", "--server", "http://one", "--server", "http://two"),
+        ("opencode-native", "--standalone", "--server", "http://one"),
         ("agy",),
         ("agy", "--model", "m"),
         ("agy", "--conversation"),
@@ -103,7 +143,7 @@ def test_a_new_agy_keeps_every_persistent_flag_as_spelled_but_not_the_conversati
 def test_a_malformed_app_report_is_invalid(argv):
     app = apps.App.of_report(argv)
     with pytest.raises(ValueError):
-        app.session(reported(*argv))
+        app.reported_state(reported(*argv))
 
 
 @pytest.mark.parametrize(
@@ -111,6 +151,7 @@ def test_a_malformed_app_report_is_invalid(argv):
     [
         (process("opencode.exe", "opencode"), apps.App.OPENCODE),
         (process("bun", "opencode"), apps.App.OPENCODE),
+        (process("opencode-native"), apps.App.OPENCODE_NATIVE),
         (process("antigravity", "agy"), apps.App.AGY),
         # herdr-core reports the agy wrapper, which leads agy's job.
         (

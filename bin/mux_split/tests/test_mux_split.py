@@ -76,6 +76,14 @@ AGY_ITSELF = {
     "argv0": "agy",
     "cwd": "/work/foreground",
 }
+# opencode-native reports OSC 7577 from its own process.
+NATIVE_FOREGROUND = {
+    "pid": 69613,
+    "name": "opencode-native",
+    "path": "/me/mise/installs/opencode/opencode-native",
+    "argv0": "opencode-native",
+    "cwd": "/work/foreground",
+}
 SHELL_FOREGROUND = {"pid": 300, "name": "zsh", "argv0": "-zsh", "cwd": "/work/shell"}
 
 
@@ -160,9 +168,25 @@ def rex_unchanged(shell):
     return all(argv[0] == "rex" and "split" not in argv for argv, _ in shell.calls)
 
 
-@pytest.mark.parametrize("server", [None, "http://host:1234/"])
+@pytest.mark.parametrize(
+    ("program", "foreground", "flags", "server", "session", "path"),
+    [
+        ("opencode", OPENCODE_FOREGROUND, ["--auto"], None, "ses_shown", "ses_shown"),
+        (
+            "opencode",
+            OPENCODE_FOREGROUND,
+            ["--auto"],
+            "http://host:1234/",
+            "ses_shown",
+            "ses_shown",
+        ),
+        # opencode-native reports neither --auto nor a --server; a session ID only
+        # starts with `ses`, and goes into the API path encoded.
+        ("opencode-native", NATIVE_FOREGROUND, [], None, "ses shown", "ses%20shown"),
+    ],
+)
 def test_rex_fork_forks_the_full_reported_session_into_the_captured_profile_pane(
-    server,
+    program, foreground, flags, server, session, path
 ):
     connection = ["--server", server] if server else []
     shell, rex = rex_key_shell(
@@ -170,18 +194,20 @@ def test_rex_fork_forks_the_full_reported_session_into_the_captured_profile_pane
             rex_record("ses_background", pid=70000),
             # The foreground launched A, but its current route report is B.
             rex_record(
-                "ses_shown",
+                session,
+                name=foreground["name"],
                 chosen=False,
                 trusted=False,
-                command=["opencode", "--auto", *connection, "--session", "ses_shown"],
+                command=[program, *flags, *connection, "--session", session],
             ),
-        ]
+        ],
+        foreground=foreground,
     )
     opencode = "/me/bin/opencode"
     fork = {"data": {"id": "ses_fork", "location": {"directory": "/work with spaces"}}}
-    wait = "You were forked from OpenCode session ses_shown in Rex block block:anchor. Stop and wait for instructions."
+    wait = f"You were forked from OpenCode session {session} in Rex block block:anchor. Stop and wait for instructions."
     api = (opencode, *connection, "api", "post")
-    fork_call = (*api, "/api/session/ses_shown/fork", "--data", "{}")
+    fork_call = (*api, f"/api/session/{path}/fork", "--data", "{}")
     wait_call = (
         *api,
         "/api/session/ses_fork/prompt",
@@ -196,8 +222,8 @@ def test_rex_fork_forks_the_full_reported_session_into_the_captured_profile_pane
         # A remote server's session directory may be on another machine.
         "/reported" if server else "/work with spaces",
         "--",
-        "opencode",
-        "--auto",
+        program,
+        *flags,
         *connection,
         "--session",
         "ses_fork",
@@ -245,6 +271,17 @@ def test_rex_fork_forks_the_full_reported_session_into_the_captured_profile_pane
             OPENCODE_FOREGROUND,
             [],
             ["--cwd", "/reported", "--", "opencode", "--auto", "--standalone"],
+        ),
+        (
+            [
+                rex_record(
+                    name="opencode-native",
+                    command=["opencode-native", "--standalone", "--session", "ses_a"],
+                )
+            ],
+            NATIVE_FOREGROUND,
+            [],
+            ["--cwd", "/reported", "--", "opencode-native", "--standalone"],
         ),
         # agy's wrapper reports for agy: from a shell, or as the block's command.
         (
@@ -409,6 +446,39 @@ def test_rex_without_a_live_app_report_new_opens_the_app_or_a_shell_and_fork_ref
     assert rex_unchanged(shell)
 
 
+@pytest.mark.parametrize(
+    ("command", "foreground"),
+    [
+        (["opencode-native"], NATIVE_FOREGROUND),
+        (["opencode-native", "--standalone"], NATIVE_FOREGROUND),
+        (["opencode", "--auto"], OPENCODE_FOREGROUND),
+    ],
+)
+def test_rex_a_session_less_opencode_report_opens_the_app_with_its_flags_and_fork_refuses(
+    command, foreground
+):
+    records = [rex_record(name=foreground["name"], command=command)]
+    shell, rex = rex_key_shell(records=records, foreground=foreground)
+    split_call = rex_split(rex, "--cwd", "/reported", "--", *command, focus=True)
+    shell.outputs[split_call] = ['{"block_ids":["block:new"]}']
+
+    cli.new_in_rex(shell, block_id="block:anchor", session_id="session:captured")
+    assert [argv for argv, _ in shell.calls if "split" in argv] == [split_call]
+
+    shell, _ = rex_key_shell(records=records, foreground=foreground)
+    out = io.StringIO()
+    with pytest.raises(apps.ForkRefused, match="no active session"):
+        cli.fork_in_rex(
+            shell,
+            block_id="block:anchor",
+            session_id="session:captured",
+            opencode=Path("/me/bin/opencode"),
+            out=out,
+        )
+    assert out.getvalue() == ""
+    assert rex_unchanged(shell)
+
+
 def test_rex_new_in_a_shell_block_without_a_foreground_directory_uses_the_shells():
     shell, rex = rex_key_shell(records=[], foreground={"pid": 300, "name": "zsh"})
     split_call = rex_split(rex, "--cwd", "/work/child", focus=True)
@@ -449,7 +519,6 @@ def test_rex_fork_refuses_a_session_its_app_cannot_fork(command, foreground, anc
 @pytest.mark.parametrize(
     "record",
     [
-        rex_record(reported_command=["opencode"]),
         rex_record(reported_command=["opencode", "-s"]),
         rex_record(reported_command=["opencode", "--session", "--auto"]),
         rex_record(reported_command=["opencode", "-s", "../ses_wrong"]),
@@ -1031,6 +1100,19 @@ def test_a_malformed_app_report_is_invalid(tmp_path, argv):
             },
             apps.Launch(cwd=Path("/reported"), argv=("opencode", "--auto")),
         ),
+        (
+            ["opencode-native"],
+            {"100": record(100, ["opencode-native", "--session", "ses_a"], offset=10)},
+            apps.Launch(cwd=Path("/reported"), argv=("opencode-native",)),
+        ),
+        # opencode-native's Home reports no session.
+        (
+            ["opencode-native"],
+            {"100": record(100, ["opencode-native", "--standalone"], offset=10)},
+            apps.Launch(
+                cwd=Path("/reported"), argv=("opencode-native", "--standalone")
+            ),
+        ),
         (AGY_WRAPPER, {}, apps.Launch(cwd=Path("/work/foreground"), argv=("agy",))),
         # A shell gets a shell: the app opens the machine's own when given no program.
         (["zsh"], {}, apps.Launch(cwd=Path("/work/foreground"))),
@@ -1048,17 +1130,24 @@ def test_herdr_new_returns_the_launch_for_the_app_to_open(
     assert [argv for argv, _ in shell.calls] == [("hc", "get", "--json", "t1")]
 
 
-def test_herdr_fork_refuses_before_any_change(tmp_path):
-    words = {
-        "100": record(
-            100, ["opencode", "--standalone", "--session", "ses_a"], offset=10
-        )
-    }
+@pytest.mark.parametrize(
+    ("argv", "refusal"),
+    [
+        (["opencode", "--standalone", "--session", "ses_a"], "standalone"),
+        (
+            ["opencode-native", "--standalone", "--session", "ses_a"],
+            "standalone",
+        ),
+        (["opencode-native"], "opencode-native has no active session"),
+    ],
+)
+def test_herdr_fork_refuses_before_any_change(tmp_path, argv, refusal):
+    words = {"100": record(100, argv, offset=10)}
     file = saved_terminals(tmp_path, {"address": "t1", "resume": {"words": words}})
-    shell = live_terminal(100, ["opencode"])
+    shell = live_terminal(100, [argv[0]])
     out = io.StringIO()
 
-    with pytest.raises(apps.ForkRefused, match="standalone"):
+    with pytest.raises(apps.ForkRefused, match=refusal):
         cli.fork_in_herdr(
             shell,
             terminal="t1",
@@ -1070,10 +1159,20 @@ def test_herdr_fork_refuses_before_any_change(tmp_path):
     assert out.getvalue() == ""
 
 
-@pytest.mark.parametrize("server", [None, "http://host:1234/"])
-def test_a_terminal_forks_all_of_its_session_for_the_app_to_open(tmp_path, server):
+@pytest.mark.parametrize(
+    ("program", "flags", "server"),
+    [
+        ("opencode", ["--auto"], None),
+        ("opencode", ["--auto"], "http://host:1234/"),
+        # opencode-native reports neither --auto nor a --server.
+        ("opencode-native", [], None),
+    ],
+)
+def test_a_terminal_forks_all_of_its_session_for_the_app_to_open(
+    tmp_path, program, flags, server
+):
     connection = ["--server", server] if server else []
-    argv = ["opencode", "--auto", *connection, "--session", "ses_parent"]
+    argv = [program, *flags, *connection, "--session", "ses_parent"]
     words = {"100": record(100, argv, offset=10)}
     file = saved_terminals(tmp_path, {"address": "t1", "resume": {"words": words}})
     opencode = "/usr/local/bin/opencode"
@@ -1082,7 +1181,7 @@ def test_a_terminal_forks_all_of_its_session_for_the_app_to_open(tmp_path, serve
         "You were forked from OpenCode session ses_parent in Herdr terminal t1. "
         "Stop and wait for instructions."
     )
-    shell = live_terminal(100, ["/bin/opencode"])
+    shell = live_terminal(100, [f"/bin/{program}"])
     shell.outputs.update(
         {
             (*api, "/api/session/ses_parent/fork", "--data", "{}"): [
@@ -1112,7 +1211,7 @@ def test_a_terminal_forks_all_of_its_session_for_the_app_to_open(tmp_path, serve
     assert launch == apps.Launch(
         # A remote server's session directory may be on another machine.
         cwd=Path("/reported" if server else "/work"),
-        argv=("opencode", "--auto", *connection, "--session", "ses_fork"),
+        argv=(program, *flags, *connection, "--session", "ses_fork"),
     )
     # The fork is told to wait before the app opens it; no terminal is started here.
     calls = [argv for argv, _ in shell.calls]
