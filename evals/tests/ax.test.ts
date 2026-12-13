@@ -6,7 +6,7 @@ import type { SearchDeps } from "../src/ax.ts";
 import type { ContextOptimization, ContextScore, Proposal } from "../src/models.ts";
 
 const model = { providerID: "p", id: "gpt-6.2-sol", variant: "high" };
-const task = { prompt: "Review this change.", model };
+const search = { tasks: [{ id: "review", prompt: "Review this change." }], model };
 const optimization: ContextOptimization = {
   editablePaths: ["REVIEW.md"],
   price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 },
@@ -33,15 +33,15 @@ function fakeModel(proposals: Array<string>, status: (call: number) => number = 
 
 /** Search deps whose trials pass when `passes` says so, recording every evaluation and every billed cost. */
 function fakeDeps(model: ReturnType<typeof fakeModel>, passes: (proposal: Proposal | null, slot: number) => boolean, overrides: Partial<SearchDeps> = {}) {
-  const seen = { evaluated: [] as Array<{ id: string; slots: Array<number> }>, spent: [] as Array<number> };
+  const seen = { evaluated: [] as Array<{ id: string; slots: Array<number>; tasks: Array<string> }>, spent: [] as Array<number> };
   const deps: SearchDeps = {
     model: { url: "http://relay.invalid/v1", token: "token", fetch: model.fetch },
     admit: () => true,
     spend: (costUSD) => seen.spent.push(costUSD),
     taskPaths: ["bin/tool"],
-    evaluate: async (proposal, slots): Promise<ContextScore> => {
-      seen.evaluated.push({ id: proposal?.id ?? "starting", slots: [...slots] });
-      const feedback = slots.map((slot) => ({ trialId: `t${slot}`, passed: passes(proposal, slot), response: "A review.", reasons: passes(proposal, slot) ? [] : ["It missed the point."] }));
+    evaluate: async (proposal, examples): Promise<ContextScore> => {
+      seen.evaluated.push({ id: proposal?.id ?? "starting", slots: examples.map(({ slot }) => slot), tasks: examples.map(({ task }) => task) });
+      const feedback = examples.map(({ task, slot }) => ({ trialId: `${task}-${slot}`, passed: passes(proposal, slot), response: "A review.", reasons: passes(proposal, slot) ? [] : ["It missed the point."] }));
       return { kind: "scored", feedback, costUSD: 0.5 };
     },
     ...overrides,
@@ -55,9 +55,9 @@ describe("optimizeContext", () => {
   test("runs each distinct text once per slot and selects the best generated edit, first on ties, even when the starting text scored higher", async () => {
     const model = fakeModel(["- Coding\n- Name what to cut.\n", "- Coding\n- Ask who reads it.\n"]);
     const { deps, seen } = fakeDeps(model, (proposal, slot) => proposal === null || slot === 0);
-    const result = await optimizeContext(optimization, task, contexts, deps);
+    const result = await optimizeContext(optimization, search, contexts, deps);
 
-    expect(seen.evaluated).toEqual([
+    expect(seen.evaluated.map(({ id, slots }) => ({ id, slots }))).toEqual([
       { id: "starting", slots: [0, 1] },
       { id: "p1", slots: [0, 1] },
       { id: "p2", slots: [0, 1] },
@@ -73,10 +73,28 @@ describe("optimizeContext", () => {
     expect(seen.spent.every((cost) => cost === 0.003)).toBe(true);
   });
 
+  test("searches several tasks at once: each task's trial slot is one example, run once per distinct text", async () => {
+    const model = fakeModel(["- Coding\n- Name what to cut.\n"]);
+    const { deps, seen } = fakeDeps(model, (proposal) => proposal !== null);
+    const tasks = [
+      { id: "a", prompt: "Review a." },
+      { id: "b", prompt: "Review b." },
+      { id: "c", prompt: "Review c." },
+    ];
+    const result = await optimizeContext({ ...optimization, maxProposals: 1, trialsPerProposal: 1 }, { tasks, model: search.model }, contexts, deps);
+
+    expect(seen.evaluated.map(({ id, tasks: evaluated, slots }) => ({ id, tasks: evaluated, slots }))).toEqual([
+      { id: "starting", tasks: ["a", "b", "c"], slots: [0, 0, 0] },
+      { id: "p1", tasks: ["a", "b", "c"], slots: [0, 0, 0] },
+    ]);
+    expect(result.proposals.map(({ score }) => score)).toEqual([1]);
+    expect(result.starting.feedback.map(({ trialId }) => trialId)).toEqual(["a-0", "b-0", "c-0"]);
+  });
+
   test("refuses a proposal that names a file of the task's change and selects nothing when no valid edit is left", async () => {
     const model = fakeModel(Array.from({ length: 4 }, () => "- Coding\n- Check bin/tool/README.md.\n"));
     const { deps, seen } = fakeDeps(model, () => false);
-    const result = await optimizeContext(optimization, task, contexts, deps);
+    const result = await optimizeContext(optimization, search, contexts, deps);
 
     expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
     expect(result.rejected.length).toBeGreaterThan(0);
@@ -87,7 +105,7 @@ describe("optimizeContext", () => {
     const quoted = JSON.stringify("- Coding\n- Name what to cut.\n");
     const model = fakeModel([quoted, quoted, quoted, quoted]);
     const { deps, seen } = fakeDeps(model, () => false);
-    const result = await optimizeContext(optimization, task, contexts, deps);
+    const result = await optimizeContext(optimization, search, contexts, deps);
 
     expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
     expect(result.rejected).toContain(quoted);
@@ -97,12 +115,12 @@ describe("optimizeContext", () => {
   test("stops at an incomplete search score: no trial or model call starts after it, and the search fails", async () => {
     const model = fakeModel(["- Coding\n- Name what to cut.\n", "- Coding\n- Ask who reads it.\n"]);
     const { deps, seen } = fakeDeps(model, () => false, {
-      evaluate: async (proposal, slots) => {
-        seen.evaluated.push({ id: proposal?.id ?? "starting", slots: [...slots] });
-        return proposal ? { kind: "incomplete", errors: ["t1: the judge failed"], costUSD: 0.5 } : { kind: "scored", costUSD: 0.5, feedback: slots.map((slot) => ({ trialId: `t${slot}`, passed: false, response: "r", reasons: [] })) };
+      evaluate: async (proposal, examples) => {
+        seen.evaluated.push({ id: proposal?.id ?? "starting", slots: examples.map(({ slot }) => slot), tasks: [] });
+        return proposal ? { kind: "incomplete", errors: ["t1: the judge failed"], costUSD: 0.5 } : { kind: "scored", costUSD: 0.5, feedback: examples.map(({ slot }) => ({ trialId: `t${slot}`, passed: false, response: "r", reasons: [] })) };
       },
     });
-    await expect(optimizeContext(optimization, task, contexts, deps)).rejects.toThrow(/incomplete: t1: the judge failed/);
+    await expect(optimizeContext(optimization, search, contexts, deps)).rejects.toThrow(/incomplete: t1: the judge failed/);
     // The feedback summary and the proposal that produced p1; nothing after p1's incomplete score.
     expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting", "p1"]);
     expect(model.calls.length).toBe(2);
@@ -111,15 +129,15 @@ describe("optimizeContext", () => {
   test("fails when evaluating a proposal rejects or an optimizer call throws, without starting more work", async () => {
     const model = fakeModel(["- Coding\n- Name what to cut.\n", "- Coding\n- Ask who reads it.\n"]);
     const rejecting = fakeDeps(model, () => false, {
-      evaluate: async (proposal, slots) => {
-        rejecting.seen.evaluated.push({ id: proposal?.id ?? "starting", slots: [...slots] });
+      evaluate: async (proposal, examples) => {
+        rejecting.seen.evaluated.push({ id: proposal?.id ?? "starting", slots: examples.map(({ slot }) => slot), tasks: [] });
         if (proposal) {
           throw new Error("could not write judgments.json");
         }
-        return { kind: "scored", costUSD: 0.5, feedback: slots.map((slot) => ({ trialId: `t${slot}`, passed: false, response: "r", reasons: [] })) };
+        return { kind: "scored", costUSD: 0.5, feedback: examples.map(({ slot }) => ({ trialId: `t${slot}`, passed: false, response: "r", reasons: [] })) };
       },
     });
-    await expect(optimizeContext(optimization, task, contexts, rejecting.deps)).rejects.toThrow(/could not write judgments.json/);
+    await expect(optimizeContext(optimization, search, contexts, rejecting.deps)).rejects.toThrow(/could not write judgments.json/);
     expect(rejecting.seen.evaluated.map(({ id }) => id)).toEqual(["starting", "p1"]);
     expect(model.calls.length).toBe(2);
 
@@ -134,7 +152,7 @@ describe("optimizeContext", () => {
         },
       },
     });
-    await expect(optimizeContext(optimization, task, contexts, throwing.deps)).rejects.toThrow(/connection reset/);
+    await expect(optimizeContext(optimization, search, contexts, throwing.deps)).rejects.toThrow(/connection reset/);
     expect(calls).toBe(1);
     expect(throwing.seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
   });
@@ -142,14 +160,14 @@ describe("optimizeContext", () => {
   test("fails on a failed optimizer model call and on a spent budget, without starting more work", async () => {
     const failing = fakeModel(["- Coding\n- Name what to cut.\n"], (call) => (call === 1 ? 500 : 200));
     const failed = fakeDeps(failing, () => false);
-    await expect(optimizeContext(optimization, task, contexts, failed.deps)).rejects.toThrow(/HTTP 500/);
+    await expect(optimizeContext(optimization, search, contexts, failed.deps)).rejects.toThrow(/HTTP 500/);
     expect(failing.calls.length).toBe(1);
     expect(failed.seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
 
     let spent = 0;
     const budgeted = fakeModel(["- Coding\n- Name what to cut.\n"]);
     const overBudget = fakeDeps(budgeted, () => false, { admit: () => spent < 0.005, spend: (costUSD) => void (spent += costUSD) });
-    await expect(optimizeContext(optimization, task, contexts, overBudget.deps)).rejects.toThrow(/budget was spent/);
+    await expect(optimizeContext(optimization, search, contexts, overBudget.deps)).rejects.toThrow(/budget was spent/);
     // Two calls are admitted under the threshold; the third would start past it.
     expect(budgeted.calls.length).toBe(2);
     expect(overBudget.seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
@@ -160,7 +178,7 @@ describe("optimizeContext", () => {
     await using relay = await startRelay({ upstream: upstream.url, model: model.id, apiKey: "real-key", maxRequestsPerToken: 10 });
     upstream.setScript([{ text: "feedbackSummary: Reviews miss the point." }, { text: "newValue: - Coding\n- Name what to cut." }]);
     const { deps } = fakeDeps(fakeModel([]), () => false, { model: { url: relay.url, token: relay.issueToken(), fetch } });
-    const result = await optimizeContext({ ...optimization, maxProposals: 1 }, task, contexts, deps);
+    const result = await optimizeContext({ ...optimization, maxProposals: 1 }, search, contexts, deps);
 
     expect(result.proposals.map(({ proposal }) => textOf(proposal))).toEqual(["- Coding\n- Name what to cut."]);
     expect(upstream.requests.length).toBe(2);

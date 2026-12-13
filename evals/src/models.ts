@@ -140,15 +140,15 @@ export type TokenPrice = z.infer<typeof TokenPrice>;
 
 /**
  * A search for the context change instead of a given one. Each proposal edits only `editablePaths`, starting from the
- * fixture's files, and runs on `trialsPerProposal` fresh trials. The environment's model writes the proposals, billed at
- * `price`. Search scores only select a change; the experiment then compares it afresh.
+ * fixture's files, and runs on `trialsPerProposal` fresh trials of each task it searches on. The environment's model
+ * writes the proposals, billed at `price`. Search scores only select a change; the experiment then compares it afresh.
+ * GEPA needs at least two examples, and each task's trial slot is one.
  */
 export const ContextOptimization = z.object({
   editablePaths: z.array(FixturePath).min(1),
   price: TokenPrice,
   maxProposals: z.int().positive(),
-  // GEPA needs at least two examples, and each search trial slot is one.
-  trialsPerProposal: z.int().min(2),
+  trialsPerProposal: z.int().positive(),
 });
 export type ContextOptimization = z.infer<typeof ContextOptimization>;
 
@@ -169,7 +169,13 @@ const ExecutionCommon = {
   outcome: OutcomeSpec,
   /** Omitted means `completion`. */
   stopCondition: StopCondition.optional(),
+  /** The task's own fixture source; omitted means the definition's. */
+  fixture: FixtureSource.optional(),
 };
+
+/** A proposal must not write the outcome it is scored on, nor a file the task withholds from the agent. */
+const editableIsNotOutcome = (editablePaths: ReadonlyArray<string>, { withheld, outcome }: { withheld: ReadonlyArray<string>; outcome: OutcomeSpec }) =>
+  editablePaths.every((path) => !withheld.includes(path) && (outcome.kind === "response" || !outcome.paths.includes(path)));
 
 /** What one trial of a task runs: the prompt, the context change Δ, the files left out of its change, and what to capture. */
 export const FixedExecution = z.strictObject({ ...ExecutionCommon, contextChange: ContextChange });
@@ -178,15 +184,19 @@ export type FixedExecution = z.infer<typeof FixedExecution>;
 /** A task whose context change an optimization searches for. */
 export const SearchExecution = z
   .strictObject({ ...ExecutionCommon, optimization: ContextOptimization })
-  // A proposal must not write the outcome it is scored on, nor a file the task withholds from the agent.
-  .refine(
-    ({ optimization, withheld, outcome }) => optimization.editablePaths.every((path) => !withheld.includes(path) && (outcome.kind === "response" || !outcome.paths.includes(path))),
-    "editable paths must not be the task's outcome files or withheld files",
-  );
+  .refine((execution) => editableIsNotOutcome(execution.optimization.editablePaths, execution), "editable paths must not be the task's outcome files or withheld files")
+  .refine(({ optimization }) => optimization.trialsPerProposal >= 2, "a one-task search needs at least two trials per proposal");
 export type SearchExecution = z.infer<typeof SearchExecution>;
 
-/** A task's execution has either a given context change or an optimization that searches for one, never both. */
-export const TaskExecution = z.union([FixedExecution, SearchExecution]);
+/** A task that runs the change its definition's `search` selects. */
+export const SharedSearchExecution = z.strictObject(ExecutionCommon);
+export type SharedSearchExecution = z.infer<typeof SharedSearchExecution>;
+
+/**
+ * A task's execution has a given context change, an optimization of its own that searches for one, or neither, when
+ * it runs the change of its definition's `search`.
+ */
+export const TaskExecution = z.union([FixedExecution, SearchExecution, SharedSearchExecution]);
 export type TaskExecution = z.infer<typeof TaskExecution>;
 
 export const TaskExperiment = z.object({
@@ -201,13 +211,51 @@ export type Task = z.infer<typeof Task>;
 
 const TaskId = z.string().regex(/^[a-z0-9-]+$/);
 
+/**
+ * One search for a context change across `tasks`: each GEPA example is one task's trial slot, and the selected change
+ * then runs in the experiment of every task with a {@link SharedSearchExecution}.
+ */
+export const DefinitionSearch = z
+  .object({ tasks: z.array(TaskId).min(1), optimization: ContextOptimization })
+  .refine(({ tasks, optimization }) => tasks.length * optimization.trialsPerProposal >= 2, "a search needs at least two examples: tasks times trials per proposal");
+export type DefinitionSearch = z.infer<typeof DefinitionSearch>;
+
+/**
+ * Tasks whose results decide together whether the candidate is accepted: their passes are pooled, and the candidate
+ * must pass strictly more of them than the baseline. Each task's own decision is still reported.
+ */
+export const Holdout = z.array(TaskId).min(1);
+
 /** What an experiment definition's default export resolves to: the parts every task shares, and the tasks by ID. */
-export const Definition = z.object({
-  environment: z.object({ model: Model }),
-  execution: z.object({ harness: ExecutionHarness, fixture: FixtureSource }),
-  judgment: z.object({ harness: JudgmentHarness, reference: Reference.optional() }),
-  tasks: z.record(TaskId, Task).refine((tasks) => Object.keys(tasks).length > 0, "a definition needs at least one task"),
-});
+export const Definition = z
+  .object({
+    environment: z.object({ model: Model }),
+    execution: z.object({ harness: ExecutionHarness, fixture: FixtureSource }),
+    judgment: z.object({ harness: JudgmentHarness, reference: Reference.optional() }),
+    search: DefinitionSearch.optional(),
+    holdout: Holdout.optional(),
+    tasks: z.record(TaskId, Task).refine((tasks) => Object.keys(tasks).length > 0, "a definition needs at least one task"),
+  })
+  .superRefine(({ search, holdout, tasks }, context) => {
+    const issue = (message: string) => context.addIssue({ code: "custom", message });
+    const shared = Object.entries(tasks).filter(([, task]) => SharedSearchExecution.safeParse(task.execution).success);
+    if (shared.length > 0 && !search) {
+      issue("a task with neither a context change nor an optimization needs the definition's search");
+    }
+    for (const id of search?.tasks ?? []) {
+      const task = tasks[id];
+      if (!task || !shared.some(([sharedId]) => sharedId === id)) {
+        issue(`search task ${id} must be a task that runs the definition's search`);
+      } else if (search && !editableIsNotOutcome(search.optimization.editablePaths, task.execution)) {
+        issue(`editable paths must not be search task ${id}'s outcome files or withheld files`);
+      }
+    }
+    for (const id of holdout ?? []) {
+      if (!tasks[id] || search?.tasks.includes(id)) {
+        issue(`holdout task ${id} must be a task the search does not run on`);
+      }
+    }
+  });
 export type Definition = z.infer<typeof Definition>;
 
 /**
@@ -231,6 +279,8 @@ export const RunConfiguration = z.object({
     orchestration: z.object({ concurrency: z.int().positive(), order: z.literal("shuffled"), budgetUSD: z.number().positive() }),
     /** The candidate is accepted when its pass rate is strictly higher than the baseline's and at least the target. */
     acceptance: z.literal("higher-than-baseline-and-at-least-target"),
+    search: DefinitionSearch.optional(),
+    holdout: Holdout.optional(),
   }),
   tasks: z.record(
     TaskId,
@@ -363,3 +413,15 @@ export const ExperimentResult = z.object({
   decision: z.enum(["accepted", "not-accepted", "incomplete"]),
 });
 export type ExperimentResult = z.infer<typeof ExperimentResult>;
+
+/**
+ * The pooled decision over a definition's holdout tasks. `incomplete` means a holdout task has no complete comparison,
+ * including one that never ran because the search selected no change.
+ */
+export const HoldoutResult = z.object({
+  tasks: z.array(z.string()),
+  baseline: z.object({ trials: z.int(), passes: z.int() }),
+  candidate: z.object({ trials: z.int(), passes: z.int() }),
+  decision: z.enum(["accepted", "not-accepted", "incomplete"]),
+});
+export type HoldoutResult = z.infer<typeof HoldoutResult>;
