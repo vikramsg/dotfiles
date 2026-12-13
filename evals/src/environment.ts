@@ -30,6 +30,11 @@ export type SessionJob = {
   writableWorkspace: boolean;
   /** Fills the empty workspace before the session starts. */
   prepare(workspace: string): Promise<void>;
+  /**
+   * Fills the empty `upstream` directory beside the workspace before the session starts. The session can read it but
+   * not write it. Absent, the session has no such directory.
+   */
+  upstream?: (directory: string) => Promise<void>;
   /** Bounds the whole session, so a stuck model or tool cannot hold the run. */
   timeoutMs: number;
   signal: AbortSignal;
@@ -73,6 +78,12 @@ export async function runSession<T>(
       await mkdir(dir);
     }
     await job.prepare(environment.workspace);
+    if (job.upstream) {
+      // In the session root, which the sandbox policy lets the session read but not write.
+      const upstream = join(root, "upstream");
+      await mkdir(upstream);
+      await job.upstream(upstream);
+    }
     const request: SessionRequest = {
       workspace: environment.workspace,
       state: environment.state,

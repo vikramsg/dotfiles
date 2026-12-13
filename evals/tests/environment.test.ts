@@ -139,4 +139,16 @@ describe("runSession", () => {
     });
     expect(JSON.stringify(sent)).not.toContain("elsewhere");
   });
+
+  test("fills an upstream directory beside the workspace before the session starts, only for a job that has one", async () => {
+    const seen: Array<Array<string> | null> = [];
+    const { host } = fakeHost(async (request) => {
+      seen.push(await readdir(join(request.workspace, "..", "upstream")).catch(() => null));
+      await writeFile(join(request.state, "report.json"), JSON.stringify(report));
+      return { exitCode: 0, stderr: "" };
+    });
+    await runSession(host, { ...job(), upstream: (directory) => writeFile(join(directory, "repo"), "") }, async () => null);
+    await runSession(host, job(), async () => null);
+    expect(seen).toEqual([["repo"], null]);
+  });
 });

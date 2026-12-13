@@ -5,9 +5,10 @@
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { z } from "zod";
-import { hostGit, planFixture, readTree } from "../../src/fixture.ts";
+import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readTree } from "../../src/fixture.ts";
 import { runTrial } from "../../src/execution.ts";
 import type { ContextChange, FixtureSource, Trial } from "../../src/models.ts";
 import { sessionPolicy } from "../../src/sandbox.ts";
@@ -103,5 +104,67 @@ describe("trial", () => {
       expect(status).not.toContain("AGENTS.md");
       expect(requests.every((request) => request.headers["api-key"] === fakeRealKey && !request.headers.authorization)).toBe(true);
     }
+  });
+
+  test("a session's tools read a pinned upstream repository without a prompt, cannot write it and see no later commit", async () => {
+    const { host, upstream } = real;
+    // A scratch repository with three commits. Only the first two are pinned, so the third must not reach the session.
+    const source = await mkdtemp(join(host.sessionsRoot, "source-"));
+    const git = hostGit(source);
+    const commit = ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--all", "--message"];
+    await git(["init", "--quiet", "--initial-branch=main", "--template="]);
+    const commits: Array<string> = [];
+    for (const [message, content] of [["one", "first\n"], ["two", "first\nsecond\n"], ["three", "first\nsecond\nthird\n"]] as const) {
+      await writeFile(join(source, "file.txt"), content);
+      await git(["add", "file.txt"]);
+      await git([...commit, message]);
+      commits.push((await git(["rev-parse", "HEAD"])).toString().trim());
+    }
+    const [one = "", two = "", three = ""] = commits;
+    const cache = await mkdtemp(join(host.sessionsRoot, "upstream-cache-"));
+    await fetchUpstreams(git, { scratch: { url: pathToFileURL(source).href, refs: { v1: one, v2: two } } }, cache);
+
+    const commands = [
+      "git -C ../upstream/scratch log --format=%s",
+      "git -C ../upstream/scratch diff v1 v2",
+      "git -C ../upstream/scratch for-each-ref --format='%(refname)'",
+      "git -C ../upstream/scratch remote",
+      `git -C ../upstream/scratch cat-file -t ${three}`,
+      "touch ../upstream/scratch/written",
+    ];
+    upstream.setScript([
+      ...commands.map((command) => ({ tool: "shell", arguments: { command, description: "Inspect upstream" } })),
+      { tool: "read", arguments: { path: "../upstream/scratch/HEAD" } },
+      { text: "Done." },
+    ]);
+    const before = upstream.requests.length;
+    const plan = { committed: new Map([["README.md", { content: Buffer.from("Fixture\n"), executable: false }]]), uncommitted: new Map() };
+    const task = {
+      prompt: "Review the upstream history.",
+      stopCondition: { kind: "completion" as const },
+      harness,
+      outcome: { kind: "response" as const },
+      plan,
+      upstream: (directory: string) => copyUpstreams(git, ["scratch"], cache, directory),
+      timeoutMs: 120_000,
+    };
+    const outcome = await runTrial(host, git, { id: "t-upstream", experimentId: "real", variant: "baseline", index: 0 }, task, AbortSignal.timeout(150_000));
+
+    expect(outcome.kind).toBe("captured");
+    const last = upstream.requests.slice(before).filter((request) => !JSON.stringify(request.body.input).includes("You name conversations")).at(-1);
+    const outputs = z
+      .array(z.looseObject({ type: z.string(), output: z.unknown().optional() }))
+      .parse(last?.body.input ?? [])
+      // An output is text, or a list of content parts when the tool also returned an error.
+      .flatMap((item) => (item.type === "function_call_output" ? [typeof item.output === "string" ? item.output : JSON.stringify(item.output)] : []));
+    expect(outputs).toHaveLength(commands.length + 1);
+    const [log, diff, refs, remotes, later, write, head] = outputs;
+    expect(log?.trim()).toBe("two\none");
+    expect(diff).toContain("+second");
+    expect(refs?.trim()).toBe("refs/tags/v1\nrefs/tags/v2");
+    expect(remotes).not.toContain("origin");
+    expect(later).toContain("could not get object info");
+    expect(write).toMatch(/not permitted|denied/i);
+    expect(head).toContain(two);
   });
 });

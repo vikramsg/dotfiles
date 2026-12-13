@@ -18,7 +18,7 @@ import { runTrial } from "./execution.ts";
 import { optimizeContext } from "./ax.ts";
 import { evaluateProposal, runExperiment } from "./experiment.ts";
 import type { ExperimentSteps } from "./experiment.ts";
-import { hostGit, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
+import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
 import type { FixturePlan, Git, Tree } from "./fixture.ts";
 import { judgeOutcome } from "./judgment.ts";
 import { Definition } from "./models.ts";
@@ -26,7 +26,7 @@ import type { FixedExecution, Judgment, OptimizationResult, Outcome, Rubric, Run
 import { linePrinter } from "./print.ts";
 import { startRelay } from "./relay.ts";
 import { openSandbox } from "./sandbox.ts";
-import type { SessionHost } from "./environment.ts";
+import type { SessionHost, SessionJob } from "./environment.ts";
 
 /** An experiment definition module; its default export is checked by calling it and parsing the result with `Definition`. */
 const DefinitionModule = z.object({
@@ -73,7 +73,16 @@ export function resolveRun(
 }
 
 /** What every trial, judgment and optimizer call of a run shares: the sandbox host, the stop signal and the budget. */
-type RunContext = { host: SessionHost; git: Git; signal: AbortSignal; admit: () => boolean; spend: (costUSD: number) => void; concurrency: number };
+type RunContext = {
+  host: SessionHost;
+  git: Git;
+  /** Fills a task session's upstream directory; absent when the fixture has no upstream repositories. */
+  upstream?: SessionJob["upstream"];
+  signal: AbortSignal;
+  admit: () => boolean;
+  spend: (costUSD: number) => void;
+  concurrency: number;
+};
 
 const notStarted = "not started: the run was stopped or the budget was spent";
 
@@ -111,7 +120,15 @@ function trialSteps(
             run.host,
             run.git,
             trial,
-            { prompt: task.execution.prompt, stopCondition: task.execution.stopCondition ?? { kind: "completion" }, harness: execution.harness, outcome: task.execution.outcome, plan: planOf(trial), timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000 },
+            {
+              prompt: task.execution.prompt,
+              stopCondition: task.execution.stopCondition ?? { kind: "completion" },
+              harness: execution.harness,
+              outcome: task.execution.outcome,
+              plan: planOf(trial),
+              ...(run.upstream && { upstream: run.upstream }),
+              timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000,
+            },
             run.signal,
           );
       if (outcome.kind === "captured") {
@@ -219,10 +236,24 @@ async function main(print: (line: string) => void): Promise<void> {
   const sessionsRoot = await realpath(await mkdtemp(join(tmpdir(), "evals-sessions-")));
   const runtime = { node: await realpath(join(packageRoot, "node_modules", ".bin", "node")), packageRoot };
   const host: SessionHost = { model, sandbox, relay, allowedHosts, runtime, sessionsRoot };
-  const run: RunContext = { host, git, signal: stop.signal, admit, spend, concurrency };
   const searches: Record<string, OptimizationResult["cost"] & { selected: boolean }> = {};
   try {
     const { fixture } = execution;
+    // Fetched once for the run. The cache sits in the sessions root but outside every session, whose policy denies reading it.
+    const upstreams = fixture.upstreamRepositories ?? {};
+    const cache = join(sessionsRoot, "upstream-cache");
+    await mkdir(cache);
+    await fetchUpstreams(git, upstreams, cache);
+    const names = Object.keys(upstreams);
+    const run: RunContext = {
+      host,
+      git,
+      ...(names.length > 0 && { upstream: (directory: string) => copyUpstreams(git, names, cache, directory) }),
+      signal: stop.signal,
+      admit,
+      spend,
+      concurrency,
+    };
     const [base, change] = await Promise.all([readTree(git, fixture.baseCommit), readTree(git, fixture.changeCommit)]);
     for (const [id, task] of Object.entries(tasks)) {
       const dir = join(out, id);

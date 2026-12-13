@@ -37,7 +37,7 @@ Each experiment lives in [`experiments/`](experiments/README.md), which also say
 | Section | Holds |
 | --- | --- |
 | `environment` | The model every session runs on, and its endpoint and settings |
-| `execution` | The task sessions' agent and permissions, and the fixture source: base and change commits, excluded paths and base edits |
+| `execution` | The task sessions' agent and permissions, and the fixture source: base and change commits, excluded paths, base edits and, optionally, upstream repositories |
 | `judgment` | The judge's agent and, when there is one, a judge-only reference such as the accepted commit |
 | `tasks.<id>.execution` | The prompt, the withheld paths, the outcome to capture, optionally a `stopCondition`, and either the context change or an `optimization` that searches for one |
 | `tasks.<id>.judgment` | The rubric: the task as the judge sees it, its materials, its checks and an example |
@@ -77,6 +77,21 @@ The output directory gets one directory per task:
 - `tasks`: the tasks that ran, after `--only` and `--trials`, with their check IDs but not the judge's materials or example, which the definition rebuilds from its commits.
 - `totals`: the recorded cost, whether it passed the budget and whether the run was stopped, and for each searched task its search cost and whether a change was selected.
 
+### Give task sessions an upstream repository
+
+A review of a change that updates a tool may need the tool's own history. The fixture source's `upstreamRepositories` names each such repository with its URL and pinned refs:
+
+```ts
+upstreamRepositories: {
+  leaf: { url: "https://github.com/DeepanshuMishraa/leaf.git", refs: { "v0.20.2": "9dfeb0a…", "v0.21.2": "7c7d1ff…" } },
+},
+```
+
+- Before any session, the CLI fetches each repository's pinned commits once, by commit ID, with no user git config or credentials. A ref moved or pushed upstream later cannot change what a session sees.
+- Every task session gets a fresh bare copy at `../upstream/<name>` from its workspace: a tag per ref, the history of those commits and nothing else, `HEAD` detached at the last ref listed, and no remote. Git commands such as `git -C ../upstream/leaf log v0.20.2..v0.21.2` work in it, and OpenCode's tools read it without a permission prompt. The task's prompt says where it is.
+- Judges never get a copy.
+- The pins are part of `execution.fixture` in `run.json`.
+
 ### Search for a context change
 
 A task's `execution` can hold an `optimization` instead of a context change: the context files a change may edit, the optimizer's token price, and a search budget of proposals and trials per proposal. The editable files cannot be the task's outcome files or files it withholds, so a proposal cannot write the answer. The optimizer uses the definition's one model, and the search judges with the task's rubric and the definition's judge. [`rex-review-context-search`](experiments/rex-review-context-search/experiment.ts) is one. Running the task:
@@ -95,7 +110,7 @@ The search stops, and the task fails without a selected change, at the first sea
 ## What a session can reach
 
 - **Reads:** its own fresh directories, the package-local Node, `node_modules`, and the two source files the session runner imports. The rest of `/Users`, `/Volumes` and the temporary directories is denied. System paths such as `/usr`, `/etc` and `/Applications` stay readable, because SRT's reads are deny-list based.
-- **Writes:** its own home and state directories, and its workspace unless it is a judge.
+- **Writes:** its own home and state directories, and its workspace unless it is a judge. A task session's upstream repositories are read-only.
 - **Network:** only the host's model relay, through SRT's proxy. The relay accepts the session's synthetic token, forwards only the configured model to the configured endpoint, and adds the real key there.
 - **System services:** the Mach services SRT allows, plus `com.apple.SystemConfiguration.configd`, so uv can read the system proxy settings when it starts; without it, uv-backed scripts in a fixture cannot run.
 - **Starting state:** no OpenCode config, sessions or credentials from the host. A task session gets the fixture's own `AGENTS.md`, skills and `.opencode/` config. A judge gets an empty workspace and no tools.

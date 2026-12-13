@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Context, ContextChange, FileEdit, FixtureSource } from "./models.ts";
+import type { Context, ContextChange, FileEdit, FixtureSource, UpstreamRepository } from "./models.ts";
 
 export type FileEntry = { content: Buffer; executable: boolean };
 export type Tree = ReadonlyMap<string, FileEntry>;
@@ -22,8 +22,9 @@ export function hostGit(repository: string): Git {
     new Promise((resolve, reject) => {
       const child = spawn("git", ["-c", "core.hooksPath=/dev/null", ...args], {
         cwd: options.cwd ?? repository,
-        // No global or system git config, so the user's settings and hooks never apply.
-        env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+        // No global or system git config, so the user's settings, hooks and credential helpers never apply, and no
+        // terminal prompt, so a fetch that needs credentials fails instead of waiting.
+        env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
         stdio: ["pipe", "pipe", "pipe"],
       });
       const out: Array<Buffer> = [];
@@ -193,5 +194,32 @@ export async function writeFixture(git: Git, plan: FixturePlan, workspace: strin
     } else {
       await rm(join(workspace, path));
     }
+  }
+}
+
+/**
+ * Fetches each upstream repository's pinned commits, with their history, into a new bare repository `<cache>/<name>`:
+ * nothing but those commits, a tag for each ref, and `HEAD` detached at the last ref listed. Fetching by commit ID
+ * means a later push upstream cannot change what a session sees.
+ */
+export async function fetchUpstreams(git: Git, repositories: Readonly<Record<string, UpstreamRepository>>, cache: string): Promise<void> {
+  for (const [name, { url, refs }] of Object.entries(repositories)) {
+    const repository = join(cache, name);
+    await git(["init", "--quiet", "--bare", "--template=", repository], { cwd: cache });
+    const commits = Object.values(refs);
+    await git(["fetch", "--quiet", "--no-tags", url, ...new Set(commits)], { cwd: repository });
+    for (const [ref, commit] of Object.entries(refs)) {
+      await git(["update-ref", `refs/tags/${ref}`, commit], { cwd: repository });
+    }
+    await git(["update-ref", "--no-deref", "HEAD", commits.at(-1) ?? ""], { cwd: repository });
+  }
+}
+
+/** Copies each repository {@link fetchUpstreams} wrote under `cache` into `<directory>/<name>`, with no remote to fetch from. */
+export async function copyUpstreams(git: Git, names: ReadonlyArray<string>, cache: string, directory: string): Promise<void> {
+  for (const name of names) {
+    const copy = join(directory, name);
+    await git(["clone", "--quiet", "--bare", "--no-hardlinks", "--template=", join(cache, name), copy], { cwd: directory });
+    await git(["remote", "remove", "origin"], { cwd: copy });
   }
 }

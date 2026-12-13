@@ -32,15 +32,30 @@ export type ContextChange = z.infer<typeof ContextChange>;
 const CommitId = z.string().regex(/^[0-9a-f]{40}$/);
 
 /**
+ * A Git repository a task session can read beside its workspace, such as the upstream of a tool the change updates.
+ * Only `refs` reach the session, each as a tag on its pinned commit with that commit's history, and `HEAD` is detached
+ * at the last ref listed. A ref name is one tag name segment, such as `v0.21.2`.
+ */
+export const UpstreamRepository = z.strictObject({
+  url: z.url(),
+  refs: z
+    .record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/).refine((name) => !name.includes("..") && !name.endsWith(".lock")), CommitId)
+    .refine((refs) => Object.keys(refs).length > 0, "an upstream repository needs at least one ref"),
+});
+export type UpstreamRepository = z.infer<typeof UpstreamRepository>;
+
+/**
  * Where every task's starting filesystem comes from: two commits of a host repository. The base commit, minus
  * `exclude` prefixes and after `baseEdits`, becomes the fixture's single commit; the change commit's other changed
- * files are left uncommitted, except the task's withheld paths.
+ * files are left uncommitted, except the task's withheld paths. Each of `upstreamRepositories` is a read-only bare
+ * repository at `../upstream/<name>` from the workspace in every task session, never in a judge's.
  */
 export const FixtureSource = z.object({
   baseCommit: CommitId,
   changeCommit: CommitId,
   exclude: z.array(FixturePath),
   baseEdits: z.array(FileEdit),
+  upstreamRepositories: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]*$/), UpstreamRepository).optional(),
 });
 export type FixtureSource = z.infer<typeof FixtureSource>;
 
