@@ -3,10 +3,10 @@
  *
  *   node src/cli.ts <experiment.ts> --out <new dir> --budget-usd <n> [--only <task id>] [--trials <n>]
  *
- * The upstream API key comes from EVALS_AZURE_API_KEY and is used only by the host relay. `--only` runs one task and
- * `--trials` overrides every task's trials per variant, for a pilot. New sessions stop starting once the recorded cost
- * passes the budget; the comparison is then incomplete. `run.json` in the output directory holds the resolved run
- * configuration and the run's totals.
+ * The upstream API key comes from EVALS_AZURE_API_KEY and is used only by the host relay. `--only` runs one task, unless
+ * the definition has a `search`, and `--trials` overrides every task's trials per variant, for a pilot. New sessions
+ * stop starting once the recorded cost passes the budget; the comparison is then incomplete. `run.json` in the output
+ * directory holds the resolved run configuration and the run's totals.
  */
 import { randomBytes, randomInt } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -16,13 +16,29 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 import { runTrial } from "./execution.ts";
 import { optimizeContext } from "./ax.ts";
-import { evaluateProposal, runExperiment } from "./experiment.ts";
+import { evaluateProposal, poolHoldout, runExperiment } from "./experiment.ts";
 import type { ExperimentSteps } from "./experiment.ts";
 import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
 import type { FixturePlan, Git, Tree } from "./fixture.ts";
 import { judgeOutcome } from "./judgment.ts";
 import { Definition } from "./models.ts";
-import type { FixedExecution, Judgment, OptimizationResult, Outcome, Rubric, RunConfiguration, SearchExecution, Task, TaskExecution, Trial } from "./models.ts";
+import type {
+  ContextChange,
+  ContextOptimization,
+  ContextScore,
+  ExperimentResult,
+  FixedExecution,
+  FixtureSource,
+  Judgment,
+  OptimizationResult,
+  Outcome,
+  Rubric,
+  RunConfiguration,
+  SearchExecution,
+  Task,
+  TaskExecution,
+  Trial,
+} from "./models.ts";
 import { linePrinter } from "./print.ts";
 import { startRelay } from "./relay.ts";
 import { openSandbox } from "./sandbox.ts";
@@ -43,6 +59,9 @@ export function resolveRun(
   options: { definitionPath: string; budgetUSD: number; only: string | undefined; trials: number | undefined },
   context: { started: Date; runtime: { platform: string; node: string } },
 ): { tasks: Record<string, Task>; configuration: RunConfiguration } {
+  if (definition.search && options.only) {
+    throw new Error("a definition with a search runs whole: its search and experiments share one selected change");
+  }
   const selected = Object.entries(definition.tasks)
     .filter(([id]) => !options.only || id === options.only)
     .map(([id, task]): [string, Task] => [id, { ...task, experiment: { ...task.experiment, trialsPerVariant: options.trials ?? task.experiment.trialsPerVariant } }]);
@@ -61,7 +80,12 @@ export function resolveRun(
     },
     execution: { harness: { ...definition.execution.harness, sessionTimeoutMinutes: 30 }, fixture: definition.execution.fixture },
     judgment: { harness: { ...definition.judgment.harness, judgmentTimeoutMinutes: 15 }, judgmentsPerOutcome: 1, ...(reference && { reference }) },
-    experiment: { orchestration: { concurrency: 3, order: "shuffled", budgetUSD: options.budgetUSD }, acceptance: "higher-than-baseline-and-at-least-target" },
+    experiment: {
+      orchestration: { concurrency: 3, order: "shuffled", budgetUSD: options.budgetUSD },
+      acceptance: "higher-than-baseline-and-at-least-target",
+      ...(definition.search && { search: definition.search }),
+      ...(definition.holdout && { holdout: definition.holdout }),
+    },
     tasks: Object.fromEntries(
       selected.map(([id, task]) => {
         const ids = (required: boolean) => task.judgment.checks.filter((check) => check.required === required).map((check) => check.id);
@@ -76,8 +100,8 @@ export function resolveRun(
 type RunContext = {
   host: SessionHost;
   git: Git;
-  /** Fills a task session's upstream directory; absent when the fixture has no upstream repositories. */
-  upstream?: SessionJob["upstream"];
+  /** What fills a task session's upstream directory for `fixture`; undefined when it has no upstream repositories. */
+  upstreamOf: (fixture: FixtureSource) => SessionJob["upstream"];
   signal: AbortSignal;
   admit: () => boolean;
   spend: (costUSD: number) => void;
@@ -88,12 +112,20 @@ const notStarted = "not started: the run was stopped or the budget was spent";
 
 /**
  * The execution a task's experiment runs. A given context change is used as is; an optimization runs `search`, which
- * must have frozen its result before it returns, and its selected change takes the optimization's place. Null when the
- * search selected nothing, so there is nothing to compare.
+ * must have frozen its result before it returns, and its selected change takes the optimization's place; a task that
+ * runs its definition's search takes `shared`, that search's selected change. Null when the search selected nothing, so
+ * there is nothing to compare.
  */
-export async function fixedExecution(execution: TaskExecution, search: (execution: SearchExecution) => Promise<OptimizationResult>): Promise<FixedExecution | null> {
-  if (!("optimization" in execution)) {
+export async function fixedExecution(
+  execution: TaskExecution,
+  search: (execution: SearchExecution) => Promise<OptimizationResult>,
+  shared: ContextChange | null,
+): Promise<FixedExecution | null> {
+  if ("contextChange" in execution) {
     return execution;
+  }
+  if (!("optimization" in execution)) {
+    return shared ? { ...execution, contextChange: shared } : null;
   }
   const { selectedChange } = await search(execution);
   const { optimization: _, ...common } = execution;
@@ -103,12 +135,13 @@ export async function fixedExecution(execution: TaskExecution, search: (executio
 /** Steps that run a task's trials with the plan `planOf` picks and judge them blind, writing outcomes and judgments to `dir`. */
 function trialSteps(
   run: RunContext,
-  task: { execution: Pick<FixedExecution, "prompt" | "outcome" | "stopCondition">; judgment: Rubric },
+  task: { execution: Pick<FixedExecution, "prompt" | "outcome" | "stopCondition">; fixture: FixtureSource; judgment: Rubric },
   configuration: RunConfiguration,
   dir: string,
   planOf: (trial: Trial) => FixturePlan,
 ): ExperimentSteps {
   const { execution, judgment: judging } = configuration;
+  const upstream = run.upstreamOf(task.fixture);
   return {
     concurrency: run.concurrency,
     random: () => randomInt(2 ** 32) / 2 ** 32,
@@ -126,7 +159,7 @@ function trialSteps(
               harness: execution.harness,
               outcome: task.execution.outcome,
               plan: planOf(trial),
-              ...(run.upstream && { upstream: run.upstream }),
+              ...(upstream && { upstream }),
               timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000,
             },
             run.signal,
@@ -150,35 +183,70 @@ function trialSteps(
   };
 }
 
+/** Plans a fixture: its starting context, or with a context change applied. */
+type Planner = (fixture: FixtureSource, task: { withheld: ReadonlyArray<string>; contextChange: ContextChange | null }) => Promise<FixturePlan>;
+
+/** One task a search runs on: its execution's prompt and outcome, its fixture source and its rubric. */
+type SearchTask = { id: string; execution: Pick<FixedExecution, "prompt" | "withheld" | "outcome" | "stopCondition">; fixture: FixtureSource; judgment: Rubric };
+
 /**
- * Searches for a task's context change, writing each searched context's trials to `<dir>/search/` and the search
- * result, with its selected change, to `<dir>/optimization.json` before the task's experiment can start.
+ * Searches for one context change across `tasks`, writing each searched context's trials of each task to
+ * `<dir>/search/` and the search result, with its selected change, to `<dir>/optimization.json` before any experiment
+ * can start. The editable files must start the same in every task's fixture, so the change applies to each.
  */
 async function searchContext(
   run: RunContext,
-  task: { id: string; execution: SearchExecution; judgment: Rubric },
-  inputs: { configuration: RunConfiguration; base: Tree; change: Tree; relay: { url: string; issueToken(): string }; dir: string },
+  search: { dir: string; tasks: ReadonlyArray<SearchTask>; optimization: ContextOptimization },
+  inputs: { configuration: RunConfiguration; plan: Planner; relay: { url: string; issueToken(): string } },
 ): Promise<OptimizationResult> {
-  const { configuration, base, change, relay, dir } = inputs;
-  const { fixture } = configuration.execution;
-  const { withheld, optimization } = task.execution;
-  const starting = planFixture(fixture, { withheld, contextChange: null }, base, change);
-  const contexts = optimization.editablePaths.map((path) => readContext(starting, path));
+  const { configuration, plan, relay } = inputs;
+  const { dir, tasks, optimization } = search;
+  const starting = await Promise.all(tasks.map((task) => plan(task.fixture, { withheld: task.execution.withheld, contextChange: null })));
+  const contextsOf = (start: FixturePlan) => optimization.editablePaths.map((path) => readContext(start, path));
+  const [first, ...others] = starting.map(contextsOf);
+  if (!first || others.some((contexts) => JSON.stringify(contexts) !== JSON.stringify(first))) {
+    throw new Error("the editable files must start the same in every searched task's fixture");
+  }
   await mkdir(join(dir, "search"));
-  const result = await optimizeContext(optimization, { prompt: task.execution.prompt, model: configuration.environment.model }, contexts, {
-    taskPaths: taskPaths(starting, contexts),
+  const result = await optimizeContext(optimization, { tasks: tasks.map((task) => ({ id: task.id, prompt: task.execution.prompt })), model: configuration.environment.model }, first, {
+    taskPaths: [...new Set(starting.flatMap((start) => taskPaths(start, first)))].sort(),
     model: { url: relay.url, token: relay.issueToken(), fetch },
     admit: run.admit,
     spend: run.spend,
-    evaluate: async (proposal, slots) => {
+    evaluate: async (proposal, examples) => {
       const name = proposal?.id ?? "starting";
-      const searchDir = join(dir, "search", `${name}-${slots.join("-")}`);
-      await mkdir(searchDir);
-      const plan = proposal ? planFixture(fixture, { withheld, contextChange: proposal.contextChange }, base, change) : starting;
-      const trials = slots.map((slot): Trial => ({ id: `${task.id}-search-${name}-${slot}`, experimentId: `${task.id}-search`, variant: proposal ? "candidate" : "baseline", index: slot }));
-      const evaluated = await evaluateProposal(task.judgment, trials, trialSteps(run, task, configuration, searchDir, () => plan));
-      await writeFile(join(searchDir, "assignment.json"), JSON.stringify({ blindIds: evaluated.judged.assignment }, null, 2));
-      return evaluated.score;
+      const scores: Array<{ slots: Array<number>; score: ContextScore; task: string }> = [];
+      for (const [index, task] of tasks.entries()) {
+        const slots = examples.filter((example) => example.task === task.id).map((example) => example.slot);
+        if (slots.length === 0) {
+          continue;
+        }
+        const searchDir = join(dir, "search", `${name}-${task.id}-${slots.join("-")}`);
+        await mkdir(searchDir);
+        const taskPlan = proposal ? await plan(task.fixture, { withheld: task.execution.withheld, contextChange: proposal.contextChange }) : starting[index];
+        if (!taskPlan) {
+          throw new Error(`no starting plan for ${task.id}`);
+        }
+        const trials = slots.map((slot): Trial => ({ id: `${task.id}-search-${name}-${slot}`, experimentId: `${task.id}-search`, variant: proposal ? "candidate" : "baseline", index: slot }));
+        const evaluated = await evaluateProposal(task.judgment, trials, trialSteps(run, task, configuration, searchDir, () => taskPlan));
+        await writeFile(join(searchDir, "assignment.json"), JSON.stringify({ blindIds: evaluated.judged.assignment }, null, 2));
+        scores.push({ slots, score: evaluated.score, task: task.id });
+      }
+      const costUSD = scores.reduce((sum, { score }) => sum + score.costUSD, 0);
+      const errors = scores.flatMap(({ score }) => (score.kind === "incomplete" ? score.errors : []));
+      if (errors.length > 0) {
+        return { kind: "incomplete", errors, costUSD };
+      }
+      // The feedback of each example, in the order of `examples`.
+      const feedback = examples.map(({ task, slot }) => {
+        const entry = scores.find((scored) => scored.task === task);
+        const found = entry?.score.kind === "scored" ? entry.score.feedback[entry.slots.indexOf(slot)] : undefined;
+        if (!found) {
+          throw new Error(`no feedback for ${task} slot ${slot}`);
+        }
+        return found;
+      });
+      return { kind: "scored", feedback, costUSD };
     },
   });
   await writeFile(join(dir, "optimization.json"), JSON.stringify(result, null, 2), { flag: "wx" });
@@ -238,44 +306,93 @@ async function main(print: (line: string) => void): Promise<void> {
   const host: SessionHost = { model, sandbox, relay, allowedHosts, runtime, sessionsRoot };
   const searches: Record<string, OptimizationResult["cost"] & { selected: boolean }> = {};
   try {
-    const { fixture } = execution;
-    // Fetched once for the run. The cache sits in the sessions root but outside every session, whose policy denies reading it.
-    const upstreams = fixture.upstreamRepositories ?? {};
-    const cache = join(sessionsRoot, "upstream-cache");
-    await mkdir(cache);
-    await fetchUpstreams(git, upstreams, cache);
-    const names = Object.keys(upstreams);
+    const fixtureOf = (task: Task) => task.execution.fixture ?? execution.fixture;
+    // Each fixture's upstream repositories are fetched once for the run. The cache sits in the sessions root but outside
+    // every session, whose policy denies reading it.
+    const caches = new Map<string, { directory: string; names: Array<string> }>();
+    for (const fixture of [execution.fixture, ...Object.values(tasks).map(fixtureOf)]) {
+      const upstreams = fixture.upstreamRepositories ?? {};
+      const key = JSON.stringify(upstreams);
+      if (Object.keys(upstreams).length > 0 && !caches.has(key)) {
+        const directory = join(sessionsRoot, `upstream-cache-${caches.size}`);
+        await mkdir(directory);
+        await fetchUpstreams(git, upstreams, directory);
+        caches.set(key, { directory, names: Object.keys(upstreams) });
+      }
+    }
     const run: RunContext = {
       host,
       git,
-      ...(names.length > 0 && { upstream: (directory: string) => copyUpstreams(git, names, cache, directory) }),
+      upstreamOf: (fixture) => {
+        const cache = caches.get(JSON.stringify(fixture.upstreamRepositories ?? {}));
+        return cache && ((directory: string) => copyUpstreams(git, cache.names, cache.directory, directory));
+      },
       signal: stop.signal,
       admit,
       spend,
       concurrency,
     };
-    const [base, change] = await Promise.all([readTree(git, fixture.baseCommit), readTree(git, fixture.changeCommit)]);
+    const trees = new Map<string, Promise<Tree>>();
+    const treeOf = (commit: string) => {
+      const read = trees.get(commit) ?? readTree(git, commit);
+      trees.set(commit, read);
+      return read;
+    };
+    const plan: Planner = async (fixture, task) => planFixture(fixture, task, await treeOf(fixture.baseCommit), await treeOf(fixture.changeCommit));
+
+    // The definition's search, if it has one, selects the change every task that runs it compares.
+    let shared: ContextChange | null = null;
+    const { search } = configuration.experiment;
+    if (search) {
+      const searchTasks = search.tasks.map((id): SearchTask => {
+        const task = tasks[id];
+        if (!task) {
+          throw new Error(`search task ${id} is not in this run`);
+        }
+        return { id, execution: task.execution, fixture: fixtureOf(task), judgment: task.judgment };
+      });
+      const dir = join(out, "shared-search");
+      await mkdir(dir);
+      const searched = await searchContext(run, { dir, tasks: searchTasks, optimization: search.optimization }, { configuration, plan, relay });
+      searches["shared-search"] = { ...searched.cost, selected: searched.selectedChange !== null };
+      print(JSON.stringify({ search: "shared-search", starting: searched.starting.score, proposals: searched.proposals.map(({ proposal, score }) => ({ id: proposal.id, score })) }));
+      shared = searched.selectedChange;
+    }
+
+    const results = new Map<string, ExperimentResult>();
     for (const [id, task] of Object.entries(tasks)) {
       const dir = join(out, id);
       await mkdir(dir);
-      const fixed = await fixedExecution(task.execution, async (execution) => {
-        const searched = await searchContext(run, { id, execution, judgment: task.judgment }, { configuration, base, change, relay, dir });
-        searches[id] = { ...searched.cost, selected: searched.selectedChange !== null };
-        print(JSON.stringify({ search: id, starting: searched.starting.score, proposals: searched.proposals.map(({ proposal, score }) => ({ id: proposal.id, score })) }));
-        return searched;
-      });
+      const fixture = fixtureOf(task);
+      const fixed = await fixedExecution(
+        task.execution,
+        async (execution) => {
+          const searched = await searchContext(run, { dir, tasks: [{ id, execution, fixture, judgment: task.judgment }], optimization: execution.optimization }, { configuration, plan, relay });
+          searches[id] = { ...searched.cost, selected: searched.selectedChange !== null };
+          print(JSON.stringify({ search: id, starting: searched.starting.score, proposals: searched.proposals.map(({ proposal, score }) => ({ id: proposal.id, score })) }));
+          return searched;
+        },
+        shared,
+      );
       if (!fixed) {
         continue;
       }
       const plans = {
-        baseline: planFixture(fixture, { ...fixed, contextChange: null }, base, change),
-        candidate: planFixture(fixture, fixed, base, change),
+        baseline: await plan(fixture, { ...fixed, contextChange: null }),
+        candidate: await plan(fixture, fixed),
       };
-      const steps = trialSteps(run, { execution: fixed, judgment: task.judgment }, configuration, dir, (trial) => plans[trial.variant]);
+      const steps = trialSteps(run, { execution: fixed, fixture, judgment: task.judgment }, configuration, dir, (trial) => plans[trial.variant]);
       const result = await runExperiment(id, task, steps);
       await writeFile(join(dir, "assignment.json"), JSON.stringify({ order: result.order, blindIds: result.assignment }, null, 2));
       await writeFile(join(dir, "result.json"), JSON.stringify(result.result, null, 2));
+      results.set(id, result.result);
       print(JSON.stringify(result.result));
+    }
+    const { holdout } = configuration.experiment;
+    if (holdout) {
+      const pooled = poolHoldout(holdout, results);
+      await writeFile(join(out, "holdout.json"), JSON.stringify(pooled, null, 2));
+      print(JSON.stringify({ holdout: pooled }));
     }
   } finally {
     await rm(sessionsRoot, { recursive: true, force: true });

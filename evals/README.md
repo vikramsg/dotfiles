@@ -32,7 +32,8 @@ Each experiment lives in [`experiments/`](experiments/README.md), which also say
 | `environment` | The model every session runs on, and its endpoint and settings |
 | `execution` | The task sessions' agent and permissions, and the fixture source: base and change commits, excluded paths, base edits and, optionally, upstream repositories |
 | `judgment` | The judge's agent and, when there is one, a judge-only reference such as the accepted commit |
-| `tasks.<id>.execution` | The prompt, the withheld paths, the outcome to capture, optionally a `stopCondition`, and either the context change or an `optimization` that searches for one |
+| `search`, `holdout` | Optional: one search across several tasks and the tasks whose pooled result decides acceptance; see [`DefinitionSearch` and `Holdout`](src/models.ts) |
+| `tasks.<id>.execution` | The prompt, the withheld paths, the outcome to capture, optionally a `stopCondition` and the task's own `fixture`, and the context change, an `optimization` that searches for one, or neither when the task runs the definition's `search` |
 | `tasks.<id>.judgment` | The rubric: the task as the judge sees it, its materials, its checks and an example |
 | `tasks.<id>.experiment` | Trials per variant and the target pass rate |
 
@@ -86,8 +87,10 @@ The search stops, and the task fails without a selected change, at the first sea
 
 | File | Holds |
 | --- | --- |
-| `search/<proposal>-<slots>/` | One searched context's outcomes, frozen judgments and blind assignment; `starting` is the starting context |
+| `search/<proposal>-<task>-<slots>/` | One searched context's outcomes, frozen judgments and blind assignment for one task; `starting` is the starting context |
 | `optimization.json` | Each searched context's pass rate and judge feedback, refused proposals, the selected change and the search cost |
+
+A definition's `search` writes the same files to `shared-search/` at the top, and its `holdout` decision goes to `holdout.json`.
 
 ## What a session can reach
 

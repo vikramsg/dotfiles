@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { evaluateProposal, runExperiment } from "../src/experiment.ts";
+import { evaluateProposal, poolHoldout, runExperiment } from "../src/experiment.ts";
 import type { ExperimentSteps } from "../src/experiment.ts";
 import type { Submission } from "../src/judgment.ts";
-import type { Judgment, Outcome, SessionReport, Task, Trial } from "../src/models.ts";
+import type { ExperimentResult, Judgment, Outcome, SessionReport, Task, Trial } from "../src/models.ts";
 
 const task: Pick<Task, "judgment" | "experiment"> = {
   judgment: {
@@ -128,5 +128,32 @@ describe("evaluateProposal", () => {
     const { score } = await evaluateProposal(task.judgment, trials, steps);
     expect(score).toMatchObject({ kind: "incomplete", errors: ["demo-search-p1-0: not judged", "demo-search-p1-1: boom"] });
     expect(seen.judged).toEqual([]);
+  });
+});
+
+const resultOf = (experimentId: string, baseline: number, candidate: number, decision: ExperimentResult["decision"] = "not-accepted"): ExperimentResult => ({
+  experimentId,
+  target: 2 / 3,
+  baseline: { trials: 3, scored: 3, passes: baseline, passRate: baseline / 3 },
+  candidate: { trials: 3, scored: 3, passes: candidate, passRate: candidate / 3 },
+  decision,
+});
+
+describe("poolHoldout", () => {
+  test("accepts only when the candidate passes strictly more pooled holdout trials, whatever each task decided", () => {
+    const results = new Map([
+      ["a", resultOf("a", 0, 2)],
+      ["b", resultOf("b", 2, 1)],
+      ["c", resultOf("c", 1, 1)],
+      ["d", resultOf("d", 3, 0)],
+    ]);
+    expect(poolHoldout(["a", "b", "c"], results)).toEqual({ tasks: ["a", "b", "c"], baseline: { trials: 9, passes: 3 }, candidate: { trials: 9, passes: 4 }, decision: "accepted" });
+    expect(poolHoldout(["a", "d"], results).decision).toBe("not-accepted");
+  });
+
+  test("is incomplete when a holdout task's comparison is incomplete or the task never ran", () => {
+    const results = new Map([["a", resultOf("a", 0, 3)], ["b", resultOf("b", 0, 3, "incomplete")]]);
+    expect(poolHoldout(["a", "b"], results).decision).toBe("incomplete");
+    expect(poolHoldout(["a", "missing"], results).decision).toBe("incomplete");
   });
 });
