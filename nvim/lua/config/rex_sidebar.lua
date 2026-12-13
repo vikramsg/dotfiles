@@ -15,8 +15,8 @@ local float = {
 ---@param opts {argv: string[], toggle: boolean}
 function M.show(opts)
 	-- Snacks keeps a failed tool's terminal so its error stays readable; the next press
-	-- replaces it rather than showing the old error. A tool that exited cleanly has had its
-	-- buffer closed already, but Snacks still returns its window until the buffer is wiped.
+	-- replaces it rather than showing the old error. After a clean exit Snacks has closed the
+	-- terminal itself, but the lookup can return a window whose buffer is no longer valid.
 	local exited = Snacks.terminal.get(opts.argv, vim.tbl_extend("force", float, { create = false }))
 	if exited and exited:buf_valid() and vim.fn.jobwait({ vim.b[exited.buf].terminal_job_id }, 0)[1] ~= -1 then
 		vim.api.nvim_buf_delete(exited.buf, { force = true })
