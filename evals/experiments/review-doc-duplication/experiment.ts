@@ -5,7 +5,9 @@
  * change is then compared with the starting files on all six, and only the three held-out reviews decide acceptance.
  *
  * Every fixture starts the editable files from their content at `startingCommit`, so one change applies to each.
- * The prompts are in [prompts.json](prompts.json), copied from the original review sessions.
+ * The prompts are in [prompts.json](prompts.json), copied from the original review sessions, with one change: the
+ * sentence naming the reviewed range and worktree, kept as `replacedSentence`, now points at the trial's workspace.
+ * Trials run as the repository's `reviewer` agent, as the original reviews did, on one model for both variants.
  */
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
@@ -127,7 +129,9 @@ async function rubric(git: Git, review: Review, prompt: string): Promise<Rubric>
 }
 
 export default async function load(git: Git): Promise<Definition> {
-  const prompts = z.record(z.string(), z.string()).parse(JSON.parse(await readFile(new URL("prompts.json", import.meta.url), "utf8")));
+  const prompts = z
+    .record(z.string(), z.object({ prompt: z.string(), replacedSentence: z.string() }))
+    .parse(JSON.parse(await readFile(new URL("prompts.json", import.meta.url), "utf8")));
   const fixtureOf = async (review: Review): Promise<FixtureSource> => ({
     ...shared.execution.fixture,
     baseCommit: review.base,
@@ -136,7 +140,7 @@ export default async function load(git: Git): Promise<Definition> {
   });
   const tasks: Record<string, Task> = {};
   for (const [id, review] of Object.entries(reviews)) {
-    const prompt = prompts[id];
+    const prompt = prompts[id]?.prompt;
     if (prompt === undefined) {
       throw new Error(`prompts.json has no prompt for ${id}`);
     }
@@ -154,7 +158,7 @@ export default async function load(git: Git): Promise<Definition> {
   return {
     ...shared,
     // Every task has its own fixture; the definition's is the first search task's.
-    execution: { ...shared.execution, fixture: first },
+    execution: { harness: { ...shared.execution.harness, agent: "reviewer" }, fixture: first },
     judgment: { harness: shared.judgment.harness },
     search: {
       tasks: searchTasks,
