@@ -9,7 +9,8 @@ The brief adds:
 - what to address, and where it comes from:
     - the PR body and conversation: `gh pr view <n> --comments`
     - the inline review comments: `gh api repos/{owner}/{repo}/pulls/<n>/comments`
-    - failing checks: `gh pr checks <n>`, and merge conflicts
+    - failing checks: `gh pr checks <n>`
+    - merge conflicts with the base
 - an earlier commit to follow as a pattern, if there is one
 - the design checkpoint, unless the work is trivial or mechanical: before editing, write to `.agents/plans/<b>.md` what it will change for each item, the files and the tests, send a summary with the path, and wait for the reply
 - for a conflict or a rebase: rebase onto `origin/<base>`, where `<base>` is `gh pr view <n> --json baseRefName --jq .baseRefName`, after fetching it. Each conflict is resolved so that both sides' changes still hold, and afterwards the checks run again and the PR has no merge conflicts. When the PR is stacked on another PR, ask the user how to rebase before starting.
