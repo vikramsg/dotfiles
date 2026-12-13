@@ -7,7 +7,8 @@
     "model.cycle_favorite_reverse": "<leader>left",
     "model.list": "ctrl+m",
     "prompt.editor": "ctrl+e",
-    "prompt.queue": "<leader>return"
+    "prompt.queue": "<leader>return",
+    "session.find": "ctrl+f"
   },
   "tabs": {
     "enabled": false
