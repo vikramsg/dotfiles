@@ -14,11 +14,14 @@ export type Tree = ReadonlyMap<string, FileEntry>;
 /** Runs git with an argument list and optional stdin, and resolves with its stdout. Rejects on a non-zero exit. */
 export type Git = (args: ReadonlyArray<string>, options?: { cwd?: string; input?: Buffer }) => Promise<Buffer>;
 
-/** A {@link Git} backed by the `git` executable. `cwd` defaults to `repository`. */
+/**
+ * A {@link Git} backed by the `git` executable. `cwd` defaults to `repository`, and there a command that names a commit
+ * missing from the clone fetches it, as {@link fetchingMissingCommits} says.
+ */
 export function hostGit(repository: string): Git {
   // Fixed dates give every fixture commit the same ID shape in both variants.
   const date = "2026-01-01T00:00:00Z";
-  return (args, options = {}) =>
+  return fetchingMissingCommits((args, options = {}) =>
     new Promise((resolve, reject) => {
       const child = spawn("git", ["-c", "core.hooksPath=/dev/null", ...args], {
         cwd: options.cwd ?? repository,
@@ -38,7 +41,33 @@ export function hostGit(repository: string): Git {
           : reject(new Error(`git ${args[0]} failed: ${Buffer.concat(err).toString().trim()}`)),
       );
       child.stdin.end(options.input);
-    });
+    }),
+  );
+}
+
+/**
+ * Wraps `git` so that a failed command on the host repository (no `cwd`) that names a commit missing from the clone,
+ * such as one only a pull request's ref reaches, fetches the missing commits by ID from `origin` and runs once more.
+ * Any other failure is rethrown as it was.
+ */
+export function fetchingMissingCommits(git: Git): Git {
+  return async (args, options) => {
+    try {
+      return await git(args, options);
+    } catch (error) {
+      if (options?.cwd !== undefined) {
+        throw error;
+      }
+      const named = [...new Set(args.flatMap((arg) => arg.match(/\b[0-9a-f]{40}\b/g) ?? []))];
+      const present = await Promise.all(named.map((commit) => git(["cat-file", "-e", `${commit}^{commit}`]).then(() => true, () => false)));
+      const missing = named.filter((_, index) => !present[index]);
+      if (missing.length === 0) {
+        throw error;
+      }
+      await git(["fetch", "--quiet", "--no-tags", "origin", ...missing]);
+      return git(args, options);
+    }
+  };
 }
 
 /**
