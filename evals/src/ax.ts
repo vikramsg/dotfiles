@@ -10,7 +10,7 @@
  * spent budget, is kept here: no trial or model call starts after it, and `optimizeContext` rejects with it.
  */
 import { AxAIOpenAIResponsesBase, AxGEPA, AxSignature, axAIOpenAIResponsesDefaultConfig } from "@ax-llm/ax";
-import type { AxAIOpenAIResponsesRequest, AxGEPAAdapter, AxLoggerData, AxOptimizableComponent, AxProgrammable } from "@ax-llm/ax";
+import type { AxAIFeatures, AxAIOpenAIResponsesRequest, AxGEPAAdapter, AxLoggerData, AxOptimizableComponent, AxProgrammable } from "@ax-llm/ax";
 import { z } from "zod";
 import type { Context, ContextChange, ContextOptimization, ContextScore, ModelRef, OptimizationResult, Proposal, ProposalResult, TrialFeedback } from "./models.ts";
 
@@ -35,32 +35,17 @@ export type Example = { task: string; slot: number };
 type Prediction = { review: string; judgeReasons: Array<string> };
 
 const Usage = z.object({ usage: z.object({ input_tokens: z.number(), output_tokens: z.number() }) });
-const JsonString = z.string().transform((text, context) => {
-  try {
-    return z.string().parse(JSON.parse(text));
-  } catch {
-    context.addIssue({ code: "custom", message: "not a JSON string" });
-    return z.NEVER;
-  }
-});
 const ReasoningEffort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 const componentKey = (path: string) => `context:${path}`;
 const notRun = () => new Error("contexts are scored through the GEPA adapter");
 const refused = () => new Response(null, { status: 403, statusText: "Refused after the search failed" });
 
-/**
- * Why a generated text cannot be a context file, or undefined when it can. It must not name a file of the task's change,
- * and must be the file's text itself: Ax can return it wrapped as a JSON string, with its line breaks escaped.
- */
+/** Why a generated text cannot be a context file, or undefined when it can: it must not name a file of the task's change. */
 export function proposalProblem(value: string, taskPaths: ReadonlyArray<string>): string | undefined {
   const named = taskPaths.find((path) => value.includes(path));
   if (named !== undefined) {
     return `It names ${named}, a file of the change the agent worked on. Write guidance that holds for any change.`;
-  }
-  const trimmed = value.trim();
-  if (trimmed.startsWith('"') && trimmed.endsWith('"') && JsonString.safeParse(trimmed).success) {
-    return "It is a JSON string. Return the file's text itself, with real line breaks, not quoted or escaped.";
   }
   return undefined;
 }
@@ -183,12 +168,34 @@ export async function optimizeContext(
     deps.spend(costUSD);
     return response;
   };
+  /**
+   * Ax's defaults for this client, except that every answer is a JSON object under a strict schema. Ax's plain-text
+   * answer format asks for one `field: value` pair per line, so the optimizer model put a whole multi-line file on one
+   * line as a JSON-quoted string; in a JSON object the file is a string value with real line breaks once parsed.
+   */
+  const features: AxAIFeatures = {
+    functions: true,
+    streaming: false,
+    structuredOutputs: true,
+    structuredOutputModes: ["native"],
+    requiresStructuredOutput: true,
+    media: {
+      images: { supported: false, formats: [] },
+      audio: { supported: false, formats: [] },
+      files: { supported: false, formats: [], uploadMethod: "none" },
+      urls: { supported: false, webSearch: false, contextFetching: false },
+    },
+    caching: { supported: false, types: [] },
+    thinking: false,
+    multiTurn: true,
+  };
   // The base class, because Ax's ready-made Responses client accepts only the OpenAI model names Ax knows.
   const model = new AxAIOpenAIResponsesBase<string, string, string, AxAIOpenAIResponsesRequest<string>>({
     apiKey: deps.model.token,
     apiURL: deps.model.url,
     config: { ...axAIOpenAIResponsesDefaultConfig(), model: search.model.id, reasoningEffort: ReasoningEffort.parse(search.model.variant), stream: false },
     options: { fetch: meteredFetch },
+    supportFor: features,
     // Ax knows nothing about this deployment, so it would send sampling settings the model rejects.
     modelInfo: [{ name: search.model.id, notSupported: { temperature: true, topP: true } }],
   });
