@@ -8,7 +8,7 @@ On the Mac, safely relaunch each running Rex.app instance to apply native app pr
 
 [init.lua](init.lua) trusts `agy --conversation <uuid>` alongside Rex's built-in rules. It keeps the [wrapper's canonical persistent flags](../bin/osc7577/README.md#antigravity), drops one-shot selectors/prompts/settings and refuses unlisted flags.
 
-It also trusts `opencode-native --session <id>`, which the native OpenCode TUI reports itself; the wrapper and plugin in [osc7577](../bin/osc7577/README.md) cover only `opencode`.
+After a Rex restart, a native OpenCode TUI (`opencode-native`, with or without `--standalone`) reopens the session it showed; one left on Home comes back as a shell. It needs no [osc7577](../bin/osc7577/README.md) wrapper or plugin.
 
 ```sh
 REX_CONFIG="$PWD/rex/init.lua" rex config check
