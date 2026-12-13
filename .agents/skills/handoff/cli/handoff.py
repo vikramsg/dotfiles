@@ -67,9 +67,6 @@ def main() -> None:
         ("remove", "interrupt work, copy notes and remove worker resources"),
     ):
         commands_parser.add_parser(name, help=help_text).add_argument("branch")
-    commands_parser.choices["remove"].add_argument(
-        "--force", action="store_true", help="discard changes and untracked files after commit-safety checks"
-    )
     args = parser.parse_args()
     try:
         variables = dict(os.environ)
@@ -117,7 +114,7 @@ def main() -> None:
             case "stop":
                 result = actions.stop(env, services, timing, args.branch)
             case "remove":
-                result = actions.remove(env, services, timing, args.branch, args.force)
+                result = actions.remove(env, services, timing, args.branch)
             case _:
                 parser.error(f"unknown command {args.command}")
     except (HandoffError, OSError, argparse.ArgumentTypeError) as error:

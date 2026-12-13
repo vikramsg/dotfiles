@@ -34,7 +34,7 @@ Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it fr
 | `wait <b>` | For agy coordinators: blocks until completion, a pending answer/confirmation, failure or exit; run as a background command |
 | `diagnose <b>` | Prints the status, session state and subagents of the worker, and its screen |
 | `stop <b>` | Stops an OpenCode watch and interrupts work; closes nothing |
-| `remove <b> [--force]` | Ends the handoff and cleans up after it; see [Clean up](#clean-up) |
+| `remove <b>` | Ends the handoff and cleans up after it; see [Clean up](#clean-up) |
 
 You are the only coordinator and the task gets one worker.
 
@@ -184,11 +184,10 @@ You are the user's single point of contact: the user talks to you, not to the wo
 
 ### Clean up
 
-1. Run `remove <b>` from your checkout.
+1. Run `remove <b>` from your checkout. It discards uncommitted changes and untracked files in the worktree.
 2. When it refuses, nothing was removed. Tell the user what it says and ask:
    - **Commits would be lost:** `<b>` has commits that are neither on origin nor the head of a merged PR.
-   - **Changes or untracked files** in the worktree: rerun with `--force` only when the user confirms discarding them.
-   - **Queued agy input:** clear it in the pane before retrying. `--force` does not bypass this refusal, and the CLI does not guess a queue-cancellation key.
+   - **Queued agy input:** clear it in the pane before retrying. The CLI does not guess a queue-cancellation key.
 
 Ask the user before restarting the OpenCode service or killing terminals yourself: the service also runs the user's other sessions.
 
