@@ -295,9 +295,8 @@ export const RunConfiguration = z.object({
         checks: z.object({
           required: z.array(z.string()),
           reported: z.array(z.string()),
-          // Default empty, for run.json files written before checks had a kind.
-          precision: z.array(z.string()).default([]),
-          recall: z.array(z.string()).default([]),
+          precision: z.array(z.string()),
+          recall: z.array(z.string()),
         }),
       }),
       experiment: TaskExperiment,
