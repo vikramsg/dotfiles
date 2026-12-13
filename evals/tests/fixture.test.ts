@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { applyEdits, planFixture, readContext, readTree, taskPaths } from "../src/fixture.ts";
+import { applyEdits, fetchingMissingCommits, planFixture, readContext, readTree, taskPaths } from "../src/fixture.ts";
 import type { Git, Tree } from "../src/fixture.ts";
 import type { ContextChange, FixtureSource } from "../src/models.ts";
 
@@ -99,5 +99,32 @@ describe("readTree", () => {
     expect([...files.keys()]).toEqual(["docs/a.md", "bin/run"]);
     expect(text(files.get("docs/a.md"))).toBe("hello\n");
     expect(files.get("bin/run")?.executable).toBe(true);
+  });
+});
+
+describe("fetchingMissingCommits", () => {
+  test("fetches a missing commit a failed command names and retries once; a failure with its commits present is rethrown", async () => {
+    const [present, missing] = ["a".repeat(40), "b".repeat(40)];
+    const local = new Set([present]);
+    const calls: Array<string> = [];
+    const fake: Git = async (args) => {
+      calls.push(args.join(" "));
+      if (args[0] === "fetch") {
+        args.slice(4).forEach((commit) => local.add(commit));
+        return Buffer.from("");
+      }
+      const named = args.flatMap((arg) => arg.match(/[0-9a-f]{40}/g) ?? []);
+      if (args[0] === "bad" || !named.every((commit) => local.has(commit))) {
+        throw new Error(`git ${args[0]} failed`);
+      }
+      return Buffer.from("ok");
+    };
+    const git = fetchingMissingCommits(fake);
+
+    expect((await git(["diff", present, missing])).toString()).toBe("ok");
+    expect(calls.filter((call) => call.startsWith("fetch"))).toEqual([`fetch --quiet --no-tags origin ${missing}`]);
+    calls.length = 0;
+    await expect(git(["bad", `${present}:README.md`])).rejects.toThrow("git bad failed");
+    expect(calls.some((call) => call.startsWith("fetch"))).toBe(false);
   });
 });
