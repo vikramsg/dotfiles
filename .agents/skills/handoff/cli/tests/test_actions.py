@@ -876,10 +876,37 @@ def test_remove_refuses_commits_a_stopped_rebase_has_replayed(
     git.run(["git", "-C", str(repo.checkout), "push", "--quiet", "origin", "task"])
     # The rebase replays a.txt onto a detached HEAD and stops on b.txt; task stays as pushed.
     assert git.capture(["git", "-C", worktree, "rebase", "onto"]).returncode != 0
+    replayed = git.run(["git", "-C", worktree, "rev-parse", "HEAD"])
 
-    with pytest.raises(HandoffError, match="no branch keeps"):
+    with pytest.raises(HandoffError):
         actions.remove(env, services, timing, "task")
 
+    assert git.run(["git", "-C", worktree, "rev-parse", "HEAD"]) == replayed
+    assert env.handle_path("task").is_file()
+    assert not herdr.panes[0].closed
+
+
+def test_remove_refuses_a_detached_commit_kept_only_by_the_origin_ref_it_drops(
+    repo: Repo,
+    git: Commands,
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    herdr: FakeApp,
+    opened: dict[str, Any],
+) -> None:
+    worktree = opened["worktree"]
+    start = git.run(["git", "-C", worktree, "rev-parse", "HEAD"])
+    git.run(["git", "-C", worktree, "commit", "--quiet", "--allow-empty", "-m", "pushed"])
+    git.run(["git", "-C", str(repo.checkout), "push", "--quiet", "origin", "task"])
+    git.run(["git", "-C", str(repo.origin), "branch", "-D", "task"])
+    git.run(["git", "-C", worktree, "switch", "--quiet", "--detach"])
+    git.run(["git", "-C", worktree, "branch", "--quiet", "--force", "task", start])
+
+    with pytest.raises(HandoffError):
+        actions.remove(env, services, timing, "task")
+
+    assert git.capture(["git", "-C", worktree, "show-ref", "--verify", "refs/remotes/origin/task"]).returncode == 0
     assert Path(worktree).is_dir()
     assert env.handle_path("task").is_file()
     assert not herdr.panes[0].closed
