@@ -90,6 +90,22 @@ local function test_show_and_toggle(editor)
 	assert(vim.fn.jobwait({ vim.b[restarted].terminal_job_id }, 0)[1] == -1, "the new run should be running")
 	stop(failing)
 	vim.api.nvim_set_current_win(editor)
+
+	-- A tool that exits cleanly, like `q` in Leaf, closes its float; the next press starts it again.
+	local quit_marker = vim.fn.tempname()
+	local quitting = { "sh", "-c", 'if [ -e "$0" ]; then sleep 60; else touch "$0"; fi', quit_marker }
+	show_tool(quitting, false)
+	local quit = vim.api.nvim_get_current_buf()
+	assert(vim.wait(2000, function()
+		return #visible_floats() == 0
+	end, 20), "the float should close once the tool exits cleanly")
+	vim.api.nvim_set_current_win(editor)
+	show_tool(quitting, false)
+	local reopened = vim.api.nvim_get_current_buf()
+	assert(reopened ~= quit, "a press after a clean exit should start the tool again")
+	assert(vim.fn.jobwait({ vim.b[reopened].terminal_job_id }, 0)[1] == -1, "the new run should be running")
+	stop(quitting)
+	vim.api.nvim_set_current_win(editor)
 end
 
 local function test_edit_hides_the_float_and_opens_the_line(editor)
