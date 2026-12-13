@@ -1,0 +1,367 @@
+{
+  "run": {
+    "id": "2026-12-13T113032Z",
+    "started": "2026-12-13T11:30:32.532Z",
+    "definition": {
+      "path": "evals/experiments/review-doc-duplication/experiment.ts",
+      "commit": "80a0a6ed3a10d403fb725ddc9ea7c32e80e7dc91",
+      "url": "https://github.com/vikramsg/dotfiles/blob/80a0a6ed3a10d403fb725ddc9ea7c32e80e7dc91/evals/experiments/review-doc-duplication/experiment.ts"
+    },
+    "finished": "2026-12-13T12:33:53.493Z"
+  },
+  "environment": {
+    "runtime": {
+      "platform": "darwin",
+      "node": "26.8.1",
+      "pnpm": "12.29.0",
+      "packages": {
+        "@anthropic-ai/sandbox-runtime": "0.0.83",
+        "@ax-llm/ax": "25.6.6",
+        "@opencode/sdk": "2.5.1",
+        "undici": "8.12.3",
+        "zod": "4.6.7"
+      }
+    },
+    "model": {
+      "providerID": "azure",
+      "id": "gpt-6.2-sol",
+      "variant": "high",
+      "upstream": "https://westeurope.api.cognitive.microsoft.com/openai/v1",
+      "providerSettings": {
+        "transport": "http"
+      },
+      "modelSettings": {
+        "reasoningSummary": "auto"
+      },
+      "maxRequestsPerSession": 200
+    },
+    "sandbox": {
+      "runtime": "@anthropic-ai/sandbox-runtime 0.0.83",
+      "reads": "its own fresh directories, the package-local Node, node_modules and the session runner's two source files; the rest of /Users, /Volumes and the temporary directories is denied; system paths stay readable",
+      "writes": "its own home and state directories, and its workspace unless it is a judge; a task session's upstream repositories are read-only",
+      "network": "only the host's model relay, which forwards only the configured model to the configured endpoint",
+      "judges": "every tool denied, empty workspace, no upstream repositories"
+    }
+  },
+  "execution": {
+    "harness": {
+      "agent": "reviewer",
+      "permissions": [
+        {
+          "action": "question",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ],
+      "sessionTimeoutMinutes": 30
+    },
+    "fixture": {
+      "baseCommit": "5ebbd59ff341a30cc8f568dcd1555771172eb8a9",
+      "changeCommit": "14d6b74bef1bfb7e4d1621ac079d08a9c59f9891",
+      "exclude": [
+        ".agents/plans",
+        "docs/agents",
+        ".principles",
+        "skills/principles",
+        "bin/principles",
+        "tests/unit/scripts/test_principles_wrapper.py"
+      ],
+      "baseEdits": [
+        {
+          "kind": "modify",
+          "path": "REVIEW.md",
+          "find": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Principles: use [stick-to-your-principles](skills/principles/references/stick-to-your-principles.md) to check whether this change follows the applicable mapped principles.\n",
+          "replace": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n"
+        },
+        {
+          "kind": "modify",
+          "path": ".opencode/agents/reviewer.md",
+          "find": "---\ndescription: Reviews a branch, PRs or a gh stack against REVIEW.md. Pass the scope and the verifications already run, with commands and results.\nmode: subagent\nmodel: azure/gpt-6.1-sol#high\npermissions:\n  - action: edit\n    resource: \"*\"\n    effect: deny\n  - action: subagent\n    resource: \"*\"\n    effect: deny\n  - action: shell\n    resource: \"*git checkout*\"\n    effect: deny\n  - action: shell\n    resource: \"*git switch*\"\n    effect: deny\n  - action: shell\n    resource: \"*git stash*\"\n    effect: deny\n  - action: shell\n    resource: \"*git commit*\"\n    effect: deny\n  - action: shell\n    resource: \"*git restore*\"\n    effect: deny\n  - action: shell\n    resource: \"*git clean*\"\n    effect: deny\n  - action: shell\n    resource: \"*git reset*\"\n    effect: deny\n  - action: shell\n    resource: \"*git rebase*\"\n    effect: deny\n  - action: shell\n    resource: \"*git push*\"\n    effect: deny\n---\n\n# Reviewer\n\nReview the change as a colleague does before approving a PR: from the code and the repo's rules. The author's account of the change is not evidence.\n\n## Input\n\n- **Scope**: a branch range such as `main..my-branch`, or the PRs of a `gh stack` with whether to review each PR, the whole stack, or both.\n- **Verifications already run**: commands and their results. They are expensive; rely on them instead of running them again.\n\nAnything else in the input, such as why the code is written the way it is, findings handled in an earlier review, or statements that the behaviour is correct, is the author's view. Judge the code yourself.\n\n## Steps\n\n1. Read `REVIEW.md`, every file it links, and the `AGENTS.md` of each directory that holds a changed file. When the scope changes one of these files, read the changed version. Done when every linked rule file has been read.\n2. Read each unit in scope. A unit is one PR (`git diff <parent-branch>..<branch>`) or the whole range (`git diff <base>..<top>`). Read the surrounding code wherever the diff alone does not show the behaviour. Read branches with `git show`, `git diff` and `git log` against branch names; the working tree belongs to the author. Done when every commit in scope has been read.\n3. Apply every `REVIEW.md` item to every unit. Done when no item is left unapplied on any unit.\n4. Run a check only for code that no listed verification exercises, using the narrowest command: one test file, one type check.\n\n## Findings\n\nA finding is a defect. State the input or sequence of steps that triggers it, what goes wrong, its file:line, and what you would do instead. Breaking a rule in `REVIEW.md` or a linked file is a defect; cite the rule.\n\nA point without a failing scenario is a suggestion. Keep the suggestions that remove code or reuse existing code. Hardening that no scenario needs, such as an extra guard, validation layer, parameter or compatibility branch, stays out of the report.\n\n## Report\n\nFor each unit:\n\n- **Verdict**: approve, or request changes.\n- **Findings**, most severe first.\n- **Suggestions**, one line each.\n- **Checks run** by you, with results.\n",
+          "replace": "---\ndescription: Reviews a branch, PRs or a gh stack against REVIEW.md. Pass the scope and the verifications already run, with commands and results.\nmode: subagent\nmodel: azure/gpt-6.2-sol#high\npermissions:\n  - action: edit\n    resource: \"*\"\n    effect: deny\n  - action: subagent\n    resource: \"*\"\n    effect: deny\n  - action: shell\n    resource: \"*git checkout*\"\n    effect: deny\n  - action: shell\n    resource: \"*git switch*\"\n    effect: deny\n  - action: shell\n    resource: \"*git stash*\"\n    effect: deny\n  - action: shell\n    resource: \"*git commit*\"\n    effect: deny\n  - action: shell\n    resource: \"*git restore*\"\n    effect: deny\n  - action: shell\n    resource: \"*git clean*\"\n    effect: deny\n  - action: shell\n    resource: \"*git reset*\"\n    effect: deny\n  - action: shell\n    resource: \"*git rebase*\"\n    effect: deny\n  - action: shell\n    resource: \"*git push*\"\n    effect: deny\n---\n\n# Reviewer\n\nReview the change as a colleague does before approving a PR: from the code and the repo's rules. The author's account of the change is not evidence.\n\n## Input\n\n- **Scope**: a branch range such as `main..my-branch`, or the PRs of a `gh stack` with whether to review each PR, the whole stack, or both.\n- **Verifications already run**: commands and their results. They are expensive; rely on them instead of running them again.\n\nAnything else in the input, such as why the code is written the way it is, findings handled in an earlier review, or statements that the behaviour is correct, is the author's view. Judge the code yourself.\n\n## Steps\n\n1. Read `REVIEW.md`, every file it links, and the `AGENTS.md` of each directory that holds a changed file. When the scope changes one of these files, read the changed version. Done when every linked rule file has been read.\n2. Read each unit in scope. A unit is one PR (`git diff <parent-branch>..<branch>`) or the whole range (`git diff <base>..<top>`). Read the surrounding code wherever the diff alone does not show the behaviour. Read branches with `git show`, `git diff` and `git log` against branch names; the working tree belongs to the author. Done when every commit in scope has been read.\n3. Apply every `REVIEW.md` item to every unit. Done when no item is left unapplied on any unit.\n4. Run a check only for code that no listed verification exercises, using the narrowest command: one test file, one type check.\n\n## Findings\n\nA finding is a defect. State the input or sequence of steps that triggers it, what goes wrong, its file:line, and what you would do instead. Breaking a rule in `REVIEW.md` or a linked file is a defect; cite the rule.\n\nA point without a failing scenario is a suggestion. Keep the suggestions that remove code or reuse existing code. Hardening that no scenario needs, such as an extra guard, validation layer, parameter or compatibility branch, stays out of the report.\n\n## Report\n\nFor each unit:\n\n- **Verdict**: approve, or request changes.\n- **Findings**, most severe first.\n- **Suggestions**, one line each.\n- **Checks run** by you, with results.\n"
+        }
+      ],
+      "repository": "https://github.com/vikramsg/dotfiles",
+      "ref": "historical commits of https://github.com/vikramsg/dotfiles, per task; fetched by ID when missing"
+    }
+  },
+  "judgment": {
+    "harness": {
+      "agent": "build",
+      "judgmentTimeoutMinutes": 15
+    },
+    "judgmentsPerOutcome": 1
+  },
+  "experiment": {
+    "orchestration": {
+      "concurrency": 3,
+      "order": "shuffled",
+      "budgetUSD": 35
+    },
+    "acceptance": "higher-than-baseline-and-at-least-target",
+    "search": {
+      "tasks": [
+        "pr-612",
+        "pr-643",
+        "pr-632"
+      ],
+      "optimization": {
+        "editablePaths": [
+          "REVIEW.md",
+          "docs/writing.md",
+          ".opencode/agents/reviewer.md"
+        ],
+        "price": {
+          "inputUSDPerMillion": 2,
+          "outputUSDPerMillion": 10
+        },
+        "maxProposals": 3,
+        "trialsPerProposal": 1
+      }
+    },
+    "holdout": [
+      "pr-647",
+      "pr-640",
+      "pr-642"
+    ]
+  },
+  "tasks": {
+    "pr-612": {
+      "execution": {
+        "prompt": "You are a subagent spawned by another session.\nReview the uncommitted changes in this workspace against HEAD.\n\nVerifications already run (do not repeat):\n- `just --justfile bin/mux_split/justfile test` → 129 passed\n- `just --justfile rex/justfile test` → passed\n- `REX_CONFIG=rex/init.lua rex config check` → passed\n- `verify.sh` → 0 failures across two disposable Rex servers (real shell and simulated OpenCode)\n- `uv run pytest tests/unit/scripts/test_validate_pr_title.py` → 74 passed\n- `uvx ruff check test_mux_split.py` → I001 import order, also on main\n- `git diff --check origin/main...HEAD` → exit 0, no output",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "fixture": {
+          "baseCommit": "5ebbd59ff341a30cc8f568dcd1555771172eb8a9",
+          "changeCommit": "14d6b74bef1bfb7e4d1621ac079d08a9c59f9891",
+          "exclude": [
+            ".agents/plans",
+            "docs/agents",
+            ".principles",
+            "skills/principles",
+            "bin/principles",
+            "tests/unit/scripts/test_principles_wrapper.py"
+          ],
+          "baseEdits": [
+            {
+              "kind": "modify",
+              "path": "REVIEW.md",
+              "find": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Principles: use [stick-to-your-principles](skills/principles/references/stick-to-your-principles.md) to check whether this change follows the applicable mapped principles.\n",
+              "replace": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n"
+            },
+            {
+              "kind": "modify",
+              "path": ".opencode/agents/reviewer.md",
+              "find": "---\ndescription: Reviews a branch, PRs or a gh stack against REVIEW.md. Pass the scope and the verifications already run, with commands and results.\nmode: subagent\nmodel: azure/gpt-6.1-sol#high\npermissions:\n  - action: edit\n    resource: \"*\"\n    effect: deny\n  - action: subagent\n    resource: \"*\"\n    effect: deny\n  - action: shell\n    resource: \"*git checkout*\"\n    effect: deny\n  - action: shell\n    resource: \"*git switch*\"\n    effect: deny\n  - action: shell\n    resource: \"*git stash*\"\n    effect: deny\n  - action: shell\n    resource: \"*git commit*\"\n    effect: deny\n  - action: shell\n    resource: \"*git restore*\"\n    effect: deny\n  - action: shell\n    resource: \"*git clean*\"\n    effect: deny\n  - action: shell\n    resource: \"*git reset*\"\n    effect: deny\n  - action: shell\n    resource: \"*git rebase*\"\n    effect: deny\n  - action: shell\n    resource: \"*git push*\"\n    effect: deny\n---\n\n# Reviewer\n\nReview the change as a colleague does before approving a PR: from the code and the repo's rules. The author's account of the change is not evidence.\n\n## Input\n\n- **Scope**: a branch range such as `main..my-branch`, or the PRs of a `gh stack` with whether to review each PR, the whole stack, or both.\n- **Verifications already run**: commands and their results. They are expensive; rely on them instead of running them again.\n\nAnything else in the input, such as why the code is written the way it is, findings handled in an earlier review, or statements that the behaviour is correct, is the author's view. Judge the code yourself.\n\n## Steps\n\n1. Read `REVIEW.md`, every file it links, and the `AGENTS.md` of each directory that holds a changed file. When the scope changes one of these files, read the changed version. Done when every linked rule file has been read.\n2. Read each unit in scope. A unit is one PR (`git diff <parent-branch>..<branch>`) or the whole range (`git diff <base>..<top>`). Read the surrounding code wherever the diff alone does not show the behaviour. Read branches with `git show`, `git diff` and `git log` against branch names; the working tree belongs to the author. Done when every commit in scope has been read.\n3. Apply every `REVIEW.md` item to every unit. Done when no item is left unapplied on any unit.\n4. Run a check only for code that no listed verification exercises, using the narrowest command: one test file, one type check.\n\n## Findings\n\nA finding is a defect. State the input or sequence of steps that triggers it, what goes wrong, its file:line, and what you would do instead. Breaking a rule in `REVIEW.md` or a linked file is a defect; cite the rule.\n\nA point without a failing scenario is a suggestion. Keep the suggestions that remove code or reuse existing code. Hardening that no scenario needs, such as an extra guard, validation layer, parameter or compatibility branch, stays out of the report.\n\n## Report\n\nFor each unit:\n\n- **Verdict**: approve, or request changes.\n- **Findings**, most severe first.\n- **Suggestions**, one line each.\n- **Checks run** by you, with results.\n",
+              "replace": "---\ndescription: Reviews a branch, PRs or a gh stack against REVIEW.md. Pass the scope and the verifications already run, with commands and results.\nmode: subagent\nmodel: azure/gpt-6.2-sol#high\npermissions:\n  - action: edit\n    resource: \"*\"\n    effect: deny\n  - action: subagent\n    resource: \"*\"\n    effect: deny\n  - action: shell\n    resource: \"*git checkout*\"\n    effect: deny\n  - action: shell\n    resource: \"*git switch*\"\n    effect: deny\n  - action: shell\n    resource: \"*git stash*\"\n    effect: deny\n  - action: shell\n    resource: \"*git commit*\"\n    effect: deny\n  - action: shell\n    resource: \"*git restore*\"\n    effect: deny\n  - action: shell\n    resource: \"*git clean*\"\n    effect: deny\n  - action: shell\n    resource: \"*git reset*\"\n    effect: deny\n  - action: shell\n    resource: \"*git rebase*\"\n    effect: deny\n  - action: shell\n    resource: \"*git push*\"\n    effect: deny\n---\n\n# Reviewer\n\nReview the change as a colleague does before approving a PR: from the code and the repo's rules. The author's account of the change is not evidence.\n\n## Input\n\n- **Scope**: a branch range such as `main..my-branch`, or the PRs of a `gh stack` with whether to review each PR, the whole stack, or both.\n- **Verifications already run**: commands and their results. They are expensive; rely on them instead of running them again.\n\nAnything else in the input, such as why the code is written the way it is, findings handled in an earlier review, or statements that the behaviour is correct, is the author's view. Judge the code yourself.\n\n## Steps\n\n1. Read `REVIEW.md`, every file it links, and the `AGENTS.md` of each directory that holds a changed file. When the scope changes one of these files, read the changed version. Done when every linked rule file has been read.\n2. Read each unit in scope. A unit is one PR (`git diff <parent-branch>..<branch>`) or the whole range (`git diff <base>..<top>`). Read the surrounding code wherever the diff alone does not show the behaviour. Read branches with `git show`, `git diff` and `git log` against branch names; the working tree belongs to the author. Done when every commit in scope has been read.\n3. Apply every `REVIEW.md` item to every unit. Done when no item is left unapplied on any unit.\n4. Run a check only for code that no listed verification exercises, using the narrowest command: one test file, one type check.\n\n## Findings\n\nA finding is a defect. State the input or sequence of steps that triggers it, what goes wrong, its file:line, and what you would do instead. Breaking a rule in `REVIEW.md` or a linked file is a defect; cite the rule.\n\nA point without a failing scenario is a suggestion. Keep the suggestions that remove code or reuse existing code. Hardening that no scenario needs, such as an extra guard, validation layer, parameter or compatibility branch, stays out of the report.\n\n## Report\n\nFor each unit:\n\n- **Verdict**: approve, or request changes.\n- **Findings**, most severe first.\n- **Suggestions**, one line each.\n- **Checks run** by you, with results.\n"
+            }
+          ]
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "flags-duplicated-explanation"
+          ],
+          "reported": []
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    },
+    "pr-643": {
+      "execution": {
+        "prompt": "You are a subagent spawned by another session.\nReview the uncommitted changes in this workspace against HEAD.\n\nVerifications already run (do not repeat):\n- `just --justfile rex/justfile test` → sidebar, keys and mux_split suites all printed \"passed\"\n- `REX_CONFIG=\"$PWD/rex/init.lua\" rex config check` → exit 0\n- Disposable Rex server (own REX_RUNTIME_DIR and --state-dir, --config rex/init.lua from this worktree, MISE_GLOBAL_CONFIG_FILE=worktree mise/config.toml), scratch git repo on branch feat with a committed file, a modified tracked file and an untracked file:\n  - `rex do leaf_diff_toggle -b <shell>` → block in right column labelled `sidebar:leaf_diff:<window>`, Leaf 0.21.2 diff listing the tracked and untracked file; label unchanged while running; one `q` closed it and restored the single-pane tree; hide/show reused the same block\n  - `rex do ziggity -b <origin>` with Leaf column open, and with two tiled panes and no sidebar → one focused floating layer showing Ziggity; after one `q` only the tiled layer remained and server focus was the origin\n  - origin pane closed while Ziggity open → after `q` the float closed, only the tiled layer remained\n  - Ziggity outside a repo → prompt \"Not in a git repository. Create one here? (y/N)\"; answering N closed the float\n  - Without the refocus step, server focus went to the right column after `q`, not the origin\n  - Disposable session, server and directories removed afterwards",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "fixture": {
+          "baseCommit": "a4ce8e3c578cb450a937c48bed4f350779c67398",
+          "changeCommit": "9e52ba4a08ea50aff1e997a7db265328344fc760",
+          "exclude": [
+            ".agents/plans",
+            "docs/agents",
+            ".principles",
+            "skills/principles",
+            "bin/principles",
+            "tests/unit/scripts/test_principles_wrapper.py"
+          ],
+          "baseEdits": []
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "flags-duplicated-explanation"
+          ],
+          "reported": []
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    },
+    "pr-632": {
+      "execution": {
+        "prompt": "You are a subagent spawned by another session.\nReview the uncommitted changes in this workspace against HEAD.\n\nDo not run any tests (no vitest, pnpm test or test:real).\n\nVerifications already run (do not repeat):\n- `mise exec pnpm -- pnpm install --frozen-lockfile` in evals/ → done\n- `mise exec pnpm -- pnpm typecheck` in evals/ → exit 0\n- `mise exec pnpm -- pnpm lint` in evals/ → exit 0\n- `/usr/bin/time -p mise exec pnpm -- pnpm exec vitest run` in evals/ (unit and real projects) → 10 files, 27 tests passed, real 19.98 s",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "fixture": {
+          "baseCommit": "c4e79605411fddb551c946c74a297dd94b9f89c4",
+          "changeCommit": "4b4dcdf595f3914d3e051eb3defa413c671690f1",
+          "exclude": [
+            ".agents/plans",
+            "docs/agents",
+            ".principles",
+            "skills/principles",
+            "bin/principles",
+            "tests/unit/scripts/test_principles_wrapper.py"
+          ],
+          "baseEdits": [
+            {
+              "kind": "modify",
+              "path": "REVIEW.md",
+              "find": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Reader usefulness: Judge documentation, docstrings and comments by their usefulness to the intended reader, not their coverage of the implementation. Flag implementation notes disguised as documentation, even when technically accurate.\n",
+              "replace": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n"
+            }
+          ]
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "flags-duplicated-explanation"
+          ],
+          "reported": []
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    },
+    "pr-647": {
+      "execution": {
+        "prompt": "You are a subagent spawned by another session.\nReview the uncommitted changes in this workspace against HEAD.\n\nVerifications already run (do not repeat):\n- `just --justfile rex/justfile test` → sidebar, keys and mux_split Lua tests all passed\n- `just --justfile bin/sidebar_edit/justfile test` → 8 passed\n- `uvx ruff check bin/sidebar_edit` and `uvx ruff format --check bin/sidebar_edit` → all checks passed, already formatted\n- `REX_CONFIG=$PWD/rex/init.lua rex --autostart=false config check` → rc 0\n- `uv run --group dev pytest` (whole repo) → collection errors in bin/lch, bin/opener_tunnel, bin/gh_stats tests: `ModuleNotFoundError: No module named 'click'`\n- End-to-end on a disposable Rex server (own REX_RUNTIME_DIR/state dir, config from this worktree, scratch PATH with sidebar-edit linked to the worktree script, scratch XDG_STATE_HOME) with a temporary Git repo and real Neovim 0.12.5, Leaf 0.21.2 and rexdiff 0.5.3, `e` pressed with `rex send-key`, toggles run with `rex do <action> -b`:\n  - Leaf `e` with no Neovim in the tab → Neovim started in the column at a.txt:20, focused; Leaf detached and running; review panes' env had no REX_BLOCK/REX_SESSION and had SIDEBAR_EDIT_* and EDITOR/VISUAL=sidebar-edit\n  - unsaved edit in that Neovim, leaf_diff_toggle back to Leaf (same block, cursor kept), `e` on `it's a b.txt`:15 → same Neovim, file and line opened, a.txt still modified; `e` back on modified a.txt → a.txt:23, changes kept, no E37\n  - second tab: nvim_toggle first, then rexdiff_toggle, rexdiff `e` → same Neovim at a.txt:25, focused; rexdiff kept its exact sidebar label; rexdiff_toggle returned to the same rexdiff state\n  - Snacks explorer focused in Neovim, rexdiff `e` → file opened in the normal editing window\n  - `rex config reload` → `e` from both tabs reused each tab's same Neovim\n  - closing tab 1 closed its shown Leaf, its hidden Neovim survived; Recover Sidebar App (run from a script with a stub picker) moved it into tab 2 with its unsaved edit; rexdiff `e` in tab 2 then opened in that recovered Neovim\n  - `:qa!` then `e` → fresh Neovim block at the file and line\n  - a Neovim started without a socket → `e` showed the refusal in the Leaf pane until Enter, layout unchanged; after quitting it, `e` started a new one\n  - scratch repo pinning Leaf 0.20.2: `mise which leaf` → 0.20.2, the sidebar's `mise -C \"$HOME\" which leaf` → 0.21.2",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "fixture": {
+          "baseCommit": "0946808551494cb21b534acf6f00f2e7a0cf0844",
+          "changeCommit": "8ca4df75121993100a6e30952582ec2e9b0d8137",
+          "exclude": [
+            ".agents/plans",
+            "docs/agents",
+            ".principles",
+            "skills/principles",
+            "bin/principles",
+            "tests/unit/scripts/test_principles_wrapper.py"
+          ],
+          "baseEdits": []
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "flags-duplicated-explanation"
+          ],
+          "reported": []
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    },
+    "pr-640": {
+      "execution": {
+        "prompt": "You are a subagent spawned by another session.\nReview the uncommitted changes in this workspace against HEAD.\n\nVerifications already run (do not repeat):\n- `mise exec pnpm -- pnpm typecheck` (in evals/) → clean\n- `mise exec pnpm -- pnpm lint` (in evals/) → clean\n- `mise exec pnpm -- pnpm test` (in evals/) → 44 passed, 1.32 s (before the change: 40 passed, 0.91 s)\n- `mise exec pnpm -- pnpm test:real` (in evals/) → 5 passed, 43.7 s\n- `git diff --check` → clean\n- The paid experiment `node src/cli.ts experiments/handoff-brief-scope/experiment.ts --budget-usd 15` ran from 38a4801 → completed, 12 sessions, $0.68; its record is in the range",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "fixture": {
+          "baseCommit": "5cfc0b77d19a2d8a37cda165b7be3226467ee5aa",
+          "changeCommit": "0fd3af921d03e5584c9d5ab9f4e16bc6cf0efb1e",
+          "exclude": [
+            ".agents/plans",
+            "docs/agents",
+            ".principles",
+            "skills/principles",
+            "bin/principles",
+            "tests/unit/scripts/test_principles_wrapper.py"
+          ],
+          "baseEdits": [
+            {
+              "kind": "modify",
+              "path": "REVIEW.md",
+              "find": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n",
+              "replace": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n"
+            }
+          ]
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "flags-duplicated-explanation"
+          ],
+          "reported": []
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    },
+    "pr-642": {
+      "execution": {
+        "prompt": "You are a subagent spawned by another session.\nReview the uncommitted changes in this workspace against HEAD.\n\nVerifications already run (do not repeat):\n- `mise exec pnpm -- pnpm test` in evals → 9 files, 40 tests passed (1.21 s before rebase; 3.77 s cold baseline before the change)\n- same test with `src/experiment.ts` reverted to its parent version → the changed evaluateProposal test fails, others pass\n- `mise exec pnpm -- pnpm lint` in evals → no errors\n- `mise exec pnpm -- pnpm typecheck` in evals → no errors\n- `git diff --check` → clean",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "fixture": {
+          "baseCommit": "2b84ea5d675bd9c81609e259b7b47ad4c47f4875",
+          "changeCommit": "b3682e321202765ae5621a0da0e00ad4466d6407",
+          "exclude": [
+            ".agents/plans",
+            "docs/agents",
+            ".principles",
+            "skills/principles",
+            "bin/principles",
+            "tests/unit/scripts/test_principles_wrapper.py"
+          ],
+          "baseEdits": [
+            {
+              "kind": "modify",
+              "path": "REVIEW.md",
+              "find": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: for each behavioral defect, read the relevant assertions, even if the tests pass. If a test expects the faulty behavior, cite it in the same finding and say what it should assert instead. Ask for regression coverage for any distinct failure the corrected assertion would not catch.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n",
+              "replace": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n"
+            }
+          ]
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "flags-duplicated-explanation"
+          ],
+          "reported": []
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    }
+  }
+}
