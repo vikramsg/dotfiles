@@ -1,0 +1,18 @@
+#!/usr/bin/env -S uv run --no-project --script
+# /// script
+# requires-python = ">=3.12"
+# ///
+"""A fake `rex` for sidebar-edit's tests.
+
+Appends its arguments as one JSON line to $FAKE_REX_LOG, prints $FAKE_REX_STDERR to stderr and
+exits with $FAKE_REX_STATUS (default 0).
+"""
+
+import json
+import os
+import sys
+
+with open(os.environ["FAKE_REX_LOG"], "a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\n")
+print(os.environ.get("FAKE_REX_STDERR", ""), end="", file=sys.stderr)
+sys.exit(int(os.environ.get("FAKE_REX_STATUS", "0")))

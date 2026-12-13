@@ -3,14 +3,13 @@
 -- hidden app's block is detached, so its program keeps running, and showing
 -- the app again puts the same block back.
 --
--- Exact sidebar:<app>:<window_id> labels name an owner. After rexdiff renames
--- its block to "rexdiff", its launch argv0 carries the original owner instead.
--- A recovery label overrides that argv0. Each run reads Rex afresh, including
--- detached processes, so ownership survives config reloads. Placed blocks
--- outside their owner's right slot are left user-controlled.
+-- Exact sidebar:<app>:<window_id> labels name an owner; recovery relabels a
+-- block for its new tab. Each run reads Rex afresh, including detached
+-- processes, so ownership survives config reloads. Placed blocks outside their
+-- owner's right slot are left user-controlled.
 --
 -- Returns a function that defines a toggle action for each app it is given,
--- and the "sidebar_recover" action.
+-- an open action for each app with `open`, and the "sidebar_recover" action.
 return function(apps)
   local TERM = "com.superlogical.terminal"
   -- The left tree's share when a column opens: rexdiff's split ratio.
@@ -34,25 +33,6 @@ return function(apps)
   local function owner_of(label)
     local app, window_id = (label or ""):match("^sidebar:([%w_]+):(window:%S+)$")
     if app then return { app = app, window_id = window_id } end
-  end
-
-  local function rexdiff_owner_of(process)
-    local candidates = { process.foreground or {}, process.child or {} }
-    for _, ancestor in ipairs(process.ancestors or {}) do candidates[#candidates + 1] = ancestor end
-    for _, candidate in ipairs(candidates) do
-      local owner = owner_of(candidate.argv0)
-      if owner and owner.app == "rexdiff" then return owner end
-    end
-  end
-
-  local function block_owner(block)
-    local owner = owner_of(block.label)
-    if owner then return owner end
-    -- The generic label only narrows the lookup; it never proves ownership.
-    if block.label == "rexdiff" and block.creator_name == TERM then
-      local process = must(rex.block.call(TERM, "process", { block_id = block.block_id }))
-      return rexdiff_owner_of(process)
-    end
   end
 
   local function right_slot(root)
@@ -97,7 +77,7 @@ return function(apps)
     -- strays; panes moved outside their owner's right slot are left alone.
     local picked, owned = {}, {}
     for _, block in ipairs(must(rex.session.list_blocks{}).blocks or {}) do
-      local owner = block_owner(block)
+      local owner = owner_of(block.label)
       if owner and (block.placement ~= "placed"
         or (block.window_id == owner.window_id and slots[owner.window_id] == block.block_id)) then
         owned[#owned + 1] = { block = block, owner = owner }
@@ -175,7 +155,8 @@ return function(apps)
     return { block_id = block_id }
   end
 
-  local function start(ctx, tab, app, origin)
+  -- Starts the app in the column; `file` is passed to its command, for an open action.
+  local function start(ctx, tab, app, origin, file)
     if not origin then error("Focus a pane on the left first, then press the key again.", 0) end
     local process = must(rex.block.call(TERM, "process", { block_id = origin }))
     local cwd = (process.foreground or {}).cwd or (process.child or {}).cwd
@@ -184,7 +165,7 @@ return function(apps)
     local layout = rex.layout.block{
       flavor = TERM .. ".shell",
       label = owner_label,
-      options = { command = app.command(origin, owner_label), cwd = cwd },
+      options = { command = app.command(file), cwd = cwd },
     }
     local created = must(rex.session.new_split{
       anchor_id = tab.occupant or tab.root_id, direction = "horizontal", side = "after",
@@ -220,6 +201,31 @@ return function(apps)
         end)
       end,
     }
+    -- Opens a file in the tab of ctx's block, such as a review app in its column: in the
+    -- tab's running instance, then shown and focused, or in a new one. A failed open
+    -- leaves the layout as it was.
+    if app.open then
+      rex.action{
+        name = app.open.name,
+        title = app.open.title,
+        description = app.open.description,
+        category = "Sidebar",
+        args = { path = "string", line = "integer" },
+        run = function(ctx, args)
+          local file = { path = args.path, line = args.line }
+          return exclusive(ctx, function()
+            local tab = read(ctx)
+            local block = tab.instances[app.app]
+            -- Without a known left pane, as after a reload, the app starts where ctx's block is.
+            if not block then return start(ctx, tab, app, origin_of(tab, ctx) or ctx.block_id, file) end
+            app.open.run(block.block_id, file)
+            if block.placement ~= "placed" then return show(ctx, tab, block.block_id) end
+            must(rex.session.focus_block{ block_id = block.block_id })
+            return { block_id = block.block_id }
+          end)
+        end,
+      }
+    end
   end
 
   rex.action{
@@ -249,22 +255,8 @@ return function(apps)
             if tab.instances[stray.app] then
               error("This tab already has " .. stray.app .. "; quit it first, then recover.", 0)
             end
-            -- An original launch label can still be overwritten by startup.
-            -- A different exact label is a completed recovery and wins over argv0.
-            local recovery_label = label_for(stray.app, tab.window_id)
-            if stray.app == "rexdiff" then
-              local process = must(rex.block.call(TERM, "process", { block_id = stray.block_id }))
-              local launch_owner = rexdiff_owner_of(process)
-              if stray.label ~= "rexdiff"
-                and (not launch_owner or launch_owner.window_id == stray.window_id) then
-                error("Wait for rexdiff's startup rename before recovering it.", 0)
-              end
-              -- Returning to the launch tab uses argv0; its exact label would
-              -- be indistinguishable from an unfinished startup on a later recovery.
-              if launch_owner and launch_owner.window_id == tab.window_id then recovery_label = "rexdiff" end
-            end
             must(rex.session.set_block_label{
-              block_id = stray.block_id, label = recovery_label,
+              block_id = stray.block_id, label = label_for(stray.app, tab.window_id),
             })
             return show(ctx, tab, stray.block_id)
           end
