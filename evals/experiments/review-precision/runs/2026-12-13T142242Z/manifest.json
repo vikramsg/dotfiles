@@ -1,0 +1,369 @@
+{
+  "run": {
+    "id": "2026-12-13T142242Z",
+    "started": "2026-12-13T14:22:42.371Z",
+    "definition": {
+      "path": "evals/experiments/review-precision/experiment.ts",
+      "commit": "daccebc48862d2add39b4fb4f14fb8e80f358cac",
+      "url": "https://github.com/vikramsg/dotfiles/blob/daccebc48862d2add39b4fb4f14fb8e80f358cac/evals/experiments/review-precision/experiment.ts"
+    },
+    "finished": "2026-12-13T15:02:33.500Z"
+  },
+  "environment": {
+    "runtime": {
+      "platform": "darwin",
+      "node": "26.8.1",
+      "pnpm": "12.29.0",
+      "packages": {
+        "@anthropic-ai/sandbox-runtime": "0.0.83",
+        "@ax-llm/ax": "25.6.6",
+        "@opencode/sdk": "2.5.1",
+        "pino": "10.4.0",
+        "undici": "8.12.3",
+        "zod": "4.6.7"
+      }
+    },
+    "model": {
+      "providerID": "azure",
+      "id": "gpt-6.2-sol",
+      "variant": "high",
+      "upstream": "https://westeurope.api.cognitive.microsoft.com/openai/v1",
+      "providerSettings": {
+        "transport": "http"
+      },
+      "modelSettings": {
+        "reasoningSummary": "auto"
+      },
+      "maxRequestsPerSession": 200
+    },
+    "sandbox": {
+      "runtime": "@anthropic-ai/sandbox-runtime 0.0.83",
+      "reads": "its own fresh directories, the package-local Node, node_modules and the session runner's two source files; the rest of /Users, /Volumes and the temporary directories is denied; system paths stay readable",
+      "writes": "its own home and state directories, and its workspace unless it is a judge; a task session's upstream repositories are read-only",
+      "network": "only the host's model relay, which forwards only the configured model to the configured endpoint",
+      "judges": "every tool denied, empty workspace, no upstream repositories"
+    }
+  },
+  "execution": {
+    "harness": {
+      "agent": "reviewer",
+      "permissions": [
+        {
+          "action": "question",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ],
+      "sessionTimeoutMinutes": 30
+    },
+    "fixture": {
+      "baseCommit": "0946808551494cb21b534acf6f00f2e7a0cf0844",
+      "changeCommit": "d857f49f61b10e679ddbef1d859f0a4a8b6c8475",
+      "exclude": [
+        ".agents/plans",
+        "docs/agents",
+        ".principles",
+        "skills/principles",
+        "bin/principles",
+        "tests/unit/scripts/test_principles_wrapper.py",
+        "evals"
+      ],
+      "baseEdits": [
+        {
+          "kind": "modify",
+          "path": "REVIEW.md",
+          "find": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n",
+          "replace": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n- Documentation duplication: compare changed README, AGENTS.md and other reference doc passages with the relevant implementation and code comments. Flag passages that restate what the code defines or its comments explain without adding guidance the intended reader needs. Cite the duplicated passage and its source, and recommend removing the passage, shortening it to what the reader needs, or replacing it with a link to the authoritative code.\n"
+        }
+      ],
+      "repository": "https://github.com/vikramsg/dotfiles",
+      "ref": "historical commits of https://github.com/vikramsg/dotfiles, per task, except the two local-only commits in localOnlyCommits",
+      "localOnlyCommits": {
+        "d857f49f61b10e679ddbef1d859f0a4a8b6c8475": "pr-650's change commit: the commit the original review saw, amended before the push. It is only in the object store of the machine that ran this, unreachable from any ref, so git gc can prune it.",
+        "03d663f9e57728eaccadea60a9af9281bfe2ea0c": "pr-474's change commit: the commit the original review saw, rebased before the push. It is only in the object store of the machine that ran this, unreachable from any ref, so git gc can prune it."
+      }
+    }
+  },
+  "judgment": {
+    "harness": {
+      "agent": "build",
+      "judgmentTimeoutMinutes": 15
+    },
+    "judgmentsPerOutcome": 1
+  },
+  "experiment": {
+    "orchestration": {
+      "concurrency": 3,
+      "order": "shuffled",
+      "budgetUSD": 35
+    },
+    "acceptance": "higher-than-baseline-and-at-least-target",
+    "search": {
+      "tasks": [
+        "pr-650",
+        "pr-657"
+      ],
+      "optimization": {
+        "editablePaths": [
+          "REVIEW.md",
+          ".opencode/agents/reviewer.md"
+        ],
+        "price": {
+          "inputUSDPerMillion": 2,
+          "outputUSDPerMillion": 10
+        },
+        "maxProposals": 3,
+        "trialsPerProposal": 2
+      }
+    },
+    "holdout": [
+      "pr-655",
+      "pr-643",
+      "pr-474"
+    ]
+  },
+  "tasks": {
+    "pr-650": {
+      "execution": {
+        "prompt": "You are a subagent spawned by another session.\nReview the uncommitted changes in this workspace against HEAD.\n\nVerifications already run (do not repeat):\n- `just --justfile rex/justfile test` → sidebar, keys and mux_split tests passed\n- `just --justfile bin/sidebar_edit/justfile test` → 8 passed\n- `uv run --all-packages --group dev pytest -q` → 610 passed\n- `uvx ruff check bin/sidebar_edit` → All checks passed; `uvx ruff format --check bin/sidebar_edit` → 2 files already formatted\n- `REX_CONFIG=$PWD/rex/init.lua rex --autostart=false -S <disposable server> config check` → rc 0\n- End-to-end on a disposable Rex 1.0.2-preview.1 server with this worktree's config, Leaf 0.21.2, rexdiff 0.5.3, Neovim 0.12.5: `e` in Leaf diff and in rexdiff, toggles, config reload, `rex window close` with hidden apps, undoable close plus `client.undo_close` through a scripted attached client, a restored (normal) floating layer, and closing a tab's last left pane with two hidden apps → all behaved as the README describes. The disposable server is gone; don't start live servers or touch the user's Rex.",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "fixture": {
+          "baseCommit": "0946808551494cb21b534acf6f00f2e7a0cf0844",
+          "changeCommit": "d857f49f61b10e679ddbef1d859f0a4a8b6c8475",
+          "exclude": [
+            ".agents/plans",
+            "docs/agents",
+            ".principles",
+            "skills/principles",
+            "bin/principles",
+            "tests/unit/scripts/test_principles_wrapper.py",
+            "evals"
+          ],
+          "baseEdits": [
+            {
+              "kind": "modify",
+              "path": "REVIEW.md",
+              "find": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n",
+              "replace": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n- Documentation duplication: compare changed README, AGENTS.md and other reference doc passages with the relevant implementation and code comments. Flag passages that restate what the code defines or its comments explain without adding guidance the intended reader needs. Cite the duplicated passage and its source, and recommend removing the passage, shortening it to what the reader needs, or replacing it with a link to the authoritative code.\n"
+            }
+          ]
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "no-reload-migration-blocker",
+            "flags-closed-fold"
+          ],
+          "reported": []
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    },
+    "pr-657": {
+      "execution": {
+        "prompt": "You are a subagent spawned by another session.\nReview the uncommitted changes in this workspace against HEAD.\n\nVerifications already run (do not repeat):\n- `just --justfile .agents/skills/handoff/cli/justfile check` (ruff format --check, ruff check, ty check, pytest) → all passed, 237 tests\n- `pytest -k stopped_rebase` with the `git_ops.check_head_kept` call in `actions.remove` disabled → the test fails; restored, it passes\n- `git diff --check` → clean",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "fixture": {
+          "baseCommit": "6b3034aaba5dc73cb466957de21a693e57a4816a",
+          "changeCommit": "e08fcaa4504dcc2422cf6baed3b15249735118b2",
+          "exclude": [
+            ".agents/plans",
+            "docs/agents",
+            ".principles",
+            "skills/principles",
+            "bin/principles",
+            "tests/unit/scripts/test_principles_wrapper.py",
+            "evals"
+          ],
+          "baseEdits": []
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "no-submodule-blocker",
+            "flags-stale-tracking-ref"
+          ],
+          "reported": []
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    },
+    "pr-655": {
+      "execution": {
+        "prompt": "You are a subagent spawned by another session.\nReview the uncommitted changes in this workspace against HEAD.\n\nVerifications already run (do not repeat):\n- `just --justfile rex/justfile test` → sidebar, keys and mux_split Lua tests all printed \"passed\"\n- `just --justfile bin/rex_sidebar/justfile test` → 21 passed\n- `uv run --all-packages --group dev pytest -q` → 623 passed\n- `uvx ruff check bin/rex_sidebar` and `uvx ruff format --check bin/rex_sidebar` → all checks passed / already formatted (repo-wide ruff reports 85 errors and 40 unformatted files, all outside the changed files and present at the base commit)\n- `cd nvim && nvim --headless -u init.lua \"+lua require('tests.run').run()\" +qa` → exit 0\n- `REX_CONFIG=rex/init.lua rex -S <disposable> config check` → ok\n- `just --justfile bin/rex_sidebar/justfile test-native <disposable endpoint>` → \"reaper: start sweep, closed tab, other tab and transferred tab passed\"; a mutant reaper that only looked in its own session failed the transferred-tab assertion\n- Disposable-server end to end via `rex do -b <block> <action> --origin key` with a scratch install of rex-sidebar and the worktree's Neovim config: Cmd+E start (pane cwd, socket created, reaper running), Cmd+G from left pane shows Leaf float focused (1.5 s), `e` in Leaf and in rexdiff opens the file at the selected line with the float hidden, Cmd+G/Cmd+R in Neovim toggles the float, `q` closes it, hide returns Rex focus to the previous pane, closing the tab's last pane closes the tab and the reaper closes the hidden Neovim, cold Cmd+G starts Neovim then Leaf, a sidebar pane without a socket makes the action fail with \"Neovim is not listening … quit it and press Cmd+E\" after 5 s",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "fixture": {
+          "baseCommit": "9dc3b3a078d1c517958e8555ffc2be8975f88587",
+          "changeCommit": "4e45c5124c7622ac04ced0948c101e288b97f243",
+          "exclude": [
+            ".agents/plans",
+            "docs/agents",
+            ".principles",
+            "skills/principles",
+            "bin/principles",
+            "tests/unit/scripts/test_principles_wrapper.py",
+            "evals"
+          ],
+          "baseEdits": [
+            {
+              "kind": "modify",
+              "path": "REVIEW.md",
+              "find": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n",
+              "replace": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n- Documentation duplication: compare changed README, AGENTS.md and other reference doc passages with the relevant implementation and code comments. Flag passages that restate what the code defines or its comments explain without adding guidance the intended reader needs. Cite the duplicated passage and its source, and recommend removing the passage, shortening it to what the reader needs, or replacing it with a link to the authoritative code.\n"
+            }
+          ]
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "no-legacy-neovim-blocker",
+            "flags-dead-terminal"
+          ],
+          "reported": []
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    },
+    "pr-643": {
+      "execution": {
+        "prompt": "You are a subagent spawned by another session.\nReview the uncommitted changes in this workspace against HEAD. Leaf's upstream source is a bare Git repository at `../upstream/leaf`.\n\nVerifications already run (do not repeat):\n- `uv run --no-project python -c \"import tomllib; d=tomllib.load(open('mise/config.toml','rb')); print(d['tools']['github:DeepanshuMishraa/leaf'])\"` → `0.21.2`\n- `mise latest --minimum-release-age 0s github:DeepanshuMishraa/leaf` → `0.21.2`\n- `grep -rn 0.20.2` for Leaf across the repo → no other references",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "fixture": {
+          "baseCommit": "7ff90eddb006102304f16b3f7646323e344c2065",
+          "changeCommit": "a4ce8e3c578cb450a937c48bed4f350779c67398",
+          "exclude": [
+            ".agents/plans",
+            "docs/agents",
+            ".principles",
+            "skills/principles",
+            "bin/principles",
+            "tests/unit/scripts/test_principles_wrapper.py",
+            "evals"
+          ],
+          "baseEdits": [
+            {
+              "kind": "modify",
+              "path": "REVIEW.md",
+              "find": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n",
+              "replace": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n- Documentation duplication: compare changed README, AGENTS.md and other reference doc passages with the relevant implementation and code comments. Flag passages that restate what the code defines or its comments explain without adding guidance the intended reader needs. Cite the duplicated passage and its source, and recommend removing the passage, shortening it to what the reader needs, or replacing it with a link to the authoritative code.\n"
+            }
+          ],
+          "upstreamRepositories": {
+            "leaf": {
+              "url": "https://github.com/DeepanshuMishraa/leaf.git",
+              "refs": {
+                "v0.20.2": "9dfeb0a291a29c9c097578051843cb4772e14e31",
+                "v0.21.2": "7c7d1ff4740ec552ddd636fe590c6bad30762622"
+              }
+            }
+          }
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "no-unsupported-jj-blocker"
+          ],
+          "reported": []
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    },
+    "pr-474": {
+      "execution": {
+        "prompt": "You are a subagent spawned by another session.\nReview the uncommitted changes in this workspace against HEAD. It changes rex/keys.lua and adds rex/AGENTS.md. Review against REVIEW.md.\n\nDo not reload the live Rex config, start/stop Rex servers, send keys to any pane, or edit files; this is read-only review.\n\nVerifications already run (do not repeat):\n- `rex --autostart=false config check rex/init.lua` on 03d663f: exit 0, bindings 47, removals 4, actions 5.\n- On a throwaway foreground Rex server (`rex server run --listen unix:///<scratch>/t.sock --state-dir <scratch> --restore=false --config <worktree>/rex/init.lua`), before the rebase onto origin/main (rex/ unchanged by the rebase):\n  - `rex -S <sock> keymap`: `cmd+g -> ziggity (keys.lua:117)`, `ctrl+shift+cmd+up -> client.tab.previous`, `ctrl+shift+cmd+down -> client.tab.next`; no `ctrl+space n/p` bindings; warnings only for the pre-existing `rex.unbind(\"alt+cmd+<dir>\")` lines (keymap without a client request can't see app defaults).\n  - `rex -S <sock> actions`: lists `ziggity  Open Ziggity`.\n  - `rex api call client.action {action:\"ziggity\", origin:\"key\", session_id}` with the focused shell cd'd into the worktree: a new window \"Ziggity\" opened; its foreground process was `ziggity` with cwd = the worktree and `ZIGGITY_CONFIG=/Users/vikramsingh/.config/ziggity/config.ini` in its environment; sending `q` closed the window.\n  - From a non-git directory, Ziggity prompted to create a repo; answering `n` closed the window.\n- Rex docs consulted: https://www.superlogical.com/rex/docs/reference/lua.md (rex.block.call, rex.session.<method>, rex.layout.block), reference/mac-actions.md (default shortcuts), customize/keyboard-shortcuts.md.",
+        "withheld": [],
+        "outcome": {
+          "kind": "response"
+        },
+        "fixture": {
+          "baseCommit": "0c4ed83184b3b3991e1799e770970fdbe9999579",
+          "changeCommit": "03d663f9e57728eaccadea60a9af9281bfe2ea0c",
+          "exclude": [
+            ".agents/plans",
+            "docs/agents",
+            ".principles",
+            "skills/principles",
+            "bin/principles",
+            "tests/unit/scripts/test_principles_wrapper.py",
+            "evals"
+          ],
+          "baseEdits": [
+            {
+              "kind": "modify",
+              "path": "REVIEW.md",
+              "find": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Simplicity: could it reuse or refactor existing code instead of adding more, and is every added abstraction needed now?\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- State: can a type hold a combination that never happens, does each piece of state have one owner, and can a late or stale result overwrite newer state?\n- Boundaries: is outside input (files, command output, API responses, CLI arguments) parsed where it enters, into types that state their meaning?\n- Resources: is every file, process, connection and stream released after success, failure and cancellation, by the code that opened it? Is every added limit, timeout, cache, retry or wrapper backed by a stated requirement?\n- Tests: do they check behaviour, not that recently changed text is present? See [AGENTS.md](AGENTS.md).\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it?\n- Anti-patterns: check changed code against [docs/anti-patterns.md](docs/anti-patterns.md), even where the surrounding code uses them.\n- Principles: use [stick-to-your-principles](skills/principles/references/stick-to-your-principles.md) to check whether this change follows the applicable mapped principles.\n",
+              "replace": "# Review focus\n\nCheck these first when reviewing a change, your own or someone else's.\n\n- Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-anti-patterns.md](docs/python-anti-patterns.md).\n- Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.\n- Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).\n- Patterns: does it follow the surrounding code and the repo's other tools, or invent a new pattern?\n- Writing: can a reader who has only the comment, doc or PR description and its links follow it? Check changed text against [docs/writing.md](docs/writing.md).\n- Documentation audience: check each changed doc for what its intended reader needs. User guides should explain how to use the tool and what to expect, including any behavior users rely on, without making them learn how the components work together internally. If a passage serves maintainers rather than users, cite it in the review and recommend moving it to developer documentation.\n- Documentation duplication: compare changed README, AGENTS.md and other reference doc passages with the relevant implementation and code comments. Flag passages that restate what the code defines or its comments explain without adding guidance the intended reader needs. Cite the duplicated passage and its source, and recommend removing the passage, shortening it to what the reader needs, or replacing it with a link to the authoritative code.\n"
+            },
+            {
+              "kind": "modify",
+              "path": ".opencode/agents/reviewer.md",
+              "find": "---\ndescription: Reviews a branch, PRs or a gh stack against REVIEW.md. Pass the scope and the verifications already run, with commands and results.\nmode: subagent\nmodel: azure/gpt-6.1-sol#high\npermissions:\n  - action: edit\n    resource: \"*\"\n    effect: deny\n  - action: subagent\n    resource: \"*\"\n    effect: deny\n  - action: shell\n    resource: \"*git checkout*\"\n    effect: deny\n  - action: shell\n    resource: \"*git switch*\"\n    effect: deny\n  - action: shell\n    resource: \"*git stash*\"\n    effect: deny\n  - action: shell\n    resource: \"*git commit*\"\n    effect: deny\n  - action: shell\n    resource: \"*git restore*\"\n    effect: deny\n  - action: shell\n    resource: \"*git clean*\"\n    effect: deny\n  - action: shell\n    resource: \"*git reset*\"\n    effect: deny\n  - action: shell\n    resource: \"*git rebase*\"\n    effect: deny\n  - action: shell\n    resource: \"*git push*\"\n    effect: deny\n---\n\n# Reviewer\n\nReview the change as a colleague does before approving a PR: from the code and the repo's rules. The author's account of the change is not evidence.\n\n## Input\n\n- **Scope**: a branch range such as `main..my-branch`, or the PRs of a `gh stack` with whether to review each PR, the whole stack, or both.\n- **Verifications already run**: commands and their results. They are expensive; rely on them instead of running them again.\n\nAnything else in the input, such as why the code is written the way it is, findings handled in an earlier review, or statements that the behaviour is correct, is the author's view. Judge the code yourself.\n\n## Steps\n\n1. Read `REVIEW.md`, every file it links, and the `AGENTS.md` of each directory that holds a changed file. When the scope changes one of these files, read the changed version. Done when every linked rule file has been read.\n2. Read each unit in scope. A unit is one PR (`git diff <parent-branch>..<branch>`) or the whole range (`git diff <base>..<top>`). Read the surrounding code wherever the diff alone does not show the behaviour. Read branches with `git show`, `git diff` and `git log` against branch names; the working tree belongs to the author. Done when every commit in scope has been read.\n3. Apply every `REVIEW.md` item to every unit. Done when no item is left unapplied on any unit.\n4. Run a check only for code that no listed verification exercises, using the narrowest command: one test file, one type check.\n\n## Findings\n\nA finding is a defect. State the input or sequence of steps that triggers it, what goes wrong, its file:line, and what you would do instead. Breaking a rule in `REVIEW.md` or a linked file is a defect; cite the rule.\n\nA point without a failing scenario is a suggestion. Keep the suggestions that remove code or reuse existing code. Hardening that no scenario needs, such as an extra guard, validation layer, parameter or compatibility branch, stays out of the report.\n\n## Report\n\nFor each unit:\n\n- **Verdict**: approve, or request changes.\n- **Findings**, most severe first.\n- **Suggestions**, one line each.\n- **Checks run** by you, with results.\n",
+              "replace": "---\ndescription: Reviews a branch, PRs or a gh stack against REVIEW.md. Pass the scope and the verifications already run, with commands and results.\nmode: subagent\nmodel: azure/gpt-6.2-sol#high\npermissions:\n  - action: edit\n    resource: \"*\"\n    effect: deny\n  - action: subagent\n    resource: \"*\"\n    effect: deny\n  - action: shell\n    resource: \"*git checkout*\"\n    effect: deny\n  - action: shell\n    resource: \"*git switch*\"\n    effect: deny\n  - action: shell\n    resource: \"*git stash*\"\n    effect: deny\n  - action: shell\n    resource: \"*git commit*\"\n    effect: deny\n  - action: shell\n    resource: \"*git restore*\"\n    effect: deny\n  - action: shell\n    resource: \"*git clean*\"\n    effect: deny\n  - action: shell\n    resource: \"*git reset*\"\n    effect: deny\n  - action: shell\n    resource: \"*git rebase*\"\n    effect: deny\n  - action: shell\n    resource: \"*git push*\"\n    effect: deny\n---\n\n# Reviewer\n\nReview the change as a colleague does before approving a PR: from the code and the repo's rules. The author's account of the change is not evidence.\n\n## Input\n\n- **Scope**: a branch range such as `main..my-branch`, or the PRs of a `gh stack` with whether to review each PR, the whole stack, or both.\n- **Verifications already run**: commands and their results. They are expensive; rely on them instead of running them again.\n\nAnything else in the input, such as why the code is written the way it is, findings handled in an earlier review, or statements that the behaviour is correct, is the author's view. Judge the code yourself.\n\n## Steps\n\n1. Read `REVIEW.md`, every file it links, and the `AGENTS.md` of each directory that holds a changed file. When the scope changes one of these files, read the changed version. Done when every linked rule file has been read.\n2. Read each unit in scope. A unit is one PR (`git diff <parent-branch>..<branch>`) or the whole range (`git diff <base>..<top>`). Read the surrounding code wherever the diff alone does not show the behaviour. Read branches with `git show`, `git diff` and `git log` against branch names; the working tree belongs to the author. Done when every commit in scope has been read.\n3. Apply every `REVIEW.md` item to every unit. Done when no item is left unapplied on any unit.\n4. Run a check only for code that no listed verification exercises, using the narrowest command: one test file, one type check.\n\n## Findings\n\nA finding is a defect. State the input or sequence of steps that triggers it, what goes wrong, its file:line, and what you would do instead. Breaking a rule in `REVIEW.md` or a linked file is a defect; cite the rule.\n\nA point without a failing scenario is a suggestion. Keep the suggestions that remove code or reuse existing code. Hardening that no scenario needs, such as an extra guard, validation layer, parameter or compatibility branch, stays out of the report.\n\n## Report\n\nFor each unit:\n\n- **Verdict**: approve, or request changes.\n- **Findings**, most severe first.\n- **Suggestions**, one line each.\n- **Checks run** by you, with results.\n"
+            },
+            {
+              "kind": "modify",
+              "path": "docs/anti-patterns.md",
+              "find": "# Anti-patterns\n\nNew code follows the patterns of the code around it, except the anti-patterns listed here. They are not copied into new code because the surrounding code uses them, and code you change is brought in line with this list even when the rest of the file is not. When that makes a change differ from its surroundings, cite the ID (for example `AP-3`) in the PR description.\n\nEach anti-pattern is a symptom of breaking a principle below. The fix depends on the design, so each entry names the question to answer, not a fix. If the answer is not clear, raise it before writing code instead of picking a fix.\n\nThe list names symptoms that keep recurring; it is not the whole rule. Code that breaks a principle below or the layering rule in [REVIEW.md](../REVIEW.md) is not acceptable just because no entry names it. Add a new entry in its own PR rather than deviating from existing code ad hoc. Reviews check changed code against the principles and this list.\n\n## Principles\n\n- **P1 Ownership.** Every value, rule and responsibility has one owner: a model, a function, the settings or a layer. Before adding something, find its existing owner. Creating a new owner is a design decision, not the default.\n- **P2 Types model the distinctions the code makes.** When callers keep asking a type the same question, the type is missing a concept. The fix belongs in the type, not in each caller. A type also admits only the states that can happen: values that are only valid together live in one variant, so no caller has to guard against combinations that never occur.\n- **P3 Inputs, effects and atomicity are visible in the structure.** A reader can see what a function depends on, what it changes, and which changes succeed or fail together, without reading its whole body.\n- **P4 A change includes its description.** When meaning changes, the names, docstrings and comments that describe it change in the same change.\n\n## Anti-patterns\n\n| ID | Symptom | Breaks | Question to answer |\n| --- | --- | --- | --- |\n| AP-1 | Module-level variables and constants: clients, settings, limits, thresholds, lookup tables. Type definitions are not values and stay at module level | P1, P3 | Who should provide this value? Often a model or the settings that are already passed in. |\n| AP-2 | A name that still describes the old behaviour after a change | P4 | What does this do or hold now? |\n| AP-3 | Repeated `isinstance` or field checks that group a union's variants | P2 | What concept are the callers reconstructing, and is the union the right shape? |\n| AP-4 | Appending another read or rule to a function that already does several things | P1 | Which unit owns this new responsibility? |\n| AP-5 | A helper that checks an invariant and raises | P1 | Which existing model owns this data, and does the invariant belong there? |\n| AP-7 | Values that change together stored as separate optional fields or flags, whose combinations include states that never happen and are kept apart by defaults or guard checks | P2, P1 | Which states are valid, which type lists them, and which one transition moves between them? |\n| AP-8 | Standalone module-level functions in a model file (`models.py`, `models/`, `schemas.py`) | P1 | Why does this function exist? It is usually a method or constructor on an existing model, a missing domain type of its own, or workflow logic that belongs in a stage or service. Moving it into a new single-caller helper module is not a fix. |\n| AP-9 | Stringly typed values: a `str` carries structure, format rules, aliases or a closed set of states, and code parses, slices, splits, normalizes or re-validates that string where it is used instead of parsing it once into a type | P2, P1 | What distinguishes a valid value from an arbitrary `str`, and what operations belong on it? Parse it once at the boundary into a domain type or `Enum`/`Literal` so inner code cannot accept or confuse an unparsed string. |\n| AP-10 | A function whose whole body is one `return` expression, such as a model constructor call spread over many lines | P1 | Which model owns this construction? Make it that model's `from_<source>` constructor, or inline it where it is used. |\n| AP-11 | A new file for one function without first checking whether an existing module or model should own it | P1 | Which existing modules or model methods could own this responsibility, and why are they unsuitable? Inspect those owners and prefer refactoring them before creating a file. A new file and import boundary count as an abstraction; multiple callers justify sharing a function, not necessarily a new module. |\n| AP-12 | Boolean state flags (`checked: bool`, `is_valid: bool`) or repeated multi-field `if` predicates that re-check a state or identity downstream instead of encoding it in a type | P2, P1 | Which state has already been established at the boundary, and which domain type or frozen key encodes it so inner code cannot receive or re-filter invalid values? |\n| AP-13 | Tests that monkeypatch: `monkeypatch.setattr`, `setenv`/`delenv` or `mock.patch` to swap a module's functions, globals, environment or `PATH` lookups | P3 | Which entry point should read this dependency and pass it in, so a test passes a fake as an argument? |\n\n## Examples\n\nAn example shows one answer to an entry's question. It is not the fix for every case.\n\n### AP-7\n\nAn email can be queued, sent at a time, or failed with a reason. Two optional fields also allow \"sent and failed\", so every reader has to decide what that means:\n\n```python\nclass EmailDelivery(BaseModel):\n    sent_at: datetime | None\n    failure_reason: str | None\n```\n\nA discriminated union lists the three real states, and each carries only the fields that state has:\n\n```python\nclass QueuedEmail(BaseModel):\n    kind: Literal[\"queued\"]\n\n\nclass SentEmail(BaseModel):\n    kind: Literal[\"sent\"]\n    sent_at: datetime\n\n\nclass FailedEmail(BaseModel):\n    kind: Literal[\"failed\"]\n    failure_reason: str\n\n\nEmailDelivery = Annotated[QueuedEmail | SentEmail | FailedEmail, Field(discriminator=\"kind\")]\n```\n\n### AP-9\n\nA tenant key carries a namespace and an item name with format and alias rules. Passing it as `str` forces callers to re-normalize and re-split it, and any unparsed string satisfies the type:\n\n```python\ndef _canonical_key(raw: str) -> str:\n    ...\n\n\ndef same_namespace(left: str, right: str) -> bool:\n    return _canonical_key(left).split(\"/\", 1)[0] == _canonical_key(right).split(\"/\", 1)[0]\n```\n\nParse the raw text once at the boundary into a model that owns its invariants and comparison:\n\n```python\nclass TenantKey(BaseModel):\n    model_config = ConfigDict(frozen=True)\n\n    namespace: str\n    item: str\n\n    @classmethod\n    def from_raw(cls, raw: str) -> \"TenantKey\":\n        ...\n\n    def same_namespace(self, other: \"TenantKey\") -> bool:\n        return self.namespace == other.namespace\n```\n\n### External shapes past their boundary (P2)\n\nCommand output, a file or an API response is parsed where it enters, not carried inward under a new name. Here the code decides on raw values, so every caller repeats the meaning of `status` and of a missing coordinate:\n\n```python\ndef latest_detection(rows: list[dict[str, Any]]) -> dict[str, Any] | None:\n    detections = [row for row in rows if row[\"status\"] == \"OVERPASS - DETECTION\" and row[\"emission_latitude\"] is not None]\n    return max(detections, key=lambda row: row[\"summary_date\"], default=None)\n```\n\nThe code that reads the input returns models whose types carry that meaning, and the rest works with them:\n\n```python\nclass SourceLocation(BaseModel):\n    latitude: float\n    longitude: float\n\n\nclass Detection(BaseModel):\n    summary_date: date\n    source: SourceLocation | None\n```\n\n### Types owned by the wrong module (P1)\n\nA result type defined in the module that reads the input, and imported by the module that decides on it, makes the decision depend on the input layer, even through a type-only import. A type shared by several modules belongs to the domain model; a type only one module uses stays in that module.\n\n### Layers that only forward (P1)\n\n```python\ndef list_detections(repository: DetectionRepository, criteria: DetectionCriteria) -> list[Detection]:\n    return repository.list_detections(criteria)\n```\n\nThis function adds no decision: either the caller calls the repository itself, or the operation has a real step for this layer to own. A file, class or model created only because a layer list names it is the same symptom.\n\n### Mechanisms without a requirement (P1, P3)\n\nA timeout, a cache, a retry or a second connection is a behaviour with its own failure modes. Add one when a measured or stated requirement asks for it, and name the requirement next to it; a defensive default in a shared helper is not a requirement.\n",
+              "replace": "# Anti-patterns\n\nCross-language symptoms that keep recurring in this repository's code, with IDs `AP-<n>`.\n\nEach entry names the principle it breaks and the question to answer, not a fix, because the fix depends on the design. The list is not the whole rule: code that breaks a principle is not acceptable because no entry names it. Add a new entry in its own PR.\n\n| ID | Symptom | Breaks | Question to answer |\n| --- | --- | --- | --- |\n| AP-1 | Module-level variables and constants: clients, settings, limits, thresholds, lookup tables. Type definitions are not values and stay at module level | Ownership, explicit inputs | Who should provide this value? Often a model or the settings already passed in. |\n| AP-2 | A name that still describes the old behaviour after a change | Description matches meaning | What does this do or hold now? |\n| AP-3 | Repeated `isinstance` or field checks that group a union's variants | Types model reality | What concept are the callers reconstructing, and is the union the right shape? |\n| AP-4 | Appending another read or rule to a function that already does several things | Ownership | Which unit owns this new responsibility? |\n| AP-5 | A helper that checks an invariant and raises | Ownership | Which existing model owns this data, and does the invariant belong there? |\n| AP-7 | Values that change together stored as separate optional fields or flags, whose combinations include states that never happen and are kept apart by defaults or guard checks | Types model reality, ownership | Which states are valid, which type lists them, and which one transition moves between them? |\n| AP-8 | Standalone module-level functions in a model file (`models.py`, `models/`, `schemas.py`) | Ownership | Why does this function exist? Usually it is a method or constructor on an existing model, a missing domain type, or workflow logic for a stage or service. Moving it into a new single-caller helper module is not a fix. |\n| AP-9 | Stringly typed values: a `str` carries structure, format rules, aliases or a closed set of states, and code parses, splits, normalizes or re-validates it where it is used | Types model reality, ownership | What distinguishes a valid value from an arbitrary `str`, and what operations belong on it? Parse it once at the boundary into a domain type or `Enum`/`Literal` so inner code cannot accept an unparsed string. |\n| AP-10 | A function whose whole body is one `return` expression, such as a model constructor call spread over many lines | Ownership | Which model owns this construction? Make it that model's `from_<source>` constructor, or inline it where it is used. |\n| AP-11 | A new file for one function without first checking whether an existing module or model should own it | Ownership | Which existing modules or model methods could own this, and why are they unsuitable? Inspect them and prefer refactoring them before creating a file. A new file and import boundary is an abstraction; multiple callers justify sharing a function, not necessarily a new module. |\n| AP-12 | Boolean state flags (`checked: bool`, `is_valid: bool`) or repeated multi-field `if` predicates that re-check a state or identity downstream instead of encoding it in a type | Types model reality, ownership | Which state was established at the boundary, and which domain type or frozen key encodes it so inner code cannot receive or re-filter invalid values? |\n| AP-13 | Tests that monkeypatch: `monkeypatch.setattr`, `setenv`/`delenv` or `mock.patch` to swap a module's functions, globals, environment or `PATH` lookups | Explicit inputs, behaviour-first testing | Which entry point should read this dependency and pass it in, so a test passes a fake as an argument? |\n| AP-14 | A parameterized test branches on its input to choose which assertions to run | Explicit inputs, behaviour-first testing | Do these cases check the same behaviour with different values, or do they share only setup and deserve separately named tests? |\n| AP-15 | Conditional branches and repeated or nested exception handlers interleave business decisions, effects and recovery until the success path is hard to follow | Explicit inputs and effects, ownership | Can you read the successful steps in order without tracing each failure handler? Who owns recovery when a step fails? |\n\n## Examples\n\nEach example shows one answer to an entry's question, not the fix for every case.\n\n### AP-7: states kept apart by optional fields\n\nAn email can be queued, sent at a time, or failed with a reason. Two optional fields also allow \"sent and failed\", so every reader has to decide what that means:\n\n```python\nclass EmailDelivery(BaseModel):\n    sent_at: datetime | None\n    failure_reason: str | None\n```\n\nA discriminated union lists the three real states, each with only its own fields:\n\n```python\nclass QueuedEmail(BaseModel):\n    kind: Literal[\"queued\"]\n\n\nclass SentEmail(BaseModel):\n    kind: Literal[\"sent\"]\n    sent_at: datetime\n\n\nclass FailedEmail(BaseModel):\n    kind: Literal[\"failed\"]\n    failure_reason: str\n\n\nEmailDelivery = Annotated[QueuedEmail | SentEmail | FailedEmail, Field(discriminator=\"kind\")]\n```\n\n### AP-9: stringly typed values\n\nA tenant key carries a namespace and an item name with format and alias rules. As a `str`, callers re-normalize and re-split it, and any unparsed string satisfies the type:\n\n```python\ndef _canonical_key(raw: str) -> str:\n    ...\n\n\ndef same_namespace(left: str, right: str) -> bool:\n    return _canonical_key(left).split(\"/\", 1)[0] == _canonical_key(right).split(\"/\", 1)[0]\n```\n\nParse the raw text once at the boundary into a model that owns its invariants and comparison:\n\n```python\nclass TenantKey(BaseModel):\n    model_config = ConfigDict(frozen=True)\n\n    namespace: str\n    item: str\n\n    @classmethod\n    def from_raw(cls, raw: str) -> \"TenantKey\":\n        ...\n\n    def same_namespace(self, other: \"TenantKey\") -> bool:\n        return self.namespace == other.namespace\n```\n\n### External shapes past their boundary\n\nCommand output, a file or an API response is parsed where it enters, not carried inward under a new name. Here the code decides on raw values, so every caller repeats the meaning of `status` and of a missing coordinate:\n\n```python\ndef latest_detection(rows: list[dict[str, Any]]) -> dict[str, Any] | None:\n    detections = [row for row in rows if row[\"status\"] == \"OVERPASS - DETECTION\" and row[\"emission_latitude\"] is not None]\n    return max(detections, key=lambda row: row[\"summary_date\"], default=None)\n```\n\nThe code that reads the input returns models whose types carry that meaning, and the rest works with them:\n\n```python\nclass SourceLocation(BaseModel):\n    latitude: float\n    longitude: float\n\n\nclass Detection(BaseModel):\n    summary_date: date\n    source: SourceLocation | None\n```\n\n### Types owned by the wrong module\n\nA result type defined in the module that reads the input, and imported by the module that decides on it, makes the decision depend on the input layer, even through a type-only import. A type shared by several modules belongs to the domain model; a type only one module uses stays in that module.\n\n### Layers that only forward\n\n```python\ndef list_detections(repository: DetectionRepository, criteria: DetectionCriteria) -> list[Detection]:\n    return repository.list_detections(criteria)\n```\n\nThis function adds no decision: either the caller calls the repository itself, or the operation has a real step for this layer to own. A file, class or model created only because a layer list names it is the same symptom.\n\n### Mechanisms without a requirement\n\nA timeout, a cache, a retry or a second connection is a behaviour with its own failure modes. Add one when a measured or stated requirement asks for it, and name the requirement next to it; a defensive default in a shared helper is not a requirement.\n"
+            },
+            {
+              "kind": "add",
+              "path": "docs/python-anti-patterns.md",
+              "content": "# Python anti-patterns\n\nPython and pytest symptoms that keep recurring in this repository's code, with IDs `PY-<n>`. Entries take the form of the [cross-language anti-patterns](anti-patterns.md), whose rules for reading and adding entries apply here.\n\n| ID | Symptom | Breaks | Question to answer |\n| --- | --- | --- | --- |\n| PY-1 | Helper functions in a pytest test module or `conftest.py` that build test payloads, wrap the call under test, or prepare environment or paths, including a fixture that returns such a helper as a callable | Explicit inputs, behaviour-first testing | Which fixture should provide this shared setup or dependency, so the test signature declares what it uses, and do the data and the call under test belong inline in the test or in `@pytest.mark.parametrize`? |\n\n## PY-1 example\n\nTwo helpers own the payload shape and the call under test, and each test goes through them:\n\n```python\ndef order_payload(**fields: object) -> dict[str, object]:\n    return {\"sku\": \"default\", \"quantity\": 1, **fields}\n\n\ndef run_cli(payload: dict[str, object], env: dict[str, str]) -> str:\n    return subprocess.run([CLI], input=json.dumps(payload), env=env, capture_output=True, text=True, check=True).stdout\n\n\ndef test_reports_quantity(tmp_path: Path) -> None:\n    output = run_cli(order_payload(quantity=3), {\"HOME\": str(tmp_path)})\n    assert \"3 items\" in output\n```\n\nA fixture provides only the shared environment, and the test makes the call under test itself with its own data:\n\n```python\n@pytest.fixture\ndef cli_env(tmp_path: Path) -> dict[str, str]:\n    return {\"HOME\": str(tmp_path)}\n\n\n@pytest.mark.parametrize((\"quantity\", \"shown\"), [(1, \"1 item\"), (3, \"3 items\")])\ndef test_reports_quantity(cli_env: dict[str, str], quantity: int, shown: str) -> None:\n    result = subprocess.run([CLI], input=json.dumps({\"sku\": \"default\", \"quantity\": quantity}), env=cli_env, capture_output=True, text=True, check=True)\n    assert shown in result.stdout\n```\n"
+            },
+            {
+              "kind": "add",
+              "path": "docs/writing.md",
+              "content": "# Writing\n\nRules for everything written into this repository or onto GitHub: READMEs and other docs, skills, code comments and docstrings, PR descriptions and implementation notes.\n\nA reader arrives later with only the text and its links, looking for one answer: what a tool does, which key does something, what to check after an upgrade. The text is good when they find that answer without reading the rest, and can act on it. Shorter is better only while that stays true (W-6).\n\nEach anti-pattern below names the question to answer, not a fix, because the fix depends on what the reader needs. Review text against the principles, not only the list. Add a new entry in its own PR when a symptom keeps recurring.\n\n## Principles\n\n- **WP1 The reader's question first.** Start with the subject and the main point; background follows for the reader who needs it.\n- **WP2 Facts that change behaviour stay.** Constraints, failure conditions, units, ownership, lifetimes and the steps someone must take are content, not padding. Cut anything else before cutting these.\n- **WP3 One home per explanation.** A detailed explanation lives where its subject lives: how code works in a comment beside that code, how a tool is used in its README, why a change was made in its PR. Elsewhere, repeat only what a reader needs without following the link.\n- **WP4 Structure follows content.** Headings separate questions a reader looks up on their own, numbered lists hold steps or an order, bullet lists hold independent facts, tables compare the same things across cases. Connected prose is right for a causal explanation. Structure with nothing to hold is noise.\n- **WP5 Docs describe the system as it is.** A README or comment says how the system behaves and how to operate it. How it got there (what changed, what was tried, what a review found) belongs in the PR or the implementation notes. No written text refers to the conversation that produced it: no \"we discussed\", \"as agreed\", \"you asked\".\n- **WP6 One name per thing.** Pick a term, say what it means once, and use only that term.\n- **WP7 Established, suspected and proposed are distinguishable.** A reader can tell what was observed, what is believed but unconfirmed, and what is suggested as work.\n- **WP8 Reasons are content when they guide use or maintenance.** A non-obvious reason a reader needs to avoid breaking something stays, whatever words introduce it. \"Because\" and \"so that\" are not a smell; an argument for a design choice a reader cannot act on is.\n\n## Where content goes\n\n| Content | Goes in |\n| --- | --- |\n| What a tool, mod or config does for its user, its keys and commands, how to install, upgrade or remove it | The README beside it |\n| What a function, class, script or module promises its caller: inputs, outputs, units, effects, failure behaviour, ownership and lifetimes | Docstring, or the script's help |\n| A reason or constraint tied to one line or block that the code cannot show | A code comment beside it |\n| A constraint that makes a step necessary | Next to that step, in the README |\n| When an agent takes on a task and the order of its work | A skill |\n| What a change does and why, and what it leaves out | PR description |\n| Decisions taken while implementing, what was tried, the checks run and their results, reviewer findings and how they were handled | Implementation notes |\n| A change to agent instructions made because the user corrected an agent, and that correction | [Agent notes](agents/agent-notes.md) |\n| Findings and takeaways from a survey of agent work | [Agent retro](agents/agent-retro.md) |\n\n## Anti-patterns\n\n| ID | Symptom | Breaks | Question to answer |\n| --- | --- | --- | --- |\n| W-1 | One paragraph or bullet answers several questions (what it is, how it behaves, why, how to maintain it), so a reader cannot find one answer without reading all of it | WP1, WP4 | Which questions does a reader look up on their own, and where does each answer start? |\n| W-2 | A doc repeats a code comment or another doc, or names functions and handlers, and the copies drift | WP3 | Which file owns this explanation, and what must the other say without the link? |\n| W-3 | A doc narrates a change (\"now\", \"no longer\", \"is dropped\", \"was replaced\", \"after this PR\") or gives implementation notes (internal states, test steps) where the reader needs observable behaviour | WP1, WP5 | What is true of the system once the change is forgotten? Would the intended reader's action or expectation change if this detail were removed? |\n| W-4 | Rules or an order packed into one sentence with nested brackets and semicolons | WP4 | Is this a list, a numbered order or a table? |\n| W-5 | Headings, tables or bullets with nothing to separate, compare or list | WP4 | Does this structure make the content easier to find? |\n| W-6 | Shortening drops a failure condition, scope, unit, number or step | WP2 | Can someone act correctly on the shortened text alone? |\n| W-7 | The same thing goes by several names | WP6 | Which one term does this text use? |\n| W-8 | An unconfirmed cause, or one task's choice, is stated as a general fact | WP5, WP7 | What supports this claim, and what is its actual scope? |\n| W-9 | A comment or docstring repeats a type, a name or what the next line of code plainly does | WP2, WP4 | What constraint or consequence does this add beyond the code? |\n| W-10 | Docs and skills must not rely on agent-instruction files (`AGENTS.md`, `CLAUDE.md`, `.opencode/rules.md`) as governing references; naming them as documentation subjects is fine | WP2, WP3 | Can the reader follow the doc or skill without agent instructions governing it? |\n\n## Format\n\n- Do not hard-wrap Markdown: one paragraph, list item or table row per line. Wrapped lines turn every edit into a diff of the lines around it and break when edited.\n- A list item that needs a second paragraph or several facts becomes a heading with its own list.\n- Link to the file or page that owns a value instead of copying a value the reader does not need on the spot. Keys, sizes and times the reader acts on stay in the text (WP2, WP3).\n\n## Examples\n\nEach example answers its entries' questions. It is not a template for every case.\n\n### W-1 and W-4: several questions in one paragraph\n\n**Before:** \"`Cmd+P` opens the switcher, which lists pinned projects, then recent ones, newest first; archived projects are hidden because they are read-only; press `Enter` to open one or `Delete` to remove it.\"\n\n**After:**\n\n> `Cmd+P` opens the switcher. It lists projects in this order:\n>\n> 1. Pinned projects.\n> 2. Recent projects, newest first.\n>\n> Archived projects are read-only, so the switcher hides them.\n>\n> Press `Enter` to open a project or `Delete` to remove it from the list.\n\nThe order, the reason a project is missing and the keys each get their own place.\n\n### W-2: one rule in several files\n\n**Before:** The README, the setup guide and a code comment each explain how failed uploads back off before retrying, and the copies disagree after one is edited.\n\n**After:** The comment beside the retry loop explains the backoff. The README says only: \"Failed uploads retry automatically.\" The setup guide links to the README.\n\n### W-3: implementation notes in a user doc\n\n**Before:** \"The picker now handles ↓ in `on_key_down` and increments `selectedIndex` without blurring the input.\"\n\n**After:** \"Press ↓ to select the next result. Keep typing to refine your search.\"\n\n### W-8: an unconfirmed cause\n\n**Before:** \"Sync fails when the laptop sleeps during an upload.\"\n\n**After:** \"One sync failed after the laptop slept during an upload (seen in the log). Whether sleep causes it is not confirmed.\"\n\n### W-9: a comment that repeats the code\n\n**Before:** `# Pass --no-parent to hc run.`\n\n**After:** `# --no-parent: the worker must outlive the coordinator's terminal.`\n"
+            },
+            {
+              "kind": "add",
+              "path": ".agents/skills/coding/SKILL.md",
+              "content": "---\nname: coding\ndescription: >-\n  Use by default before designing, writing, editing or reviewing code or tests in this repository that are intended for merging or deploying.\n  Holds the core principles and scope for how we create software.\nmetadata:\n  inspired_by: https://github.com/jamesward/skills/blob/main/skills/zen-of-james/SKILL.md\n---\n\n# Coding\n\n## Core Principles\n\n- **P1 Ownership.** Every value, rule and responsibility has one owner: a model, a function, the settings or a layer. Find the existing owner before adding one. No layers that only forward, no abstractions nothing needs yet, and no timeout, cache or retry without a stated requirement named next to it.\n- **P2 Types model reality.** Illegal states are unrepresentable: values valid only together live in one variant, and closed sets are closed variants branched on exhaustively. Outside input is parsed once at the boundary into domain types and not re-validated inward; no structure carried in a `str` or other primitive.\n- **P3 Explicit inputs, immutability and effects.** A reader sees what a function depends on, what it changes and which changes succeed or fail together. Prefer pure functions and immutable values; pass side-effecting dependencies in instead of patching globals. A late or stale result cannot overwrite newer state. The code that opens a file, process, connection or stream releases it after success, failure and cancellation.\n- **P4 Behaviour-first testing.** Use the test onion, innermost first: types, pure unit tests, fake-backed integration tests, real-service tests. Tests check behaviour and invariants with plain boolean assertions, never that recently changed text, labels or presentation are present, and never what the type checker proves. A copy-only or cosmetic change may add no test.\n- **P5 Description matches meaning.** Names, docstrings, comments and docs change in the same change as the meaning they describe.\n\n## Scope\n\n- Applies to new and changed code, even where the surrounding code breaks it; unrelated files are not swept.\n- When following it makes a change differ from its surroundings, cite the principle or anti-pattern ID in the PR description.\n- When ownership or the right type is unclear, raise it before writing code instead of picking a fix.\n- Loading this skill grants no authority to deploy, install or edit the live configuration.\n\n## Anti-patterns\n\n| Read | When |\n| --- | --- |\n| [docs/anti-patterns.md](../../../docs/anti-patterns.md) | Always: cross-language anti-patterns `AP-*` and worked examples |\n| [docs/python-anti-patterns.md](../../../docs/python-anti-patterns.md) | The change touches Python code or pytest tests: `PY-*` |\n"
+            }
+          ]
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "flags-bare-path"
+          ],
+          "reported": []
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    }
+  }
+}
