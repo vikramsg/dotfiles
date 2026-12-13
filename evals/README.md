@@ -107,4 +107,5 @@ A definition's `search` writes the same files to `shared-search/` at the top, an
 - Tuning is also required to see which files should be included in edit scope 
 - Generalizability is an issue since it maybe overconstraining the instruction to solve that one problem. So we need to start gathering more data before accepting a change
 - Reviewer may not do well if we are changing code and doing an experiment in the same PR. So let's separate out the 2.
+- Running evals often tells us what is left ambiguous. Its a glimpse into what words mean to agents
 
