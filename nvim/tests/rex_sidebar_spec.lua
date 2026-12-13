@@ -46,6 +46,14 @@ local function test_show_and_toggle(editor)
 	show_tool(argv, false)
 	local float = vim.api.nvim_get_current_win()
 	assert(is_float(float), "show should focus the tool's float")
+	local config = vim.api.nvim_win_get_config(float)
+	assert(config.row == 0 and config.col == 0, "the float should start at Neovim's top left")
+	assert(
+		vim.api.nvim_win_get_width(float) == vim.o.columns
+			and vim.api.nvim_win_get_height(float) >= vim.o.lines - vim.o.cmdheight,
+		"the float should cover all of Neovim"
+	)
+	assert(config.border == nil or config.border == "none", "the float should have no border")
 	local buf = vim.api.nvim_get_current_buf()
 
 	show_tool(argv, false)

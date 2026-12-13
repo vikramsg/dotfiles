@@ -1,6 +1,6 @@
 -- The right sidebar: one Neovim per tab, in a full-height column right of all of the tab's
 -- panes; keys.lua binds its actions. Hiding detaches Neovim's block, so Neovim keeps
--- running and showing it puts the same block back. Leaf and rexdiff open in a float inside
+-- running and showing it puts the same block back. Leaf and rexdiff open in a float covering
 -- that Neovim through `rex-sidebar tool` (bin/rex_sidebar), run on the session's host.
 --
 -- Each press reads everything from Rex, so nothing is lost on a config reload. The tab's
@@ -9,8 +9,6 @@
 -- block per session closes the hidden Neovims of closed tabs.
 
 local TERM = "com.superlogical.terminal"
--- The left tree's share when the column opens.
-local RATIO = 0.45
 
 local owning_endpoint = require("owning_endpoint")
 
@@ -83,7 +81,7 @@ end
 local function start(ctx, tab)
   local process = rex.block.call(TERM, "process", { block_id = ctx.block_id }) or {}
   return must(rex.session.new_split{
-    anchor_id = tab.root_id, direction = "horizontal", side = "after", ratio = RATIO, focus = true,
+    anchor_id = tab.root_id, direction = "horizontal", side = "after", focus = true,
     layout = rex.layout.block{
       flavor = TERM .. ".shell",
       label = tab.label,
@@ -100,7 +98,7 @@ local function show(ctx, tab, block_id)
   -- move_block takes only a block as anchor, so a full-height block holds the column
   -- while Neovim moves in beside it.
   local placeholder = must(rex.session.new_split{
-    anchor_id = tab.root_id, direction = "horizontal", side = "after", ratio = RATIO,
+    anchor_id = tab.root_id, direction = "horizontal", side = "after",
     layout = rex.layout.block{
       flavor = TERM .. ".shell", label = "sidebar",
       options = { command = { "/bin/cat" }, shell = "none" },

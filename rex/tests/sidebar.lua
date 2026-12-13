@@ -179,6 +179,8 @@ local function new_session()
       new_split = function(args)
         local err = failing("new_split")
         if err then return nil, err end
+        -- A split that asks for a ratio makes Rex.app's autobalance show a toast.
+        if args.ratio ~= nil then s.ratio_asked = true end
         local id = create(args.layout.block)
         local w, split_id = beside(args.anchor_id, { block_id = id }, args)
         if not w then s.blocks[id] = nil; return nil, split_id end
@@ -299,7 +301,6 @@ do
   local nvim = ok_press(s, "nvim_toggle", s.shell).block_id
   local before, shown = column(s.tab)
   assert(before == left and shown == nvim and s.focused == nvim)
-  assert(s.tab.root.split.ratio == 0.45)
   local b = s.blocks[nvim]
   assert(b.label == "sidebar:nvim:" .. s.tab.window_id and b.cwd == "/repo/sub")
   assert(b.command[1] == "/bin/zsh" and b.command[3] == "exec rex-sidebar nvim")
@@ -322,6 +323,7 @@ do
   ok_press(s, "nvim_toggle", s.opencode) -- pressed in a left pane, it hides too
   assert(shape(s.tab.root) == left)
   assert(s.starts == 1 and #labelled(s, "sidebar:reaper") == 1 and #s.execs == 0)
+  assert(not s.ratio_asked, "starting or showing the column should leave its width to Rex")
 end
 
 -- The tool keys start, show or focus Neovim, then run rex-sidebar tool in it.
@@ -347,7 +349,7 @@ for _, case in ipairs({ { "leaf_diff_toggle", "leaf" }, { "rexdiff_toggle", "rex
   assert(select(2, column(s.tab)) == nvim and s.focused == nvim)
   assert(select(1, column(s.tab)) == left)
   assert(last_exec(s) == "rex-sidebar tool " .. nvim .. " " .. tool)
-  assert(s.starts == 1)
+  assert(s.starts == 1 and not s.ratio_asked)
   no_placeholder(s)
 end
 

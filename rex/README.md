@@ -28,7 +28,7 @@ See [mux-split](../bin/mux_split/README.md) for supported applications, requirem
 
 ## Right sidebar
 
-Each tab can show one Neovim in a full-height column on the right, beside all of the tab's panes. Leaf and rexdiff open in a float inside that Neovim, so any key below works from any pane of the tab.
+Each tab can show one Neovim in a full-height column on the right, beside all of the tab's panes. Leaf and rexdiff open in a float that covers the whole of that Neovim, so any key below works from any pane of the tab.
 
 | Key | Action |
 | --- | --- |
@@ -53,7 +53,7 @@ In the Leaf or rexdiff float:
 | `q` | Quit the tool; the float closes and the cursor is back in Neovim. The next key press starts the tool again. |
 | `Ctrl+W` or a click outside | Hide the float; the tool keeps running. |
 
-- Hiding keeps Neovim running, with its unsaved buffers and its hidden floats. The column opens at 55% of the tab's width.
+- Hiding keeps Neovim running, with its unsaved buffers and its hidden floats. Rex picks the column's width.
 - Leaf and rexdiff run in Neovim's working directory, not in the directory of the pane you pressed the key in. After `:cd` in Neovim, the key starts a second instance for the new directory.
 - rexdiff has no agent attached, so its send-to-agent key has nowhere to send. It runs only on the Mac: mise installs it on macOS (see [`mise/config.toml`](../mise/config.toml)). In a session on another machine, `Cmd+R` shows Neovim and then fails with "rexdiff is not installed on this machine".
 - Neovim as a tab's only pane is not hidden, as that would close the tab; quit it instead.
