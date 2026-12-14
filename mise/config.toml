@@ -7,6 +7,8 @@ gh = { version = "latest", auto_update = true }
 # Releases also ship the desktop app; the regex keeps mise on the CLI tarballs.
 "github:jordond/dfdu" = { version = "0.6.0", matching_regex = '^dfdu-(aarch64|x86_64)-' }
 "github:jesseduffield/lazygit" = "0.66.3"
+# ls replacement behind the zsh `ls` alias.
+lsd = "1.2.0"
 "github:persiyanov/herdr-reviewr" = "0.52.2"
 "github:rednafi/rexdiff" = { version = "0.5.3", os = ["macos"] }
 # Azure CLI (az) on the Linux VM; mise's registry installs it from PyPI.
