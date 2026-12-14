@@ -154,7 +154,7 @@ class ChildSession(FrozenModel):
         return {"title": title, "parentID": self.parent_id}
 
     def attach_argv(self, session_id: str, model: OpenCodeModel | None) -> list[str]:
-        argv = ["opencode", "mini", "--session", session_id]
+        argv = ["opencode-native", "mini", "--session", session_id]
         if model is not None:
             argv.extend(["--model", str(model)])
         return argv
@@ -167,8 +167,8 @@ class MainSession(FrozenModel):
         return {"title": title}
 
     def attach_argv(self, session_id: str, model: OpenCodeModel | None) -> list[str]:
-        # Full OpenCode has no --model flag; the session model is selected through the API before attachment.
-        return ["opencode", "--session", session_id]
+        # Full opencode-native has no --model flag; the session model is selected through the API before attachment.
+        return ["opencode-native", "--session", session_id]
 
 
 type OpenCodeSessionTarget = Annotated[ChildSession | MainSession, Field(discriminator="kind")]

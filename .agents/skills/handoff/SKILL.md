@@ -13,8 +13,8 @@ The user talks to you. The worker runs in its own git worktree, shown next to yo
 
 | Coordinator | Worker | Replies |
 | --- | --- | --- |
-| OpenCode | OpenCode child session, shown with `opencode mini` | Native background results plus a five-minute watch for blocked/queued work |
-| Antigravity CLI (`agy`) | Top-level OpenCode session, shown with full `opencode`; the default | Background `wait` command |
+| OpenCode | OpenCode child session, shown in the mini TUI | Native background results plus a five-minute watch for blocked/queued work |
+| Antigravity CLI (`agy`) | Top-level OpenCode session, shown in the full TUI; the default | Background `wait` command |
 | `agy` | Interactive `agy` TUI with `--worker agy` | Background `wait` command, using live statusline state and transcript reports |
 
 Every mechanical step runs through one CLI, the same in Herdr and Rex. Run it from your checkout of the repository, never from the worker's worktree. Every command prints JSON, and an error as `{"error": …}` with exit code 1:

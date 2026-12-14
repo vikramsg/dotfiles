@@ -98,6 +98,10 @@ setopt HIST_REDUCE_BLANKS    # Remove extra blanks from commands
 # Common aliases
 alias vi="nvim"
 alias nvim13="mise exec neovim@0.13.0 -- nvim"
+# Interactive `opencode` runs the Rust opencode-native and forwards all arguments to it. Only
+# interactive shells read .zshrc, so scripts that call `opencode`, such as handoff.py's
+# `opencode api`, still run the real binary; `command opencode` reaches it here.
+alias opencode="opencode-native"
 
 [[ -f ~/.zsh_script ]] && source ~/.zsh_script
 

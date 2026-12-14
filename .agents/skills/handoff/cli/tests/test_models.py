@@ -205,7 +205,7 @@ def test_coordinator_target_couples_parentage_and_attachment(coordinator_kind: s
         assert isinstance(target, ChildSession)
         assert target.creation_payload("task") == {"title": "task", "parentID": "ses-parent"}
         assert target.attach_argv("ses-worker", model) == [
-            "opencode",
+            "opencode-native",
             "mini",
             "--session",
             "ses-worker",
@@ -214,7 +214,7 @@ def test_coordinator_target_couples_parentage_and_attachment(coordinator_kind: s
     else:
         assert isinstance(target, MainSession)
         assert target.creation_payload("task") == {"title": "task"}
-        assert target.attach_argv("ses-worker", model) == ["opencode", "--session", "ses-worker"]
+        assert target.attach_argv("ses-worker", model) == ["opencode-native", "--session", "ses-worker"]
 
 
 @pytest.mark.parametrize(
