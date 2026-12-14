@@ -51,7 +51,7 @@ They need:
 
 If a fork fails after OpenCode made it, Rex's error shows the message first, then the fork's session ID; open it with `opencode --session <id>`. mux-split is stopped after 25 s so that the ID still shows. If Rex ends the action at its own 30 s limit first, the ID is lost.
 
-`mux-split new|fork --rex-block <block-id>` acts on that block through the Rex server `REX_SERVER` names, which must be a Unix socket on this machine; the actions set it to the server that owns the pane. It splits with `rex split`, and a forked block stays open after OpenCode exits. With `--json`, it prints one JSON object per line on stdout:
+`mux-split new|fork --rex-block <block-id>` acts on that block through the Rex server `REX_SERVER` names, which must be a Unix socket on this machine; the actions set it to the server that owns the pane. A forked block stays open after OpenCode exits. With `--json`, it prints one JSON object per line on stdout:
 
 - `{"forked": "<id>"}` as soon as OpenCode has made the fork;
 - then the placement, `{"new": <block>, "anchor": <block>}`, or `{"error": "<message>"}` with exit status 1.
