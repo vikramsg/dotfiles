@@ -107,10 +107,13 @@ alias nvim13="mise exec neovim@0.13.0 -- nvim"
 alias ls='lsd'
 # One entry per line, files and folders, by full path: a path with a folder in it can be
 # Cmd-clicked in Herdr to open it. lsd prints each path as given, so lsf passes it absolute paths.
-# Usage: lsf [dir] [lsd flags]. The null glob makes an empty directory print nothing, rather
-# than lsd listing the current directory.
+# Usage: lsf [dir] [lsd flags]. The shell glob picks the entries, so hidden ones stay out even
+# with `-a`. The null glob makes an empty directory print nothing, rather than lsd listing the
+# current directory.
 lsf() {
-    local -a entries=( ${${1:-.}:A}/*(N) )
+    local dir=${${1:-.}:A}
+    [[ -d $dir ]] || { print -u2 "lsf: not a directory: ${1:-.}"; return 1 }
+    local -a entries=( $dir/*(N) )
     (( $#entries )) || return 0
     lsd -1d "${@:2}" -- $entries
 }
