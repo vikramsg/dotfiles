@@ -51,17 +51,15 @@ class Launch(BaseModel):
 
 
 class Placement(BaseModel):
-    """The pane a split created, the pane it is right of, and that pane's tab as the user
-    would name it."""
+    """The pane a split created and the pane it is right of."""
 
     model_config = ConfigDict(frozen=True)
 
     new: str
     anchor: str
-    where: str
 
     def __str__(self) -> str:
-        return f"Placed {self.new} right of {self.anchor} in {self.where}"
+        return f"Placed {self.new} right of {self.anchor}"
 
 
 class Process(BaseModel):
