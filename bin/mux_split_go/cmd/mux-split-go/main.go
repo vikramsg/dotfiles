@@ -1,11 +1,12 @@
 // Command mux-split-go splits or forks what a Rex block or Herdr terminal shows into a pane
 // to its right. It changes nothing when the pane's state does not allow the action.
 //
-// Inner to outer: runner runs every command; opencode forks OpenCode sessions; pane turns
-// a pane's live OSC 7577 report and foreground into a pane.State, which answers both keys;
-// rex reads that state and places blocks, herdr only reads it, as the Herdr app places
-// the pane. This file puts those steps in order, and main alone reads the environment,
-// the arguments and PATH.
+// Inner to outer: runner runs Herdr's command; opencode forks OpenCode sessions over HTTP;
+// pane turns a pane's live OSC 7577 report and foreground into a pane.State, which answers
+// both keys; rex reads that state from the replies rex/mux_split.lua passes in, herdr from
+// hc. Neither places the pane: rex/mux_split.lua and the Herdr app open the launch printed
+// here. This file puts those steps in order, and main alone reads the environment and the
+// arguments.
 package main
 
 import (
@@ -15,8 +16,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -37,13 +39,16 @@ type Target interface {
 	State(ctx context.Context) (pane.State, error)
 }
 
+// rexPaneVariable holds the Rex block's replies that rex/mux_split.lua passes in.
+const rexPaneVariable = "MUX_SPLIT_REX_PANE"
+
 // env is what a run reads from outside its arguments. Only main builds it.
 type env struct {
 	Runner runner.Runner
-	// OpenCode is the opencode program on PATH, or "" when there is none; only fork needs it.
-	OpenCode string
-	Getenv   func(string) string
-	HomeDir  func() (string, error)
+	// HTTP carries every OpenCode call of a run.
+	HTTP    *http.Client
+	Getenv  func(string) string
+	HomeDir func() (string, error)
 }
 
 // key is a parsed command line.
@@ -56,12 +61,11 @@ type key struct {
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	program, _ := exec.LookPath("opencode")
 	code := run(ctx, os.Args[1:], env{
-		Runner:   runner.Exec{},
-		OpenCode: program,
-		Getenv:   os.Getenv,
-		HomeDir:  os.UserHomeDir,
+		Runner:  runner.Exec{},
+		HTTP:    &http.Client{},
+		Getenv:  os.Getenv,
+		HomeDir: os.UserHomeDir,
 	}, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
@@ -114,8 +118,8 @@ func parseArgs(args []string, stderr io.Writer) (key, error) {
 	flags := flag.NewFlagSet("mux-split-go "+args[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.StringVar(&k.terminal, "terminal", "", "a Herdr terminal on this machine, such as t3")
-	flags.StringVar(&k.rexBlock, "rex-block", "", "a Rex block on the server REX_SERVER names")
-	flags.BoolVar(&k.json, "json", false, `in Rex, print one JSON object per line: {"forked": <id>} once a fork exists, then the placement or {"error": <message>}; in Herdr, print the launch (cwd, argv) as one JSON line`)
+	flags.StringVar(&k.rexBlock, "rex-block", "", "a Rex block, whose replies "+rexPaneVariable+" holds")
+	flags.BoolVar(&k.json, "json", false, `print the launch (cwd, argv) as one JSON line; in Rex, also {"forked": <id>} once a fork exists and {"error": <message>} on failure, one JSON object per line`)
 	if err := flags.Parse(args[1:]); err != nil {
 		return key{}, err
 	}
@@ -134,45 +138,35 @@ func parseArgs(args []string, stderr io.Writer) (key, error) {
 	return k, nil
 }
 
-// runKey runs the key. Rex places the block itself and returns a rex.Placement; for Herdr,
-// the pane.Launch is returned for the app to open.
-func runKey(ctx context.Context, k key, e env, stdout io.Writer) (fmt.Stringer, error) {
-	if k.fork && e.OpenCode == "" {
-		return nil, errors.New("opencode is not on PATH")
-	}
+// runKey runs the key and returns the pane.Launch for rex/mux_split.lua or the Herdr app
+// to open.
+func runKey(ctx context.Context, k key, e env, stdout io.Writer) (pane.Launch, error) {
+	notify := func(id string) error { return forkNotice(stdout, id) }
+	var target Target
 	if k.rexBlock != "" {
-		server, err := rex.ParseServer(e.Getenv("REX_SERVER"))
+		payload := e.Getenv(rexPaneVariable)
+		if payload == "" {
+			return pane.Launch{}, errors.New(rexPaneVariable + " is not set; rex/mux_split.lua passes the block's replies in it")
+		}
+		block, err := rex.ParseBlock(k.rexBlock, []byte(payload))
 		if err != nil {
-			return nil, err
+			return pane.Launch{}, err
 		}
-		block := rex.Block{Runner: e.Runner, Server: server, ID: k.rexBlock}
-		if !k.fork {
-			launch, err := newLaunch(ctx, block)
-			if err != nil {
-				return nil, err
-			}
-			return block.Split(ctx, launch, true, false)
-		}
-		notify := func(id string) error { return forkNotice(stdout, id) }
+		target = block
 		if k.json {
 			notify = func(id string) error { return writeJSON(stdout, map[string]string{"forked": id}) }
 		}
-		launch, err := forkFrom(ctx, block, e, notify)
+	} else {
+		file, err := terminalsFile(e)
 		if err != nil {
-			return nil, err
+			return pane.Launch{}, err
 		}
-		// The fork stays open after OpenCode exits, so its pane shows why.
-		return block.Split(ctx, launch, false, true)
+		target = herdr.Terminal{Runner: e.Runner, ID: k.terminal, TerminalsFile: file}
 	}
-	file, err := terminalsFile(e)
-	if err != nil {
-		return nil, err
-	}
-	terminal := herdr.Terminal{Runner: e.Runner, ID: k.terminal, TerminalsFile: file}
 	if !k.fork {
-		return newLaunch(ctx, terminal)
+		return newLaunch(ctx, target)
 	}
-	return forkFrom(ctx, terminal, e, func(id string) error { return forkNotice(stdout, id) })
+	return forkFrom(ctx, target, e, notify)
 }
 
 // newLaunch is what the target shows, new.
@@ -197,7 +191,11 @@ func forkFrom(ctx context.Context, t Target, e env, notify func(forkID string) e
 	if err != nil {
 		return pane.Launch{}, err
 	}
-	client := opencode.Client{Runner: e.Runner, Program: e.OpenCode, Server: source.Server()}
+	endpoint, err := openCodeEndpoint(e, source.Server())
+	if err != nil {
+		return pane.Launch{}, err
+	}
+	client := opencode.Client{HTTP: e.HTTP, Endpoint: endpoint}
 	fork, err := client.Fork(ctx, source.SessionID)
 	if err != nil {
 		return pane.Launch{}, err
@@ -217,22 +215,42 @@ func forkNotice(w io.Writer, id string) error {
 	return err
 }
 
-// terminalsFile is herdr-core's state file for HC_SESSION (default "default") under
-// XDG_STATE_HOME (default ~/.local/state); an empty variable counts as unset.
+// openCodeEndpoint is server, or OpenCode's shared local service when server is nil.
+func openCodeEndpoint(e env, server *url.URL) (opencode.Endpoint, error) {
+	if server != nil {
+		return opencode.RemoteServer(server), nil
+	}
+	home, err := stateHome(e)
+	if err != nil {
+		return opencode.Endpoint{}, err
+	}
+	return opencode.LocalService(home)
+}
+
+// terminalsFile is herdr-core's state file for HC_SESSION (default "default"); an empty
+// variable counts as unset.
 func terminalsFile(e env) (string, error) {
 	session := e.Getenv("HC_SESSION")
 	if session == "" {
 		session = "default"
 	}
-	stateHome := e.Getenv("XDG_STATE_HOME")
-	if stateHome == "" {
-		home, err := e.HomeDir()
-		if err != nil {
-			return "", err
-		}
-		stateHome = filepath.Join(home, ".local", "state")
+	home, err := stateHome(e)
+	if err != nil {
+		return "", err
 	}
-	return herdr.TerminalsFile(stateHome, session), nil
+	return herdr.TerminalsFile(home, session), nil
+}
+
+// stateHome is XDG_STATE_HOME, or ~/.local/state when it is unset or empty.
+func stateHome(e env) (string, error) {
+	if home := e.Getenv("XDG_STATE_HOME"); home != "" {
+		return home, nil
+	}
+	home, err := e.HomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "state"), nil
 }
 
 // writeJSON writes v as one compact JSON line.
