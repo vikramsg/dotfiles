@@ -11,9 +11,6 @@ brew "fd"
 # ripgrep used in grep search inside neovim
 brew "rg"
 
-# Modern ls replacement used by your shell/dotfiles experience.
-brew "eza"
-
 # Parse Herdr API responses in shell scripts.
 brew "jq"
 
