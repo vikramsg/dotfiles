@@ -16,8 +16,8 @@ This script checks each of those, then does only what is missing, in this order:
 2. `sudo dseditgroup` to add the user to `_developer` when they are not a member.
 3. When the System keychain has no valid code-signing identity with the given name:
    generate a self-signed code-signing certificate with `/usr/bin/openssl`, then
-   `sudo security` to trust it for code signing and import its key, which only
-   `/usr/bin/codesign` may use.
+   `sudo security` to import its key, which only `/usr/bin/codesign` may use, and then
+   trust the certificate for code signing.
 4. `codesign` each target binary with the hardened runtime and debugger entitlements, as
    the current user, unless it already carries exactly that signature.
 
