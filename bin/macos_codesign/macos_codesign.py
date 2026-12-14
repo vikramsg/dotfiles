@@ -26,9 +26,10 @@ new binary is unsigned, so only step 4 runs and nothing prompts. `--check` reads
 state, prints what would run, and exits 1 when anything is missing, without changing
 anything.
 
-Targets are binary paths, or `--uv-python VERSION` for the binary `uv python find VERSION`
-returns. Symlinks are resolved first, and Apple system binaries (under /usr/bin, /System,
-/Library/Developer, Xcode and similar) are refused.
+Targets are binary paths, or `--uv-python VERSION` for uv's own managed interpreter of that
+version (never a virtual environment or a Homebrew or system Python). Symlinks are
+resolved first, and Apple system binaries (under /usr/bin, /System, /Library/Developer,
+Xcode and similar) are refused.
 
 Usage:
     bin/macos_codesign/macos_codesign.py [--check] [--identity NAME] [--uv-python VERSION ...] [BINARY ...]
@@ -109,19 +110,25 @@ class SignTarget:
         path = raw.expanduser().resolve()
         if not path.is_file():
             raise SignTargetError(f"{raw} resolves to {path}, which is not a file")
-        if any(path.is_relative_to(root) for root in protected):
+        # Compare directories by identity, not spelling: the system volume is
+        # case-insensitive, so /USR/BIN/true is /usr/bin/true.
+        if any(
+            ancestor.samefile(root)
+            for ancestor in path.parents
+            for root in protected
+            if root.exists()
+        ):
             raise SignTargetError(
                 f"{raw} resolves to {path}, an Apple system binary; refusing to sign it"
             )
         return cls(path)
 
-    @classmethod
-    def from_uv(
-        cls, runner: Runner, version: str, protected: Sequence[Path]
-    ) -> SignTarget:
-        """The interpreter ``uv python find VERSION`` selects, resolved like any other target."""
-        result = run_checked(runner, ["uv", "python", "find", version])
-        return cls.parse(Path(result.stdout.strip()), protected)
+
+def find_uv_python(runner: Runner, version: str) -> Path:
+    """The uv-managed interpreter for ``version``, ignoring projects, virtual
+    environments and non-uv installs such as Homebrew; fails when uv has none."""
+    argv = ["uv", "python", "find", "--managed-python", "--no-project", "--system"]
+    return Path(run_checked(runner, [*argv, version]).stdout.strip())
 
 
 @dataclass(frozen=True)
@@ -132,10 +139,14 @@ class CodeSignature:
     authority: str | None
     hardened_runtime: bool
     entitlements: dict[str, object]
+    # Whether `codesign --verify --strict` accepts it; the display commands still
+    # report a signature whose signed pages were modified afterwards.
+    valid: bool
 
     def matches(self, setup: Setup) -> bool:
         return (
-            self.authority == setup.identity
+            self.valid
+            and self.authority == setup.identity
             and self.hardened_runtime
             and self.entitlements == dict.fromkeys(setup.entitlements, True)
         )
@@ -200,30 +211,43 @@ def read_signature(runner: Runner, target: SignTarget) -> CodeSignature | None:
         )
     except plistlib.InvalidFileException:
         granted = {}
+    verify = runner(["codesign", "--verify", "--strict", str(target.path)])
     return CodeSignature(
         authority=authority.group(1) if authority else None,
         hardened_runtime=flags is not None and "runtime" in flags.group(1).split(","),
         entitlements=granted,
+        valid=verify.returncode == 0,
     )
 
 
 def read_host_state(
     runner: Runner, setup: Setup, user: str, targets: Sequence[SignTarget]
 ) -> HostState:
-    """Read everything ``plan`` needs, running only commands that change nothing."""
-    devtools = runner(["DevToolsSecurity", "-status"])
-    membership = runner(
-        ["dseditgroup", "-o", "checkmember", "-m", user, DEVELOPER_GROUP]
-    )
+    """Read everything ``plan`` needs, running only commands that change nothing.
+
+    Raises ``CommandFailed`` when a probe fails or answers in an unknown way, so a
+    probe failure never reads as "missing" and triggers a privileged step.
+    """
+    argv = ["DevToolsSecurity", "-status"]
+    devtools = run_checked(runner, argv)
+    if (
+        "currently enabled" not in devtools.stdout
+        and "currently disabled" not in devtools.stdout
+    ):
+        raise CommandFailed(argv, devtools)
+    # checkmember prints "yes ..." and exits 0 for a member, "no ..." and exits 67 otherwise.
+    argv = ["dseditgroup", "-o", "checkmember", "-m", user, DEVELOPER_GROUP]
+    membership = runner(argv)
+    if not membership.stdout.startswith(("yes", "no")):
+        raise CommandFailed(argv, membership)
     # -v lists only trusted identities that have their private key.
-    identities = runner(
-        ["security", "find-identity", "-v", "-p", "codesigning", str(setup.keychain)]
+    identities = run_checked(
+        runner,
+        ["security", "find-identity", "-v", "-p", "codesigning", str(setup.keychain)],
     )
     return HostState(
-        developer_mode=devtools.returncode == 0
-        and "currently enabled" in devtools.stdout,
-        in_developer_group=membership.returncode == 0
-        and membership.stdout.startswith("yes"),
+        developer_mode="currently enabled" in devtools.stdout,
+        in_developer_group=membership.stdout.startswith("yes"),
         identity_installed=f'"{setup.identity}"' in identities.stdout,
         targets={target: read_signature(runner, target) for target in targets},
     )
@@ -425,7 +449,7 @@ def main(
         action="append",
         default=[],
         metavar="VERSION",
-        help="also sign the binary `uv python find VERSION` returns (repeatable)",
+        help="also sign uv's managed Python VERSION (repeatable)",
     )
     parser.add_argument(
         "--identity", default="local-codesign", help="code-signing certificate name"
@@ -475,16 +499,13 @@ def main(
         ),
     )
     try:
-        targets = [SignTarget.parse(raw, setup.protected) for raw in args.binaries]
-        targets += [
-            SignTarget.from_uv(runner, version, setup.protected)
-            for version in args.uv_python
-        ]
+        raws = [*args.binaries, *(find_uv_python(runner, v) for v in args.uv_python)]
+        targets = [SignTarget.parse(raw, setup.protected) for raw in raws]
+        state = read_host_state(runner, setup, user, targets)
     except (SignTargetError, CommandFailed) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
-    state = read_host_state(runner, setup, user, targets)
     report(state, setup)
     actions = plan(state, setup, user)
     if not actions:
@@ -498,10 +519,10 @@ def main(
 
     try:
         apply(actions, runner, setup)
+        final = read_host_state(runner, setup, user, targets)
     except CommandFailed as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    final = read_host_state(runner, setup, user, targets)
     report(final, setup)
     return 0 if not plan(final, setup, user) else 1
 

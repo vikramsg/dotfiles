@@ -79,13 +79,13 @@ Install into `~/.local/bin/pbcopy` with `just bin` so tools like `herdr-reviewr`
 
 ## macos_codesign
 
-Lets local profilers and debuggers on macOS, such as Python 3.15's `profiling.sampling`, py-spy, austin, memray and gdb, read other processes without `sudo`. It turns on developer mode, adds you to `_developer`, installs a self-signed `local-codesign` identity in the System keychain, and signs the binaries you name with debugger entitlements. It asks for `sudo` only for host steps that are missing.
+Lets local profilers and debuggers on macOS, such as Python 3.15's `profiling.sampling`, py-spy, austin, memray and gdb, read other processes without `sudo`. Setup changes the whole Mac: it turns on developer mode, adds you to `_developer`, and trusts a self-signed `local-codesign` certificate for code signing in the System keychain. It asks for `sudo` only for those steps, and only when one is missing.
 
 - Set up the host and sign uv's Python 3.15: `just --justfile bin/macos_codesign/justfile setup --uv-python 3.15`
 - See what is missing without changing anything: `just --justfile bin/macos_codesign/justfile check --uv-python 3.15`
 - Test: `just --justfile bin/macos_codesign/justfile test`
 
-uv replaces the Python binary on every upgrade or reinstall, and the new binary is unsigned: rerun `setup` with the same target afterwards. Other targets are binary paths passed as arguments; see `bin/macos_codesign/macos_codesign.py --help`.
+uv replaces the Python binary on every upgrade or reinstall, and the new binary is unsigned: rerun `setup` with the same target afterwards. For other targets, see `bin/macos_codesign/macos_codesign.py --help`.
 
 ## pax
 

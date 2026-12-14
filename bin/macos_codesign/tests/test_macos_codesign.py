@@ -35,6 +35,7 @@ READ_ONLY = {
     ("security", "find-identity"),
     ("codesign", "-dvv"),
     ("codesign", "-d", "--entitlements"),
+    ("codesign", "--verify"),
     ("uv", "python", "find"),
 }
 
@@ -85,6 +86,7 @@ def ready_codesign_output(setup: Setup) -> dict[tuple[str, ...], CommandResult]:
         ("codesign", "-d", "--entitlements"): CommandResult(
             0, setup.entitlements_plist().decode(), ""
         ),
+        ("codesign", "--verify"): CommandResult(0, "", ""),
     }
 
 
@@ -265,15 +267,22 @@ def test_failed_step_stops_the_run(
 @pytest.mark.parametrize(
     ("signature", "matches"),
     [
-        (CodeSignature(None, True, dict.fromkeys(ENTITLEMENTS, True)), False),
-        (CodeSignature("Someone Else", True, dict.fromkeys(ENTITLEMENTS, True)), False),
+        (CodeSignature(None, True, dict.fromkeys(ENTITLEMENTS, True), True), False),
         (
-            CodeSignature("local-codesign", False, dict.fromkeys(ENTITLEMENTS, True)),
+            CodeSignature(
+                "Someone Else", True, dict.fromkeys(ENTITLEMENTS, True), True
+            ),
             False,
         ),
         (
             CodeSignature(
-                "local-codesign", True, dict.fromkeys(ENTITLEMENTS[:3], True)
+                "local-codesign", False, dict.fromkeys(ENTITLEMENTS, True), True
+            ),
+            False,
+        ),
+        (
+            CodeSignature(
+                "local-codesign", True, dict.fromkeys(ENTITLEMENTS[:3], True), True
             ),
             False,
         ),
@@ -282,11 +291,20 @@ def test_failed_step_stops_the_run(
                 "local-codesign",
                 True,
                 {**dict.fromkeys(ENTITLEMENTS, True), "extra": True},
+                True,
             ),
             False,
         ),
         (
-            CodeSignature("local-codesign", True, dict.fromkeys(ENTITLEMENTS, True)),
+            CodeSignature(
+                "local-codesign", True, dict.fromkeys(ENTITLEMENTS, True), False
+            ),
+            False,
+        ),
+        (
+            CodeSignature(
+                "local-codesign", True, dict.fromkeys(ENTITLEMENTS, True), True
+            ),
             True,
         ),
     ],
@@ -296,6 +314,7 @@ def test_failed_step_stops_the_run(
         "not-hardened",
         "missing-entitlement",
         "extra-entitlement",
+        "invalid",
         "ready",
     ],
 )
@@ -312,8 +331,19 @@ def test_reads_signature_from_codesign_report(
     runner.responses = ready_codesign_output
 
     assert macos_codesign.read_signature(runner, SignTarget(binary)) == CodeSignature(
-        setup.identity, True, dict.fromkeys(ENTITLEMENTS, True)
+        setup.identity, True, dict.fromkeys(ENTITLEMENTS, True), True
     )
+
+
+def test_failed_probe_stops_before_any_change(
+    fresh_host: FakeRunner, binary: Path, tmp_path: Path
+) -> None:
+    fresh_host.responses[("DevToolsSecurity", "-status")] = CommandResult(1, "", "boom")
+
+    assert (
+        macos_codesign.main([str(binary)], fresh_host, "darwin", "alice", tmp_path) == 2
+    )
+    assert fresh_host.calls == [("DevToolsSecurity", "-status")]
 
 
 @pytest.mark.parametrize(
@@ -322,6 +352,14 @@ def test_reads_signature_from_codesign_report(
 def test_refuses_system_paths(setup: Setup, raw: str) -> None:
     with pytest.raises(SignTargetError):
         SignTarget.parse(Path(raw), setup.protected)
+
+
+@pytest.mark.skipif(
+    not Path("/USR/BIN/true").exists(), reason="needs a case-insensitive volume"
+)
+def test_refuses_system_path_spelled_in_another_case(setup: Setup) -> None:
+    with pytest.raises(SignTargetError):
+        SignTarget.parse(Path("/USR/BIN/true"), setup.protected)
 
 
 def test_refuses_symlink_into_system_path(setup: Setup, tmp_path: Path) -> None:
@@ -374,19 +412,34 @@ def test_signs_the_resolved_file_behind_symlinks(
 def test_uv_python_target_comes_from_uv(
     prepared_host: FakeRunner, binary: Path, tmp_path: Path
 ) -> None:
-    prepared_host.responses[("uv", "python", "find", "3.15")] = CommandResult(
-        0, f"{binary}\n", ""
-    )
+    uv_find = ("uv", "python", "find", "--managed-python", "--no-project", "--system")
+    prepared_host.responses[(*uv_find, "3.15")] = CommandResult(0, f"{binary}\n", "")
 
     macos_codesign.main(
         ["--uv-python", "3.15"], prepared_host, "darwin", "alice", tmp_path
     )
 
-    assert ("uv", "python", "find", "3.15") in prepared_host.calls
+    assert (*uv_find, "3.15") in prepared_host.calls
     assert any(
         call[:2] == ("codesign", "--force") and call[-1] == str(binary.resolve())
         for call in prepared_host.calls
     )
+
+
+def test_uv_python_without_a_managed_install_stops(
+    prepared_host: FakeRunner, tmp_path: Path
+) -> None:
+    prepared_host.responses[("uv", "python", "find")] = CommandResult(
+        2, "", "error: No interpreter found for Python 3.12 in managed installations"
+    )
+
+    assert (
+        macos_codesign.main(
+            ["--uv-python", "3.12"], prepared_host, "darwin", "alice", tmp_path
+        )
+        == 2
+    )
+    assert not any(call[0] in {"sudo", "codesign"} for call in prepared_host.calls)
 
 
 def test_install_identity_removes_key_material_after_a_failed_import(
@@ -497,4 +550,16 @@ def test_reads_real_codesign_output(setup: Setup, tmp_path: Path) -> None:
 
     assert macos_codesign.read_signature(
         macos_codesign.run_command, SignTarget(binary)
-    ) == CodeSignature(None, True, dict.fromkeys(ENTITLEMENTS, True))
+    ) == CodeSignature(None, True, dict.fromkeys(ENTITLEMENTS, True), True)
+
+    # Changing a signed page leaves codesign -d's report intact but fails verification.
+    subprocess.run(
+        ["install_name_tool", "-add_rpath", "/nonexistent", str(binary)],
+        check=True,
+        capture_output=True,
+    )
+    signature = macos_codesign.read_signature(
+        macos_codesign.run_command, SignTarget(binary)
+    )
+    assert signature is not None
+    assert not signature.valid
