@@ -4,7 +4,7 @@ local dir = assert(arg[1], "usage: luajit mux_split.lua REX_CONFIG_DIR")
 package.path = dir .. "/?.lua;" .. package.path
 local actions, bindings = {}, {}
 local runs, calls, fail = {}, {}, nil
-local placement = '{"new":"block:new","anchor":"block:captured","where":"case / Agents"}'
+local placement = '{"new":"block:new","anchor":"block:captured"}'
 local exec_result = { ok = true, code = 0, output = placement }
 
 local owner = "unix:///owner%20runtime/server.sock"
@@ -61,7 +61,7 @@ rex = {
   json = {
     decode = function(text)
       local values = {
-        [placement] = { new = "block:new", anchor = "block:captured", where = "case / Agents" },
+        [placement] = { new = "block:new", anchor = "block:captured" },
         ['{"forked": "ses_fork"}'] = { forked = "ses_fork" },
         ['{"error": "could not place the fork"}'] = { error = "could not place the fork" },
         ['{"error": "1 validation error for RexSplit\\nnew\\n  Field required"}'] = {
@@ -109,14 +109,12 @@ for key, expected in pairs({
     assert(ok and result.placement.new == "block:new" and result.forked == nil, tostring(result))
     assert(#runs == 1 and #calls == 1, "one status read and one run in the pane's session")
     local argv = runs[1].argv
-    assert(#argv == 7)
+    assert(#argv == 5)
     assert(argv[1] == "mux-split")
     assert(argv[2] == expected.verb)
     assert(argv[3] == "--json")
     assert(argv[4] == "--rex-block")
     assert(argv[5] == captured_block)
-    assert(argv[6] == "--rex-session")
-    assert(argv[7] == "session:captured")
     local env = runs[1].env
     assert(env.REX_SERVER == owner, env.REX_SERVER)
     assert(env.PATH == login_env.PATH, "the login shell's PATH still finds mux-split")
@@ -167,7 +165,7 @@ for key, expected in pairs({
   }
   ok, result = run(ctx())
   assert(ok and result.forked == "ses_fork" and result.placement.new == "block:new")
-  assert(result.placement.where == "case / Agents")
+  assert(result.placement.anchor == "block:captured")
 
   -- The diagnostic comes first, on one line, in its order; a fork made before the failure
   -- follows so it can still be opened. Lines that are not mux-split's JSON objects are text.

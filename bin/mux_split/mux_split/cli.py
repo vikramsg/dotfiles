@@ -20,47 +20,37 @@ from pydantic_settings import BaseSettings
 from mux_split.apps import Fork, ForkableOpenCode, Launch, Placement
 from mux_split.herdr import terminal_state
 from mux_split.opencode import admit_message, fork_session
-from mux_split.rex import (
-    RexLocalServer,
-    RexPane,
-    block_state,
-    rex_anchor,
-    rex_where,
-    show_in_rex,
-)
+from mux_split.rex import RexLocalServer, block_state, show_in_rex
 from mux_split.shell import ShellClient, SubprocessShell
 
 
 def fork_into_rex(
     shell: ShellClient,
     *,
-    pane: RexPane,
+    rex: RexLocalServer,
+    block_id: str,
     fork: Fork,
     source: ForkableOpenCode,
     opencode: Path,
-    rex: RexLocalServer,
 ) -> Placement:
-    """Tell the fork to wait and show it right of pane, keeping the focus. If reading the
-    placement labels fails, the block stays open."""
+    """Tell the fork to wait and show it right of the block, keeping the focus."""
     admit_message(
         shell,
         opencode=opencode,
         fork=fork,
         text=f"You were forked from OpenCode session {source.session_id} in Rex block "
-        f"{pane.rex_block}. Stop and wait for instructions.",
+        f"{block_id}. Stop and wait for instructions.",
         server=source.server,
     )
     new = show_in_rex(
         shell,
         rex=rex,
-        pane=pane,
+        block_id=block_id,
         launch=source.launch(fork),
         focus=False,
         keep_open=True,
     )
-    return Placement(
-        new=new, anchor=pane.rex_block, where=rex_where(shell, rex=rex, pane=pane)
-    )
+    return Placement(new=new, anchor=block_id)
 
 
 def fork_now(
@@ -89,39 +79,35 @@ def fork_now(
 # --- The keys -----------------------------------------------------------------------------
 
 
-def new_in_rex(shell: ShellClient, *, block_id: str, session_id: str) -> Placement:
+def new_in_rex(shell: ShellClient, *, rex: RexLocalServer, block_id: str) -> Placement:
     """Opens what the block shows, new, in a focused block to its right."""
-    rex, pane = rex_anchor(shell, block_id=block_id, session_id=session_id)
     launch = block_state(shell, rex=rex, block_id=block_id).new()
     new = show_in_rex(
-        shell, rex=rex, pane=pane, launch=launch, focus=True, keep_open=False
+        shell, rex=rex, block_id=block_id, launch=launch, focus=True, keep_open=False
     )
-    return Placement(
-        new=new, anchor=block_id, where=rex_where(shell, rex=rex, pane=pane)
-    )
+    return Placement(new=new, anchor=block_id)
 
 
 def fork_in_rex(
     shell: ShellClient,
     *,
+    rex: RexLocalServer,
     block_id: str,
-    session_id: str,
     opencode: Path,
     out: TextIO,
     as_json: bool = False,
 ) -> Placement:
     """Forks the session the block shows into a block to its right, keeping the focus.
     Nothing is changed when the block shows nothing to fork."""
-    rex, pane = rex_anchor(shell, block_id=block_id, session_id=session_id)
     source = block_state(shell, rex=rex, block_id=block_id).forkable()
     fork = fork_now(shell, source=source, opencode=opencode, out=out, as_json=as_json)
     return fork_into_rex(
         shell,
-        pane=pane,
+        rex=rex,
+        block_id=block_id,
         fork=fork,
         source=source,
         opencode=opencode,
-        rex=rex,
     )
 
 
@@ -159,6 +145,9 @@ def fork_in_herdr(
 class Settings(BaseSettings):
     """The calling shell's environment. Only main() reads it."""
 
+    # The Rex server that owns --rex-block; Rex's actions set it to that server's
+    # local Unix socket.
+    rex_server: str | None = None
     # Where herdr-core keeps its terminals: $XDG_STATE_HOME/herdr-core/$HC_SESSION.
     hc_session: str = "default"
     xdg_state_home: Path = Path.home() / ".local" / "state"
@@ -185,11 +174,10 @@ def parser() -> argparse.ArgumentParser:
             metavar="ID",
             help="a Herdr terminal on this machine, such as t3",
         )
-        target.add_argument("--rex-block", metavar="ID", help="a Rex block")
-        key.add_argument(
-            "--rex-session",
+        target.add_argument(
+            "--rex-block",
             metavar="ID",
-            help="the captured Rex session holding --rex-block",
+            help="a Rex block of the server REX_SERVER names, which must be local",
         )
         key.add_argument(
             "--json",
@@ -202,7 +190,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def run_key(
-    args: argparse.Namespace, *, opencode: str | None, terminals_file: Path
+    args: argparse.Namespace, *, opencode: str | None, settings: Settings
 ) -> Placement | Launch:
     """The key's run. opencode is its path on this machine, needed only to fork. Rex
     places the block itself; for Herdr, the launch is returned for the app to open."""
@@ -210,27 +198,28 @@ def run_key(
     if args.verb == "fork" and not opencode:
         raise RuntimeError("opencode is not on PATH")
     if args.rex_block:
+        if settings.rex_server is None:
+            raise RuntimeError("REX_SERVER is not set")
+        rex = RexLocalServer(endpoint=settings.rex_server)
         if args.verb == "new":
-            return new_in_rex(
-                shell, block_id=args.rex_block, session_id=args.rex_session
-            )
+            return new_in_rex(shell, rex=rex, block_id=args.rex_block)
         return fork_in_rex(
             shell,
+            rex=rex,
             block_id=args.rex_block,
-            session_id=args.rex_session,
             opencode=Path(opencode),
             out=sys.stdout,
             as_json=args.json,
         )
     if args.verb == "new":
         return new_in_herdr(
-            shell, terminal=args.terminal, terminals_file=terminals_file
+            shell, terminal=args.terminal, terminals_file=settings.terminals_file()
         )
     return fork_in_herdr(
         shell,
         terminal=args.terminal,
         opencode=Path(opencode),
-        terminals_file=terminals_file,
+        terminals_file=settings.terminals_file(),
         out=sys.stdout,
     )
 
@@ -238,20 +227,10 @@ def run_key(
 def main() -> None:
     cli = parser()
     args = cli.parse_args()
-    if args.terminal is not None and (
-        not args.terminal or args.rex_session is not None
-    ):
-        cli.error("--terminal takes a non-empty ID and no --rex-session")
-    if args.terminal is None and not (args.rex_block and args.rex_session):
-        cli.error(
-            "--rex-block and --rex-session must be given together as non-empty IDs"
-        )
+    if not (args.terminal or args.rex_block):
+        cli.error("--terminal and --rex-block take a non-empty ID")
     try:
-        result = run_key(
-            args,
-            opencode=shutil.which("opencode"),
-            terminals_file=Settings().terminals_file(),
-        )
+        result = run_key(args, opencode=shutil.which("opencode"), settings=Settings())
     except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         if args.json and args.rex_block:
             print(json.dumps({"error": str(error)}), flush=True)
