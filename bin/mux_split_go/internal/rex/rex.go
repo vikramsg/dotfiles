@@ -1,105 +1,73 @@
-// Package rex reads what a Rex block shows, from Rex's Program Resume API and its process
-// tree, and places a new block right of it.
+// Package rex reads what a Rex block shows from Rex's Program Resume API and its process
+// tree, as rex/mux_split.lua passes both replies in.
 package rex
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"path"
-	"strings"
 
 	"mux_split_go/internal/pane"
-	"mux_split_go/internal/runner"
 )
 
-// Server is a local Rex server's Unix socket endpoint, pinned for every read and placement.
-type Server struct{ endpoint string }
-
-// ParseServer accepts only `unix://` with no host and an absolute path, so the key acts
-// on the pane's own machine. The endpoint is passed to rex as written.
-func ParseServer(raw string) (Server, error) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "unix" || u.Host != "" || u.Opaque != "" || !strings.HasPrefix(u.Path, "/") {
-		return Server{}, errors.New("REX_SERVER must be this machine's Rex server as a unix:///<path> socket")
-	}
-	return Server{endpoint: raw}, nil
-}
-
-// Block is a Rex block on Server, by its ID.
+// Block is a Rex block, by its ID, with its program_resume_records and process replies.
 type Block struct {
-	Runner runner.Runner
-	Server Server
-	ID     string
+	ID      string
+	records resumeRecords
+	process process
 }
 
 func (b Block) String() string { return "Rex block " + b.ID }
 
-func (b Block) command(args ...string) []string {
-	return append([]string{"rex", "--autostart=false", "-S", b.Server.endpoint}, args...)
+// ParseBlock reads the block's two replies from payload, which is
+// `{"program_resume_records": <reply>, "process": <reply>}`. rex/mux_split.lua reads the
+// records before the process, so a program that exits in between leaves a report no live
+// process owns.
+func ParseBlock(id string, payload []byte) (Block, error) {
+	var replies struct {
+		Records *resumeRecords `json:"program_resume_records"`
+		Process *process       `json:"process"`
+	}
+	if err := json.Unmarshal(payload, &replies); err != nil {
+		return Block{}, fmt.Errorf("the Rex replies for block %s cannot be read: %w", id, err)
+	}
+	if replies.Records == nil || replies.Process == nil {
+		return Block{}, errors.New("the Rex replies need program_resume_records and process")
+	}
+	if err := replies.Records.check(); err != nil {
+		return Block{}, err
+	}
+	if err := replies.Process.check(); err != nil {
+		return Block{}, err
+	}
+	return Block{ID: id, records: *replies.Records, process: *replies.Process}, nil
 }
 
-// State is what the block shows. The report is read before the foreground, so a program
-// that exits in between leaves a report no live process owns.
-func (b Block) State(ctx context.Context) (pane.State, error) {
-	var records resumeRecords
-	if err := runner.JSON(ctx, b.Runner, b.command("block", "call", "-b", b.ID, "program_resume_records"), &records); err != nil {
-		return nil, err
-	}
-	if err := records.check(); err != nil {
-		return nil, err
-	}
-	var proc process
-	if err := runner.JSON(ctx, b.Runner, b.command("block", "call", "-b", b.ID, "process"), &proc); err != nil {
-		return nil, err
-	}
-	if err := proc.check(); err != nil {
-		return nil, err
-	}
-	foreground, err := proc.process(b.ID)
+// State is what the block shows.
+func (b Block) State(context.Context) (pane.State, error) {
+	foreground, err := b.process.process(b.ID)
 	if err != nil {
 		return nil, err
 	}
-	live, err := records.live(proc, b.ID)
+	live, err := b.records.live(b.process, b.ID)
 	if err != nil {
 		return nil, err
 	}
 	return foreground.State(live)
 }
 
-// Placement is the block a split created and the block it is right of.
-type Placement struct {
-	New    string `json:"new"`
-	Anchor string `json:"anchor"`
-}
+// list is a JSON array that rex.json.encode wrote: it writes an empty Lua table, and so an
+// empty array, as {}.
+type list[T any] []T
 
-func (p Placement) String() string { return fmt.Sprintf("Placed %s right of %s", p.New, p.Anchor) }
-
-// Split opens launch in a new block right of this one. Rex starts the command in the
-// pane machine's login shell, so its PATH finds the osc7577 wrappers and mise's tools,
-// which the Rex server's own PATH lacks.
-func (b Block) Split(ctx context.Context, launch pane.Launch, focus, keepOpen bool) (Placement, error) {
-	argv := b.command("split", "--json", "-b", b.ID, "--split", "right", fmt.Sprintf("--focus=%t", focus))
-	if keepOpen {
-		argv = append(argv, "--keep-open")
+func (l *list[T]) UnmarshalJSON(data []byte) error {
+	if string(data) == "{}" {
+		*l = list[T]{}
+		return nil
 	}
-	if launch.Cwd != "" {
-		argv = append(argv, "--cwd", launch.Cwd)
-	}
-	if len(launch.Argv) > 0 {
-		argv = append(append(argv, "--"), launch.Argv...)
-	}
-	var reply struct {
-		BlockIDs []string `json:"block_ids"`
-	}
-	if err := runner.JSON(ctx, b.Runner, argv, &reply); err != nil {
-		return Placement{}, err
-	}
-	if len(reply.BlockIDs) == 0 || reply.BlockIDs[0] == "" {
-		return Placement{}, errors.New("rex split named no new block")
-	}
-	return Placement{New: reply.BlockIDs[0], Anchor: b.ID}, nil
+	return json.Unmarshal(data, (*[]T)(l))
 }
 
 // --- Rex's replies ------------------------------------------------------------------------
@@ -129,7 +97,7 @@ type process struct {
 	Foreground *foreground `json:"foreground"`
 	// Ancestors are the foreground's parent first, up to the block's first process; absent
 	// when the foreground is that first process.
-	Ancestors []identity `json:"ancestors"`
+	Ancestors list[identity] `json:"ancestors"`
 	// Child is the block's first process, usually its shell.
 	Child *struct {
 		Cwd string `json:"cwd"`
@@ -184,11 +152,11 @@ func (p process) process(blockID string) (pane.Process, error) {
 type record struct {
 	Owner *identity `json:"owner"`
 	// Source is null for a program's own report; Rex fills it for commands it detected.
-	Source  *string  `json:"source"`
-	Command []string `json:"command"`
+	Source  *string      `json:"source"`
+	Command list[string] `json:"command"`
 	// ReportedCommand is the raw report, when Rex's restart policy rewrote Command.
-	ReportedCommand *[]string `json:"reported_command"`
-	Cwd             *string   `json:"cwd"`
+	ReportedCommand *list[string] `json:"reported_command"`
+	Cwd             *string       `json:"cwd"`
 }
 
 func (r record) reported() pane.Report {
@@ -200,7 +168,7 @@ func (r record) reported() pane.Report {
 }
 
 type resumeRecords struct {
-	Records []record `json:"records"`
+	Records list[record] `json:"records"`
 }
 
 func (rs resumeRecords) check() error {
