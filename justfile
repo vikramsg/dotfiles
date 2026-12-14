@@ -118,7 +118,7 @@ herdr-core:
 
 # keys.json is touched and relinked last: windows drop the keys of mods not yet in mods/ and reload keys only on a new mtime.
 # Link the Herdr desktop app's settings and keys, then install its pinned mods
-herdr-app: mux-split
+herdr-app: mux-split-go
     @if [ "$(uname)" != "Darwin" ]; then \
         echo "Skipping Herdr app: it is only used on macOS."; \
         exit 0; \
@@ -217,9 +217,13 @@ herdr-profile:
 rex-profile:
     just --justfile "{{justfile_directory()}}/bin/rex_profile/justfile" install
 
-# Install mux-split, which Rex's and Herdr's split and fork keys run on the pane's machine
+# Install the Python mux-split, which takes the same arguments as mux-split-go
 mux-split:
     just --justfile "{{justfile_directory()}}/bin/mux_split/justfile" install
+
+# Install mux-split-go, which Rex's and Herdr's split and fork keys run on the pane's machine; mise provides Go
+mux-split-go: mise
+    just --justfile "{{justfile_directory()}}/bin/mux_split_go/justfile" install
 
 # Install rex-sidebar, which runs the Rex right sidebar's Neovim, Leaf and rexdiff floats and reaper on the pane's machine
 rex-sidebar:
@@ -237,7 +241,7 @@ ghostty:
     @echo "Ghostty symlink created at ~/.config/ghostty/config -> {{justfile_directory()}}/ghostty/config"
 
 # Link the Rex config, install rexdiff on macOS, and reload the local Rex server
-rex: mise mux-split rex-sidebar
+rex: mise mux-split-go rex-sidebar
     just --justfile "{{justfile_directory()}}/rex/justfile" link
 
 # Set up lch config symlink and install tool
@@ -298,7 +302,7 @@ pax: mise
     just --justfile "{{justfile_directory()}}/bin/pax/justfile" configure
 
 # Install Antigravity CLI with mise, link/merge its configuration, and install its resume wrapper.
-agy: mise mux-split
+agy: mise mux-split-go
     @SOURCE="{{justfile_directory()}}/agy/statusline.sh"; \
         TARGET="$HOME/.gemini/antigravity-cli/statusline.sh"; \
         mkdir -p "$(dirname "$TARGET")"; \
@@ -441,7 +445,7 @@ git-doctor:
         echo "Git identity resolves without printing PII."
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax agy mux-split rex-sidebar
+all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax agy mux-split-go rex-sidebar
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests

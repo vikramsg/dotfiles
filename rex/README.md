@@ -24,9 +24,9 @@ See [record verification](../bin/osc7577/README.md#verification) and Rex's [resu
 | `Cmd+Shift+N` | Open a fresh instance of the current agent or a shell to the right, and focus it. |
 | `Cmd+Shift+F` | Fork the current OpenCode session to the right, keeping focus on the original. |
 
-Run `just mux-split` on every machine where you use these shortcuts.
+Run `just mux-split-go` on every machine where you use these shortcuts.
 
-See [mux-split](../bin/mux_split/README.md) for supported applications, requirements and limitations.
+See [mux-split](../bin/mux_split/README.md) for supported applications, requirements and limitations; the shortcuts run its Go implementation, [mux-split-go](../bin/mux_split_go/README.md).
 
 ## Right sidebar
 
