@@ -18,10 +18,11 @@ import (
 	"mux_split_go/internal/pane"
 )
 
-// Endpoint is an OpenCode server's base URL, without credentials, and the Basic
-// credentials it takes, if any.
+// Endpoint is an OpenCode server's root URL, with only its scheme and host, and the Basic
+// credentials it takes, if any. The API is at the root whatever path, query or fragment
+// the server's URL has, as `opencode api --server` calls it.
 type Endpoint struct {
-	base *url.URL
+	root url.URL
 	auth *url.Userinfo
 }
 
@@ -44,15 +45,13 @@ func LocalService(stateHome string) (Endpoint, error) {
 	if err != nil || base.Scheme != "http" && base.Scheme != "https" || base.Host == "" || service.Password == "" {
 		return Endpoint{}, fmt.Errorf("OpenCode's local service file %s has no http URL or password", file)
 	}
-	return Endpoint{base: base, auth: url.UserPassword("opencode", service.Password)}, nil
+	return Endpoint{root: url.URL{Scheme: base.Scheme, Host: base.Host}, auth: url.UserPassword("opencode", service.Password)}, nil
 }
 
 // RemoteServer is the server a TUI reaches with --server. Credentials in the URL become
-// Basic auth and are left out of the base URL, so no error quotes them.
+// Basic auth and are left out of the root, so no error quotes them.
 func RemoteServer(u *url.URL) Endpoint {
-	base := *u
-	base.User = nil
-	return Endpoint{base: &base, auth: u.User}
+	return Endpoint{root: url.URL{Scheme: u.Scheme, Host: u.Host}, auth: u.User}
 }
 
 // Client calls Endpoint's API through HTTP. One HTTP client serves every call, so they
@@ -63,8 +62,7 @@ type Client struct {
 }
 
 func (c Client) post(ctx context.Context, apiPath string, body []byte, reply any) error {
-	target := strings.TrimSuffix(c.Endpoint.base.String(), "/") + apiPath
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Endpoint.root.String()+apiPath, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -85,6 +83,10 @@ func (c Client) post(ctx context.Context, apiPath string, body []byte, reply any
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return failure(resp.StatusCode, data)
+	}
+	// A followed redirect, such as to a login page, answers another request than this one.
+	if resp.Request.Method != req.Method || resp.Request.URL.String() != req.URL.String() {
+		return fmt.Errorf("OpenCode redirected %s to %s instead of answering it", apiPath, resp.Request.URL.Path)
 	}
 	if reply == nil {
 		return nil

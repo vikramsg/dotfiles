@@ -87,8 +87,9 @@ func TestForkAndAdmitPostToTheServerOnOneConnection(t *testing.T) {
 			}
 			return e
 		}, "opencode", "s3cret", true},
-		{"remote with credentials", func(t *testing.T, serverURL string) Endpoint {
-			u, _ := url.Parse(strings.Replace(serverURL, "http://", "http://me:p%40ss@", 1) + "/")
+		// The API is at the root, whatever else the URL names.
+		{"remote with credentials and a path", func(t *testing.T, serverURL string) Endpoint {
+			u, _ := url.Parse(strings.Replace(serverURL, "http://", "http://me:p%40ss@", 1) + "/base?source=ui#section")
 			return RemoteServer(u)
 		}, "me", "p@ss", true},
 		{"remote without credentials", func(t *testing.T, serverURL string) Endpoint {
@@ -143,6 +144,29 @@ func TestFailuresCarryOpenCodesMessage(t *testing.T) {
 				t.Errorf("Fork error = %v, want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestAPromptRedirectedToALoginPageFails(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/session/ses_a/fork":
+			io.WriteString(w, forked)
+		case "/api/session/ses_fork/prompt":
+			http.Redirect(w, r, "/login", http.StatusFound)
+		default:
+			io.WriteString(w, "<html>log in</html>")
+		}
+	}))
+	t.Cleanup(s.Close)
+	u, _ := url.Parse(s.URL)
+	client := Client{HTTP: s.Client(), Endpoint: RemoteServer(u)}
+	fork, err := client.Fork(context.Background(), "ses_a")
+	if err != nil {
+		t.Fatalf("Fork: %v", err)
+	}
+	if err := client.Admit(context.Background(), fork.ID, "wait"); err == nil {
+		t.Error("Admit accepted a login page")
 	}
 }
 

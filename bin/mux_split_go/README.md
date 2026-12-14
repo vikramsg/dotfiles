@@ -2,22 +2,24 @@
 
 The Go implementation of [mux-split](../mux_split/README.md), and the command Rex's and Herdr's **New Split** and **Fork Session** keys run: [`rex/mux_split.lua`](../../rex/mux_split.lua) and the Herdr app's `mux-split-new` and `mux-split-fork` mods.
 
-It takes the same arguments and environment as `mux-split` and opens, forks and prints the same things for the same pane, so [mux-split's README](../mux_split/README.md) describes both. It differs in these ways:
+For Herdr it takes the same arguments and environment as `mux-split` and opens, forks and prints the same things for the same pane, so [mux-split's README](../mux_split/README.md) describes both, except for its Rex section, which [Rex](#rex) below replaces. It also differs in these ways:
 
 - A report argument that is not a flag fails without being quoted, for OpenCode as well as agy, since it may be a prompt.
 - Errors start with `mux-split-go:`, and some messages are worded differently, such as for a reply missing a field.
-- A fork calls OpenCode's HTTP API itself, without the `opencode` CLI. For the shared local service it reads the URL and password from `$XDG_STATE_HOME/opencode/service.json` (`~/.local/state` when unset) on the pane's machine; a `--server` URL in the report is called directly, with any `user:password` in it sent as Basic auth.
+- A fork calls OpenCode's HTTP API itself; the `opencode` CLI is not needed. For the shared local service it reads the URL and password from `$XDG_STATE_HOME/opencode/service.json` (`~/.local/state` when unset) on the pane's machine, so OpenCode's service must be running there. A `--server` URL in the report is called at its root, with any `user:password` in it sent as Basic auth.
 
 ## Rex
 
-In Rex, mux-split-go neither reads the block nor places the split; [`rex/mux_split.lua`](../../rex/mux_split.lua) does both in the Rex server, so mux-split-go starts no `rex` command. This replaces the `REX_SERVER` and placement parts of [mux-split's Rex section](../mux_split/README.md#rex), and the pane's machine needs no Rex CLI.
+The shortcuts are the **New Split** and **Fork Session** actions in [`rex/mux_split.lua`](../../rex/mux_split.lua). The action reads the focused pane through the Rex server that owns it, runs `mux-split-go` on the machine of the pane's session to decide what to open, and opens that right of the pane: focused for New Split, and for Fork Session behind the pane and kept open after OpenCode exits.
 
-`mux-split-go new|fork --rex-block <block-id>` reads the block's `program_resume_records` and `process` replies from `MUX_SPLIT_REX_PANE`, as `{"program_resume_records": <reply>, "process": <reply>}`. With `--json` it prints one JSON object per line on stdout:
+They need:
 
-- `{"forked": "<id>"}` as soon as OpenCode has made the fork;
-- then the launch, `{"cwd": <directory or null>, "argv": [<program and flags>]}`, or `{"error": "<message>"}` with exit status 1.
+- Rex `1.0.2-preview.1` or later on the server that runs the action. For a pane on another machine, that is the Mac's server. An older server shows an error naming this version and starts nothing.
+- `mux-split-go` installed on the pane's machine, with `just mux-split-go`. That machine needs no Rex CLI.
 
-The action opens the launch right of the pane: focused for New Split, and for Fork Session behind it and kept open after OpenCode exits.
+If a fork fails after OpenCode made it, Rex's error shows the message first, then the fork's session ID; open it with `opencode --session <id>`. mux-split-go is stopped after 25 s so that the ID still shows. If Rex ends the action at its own 30 s limit first, the ID is lost.
+
+`mux-split-go --rex-block` only serves the action, which passes it the block's state; it is not run by hand.
 
 ## Install, build and test
 

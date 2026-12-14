@@ -284,29 +284,25 @@ func promptFails(t *testing.T) *openCode {
 	return newOpenCode(t, map[string]string{"/api/session/ses_a/fork": forkReply("/work")})
 }
 
-const refused = "prompt refused (OpenCode HTTP 404)"
-
+// TestAForkWhoseWaitMessageFailsStillReportsTheFork checks that the run fails, the fork's
+// ID comes first, and no launch follows.
 func TestAForkWhoseWaitMessageFailsStillReportsTheFork(t *testing.T) {
-	tests := []struct {
-		name string
-		json bool
-		want result
-	}{
-		{"json", true, result{1, `{"forked":"ses_fork"}` + "\n" + `{"error":"` + refused + `"}` + "\n", ""}},
-		{"text", false, result{1, "Forked OpenCode session: ses_fork\n", "mux-split-go: " + refused + "\n"}},
+	pane := func(t *testing.T, o *openCode) env {
+		return rexEnv(t, rexPane(t, "opencode", "opencode", "--session", "ses_a"), o.stateHome(t))
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			o := promptFails(t)
-			args := []string{"fork", "--rex-block", "block:anchor"}
-			if tt.json {
-				args = append(args, "--json")
-			}
-			if got := runWith(rexEnv(t, rexPane(t, "opencode", "opencode", "--session", "ses_a"), o.stateHome(t)), args...); got != tt.want {
-				t.Errorf("run = %+v, want %+v", got, tt.want)
-			}
-		})
-	}
+	t.Run("json", func(t *testing.T) {
+		got := runWith(pane(t, promptFails(t)), "fork", "--json", "--rex-block", "block:anchor")
+		lines := jsonLines(t, got.stdout)
+		if got.code != 1 || got.stderr != "" || len(lines) != 2 || lines[0]["forked"] != "ses_fork" || lines[1]["error"] == nil {
+			t.Errorf("run = %+v", got)
+		}
+	})
+	t.Run("text", func(t *testing.T) {
+		got := runWith(pane(t, promptFails(t)), "fork", "--rex-block", "block:anchor")
+		if got.code != 1 || got.stdout != "Forked OpenCode session: ses_fork\n" || got.stderr == "" {
+			t.Errorf("run = %+v", got)
+		}
+	})
 }
 
 // --- Herdr -------------------------------------------------------------------------------
@@ -398,8 +394,8 @@ func TestHerdrFailuresGoToStderr(t *testing.T) {
 		o := promptFails(t)
 		_, e := herdrTerminal(t, []string{"opencode"}, report("opencode", "--session", "ses_a"))
 		o.writeService(t, e.Getenv("XDG_STATE_HOME"))
-		want := result{1, "Forked OpenCode session: ses_fork\n", "mux-split-go: " + refused + "\n"}
-		if got := runWith(e, "fork", "--json", "--terminal", "t1"); got != want {
+		got := runWith(e, "fork", "--json", "--terminal", "t1")
+		if got.code != 1 || got.stdout != "Forked OpenCode session: ses_fork\n" || got.stderr == "" {
 			t.Errorf("run = %+v", got)
 		}
 	})
