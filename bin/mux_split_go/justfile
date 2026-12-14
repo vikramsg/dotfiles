@@ -1,0 +1,21 @@
+# NOTE: Use $VAR for shell variables, $(...) for command substitution, and
+# {{...}} only for just-level interpolation.
+
+default:
+    @just --justfile "{{justfile()}}" --list
+
+# Build into build/mux-split-go, which git ignores.
+build:
+    go build -o build/mux-split-go ./cmd/mux-split-go
+
+# A stripped static binary, without cgo, so it runs on any machine of the same OS and architecture.
+install:
+    mkdir -p "$HOME/.local/bin"
+    CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$HOME/.local/bin/mux-split-go" ./cmd/mux-split-go
+
+test:
+    go test -race ./...
+    go vet ./...
+
+bench:
+    go test -run '^$' -bench . -benchmem ./...
