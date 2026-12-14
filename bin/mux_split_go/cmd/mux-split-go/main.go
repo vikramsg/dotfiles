@@ -203,7 +203,7 @@ func forkFrom(ctx context.Context, t Target, e env, notify func(forkID string) e
 		return pane.Launch{}, err
 	}
 	if err := notify(fork.ID); err != nil {
-		return pane.Launch{}, err
+		return pane.Launch{}, fmt.Errorf("forked OpenCode session %s, but could not report it: %w", fork.ID, err)
 	}
 	text := fmt.Sprintf("You were forked from OpenCode session %s in %s. Stop and wait for instructions.", source.SessionID, t)
 	if err := client.Admit(ctx, fork.ID, text); err != nil {

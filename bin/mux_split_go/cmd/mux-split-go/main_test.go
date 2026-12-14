@@ -103,8 +103,8 @@ func rexBlock(t *testing.T, name string, command ...string) *runnertest.Fake {
 		})))
 }
 
-func rexEnv(fake *runnertest.Fake) env {
-	return testEnv(fake, map[string]string{"REX_SERVER": endpoint})
+func rexEnv(r runner.Runner) env {
+	return testEnv(r, map[string]string{"REX_SERVER": endpoint})
 }
 
 func wait(session, where string) string {
@@ -408,7 +408,9 @@ func TestAFailedStdoutWriteFailsTheRun(t *testing.T) {
 		fake := rexBlock(t, "opencode", "opencode", "--session", "ses_a").
 			On([]string{opencodePath, "api", "post", "/api/session/ses_a/fork", "--data", "{}"}, runnertest.Out(`{"data":{"id":"ses_fork","location":{"directory":"/work"}}}`))
 		var stderr bytes.Buffer
-		if code := run(context.Background(), []string{"fork", "--json", "--rex-block", "block:anchor"}, rexEnv(fake), failingWriter{}, &stderr); code != 1 || stderr.String() != "mux-split-go: stdout closed\n" {
+		code := run(context.Background(), []string{"fork", "--json", "--rex-block", "block:anchor"}, rexEnv(fake), failingWriter{}, &stderr)
+		// The fork exists, so its ID must still reach the user.
+		if code != 1 || !strings.Contains(stderr.String(), "ses_fork") || !strings.Contains(stderr.String(), "stdout closed") {
 			t.Errorf("run = %d, stderr %q", code, stderr.String())
 		}
 		// Neither the wait message nor the split runs once the fork's ID cannot be shown.
@@ -492,7 +494,7 @@ func BenchmarkRexFork(b *testing.B) {
 		Reply(forkCall, runnertest.Out(`{"data":{"id":"ses_fork","location":{"directory":"/work"}}}`)).
 		Reply(waitCall, runnertest.Out(`{}`)).
 		Reply(split, runnertest.Out(`{"block_ids":["block:new"]}`))
-	e := testEnv(replies, map[string]string{"REX_SERVER": endpoint})
+	e := rexEnv(replies)
 	for b.Loop() {
 		if got := runWith(e, "fork", "--json", "--rex-block", "block:anchor"); got.code != 0 {
 			b.Fatal(got)
