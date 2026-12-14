@@ -45,8 +45,8 @@ func TestNewOpenCodeKeepsTheReportedFlagsButNotTheSession(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.argv, " "), func(t *testing.T) {
 			state := mustState(t, process("opencode"), reported(tt.argv...))
-			if _, ok := state.(ActiveSession); !ok {
-				t.Fatalf("state = %T, want ActiveSession", state)
+			if _, ok := state.(OpenCodeSession); !ok {
+				t.Fatalf("state = %T, want OpenCodeSession", state)
 			}
 			if got, want := state.New(), (Launch{Cwd: "/reported", Argv: tt.new}); !sameLaunch(got, want) {
 				t.Errorf("New() = %v, want %v", got, want)
@@ -139,7 +139,7 @@ func TestNewAgyKeepsEveryPersistentFlagAsSpelledButNotTheConversation(t *testing
 	}
 	argv := slices.Concat([]string{"agy"}, flags[:5], []string{"--conversation", "c1"}, flags[5:])
 	state := mustState(t, process("agy"), reported(argv...))
-	session := state.(ActiveSession).Session.(AgySession)
+	session := state.(AgySession)
 	if session.ConversationID != "c1" {
 		t.Errorf("ConversationID = %q", session.ConversationID)
 	}

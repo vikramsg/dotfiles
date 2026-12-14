@@ -84,11 +84,11 @@ func stateOf(t *testing.T, terminal Terminal) pane.State {
 
 func sessionOf(t *testing.T, state pane.State) string {
 	t.Helper()
-	active, ok := state.(pane.ActiveSession)
+	session, ok := state.(pane.OpenCodeSession)
 	if !ok {
-		t.Fatalf("state = %T, want ActiveSession", state)
+		t.Fatalf("state = %T, want OpenCodeSession", state)
 	}
-	return active.Session.(pane.OpenCodeSession).ID
+	return session.ID
 }
 
 func sameLaunch(a, b pane.Launch) bool { return a.Cwd == b.Cwd && slices.Equal(a.Argv, b.Argv) }

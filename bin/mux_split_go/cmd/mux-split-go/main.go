@@ -79,20 +79,21 @@ func run(ctx context.Context, args []string, e env, stdout, stderr io.Writer) in
 		return 2
 	}
 	result, err := runKey(ctx, k, e, stdout)
-	if err != nil {
-		if k.json && k.rexBlock != "" {
-			writeJSON(stdout, map[string]string{"error": err.Error()})
+	if err == nil {
+		if k.json {
+			err = writeJSON(stdout, result)
 		} else {
-			fmt.Fprintf(stderr, "mux-split-go: %v\n", err)
+			_, err = fmt.Fprintln(stdout, result)
 		}
-		return 1
+		if err == nil {
+			return 0
+		}
 	}
-	if k.json {
-		writeJSON(stdout, result)
-	} else {
-		fmt.Fprintln(stdout, result)
+	// A Rex --json caller reads the error from stdout; stderr is left for when that fails.
+	if !k.json || k.rexBlock == "" || writeJSON(stdout, map[string]string{"error": err.Error()}) != nil {
+		fmt.Fprintf(stderr, "mux-split-go: %v\n", err)
 	}
-	return 0
+	return 1
 }
 
 func parseArgs(args []string, stderr io.Writer) (key, error) {
@@ -152,11 +153,11 @@ func runKey(ctx context.Context, k key, e env, stdout io.Writer) (fmt.Stringer, 
 			}
 			return block.Split(ctx, launch, true, false)
 		}
-		notify := forkNotice
+		notify := func(id string) error { return forkNotice(stdout, id) }
 		if k.json {
-			notify = func(w io.Writer, id string) { writeJSON(w, map[string]string{"forked": id}) }
+			notify = func(id string) error { return writeJSON(stdout, map[string]string{"forked": id}) }
 		}
-		launch, err := forkFrom(ctx, block, e, func(id string) { notify(stdout, id) })
+		launch, err := forkFrom(ctx, block, e, notify)
 		if err != nil {
 			return nil, err
 		}
@@ -171,7 +172,7 @@ func runKey(ctx context.Context, k key, e env, stdout io.Writer) (fmt.Stringer, 
 	if !k.fork {
 		return newLaunch(ctx, terminal)
 	}
-	return forkFrom(ctx, terminal, e, func(id string) { forkNotice(stdout, id) })
+	return forkFrom(ctx, terminal, e, func(id string) error { return forkNotice(stdout, id) })
 }
 
 // newLaunch is what the target shows, new.
@@ -186,8 +187,8 @@ func newLaunch(ctx context.Context, t Target) (pane.Launch, error) {
 // forkFrom forks all of the session the target shows and tells the fork to wait, and
 // returns the fork's launch. A refusal matches pane.ErrForkRefused and comes before
 // anything is changed. notify receives the fork's ID as soon as it exists, so the user can
-// still open the fork if a later step fails.
-func forkFrom(ctx context.Context, t Target, e env, notify func(forkID string)) (pane.Launch, error) {
+// still open the fork if a later step fails; a notify error stops the fork there.
+func forkFrom(ctx context.Context, t Target, e env, notify func(forkID string) error) (pane.Launch, error) {
 	state, err := t.State(ctx)
 	if err != nil {
 		return pane.Launch{}, err
@@ -201,7 +202,9 @@ func forkFrom(ctx context.Context, t Target, e env, notify func(forkID string)) 
 	if err != nil {
 		return pane.Launch{}, err
 	}
-	notify(fork.ID)
+	if err := notify(fork.ID); err != nil {
+		return pane.Launch{}, err
+	}
 	text := fmt.Sprintf("You were forked from OpenCode session %s in %s. Stop and wait for instructions.", source.SessionID, t)
 	if err := client.Admit(ctx, fork.ID, text); err != nil {
 		return pane.Launch{}, err
@@ -209,7 +212,10 @@ func forkFrom(ctx context.Context, t Target, e env, notify func(forkID string)) 
 	return source.Launch(fork), nil
 }
 
-func forkNotice(w io.Writer, id string) { fmt.Fprintf(w, "Forked OpenCode session: %s\n", id) }
+func forkNotice(w io.Writer, id string) error {
+	_, err := fmt.Fprintf(w, "Forked OpenCode session: %s\n", id)
+	return err
+}
 
 // terminalsFile is herdr-core's state file for HC_SESSION (default "default") under
 // XDG_STATE_HOME (default ~/.local/state); an empty variable counts as unset.
@@ -230,9 +236,8 @@ func terminalsFile(e env) (string, error) {
 }
 
 // writeJSON writes v as one compact JSON line.
-func writeJSON(w io.Writer, v any) {
+func writeJSON(w io.Writer, v any) error {
 	encoder := json.NewEncoder(w)
 	encoder.SetEscapeHTML(false)
-	// Strings, maps of strings, Placement and Launch always encode.
-	_ = encoder.Encode(v)
+	return encoder.Encode(v)
 }

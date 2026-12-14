@@ -14,6 +14,7 @@ import (
 	"mux_split_go/internal/herdr"
 	"mux_split_go/internal/pane"
 	"mux_split_go/internal/rex"
+	"mux_split_go/internal/runner"
 	"mux_split_go/internal/runner/runnertest"
 )
 
@@ -33,9 +34,9 @@ func mustJSON(t testing.TB, v any) string {
 	return string(data)
 }
 
-func testEnv(fake *runnertest.Fake, vars map[string]string) env {
+func testEnv(r runner.Runner, vars map[string]string) env {
 	return env{
-		Runner:   fake,
+		Runner:   r,
 		OpenCode: opencodePath,
 		Getenv:   func(name string) string { return vars[name] },
 		HomeDir:  func() (string, error) { return "", errors.New("no home in tests") },
@@ -381,10 +382,40 @@ func TestForkFromReturnsARefusalMatchingErrForkRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	notified := false
-	_, err = forkFrom(context.Background(), rex.Block{Runner: fake, Server: server, ID: "block:anchor"}, rexEnv(fake), func(string) { notified = true })
+	_, err = forkFrom(context.Background(), rex.Block{Runner: fake, Server: server, ID: "block:anchor"}, rexEnv(fake), func(string) error {
+		notified = true
+		return nil
+	})
 	if !errors.Is(err, pane.ErrForkRefused) || notified {
 		t.Errorf("forkFrom error = %v, notified %v", err, notified)
 	}
+}
+
+// failingWriter fails every write, as stdout does when its reader has gone.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("stdout closed") }
+
+func TestAFailedStdoutWriteFailsTheRun(t *testing.T) {
+	t.Run("herdr launch", func(t *testing.T) {
+		_, e := herdrTerminal(t, []string{"zsh"}, obj{})
+		var stderr bytes.Buffer
+		if code := run(context.Background(), []string{"new", "--json", "--terminal", "t1"}, e, failingWriter{}, &stderr); code != 1 || stderr.String() != "mux-split-go: stdout closed\n" {
+			t.Errorf("run = %d, stderr %q", code, stderr.String())
+		}
+	})
+	t.Run("rex fork notice", func(t *testing.T) {
+		fake := rexBlock(t, "opencode", "opencode", "--session", "ses_a").
+			On([]string{opencodePath, "api", "post", "/api/session/ses_a/fork", "--data", "{}"}, runnertest.Out(`{"data":{"id":"ses_fork","location":{"directory":"/work"}}}`))
+		var stderr bytes.Buffer
+		if code := run(context.Background(), []string{"fork", "--json", "--rex-block", "block:anchor"}, rexEnv(fake), failingWriter{}, &stderr); code != 1 || stderr.String() != "mux-split-go: stdout closed\n" {
+			t.Errorf("run = %d, stderr %q", code, stderr.String())
+		}
+		// Neither the wait message nor the split runs once the fork's ID cannot be shown.
+		if calls := fake.Calls(); len(calls) != 3 {
+			t.Errorf("calls = %q", calls)
+		}
+	})
 }
 
 func TestRunFailsBeforeReadingThePane(t *testing.T) {
@@ -456,13 +487,13 @@ func BenchmarkRexFork(b *testing.B) {
 	forkCall := []string{opencodePath, "api", "post", "/api/session/ses_a/fork", "--data", "{}"}
 	waitCall := []string{opencodePath, "api", "post", "/api/session/ses_fork/prompt", "--data", wait("ses_a", "Rex block block:anchor")}
 	split := splitCall("--focus=false", "--keep-open", "--cwd", "/work", "--", "opencode", "--auto", "--session", "ses_fork")
-	fake := runnertest.New(b)
-	e := rexEnv(fake)
+	replies := runnertest.Replies{}.
+		Reply(recordsCall, runnertest.Out(records)).Reply(processCall, runnertest.Out(process)).
+		Reply(forkCall, runnertest.Out(`{"data":{"id":"ses_fork","location":{"directory":"/work"}}}`)).
+		Reply(waitCall, runnertest.Out(`{}`)).
+		Reply(split, runnertest.Out(`{"block_ids":["block:new"]}`))
+	e := testEnv(replies, map[string]string{"REX_SERVER": endpoint})
 	for b.Loop() {
-		fake.On(recordsCall, runnertest.Out(records)).On(processCall, runnertest.Out(process)).
-			On(forkCall, runnertest.Out(`{"data":{"id":"ses_fork","location":{"directory":"/work"}}}`)).
-			On(waitCall, runnertest.Out(`{}`)).
-			On(split, runnertest.Out(`{"block_ids":["block:new"]}`))
 		if got := runWith(e, "fork", "--json", "--rex-block", "block:anchor"); got.code != 0 {
 			b.Fatal(got)
 		}

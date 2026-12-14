@@ -23,7 +23,7 @@ func (AgySession) Forkable() (Forkable, error) {
 	return Forkable{}, refusal("agy does not support forking conversations")
 }
 
-func (AgySession) session() {}
+func (AgySession) state() {}
 
 // agyFlag says whether name is a flag the osc7577 agy wrapper
 // (bin/osc7577/plugins/agy/models.js) keeps in a report, the persistent ones and the
@@ -54,7 +54,7 @@ func agyFlagSpelling(word string) (written, name, value string, equals, ok bool)
 	return written, name, value, equals, true
 }
 
-func parseAgyReport(r Report) (AgySession, error) {
+func parseAgyReport(r Report) (State, error) {
 	var conversation string
 	var flags []string
 	words := r.Argv[1:]
@@ -63,11 +63,11 @@ func parseAgyReport(r Report) (AgySession, error) {
 		written, name, value, equals, ok := agyFlagSpelling(word)
 		if !ok {
 			// Not echoed: a word that is no flag may be a prompt.
-			return AgySession{}, errors.New("the agy report has an argument that is not a flag")
+			return nil, errors.New("the agy report has an argument that is not a flag")
 		}
 		known, takesValue := agyFlag(name)
 		if !known {
-			return AgySession{}, fmt.Errorf("the agy report has an unsupported argument %s", written)
+			return nil, fmt.Errorf("the agy report has an unsupported argument %s", written)
 		}
 		spelled := []string{word}
 		if takesValue && !equals {
@@ -79,11 +79,11 @@ func parseAgyReport(r Report) (AgySession, error) {
 			spelled = append(spelled, value)
 		}
 		if takesValue && value == "" {
-			return AgySession{}, fmt.Errorf("the agy report has no value for %s", written)
+			return nil, fmt.Errorf("the agy report has no value for %s", written)
 		}
 		if name == "conversation" {
 			if conversation != "" {
-				return AgySession{}, errors.New("the agy report has more than one conversation")
+				return nil, errors.New("the agy report has more than one conversation")
 			}
 			conversation = value
 		} else {
@@ -91,7 +91,7 @@ func parseAgyReport(r Report) (AgySession, error) {
 		}
 	}
 	if conversation == "" {
-		return AgySession{}, errors.New("the agy report names no conversation")
+		return nil, errors.New("the agy report names no conversation")
 	}
 	return AgySession{ConversationID: conversation, Flags: flags, Cwd: r.Cwd}, nil
 }

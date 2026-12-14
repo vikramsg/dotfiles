@@ -3,7 +3,8 @@
 //
 // A pane is in one of three states, each of which answers both keys itself:
 //
-//   - ActiveSession: a live report from the pane's foreground names an App session.
+//   - OpenCodeSession or AgySession: a live report from the pane's foreground names an
+//     App session.
 //   - AppWithoutSession: an App runs in the foreground and no live report names its
 //     session, such as OpenCode Mini, which reports nothing, or opencode-native's Home,
 //     whose report names no session.
@@ -87,11 +88,7 @@ func (a App) reportedState(r Report) (State, error) {
 	case OpenCode, OpenCodeNative:
 		return parseOpenCodeReport(a, r)
 	case Agy:
-		session, err := parseAgyReport(r)
-		if err != nil {
-			return nil, err
-		}
-		return ActiveSession{Session: session}, nil
+		return parseAgyReport(r)
 	}
 	panic(fmt.Sprintf("unknown app %q", string(a)))
 }
@@ -138,7 +135,7 @@ type Report struct {
 	Cwd  string
 }
 
-// State is what a pane shows: ActiveSession, AppWithoutSession or NoApp.
+// State is what a pane shows: OpenCodeSession, AgySession, AppWithoutSession or NoApp.
 type State interface {
 	// New is what the new-split key opens.
 	New() Launch
@@ -146,19 +143,6 @@ type State interface {
 	Forkable() (Forkable, error)
 	state()
 }
-
-// Session is a session a live report names: OpenCodeSession or AgySession.
-type Session interface {
-	New() Launch
-	Forkable() (Forkable, error)
-	session()
-}
-
-type ActiveSession struct{ Session Session }
-
-func (s ActiveSession) New() Launch                 { return s.Session.New() }
-func (s ActiveSession) Forkable() (Forkable, error) { return s.Session.Forkable() }
-func (ActiveSession) state()                        {}
 
 type AppWithoutSession struct {
 	App App

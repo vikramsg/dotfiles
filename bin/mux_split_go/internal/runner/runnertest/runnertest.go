@@ -62,3 +62,21 @@ func (f *Fake) Calls() [][]string {
 }
 
 func keyOf(argv []string) string { return strings.Join(argv, "\x00") }
+
+// Replies answers every run of a command with the same result and records nothing, so a
+// benchmark measures the code under test rather than the fake's bookkeeping.
+type Replies map[string]runner.Result
+
+// Reply sets the result for argv.
+func (r Replies) Reply(argv []string, result runner.Result) Replies {
+	r[keyOf(argv)] = result
+	return r
+}
+
+func (r Replies) Run(_ context.Context, argv []string) (runner.Result, error) {
+	result, ok := r[keyOf(argv)]
+	if !ok {
+		return runner.Result{}, fmt.Errorf("unexpected command: %q", argv)
+	}
+	return result, nil
+}

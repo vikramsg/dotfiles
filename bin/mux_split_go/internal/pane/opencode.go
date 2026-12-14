@@ -73,7 +73,7 @@ func (s OpenCodeSession) Forkable() (Forkable, error) {
 	panic(fmt.Sprintf("unknown server %T", s.TUI.Server))
 }
 
-func (OpenCodeSession) session() {}
+func (OpenCodeSession) state() {}
 
 // RemoteOrigin is an OpenCode server reached with --server, and the directory on this
 // machine the reported TUI runs in. The server's session directories may be on another
@@ -182,7 +182,7 @@ func parseOpenCodeReport(app App, r Report) (State, error) {
 	if !strings.HasPrefix(session, "ses") {
 		return nil, fmt.Errorf("the %s report's session is not an OpenCode session ID", app)
 	}
-	return ActiveSession{Session: OpenCodeSession{TUI: tui, ID: session}}, nil
+	return OpenCodeSession{TUI: tui, ID: session}, nil
 }
 
 // parseServerURL is an http or https URL with a host; an empty path becomes "/", as

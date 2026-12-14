@@ -134,53 +134,52 @@ func TestStateReadsTheLiveReportOfTheForegroundJob(t *testing.T) {
 		foreground obj
 		ancestors  []obj
 		launch     pane.Launch
-		active     bool
 	}{
 		{"opencode reports from its own process",
 			[]obj{rexRecord("ses_a", obj{"command": []string{"opencode", "--auto", "--standalone", "-s", "ses_a"}})},
-			opencodeForeground, nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode", "--auto", "--standalone"}}, true},
+			opencodeForeground, nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode", "--auto", "--standalone"}}},
 		{"opencode-native",
 			[]obj{rexRecord("", obj{"owner": obj{"pid": 69613, "name": "opencode-native"}, "command": []string{"opencode-native", "--standalone", "--session", "ses_a"}})},
 			obj{"pid": 69613, "name": "opencode-native", "argv0": "opencode-native", "cwd": "/work/foreground"},
-			nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode-native", "--standalone"}}, true},
+			nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode-native", "--standalone"}}},
 		{"agy wrapper from a shell",
 			[]obj{agyRecord("-model", "m", "--sandbox", "--conversation", "c1")},
 			agyForeground, []obj{{"pid": 300, "name": "zsh"}, {"pid": 200, "name": "login"}},
-			pane.Launch{Cwd: "/reported", Argv: []string{"agy", "-model", "m", "--sandbox"}}, true},
+			pane.Launch{Cwd: "/reported", Argv: []string{"agy", "-model", "m", "--sandbox"}}},
 		{"owner above the foreground",
 			[]obj{agyRecord("--conversation", "c1")},
 			agyItself, []obj{{"pid": 400, "name": "node"}, {"pid": 300, "name": "zsh"}},
-			pane.Launch{Cwd: "/reported", Argv: []string{"agy"}}, true},
+			pane.Launch{Cwd: "/reported", Argv: []string{"agy"}}},
 		{"the raw report wins over the restart policy",
 			[]obj{rexRecord("ses_rewritten", obj{"reported_command": []string{"/me/bin/opencode", "--no-auto", "--session=ses_b"}})},
-			opencodeForeground, nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode"}}, true},
+			opencodeForeground, nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode"}}},
 		{"an interpreter's script",
 			[]obj{rexRecord("ses_a", obj{"owner": obj{"pid": 69613, "name": "bun"}})},
 			obj{"pid": 69613, "name": "bun", "path": "/bin/bun", "script": "/bin/opencode"},
-			nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode"}}, true},
+			nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode"}}},
 		// OpenCode Home, Mini or a password server: OpenCode runs, nothing reports.
-		{"no report", nil, opencodeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode"}}, false},
+		{"no report", nil, opencodeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode"}}},
 		{"a detected launch command is not a report",
 			[]obj{rexRecord("ses_a", obj{"source": "detected"})},
-			opencodeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode"}}, false},
+			opencodeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode"}}},
 		{"a report left by an exited OpenCode",
 			[]obj{rexRecord("ses_a", obj{"owner": obj{"pid": 99, "name": "opencode.exe"}})},
-			opencodeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode"}}, false},
+			opencodeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode"}}},
 		{"same pid, other name",
 			[]obj{rexRecord("ses_a", obj{"owner": obj{"pid": 69613, "name": "other-process"}})},
-			opencodeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode"}}, false},
+			opencodeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode"}}},
 		{"agy without a report", nil, agyItself, []obj{{"pid": 300, "name": "zsh"}},
-			pane.Launch{Cwd: "/work/foreground", Argv: []string{"agy"}}, false},
+			pane.Launch{Cwd: "/work/foreground", Argv: []string{"agy"}}},
 		// OpenCode crashed and kept its report; the shell runs again.
-		{"crashed opencode", []obj{rexRecord("ses_a", nil)}, shellForeground, nil, pane.Launch{Cwd: "/work/shell"}, false},
+		{"crashed opencode", []obj{rexRecord("ses_a", nil)}, shellForeground, nil, pane.Launch{Cwd: "/work/shell"}},
 		// A suspended agy's wrapper is below the shell, not above it.
 		{"suspended agy", []obj{agyRecord("--conversation", "c1")}, shellForeground, []obj{{"pid": 200, "name": "login"}},
-			pane.Launch{Cwd: "/work/shell"}, false},
+			pane.Launch{Cwd: "/work/shell"}},
 		{"a driverless program reporting for itself",
 			[]obj{rexRecord("", obj{"owner": obj{"pid": 700, "name": "zed"}, "program": "zed", "command": []string{"zed", "--project", "p"}})},
-			obj{"pid": 700, "name": "zed", "cwd": "/work/zed"}, nil, pane.Launch{Cwd: "/work/zed"}, false},
+			obj{"pid": 700, "name": "zed", "cwd": "/work/zed"}, nil, pane.Launch{Cwd: "/work/zed"}},
 		{"the shell's directory when the foreground's is unknown", nil, obj{"pid": 300, "name": "zsh"}, nil,
-			pane.Launch{Cwd: "/work/child"}, false},
+			pane.Launch{Cwd: "/work/child"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -194,9 +193,6 @@ func TestStateReadsTheLiveReportOfTheForegroundJob(t *testing.T) {
 			}
 			if got := state.New(); !sameLaunch(got, tt.launch) {
 				t.Errorf("New() = %v, want %v", got, tt.launch)
-			}
-			if _, ok := state.(pane.ActiveSession); ok != tt.active {
-				t.Errorf("state = %T, want active %v", state, tt.active)
 			}
 			if calls := fake.Calls(); !slices.EqualFunc(calls, [][]string{recordsCall(), processCall()}, slices.Equal) {
 				t.Errorf("calls = %q", calls)
@@ -301,11 +297,10 @@ func BenchmarkState(b *testing.B) {
 		rexRecord("ses_a", obj{"command": []string{"opencode", "--auto", "--session", "ses_a"}}),
 	}}))
 	process := runnertest.Out(mustJSON(b, obj{"foreground": opencodeForeground, "ancestors": []obj{{"pid": 300, "name": "zsh"}}}))
-	fake := runnertest.New(b)
+	replies := runnertest.Replies{}.Reply(recordsCall(), records).Reply(processCall(), process)
 	server, _ := ParseServer(endpoint)
-	block := Block{Runner: fake, Server: server, ID: "block:anchor"}
+	block := Block{Runner: replies, Server: server, ID: "block:anchor"}
 	for b.Loop() {
-		fake.On(recordsCall(), records).On(processCall(), process)
 		if _, err := block.State(context.Background()); err != nil {
 			b.Fatal(err)
 		}
