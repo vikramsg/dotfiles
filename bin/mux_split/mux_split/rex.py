@@ -9,30 +9,8 @@ from mux_split.apps import Launch, PaneState, Process, ReportedCommand
 from mux_split.shell import ShellClient, run_json
 
 
-class RexPane(BaseModel):
-    """A Rex block a new pane is placed beside, by its ID."""
-
-    model_config = ConfigDict(frozen=True)
-
-    rex_block: str
-
-
-class RexAPISupport(BaseModel):
-    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
-
-    api_revision: int
-
-    @model_validator(mode="after")
-    def supported(self) -> RexAPISupport:
-        if self.api_revision < 31:
-            raise ValueError(
-                "mux-split needs the pane's running Rex server and CLI at stable 1.0.1/API 31 or later"
-            )
-        return self
-
-
-class RexLocalServer(RexAPISupport):
-    """A discovered local server, pinned for every read and placement."""
+class RexLocalServer(BaseModel):
+    """The local server REX_SERVER names, pinned for every read and placement."""
 
     model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
 
@@ -47,7 +25,7 @@ class RexLocalServer(RexAPISupport):
             or not self.endpoint.path.startswith("/")
         ):
             raise ValueError(
-                "the Rex key helper must run on the pane's machine, against its local Unix socket"
+                "REX_SERVER must be the local Unix socket of the pane's Rex server"
             )
         return self
 
@@ -147,46 +125,6 @@ class RexResumeRecords(BaseModel):
         return owned[0].reported() if owned else None
 
 
-class RexBlockDetails(BaseModel):
-    block_id: str
-    creator_name: str
-    placement: str
-
-
-class RexBlockInspection(BaseModel):
-    session_id: str
-    block: RexBlockDetails
-
-    def anchor(self, block_id: str, session_id: str) -> RexPane:
-        if self.session_id != session_id or self.block.block_id != block_id:
-            raise RuntimeError(
-                "the local Rex runtime does not own the captured session/block"
-            )
-        if (
-            self.block.creator_name != "com.superlogical.terminal"
-            or self.block.placement != "placed"
-        ):
-            raise RuntimeError("Focus a placed Rex terminal pane")
-        return RexPane(rex_block=block_id)
-
-
-def rex_anchor(
-    shell: ShellClient, *, block_id: str, session_id: str
-) -> tuple[RexLocalServer, RexPane]:
-    """The local server that owns the captured block, checked before anything is read
-    from the block."""
-    RexAPISupport.model_validate(
-        run_json(shell, ["rex", "--autostart=false", "version", "--json"])
-    )
-    rex = RexLocalServer.model_validate(
-        run_json(shell, ["rex", "--autostart=false", "whoami", "--json"])
-    )
-    inspection = RexBlockInspection.model_validate(
-        run_json(shell, rex.command("block", "inspect", block_id, "--json"))
-    )
-    return rex, inspection.anchor(block_id, session_id)
-
-
 def block_state(shell: ShellClient, *, rex: RexLocalServer, block_id: str) -> PaneState:
     """What the block shows. The report is read before the foreground, so a program that
     exits in between leaves a report no live process owns."""
@@ -210,43 +148,19 @@ class RexSplit(BaseModel):
     new: str = Field(validation_alias=AliasPath("block_ids", 0))
 
 
-class RexBlock(BaseModel):
-    window_id: str = Field(validation_alias=AliasPath("block", "window_id"))
-
-
-class RexWindow(BaseModel):
-    window_id: str
-    label: str = ""
-
-
-class RexSession(BaseModel):
-    label: str = ""
-    windows: list[RexWindow] = []
-
-    def where(self, window_id: str) -> str:
-        """`<session> / <tab>`, as Rex labels them."""
-        tab = next((w.label for w in self.windows if w.window_id == window_id), "")
-        return " / ".join(filter(None, [self.label, tab])) or "an unlabelled tab"
-
-
 def show_in_rex(
     shell: ShellClient,
     *,
     rex: RexLocalServer,
-    pane: RexPane,
+    block_id: str,
     launch: Launch,
     focus: bool,
     keep_open: bool,
 ) -> str:
-    """Splits pane to the right with launch and returns the new block's ID. Rex starts
-    the command in the pane machine's login shell, so its PATH finds the osc7577 wrappers
-    and mise's tools, which the Rex server's own PATH lacks."""
-    argv = [
-        *rex.command("split"),
-        "--json",
-        "-b",
-        pane.rex_block,
-    ]
+    """Splits the block to the right with launch and returns the new block's ID. Rex
+    starts the command in the pane machine's login shell, so its PATH finds the osc7577
+    wrappers and mise's tools, which the Rex server's own PATH lacks."""
+    argv = [*rex.command("split"), "--json", "-b", block_id]
     argv += ["--split", "right", f"--focus={str(focus).lower()}"]
     if keep_open:
         argv.append("--keep-open")
@@ -255,16 +169,3 @@ def show_in_rex(
     if launch.argv:
         argv += ["--", *launch.argv]
     return RexSplit.model_validate(run_json(shell, argv)).new
-
-
-def rex_where(shell: ShellClient, *, rex: RexLocalServer, pane: RexPane) -> str:
-    """The tab of pane, as `<session> / <tab>`."""
-    command = rex.command()
-    block = run_json(shell, [*command, "block", "inspect", pane.rex_block, "--json"])
-    # A full block ID also names its session, so it can stand for the session.
-    session = run_json(
-        shell, [*command, "session", "inspect", pane.rex_block, "--json"]
-    )
-    return RexSession.model_validate(session).where(
-        RexBlock.model_validate(block).window_id
-    )

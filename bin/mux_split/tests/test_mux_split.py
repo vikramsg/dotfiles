@@ -93,34 +93,14 @@ def agy_record(*command, pid=400, name="node"):
     )
 
 
-def rex_key_shell(
-    *, records=None, foreground=None, ancestors=(), block=None, cli=31, revision=31
-):
-    endpoint = "unix:///Users/me/Profile%20Space/server.sock"
-    rex = ("rex", "--autostart=false", "-S", endpoint)
+ENDPOINT = "unix:///Users/me/Profile%20Space/server.sock"
+SERVER = rex.RexLocalServer(endpoint=ENDPOINT)
+
+
+def rex_key_shell(*, records=None, foreground=None, ancestors=()):
+    rex = ("rex", "--autostart=false", "-S", ENDPOINT)
     shell = FakeShell(
         {
-            ("rex", "--autostart=false", "version", "--json"): [
-                json.dumps({"api_revision": cli})
-            ],
-            ("rex", "--autostart=false", "whoami", "--json"): [
-                json.dumps({"endpoint": endpoint, "api_revision": revision})
-            ],
-            (*rex, "block", "inspect", "block:anchor", "--json"): [
-                json.dumps(
-                    block
-                    or {
-                        "session_id": "session:captured",
-                        "block": {
-                            "block_id": "block:anchor",
-                            "creator_name": "com.superlogical.terminal",
-                            "placement": "placed",
-                            "window_id": "window:w2",
-                        },
-                    }
-                ),
-                json.dumps({"block": {"window_id": "window:w2"}}),
-            ],
             (*rex, "block", "call", "-b", "block:anchor", "program_resume_records"): [
                 json.dumps({"records": [rex_record()] if records is None else records})
             ],
@@ -132,14 +112,6 @@ def rex_key_shell(
                         else foreground,
                         "ancestors": list(ancestors),
                         "child": {"pid": 200, "name": "login", "cwd": "/work/child"},
-                    }
-                )
-            ],
-            (*rex, "session", "inspect", "block:anchor", "--json"): [
-                json.dumps(
-                    {
-                        "label": "profile",
-                        "windows": [{"window_id": "window:w2", "label": "Agents"}],
                     }
                 )
             ],
@@ -239,17 +211,15 @@ def test_rex_fork_forks_the_full_reported_session_into_the_captured_profile_pane
     out = io.StringIO()
     result = cli.fork_in_rex(
         shell,
+        rex=SERVER,
         block_id="block:anchor",
-        session_id="session:captured",
         opencode=Path(opencode),
         out=out,
     )
-    assert result == apps.Placement(
-        new="block:new", anchor="block:anchor", where="profile / Agents"
-    )
+    assert result == apps.Placement(new="block:new", anchor="block:anchor")
     assert out.getvalue() == "Forked OpenCode session: ses_fork\n"
     calls = [argv for argv, _ in shell.calls]
-    assert calls[4:6] == [
+    assert calls[1:3] == [
         (*rex, "block", "call", "-b", "block:anchor", "process"),
         fork_call,
     ]
@@ -314,13 +284,9 @@ def test_rex_new_opens_the_reported_app_with_its_persistent_flags(
     split_call = rex_split(rex, *launch, focus=True)
     shell.outputs[split_call] = ['{"block_ids":["block:new"]}']
 
-    result = cli.new_in_rex(
-        shell, block_id="block:anchor", session_id="session:captured"
-    )
+    result = cli.new_in_rex(shell, rex=SERVER, block_id="block:anchor")
 
-    assert result == apps.Placement(
-        new="block:new", anchor="block:anchor", where="profile / Agents"
-    )
+    assert result == apps.Placement(new="block:new", anchor="block:anchor")
     assert [argv for argv, _ in shell.calls if "split" in argv] == [split_call]
 
 
@@ -427,7 +393,7 @@ def test_rex_without_a_live_app_report_new_opens_the_app_or_a_shell_and_fork_ref
     split_call = rex_split(rex, *launch, focus=True)
     shell.outputs[split_call] = ['{"block_ids":["block:new"]}']
 
-    cli.new_in_rex(shell, block_id="block:anchor", session_id="session:captured")
+    cli.new_in_rex(shell, rex=SERVER, block_id="block:anchor")
     assert [argv for argv, _ in shell.calls if "split" in argv] == [split_call]
 
     shell, _ = rex_key_shell(
@@ -437,8 +403,8 @@ def test_rex_without_a_live_app_report_new_opens_the_app_or_a_shell_and_fork_ref
     with pytest.raises(apps.ForkRefused, match=refusal):
         cli.fork_in_rex(
             shell,
+            rex=SERVER,
             block_id="block:anchor",
-            session_id="session:captured",
             opencode=Path("/me/bin/opencode"),
             out=out,
         )
@@ -462,7 +428,7 @@ def test_rex_a_session_less_opencode_report_opens_the_app_with_its_flags_and_for
     split_call = rex_split(rex, "--cwd", "/reported", "--", *command, focus=True)
     shell.outputs[split_call] = ['{"block_ids":["block:new"]}']
 
-    cli.new_in_rex(shell, block_id="block:anchor", session_id="session:captured")
+    cli.new_in_rex(shell, rex=SERVER, block_id="block:anchor")
     assert [argv for argv, _ in shell.calls if "split" in argv] == [split_call]
 
     shell, _ = rex_key_shell(records=records, foreground=foreground)
@@ -470,8 +436,8 @@ def test_rex_a_session_less_opencode_report_opens_the_app_with_its_flags_and_for
     with pytest.raises(apps.ForkRefused, match="no active session"):
         cli.fork_in_rex(
             shell,
+            rex=SERVER,
             block_id="block:anchor",
-            session_id="session:captured",
             opencode=Path("/me/bin/opencode"),
             out=out,
         )
@@ -483,7 +449,7 @@ def test_rex_new_in_a_shell_block_without_a_foreground_directory_uses_the_shells
     shell, rex = rex_key_shell(records=[], foreground={"pid": 300, "name": "zsh"})
     split_call = rex_split(rex, "--cwd", "/work/child", focus=True)
     shell.outputs[split_call] = ['{"block_ids":["block:new"]}']
-    cli.new_in_rex(shell, block_id="block:anchor", session_id="session:captured")
+    cli.new_in_rex(shell, rex=SERVER, block_id="block:anchor")
     assert [argv for argv, _ in shell.calls if "split" in argv] == [split_call]
 
 
@@ -508,8 +474,8 @@ def test_rex_fork_refuses_a_session_its_app_cannot_fork(command, foreground, anc
     ):
         cli.fork_in_rex(
             shell,
+            rex=SERVER,
             block_id="block:anchor",
-            session_id="session:captured",
             opencode=Path("/me/bin/opencode"),
             out=io.StringIO(),
         )
@@ -573,7 +539,7 @@ def test_rex_malformed_app_report_fails_both_keys_before_mutation(record):
         records=[record], foreground=foreground, ancestors=ancestors
     )
     with pytest.raises(ValueError) as error:
-        cli.new_in_rex(shell, block_id="block:anchor", session_id="session:captured")
+        cli.new_in_rex(shell, rex=SERVER, block_id="block:anchor")
     assert "a-secret-value" not in str(error.value)
     assert rex_unchanged(shell)
 
@@ -583,8 +549,8 @@ def test_rex_malformed_app_report_fails_both_keys_before_mutation(record):
     with pytest.raises(ValueError):
         cli.fork_in_rex(
             shell,
+            rex=SERVER,
             block_id="block:anchor",
-            session_id="session:captured",
             opencode=Path("/me/bin/opencode"),
             out=io.StringIO(),
         )
@@ -613,14 +579,12 @@ def test_rex_ambiguous_or_empty_block_fails_both_keys_before_mutation(
         ]
     with pytest.raises(RuntimeError, match=error):
         if verb == "new":
-            cli.new_in_rex(
-                shell, block_id="block:anchor", session_id="session:captured"
-            )
+            cli.new_in_rex(shell, rex=SERVER, block_id="block:anchor")
         else:
             cli.fork_in_rex(
                 shell,
+                rex=SERVER,
                 block_id="block:anchor",
-                session_id="session:captured",
                 opencode=Path("/me/bin/opencode"),
                 out=io.StringIO(),
             )
@@ -640,69 +604,8 @@ def test_rex_uses_the_raw_route_report_not_restart_policy(command, session):
     shell, command_prefix = rex_key_shell(
         records=[rex_record("ses_rewritten", reported_command=command)]
     )
-    server = rex.RexLocalServer(endpoint=command_prefix[3], api_revision=31)
-    state = rex.block_state(shell, rex=server, block_id="block:anchor")
+    state = rex.block_state(shell, rex=SERVER, block_id="block:anchor")
     assert state.session.session_id == session
-
-
-@pytest.mark.parametrize(
-    "changes,error",
-    [
-        ({"session_id": "session:other"}, "does not own"),
-        (
-            {
-                "block": {
-                    "block_id": "block:other",
-                    "creator_name": "com.superlogical.terminal",
-                    "placement": "placed",
-                }
-            },
-            "does not own",
-        ),
-        (
-            {
-                "block": {
-                    "block_id": "block:anchor",
-                    "creator_name": "com.superlogical.fs",
-                    "placement": "placed",
-                }
-            },
-            "placed Rex terminal",
-        ),
-        (
-            {
-                "block": {
-                    "block_id": "block:anchor",
-                    "creator_name": "com.superlogical.terminal",
-                    "placement": "detached",
-                }
-            },
-            "placed Rex terminal",
-        ),
-    ],
-)
-def test_rex_key_validates_its_captured_anchor_before_reading_the_block(changes, error):
-    block = {
-        "session_id": "session:captured",
-        "block": {
-            "block_id": "block:anchor",
-            "creator_name": "com.superlogical.terminal",
-            "placement": "placed",
-        },
-        **changes,
-    }
-    shell, _ = rex_key_shell(block=block)
-    with pytest.raises(RuntimeError, match=error):
-        cli.new_in_rex(shell, block_id="block:anchor", session_id="session:captured")
-    assert len(shell.calls) == 3
-
-
-@pytest.mark.parametrize("cli_revision,revision,calls", [(11, 31, 1), (31, 11, 2)])
-def test_rex_key_requires_both_cli_and_server_capability(cli_revision, revision, calls):
-    shell, _ = rex_key_shell(cli=cli_revision, revision=revision)
-    with pytest.raises(ValueError, match="stable 1.0.1/API 31"):
-        cli.new_in_rex(shell, block_id="block:anchor", session_id="session:captured")
-    assert len(shell.calls) == calls
 
 
 @pytest.fixture
@@ -737,8 +640,8 @@ def test_rex_fork_reports_the_existing_fork_if_placement_fails(
     with pytest.raises(RuntimeError, match="prompt refused"):
         cli.fork_in_rex(
             shell,
+            rex=SERVER,
             block_id="block:anchor",
-            session_id="session:captured",
             opencode=opencode,
             out=out,
         )
@@ -754,8 +657,8 @@ def test_rex_json_fork_reports_the_existing_fork_as_json_if_placement_fails(
     with pytest.raises(RuntimeError, match="prompt refused"):
         cli.fork_in_rex(
             shell,
+            rex=SERVER,
             block_id="block:anchor",
-            session_id="session:captured",
             opencode=opencode,
             out=out,
             as_json=True,
@@ -769,7 +672,7 @@ def test_rex_json_fork_reports_the_existing_fork_as_json_if_placement_fails(
 def test_rex_json_reports_a_failure_as_one_json_object():
     result = subprocess.run(
         [sys.executable, "-c", "from mux_split.cli import main; main()", "fork"]
-        + ["--json", "--rex-block", "block:anchor", "--rex-session", "session:s"],
+        + ["--json", "--rex-block", "block:anchor"],
         env={"PATH": ""},
         capture_output=True,
         text=True,
@@ -783,9 +686,33 @@ def test_rex_json_reports_a_failure_as_one_json_object():
 
 
 @pytest.mark.parametrize(
+    ("env", "error"),
+    [
+        ({}, "REX_SERVER is not set"),
+        ({"REX_SERVER": "tcp://127.0.0.1:7297"}, "local Unix socket"),
+        ({"REX_SERVER": "unix://host/server.sock"}, "local Unix socket"),
+        ({"REX_SERVER": "unix:server.sock"}, "local Unix socket"),
+    ],
+)
+def test_rex_needs_a_local_rex_server_before_reading_the_block(env, error):
+    # No rex on PATH: reaching the block would fail with a different error.
+    result = subprocess.run(
+        [sys.executable, "-c", "from mux_split.cli import main; main()", "new"]
+        + ["--json", "--rex-block", "block:anchor"],
+        env={"PATH": "", **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    [line] = result.stdout.splitlines()
+    assert error in json.loads(line)["error"]
+
+
+@pytest.mark.parametrize(
     "target",
     [
-        ["--rex-block", "block:anchor", "--rex-session", "session:s"],
+        ["--rex-block", "block:anchor"],
         ["--json", "--terminal", "t1"],
         ["--terminal", "t1"],
     ],
@@ -825,13 +752,12 @@ def test_rex_reads_a_fresh_route_report_after_an_in_pane_session_switch():
         json.dumps({"records": [rex_record("ses_B")]}),
     ]
     shell.outputs[process] *= 2
-    server = rex.RexLocalServer(endpoint=command[3], api_revision=31)
     assert (
-        rex.block_state(shell, rex=server, block_id="block:anchor").session.session_id
+        rex.block_state(shell, rex=SERVER, block_id="block:anchor").session.session_id
         == "ses_A"
     )
     assert (
-        rex.block_state(shell, rex=server, block_id="block:anchor").session.session_id
+        rex.block_state(shell, rex=SERVER, block_id="block:anchor").session.session_id
         == "ses_B"
     )
     assert [argv for argv, _ in shell.calls] == [records, process, records, process]
@@ -847,8 +773,7 @@ def test_an_opencode_script_under_an_interpreter_can_report_its_displayed_route(
         },
         records=[rex_record(name="bun")],
     )
-    server = rex.RexLocalServer(endpoint=command[3], api_revision=31)
-    state = rex.block_state(shell, rex=server, block_id="block:anchor")
+    state = rex.block_state(shell, rex=SERVER, block_id="block:anchor")
     assert state.session.session_id == "ses_shown"
 
 
@@ -865,19 +790,9 @@ def test_bad_native_record_validation_does_not_expose_its_command():
     "args",
     [
         [],
-        ["--rex-block", "block:anchor"],
-        ["--rex-session", "session:captured"],
-        ["--rex-block", "", "--rex-session", ""],
+        ["--rex-block", ""],
         ["--terminal", ""],
-        ["--terminal", "t1", "--rex-session", "session:captured"],
-        [
-            "--terminal",
-            "t1",
-            "--rex-block",
-            "block:anchor",
-            "--rex-session",
-            "session:captured",
-        ],
+        ["--terminal", "t1", "--rex-block", "block:anchor"],
     ],
 )
 def test_cli_rejects_incomplete_targets_instead_of_using_an_inherited_session(

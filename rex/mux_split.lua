@@ -26,7 +26,7 @@ local function read_output(output)
     elseif type(value) == "table" and type(value.error) == "string" then
       report.error = value.error
     elseif type(value) == "table" and type(value.new) == "string"
-      and type(value.anchor) == "string" and type(value.where) == "string" then
+      and type(value.anchor) == "string" then
       report.placement = value
     elseif line ~= "" then
       report.text[#report.text + 1] = line
@@ -70,7 +70,7 @@ local function mux_split_action(name, title, verb)
         error(title .. " needs Rex server 1.0.2-preview.1 or later to run mux-split in the pane's session.", 0)
       end
       local result, err = rex.exec.session(
-        { "mux-split", verb, "--json", "--rex-block", block, "--rex-session", session },
+        { "mux-split", verb, "--json", "--rex-block", block },
         { env = { REX_SERVER = owning_endpoint() }, timeout = timeout }
       )
       if not result then error(err, 0) end

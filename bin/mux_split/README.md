@@ -21,7 +21,7 @@ What a pane shows is decided from its foreground process and the OSC 7577 report
 | OpenCode whose report names no session, such as `opencode-native`'s Home | A new OpenCode with the reported flags in the reported directory; focused | Refused: the app has no active session to fork |
 | OpenCode or agy without a report, such as `opencode`'s Home, `/clear`, OpenCode Mini, an OpenCode `--server` whose password is in the environment, or agy before its first message | A bare `opencode`, `opencode-native` or `agy` in the foreground's directory; focused | Refused: the app has no active session to fork. The launch command's session and stale reports are never used |
 | A shell or any other program, including a pane with a stale report left by an app that exited and a program other than OpenCode or agy that reports for itself | A shell in the foreground's directory; when that cannot be read, Rex's default directory or, in Herdr, the focused pane's; focused | Refused, naming the foreground program |
-| A report from OpenCode or agy with an argument the keys do not know, a repeated session or `--server`, OpenCode's `--standalone` with `--server`, agy without a conversation, or a flag without its value; more than one live report; nothing running; a Rex anchor that is not a placed terminal | Fails with an error | Fails with an error |
+| A report from OpenCode or agy with an argument the keys do not know, a repeated session or `--server`, OpenCode's `--standalone` with `--server`, agy without a conversation, or a flag without its value; more than one live report; nothing running | Fails with an error | Fails with an error |
 
 - A refusal, or an error while reading the pane and checking what it shows, happens before anything is created: no fork, no pane, no message.
 - `opencode-native` reports neither `--auto`, which it leaves for the user to grant each time, nor any session under `--server`: a pane split or forked from it starts without `--auto`, and an `opencode-native --server` pane counts as one without a report.
@@ -51,10 +51,10 @@ They need:
 
 If a fork fails after OpenCode made it, Rex's error shows the message first, then the fork's session ID; open it with `opencode --session <id>`. mux-split is stopped after 25 s so that the ID still shows. If Rex ends the action at its own 30 s limit first, the ID is lost.
 
-`mux-split new|fork --rex-block <block-id> --rex-session <session-id>` acts on that block of that session, through this machine's Rex server, and splits with `rex split`. A forked block stays open after OpenCode exits. With `--json`, it prints one JSON object per line on stdout:
+`mux-split new|fork --rex-block <block-id>` acts on that block through the Rex server `REX_SERVER` names, which must be a Unix socket on this machine; the actions set it to the server that owns the pane. It splits with `rex split`, and a forked block stays open after OpenCode exits. With `--json`, it prints one JSON object per line on stdout:
 
 - `{"forked": "<id>"}` as soon as OpenCode has made the fork;
-- then the placement, `{"new": <block>, "anchor": <block>, "where": "<session> / <tab>"}`, or `{"error": "<message>"}` with exit status 1.
+- then the placement, `{"new": <block>, "anchor": <block>}`, or `{"error": "<message>"}` with exit status 1.
 
 The Lua checks for the actions are in [`rex/tests/mux_split.lua`](../../rex/tests/mux_split.lua), run by `just --justfile rex/justfile test`; the tests here run against fake commands.
 
