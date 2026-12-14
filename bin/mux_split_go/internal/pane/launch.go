@@ -1,6 +1,7 @@
 package pane
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 )
@@ -21,7 +22,8 @@ type Launch struct {
 }
 
 // MarshalJSON writes `{"cwd": <directory or null>, "argv": [...]}`, the line the Herdr
-// mods parse.
+// mods parse. `<`, `>` and `&` stay as written: an outer encoder does not undo the
+// escaping json.Marshal would add here.
 func (l Launch) MarshalJSON() ([]byte, error) {
 	wire := struct {
 		Cwd  *string  `json:"cwd"`
@@ -33,7 +35,13 @@ func (l Launch) MarshalJSON() ([]byte, error) {
 	if wire.Argv == nil {
 		wire.Argv = []string{}
 	}
-	return json.Marshal(wire)
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(wire); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
 }
 
 func (l Launch) String() string {

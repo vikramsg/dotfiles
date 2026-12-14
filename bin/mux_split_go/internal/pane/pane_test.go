@@ -1,6 +1,7 @@
 package pane
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -273,11 +274,22 @@ func TestLaunchJSONAndText(t *testing.T) {
 		{Launch{}, `{"cwd":null,"argv":[]}`, "Open a shell in the default directory"},
 		{Launch{Cwd: "/w x", Argv: []string{"opencode", "--session", "ses it's"}}, `{"cwd":"/w x","argv":["opencode","--session","ses it's"]}`, `Open opencode --session 'ses it'"'"'s' in /w x`},
 		{Launch{Argv: []string{"agy", ""}}, `{"cwd":null,"argv":["agy",""]}`, "Open agy '' in the default directory"},
+		// Written as Python writes them, not as \u0026, \u003c and \u003e.
+		{Launch{Cwd: "/a&b<c>", Argv: []string{"opencode", "--server", "http://h/?a=1&b=<2>"}},
+			`{"cwd":"/a&b<c>","argv":["opencode","--server","http://h/?a=1&b=<2>"]}`,
+			`Open opencode --server 'http://h/?a=1&b=<2>' in /a&b<c>`},
 	}
 	for _, tt := range tests {
-		got, err := json.Marshal(tt.launch)
+		got, err := tt.launch.MarshalJSON()
 		if err != nil || string(got) != tt.json {
-			t.Errorf("Marshal(%v) = %s, %v; want %s", tt.launch, got, err, tt.json)
+			t.Errorf("MarshalJSON(%v) = %s, %v; want %s", tt.launch, got, err, tt.json)
+		}
+		// As the CLI writes it: an encoder without HTML escaping keeps the bytes.
+		var line bytes.Buffer
+		encoder := json.NewEncoder(&line)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(tt.launch); err != nil || line.String() != tt.json+"\n" {
+			t.Errorf("Encode(%v) = %s, %v; want %s", tt.launch, line.String(), err, tt.json)
 		}
 		if tt.launch.String() != tt.text {
 			t.Errorf("String() = %q, want %q", tt.launch.String(), tt.text)
