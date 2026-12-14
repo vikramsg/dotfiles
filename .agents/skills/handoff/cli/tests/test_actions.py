@@ -168,7 +168,7 @@ def test_open_starts_a_child_session_in_the_worktree_and_attaches_it_in_a_new_pa
         "herdr",
         "open_pane",
         worktree,
-        ["opencode", "mini", "--session", opened["worker_session_id"]],
+        ["opencode-native", "mini", "--session", opened["worker_session_id"]],
     ) in herdr.calls
     assert env.handle_path("feature/task").is_file()
 
@@ -194,7 +194,7 @@ def test_agy_coordinator_opens_a_top_level_session_in_the_full_tui(
     assert session["model"] == {"providerID": "claude-agent", "id": "sonnet", "variant": "low"}
     assert opened["coordinator_conversation_id"] == "conv-coordinator"
     [(_, _, _, argv)] = [call for call in calls if call[1] == "open_pane"]
-    assert argv == ["opencode", "--session", opened["worker_session_id"]]
+    assert argv == ["opencode-native", "--session", opened["worker_session_id"]]
     handle = json.loads(agy_env.handle_path("task").read_text())
     assert handle["worker"] == {"kind": "opencode", "session_id": opened["worker_session_id"]}
 

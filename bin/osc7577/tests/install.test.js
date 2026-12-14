@@ -325,7 +325,7 @@ check_wrappers() {
   remaining_entries=(\${remaining_entries:#$HOME/.local/share/mise/installs/agy/latest})
   remaining_entries=(\${remaining_entries:#$HOME/.local/share/mise/shims})
   [[ "$(command -v agy)" == "$osc7577_bin/agy" ]] || return 1
-  [[ "$(command -v opencode)" == "$osc7577_bin/opencode" ]] || return 2
+  [[ "$(whence -p opencode)" == "$osc7577_bin/opencode" ]] || return 2
   [[ "$path[1]" == "$osc7577_bin" ]] || return 3
   (( \${#wrapper_entries} == 1 )) || return 4
   [[ "\${(j.:.)remaining_entries}" == "$remaining_path" ]] || {
@@ -359,7 +359,7 @@ chpwd_wrappers=(\${(M)chpwd_functions:#_osc7577_prepend_bin})
 for hook in $precmd_functions; do "$hook" || exit $?; done
 check_wrappers || exit $?
 command -v agy
-command -v opencode
+whence -p opencode
 `, "zsh", path.resolve(context.root, "../../zsh/.zshenv"), path.resolve(context.root, "../../zsh/.zshrc")],
   { env: { ...context.env, PATH: `/usr/bin:/bin:${context.installation.bin}` }, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || `shell invariant failed: ${result.status}`);
@@ -377,7 +377,7 @@ for hook in $precmd_functions; do "$hook" || exit $?; done
 cd "$HOME/.local" || exit $?
 [[ "$PATH" == "$initial_path" ]] || exit 1
 command -v agy
-command -v opencode
+whence -p opencode
 `, "zsh", path.resolve(context.root, "../../zsh/.zshenv"), path.resolve(context.root, "../../zsh/.zshrc")],
     { env: { ...context.env, PATH: `/usr/bin:/bin:${context.toolBin}` }, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
