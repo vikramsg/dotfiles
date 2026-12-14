@@ -101,12 +101,12 @@ alias nvim13="mise exec neovim@0.13.0 -- nvim"
 
 [[ -f ~/.zsh_script ]] && source ~/.zsh_script
 
-# Replace standard ls with eza (icons + grid view), newest first.
-# eza's `age` sort is newest first, unlike `modified`. It is a sort field rather than `-r`, so `ls -s name`
-# overrides it and `ls -r` gives oldest first.
-alias ls='eza --icons --grid --sort=age'
+# Replace standard ls with lsd, which adds icons and takes most of ls's flags, so `ls -lath` works.
+# It rejects some macOS-only flags such as `-@`; run `/bin/ls` for those.
+# No default sort: lsd keeps a time sort even when `-S` is added, so baking `-t` in would break `ls -S`.
+alias ls='lsd'
 # One entry per line, files and folders, by full path: a path with a folder in it can be
-# Cmd-clicked in Herdr to open it.
+# Cmd-clicked in Herdr to open it. lsd cannot print absolute paths, so this stays on eza.
 alias lsf='eza --icons --oneline --absolute=on'
 
 if [[ "$OSTYPE" == "linux-gnu"* ]]; then
