@@ -77,6 +77,16 @@ Writes `stdin` as an OSC 52 clipboard sequence to the active terminal (`stdout` 
 
 Install into `~/.local/bin/pbcopy` with `just bin` so tools like `herdr-reviewr` that probe `pbcopy` before `xclip` forward clipboard copies through Herdr's terminal clipboard on headless Linux VMs.
 
+## macos_codesign
+
+Lets local profilers and debuggers on macOS, such as Python 3.15's `profiling.sampling`, py-spy, austin, memray and gdb, read other processes without `sudo`. Setup changes the whole Mac: it turns on developer mode, adds you to `_developer`, and trusts a self-signed `local-codesign` certificate for code signing in the System keychain. It asks for `sudo` only for those steps, and only when one is missing.
+
+- Set up the host and sign uv's Python 3.15: `just --justfile bin/macos_codesign/justfile setup --uv-python 3.15`
+- See what is missing without changing anything: `just --justfile bin/macos_codesign/justfile check --uv-python 3.15`
+- Test: `just --justfile bin/macos_codesign/justfile test`
+
+uv replaces the Python binary on every upgrade or reinstall, and the new binary is unsigned: rerun `setup` with the same target afterwards. For other targets, see `bin/macos_codesign/macos_codesign.py --help`.
+
 ## pax
 
 Sets up Pax, which mise installs: `configure.py` turns off built-in plugins and sets the default model's reasoning effort through Pax's own settings store, run with the installed Pax's interpreter.
