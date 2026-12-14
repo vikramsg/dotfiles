@@ -29,3 +29,9 @@ export CLAI_MODEL="openai-codex:gpt-6.2-sol"
 
 export EDITOR="nvim"
 export VISUAL="nvim"
+
+# The VM's AWS CLI profile assumes an AWS role with its GCP identity. /etc/environment selects it only for login
+# sessions, and herdr-core terminals do not inherit that. The Mac has no such file and keeps ~/.aws/config.
+if [ -r /etc/aws/config ]; then
+    export AWS_CONFIG_FILE=/etc/aws/config
+fi
