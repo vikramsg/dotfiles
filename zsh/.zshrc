@@ -106,8 +106,14 @@ alias nvim13="mise exec neovim@0.13.0 -- nvim"
 # No default sort: lsd keeps a time sort even when `-S` is added, so baking `-t` in would break `ls -S`.
 alias ls='lsd'
 # One entry per line, files and folders, by full path: a path with a folder in it can be
-# Cmd-clicked in Herdr to open it. lsd cannot print absolute paths, so this stays on eza.
-alias lsf='eza --icons --oneline --absolute=on'
+# Cmd-clicked in Herdr to open it. lsd prints each path as given, so lsf passes it absolute paths.
+# Usage: lsf [dir] [lsd flags]. The null glob makes an empty directory print nothing, rather
+# than lsd listing the current directory.
+lsf() {
+    local -a entries=( ${${1:-.}:A}/*(N) )
+    (( $#entries )) || return 0
+    lsd -1d "${@:2}" -- $entries
+}
 
 if [[ "$OSTYPE" == "linux-gnu"* ]]; then
     export BROWSER="xdg-open"

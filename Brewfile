@@ -11,9 +11,6 @@ brew "fd"
 # ripgrep used in grep search inside neovim
 brew "rg"
 
-# Lists entries by absolute path for the zsh `lsf` alias; lsd cannot.
-brew "eza"
-
 # Parse Herdr API responses in shell scripts.
 brew "jq"
 
