@@ -2,12 +2,10 @@
 
 A Go implementation of [mux-split](../mux_split/README.md), built to compare speed with the Python tool. No key runs it: Rex's and Herdr's **New Split** and **Fork Session** keys still run `mux-split`.
 
-For each kind of pane, it opens and forks the same things as `mux-split`; [What the keys do](../mux_split/README.md#what-the-keys-do) and [Which report counts](../mux_split/README.md#which-report-counts) hold for both. It differs in these ways:
+It takes the same arguments and environment as `mux-split` and opens, forks and prints the same things for the same pane, so [mux-split's README](../mux_split/README.md) describes both. It differs in these ways:
 
-- In Rex, it takes only the block, not the Rex session, and reads the server from `REX_SERVER`, which must be this machine's Rex server as a `unix:///` socket. It does not check the Rex version or that the block is a placed terminal.
-- Its Rex placement JSON has `new` and `anchor` but no `where`, so `rex/mux_split.lua` cannot read it.
-- A report argument that is not a flag fails without being quoted, for OpenCode as well as agy.
-- Errors start with `mux-split-go:`.
+- A report argument that is not a flag fails without being quoted, for OpenCode as well as agy, since it may be a prompt.
+- Errors start with `mux-split-go:`, and some messages are worded differently, such as for a bad `REX_SERVER` or a reply missing a field.
 
 ## Build and test
 
