@@ -1,0 +1,17 @@
+# Lets local profilers and debuggers read processes without sudo on macOS; see macos_codesign.py --help.
+
+set positional-arguments := true
+
+default:
+    @just --list
+
+# Turn on developer mode, install the local-codesign identity, and sign each given binary; prompts for sudo only for missing host steps.
+setup *args:
+    "{{justfile_directory()}}/macos_codesign.py" "$@"
+
+# Report what setup would do, changing nothing; exits 1 when anything is missing.
+check *args:
+    "{{justfile_directory()}}/macos_codesign.py" --check "$@"
+
+test:
+    uv run --group dev pytest "{{justfile_directory()}}/tests"
