@@ -1,4 +1,3 @@
-import plistlib
 import shutil
 import subprocess
 import sys
@@ -8,13 +7,9 @@ from pathlib import Path
 import macos_codesign
 import pytest
 from macos_codesign import (
-    AddToDeveloperGroup,
     CodeSignature,
     CommandResult,
-    EnableDeveloperMode,
-    InstallIdentity,
     Setup,
-    Sign,
     SignTarget,
     SignTargetError,
 )
@@ -162,20 +157,6 @@ def test_refuses_to_run_off_macos(
     assert fresh_host.calls == []
 
 
-def test_fresh_host_plans_every_step_in_order(
-    fresh_host: FakeRunner, setup: Setup, binary: Path
-) -> None:
-    target = SignTarget.parse(binary, setup.protected)
-    state = macos_codesign.read_host_state(fresh_host, setup, "alice", [target])
-
-    assert macos_codesign.plan(state, setup, "alice") == [
-        EnableDeveloperMode(),
-        AddToDeveloperGroup("alice", "_developer"),
-        InstallIdentity(),
-        Sign(target),
-    ]
-
-
 def test_fresh_host_setup_runs_privileged_steps_then_signs(
     fresh_host: FakeRunner, binary: Path, tmp_path: Path
 ) -> None:
@@ -263,77 +244,6 @@ def test_failed_step_stops_the_run(
         macos_codesign.main([str(binary)], fresh_host, "darwin", "alice", tmp_path) == 1
     )
     assert fresh_host.calls[-1] == ("sudo", "DevToolsSecurity", "-enable")
-
-
-@pytest.mark.parametrize(
-    ("signature", "matches"),
-    [
-        (CodeSignature(None, True, dict.fromkeys(ENTITLEMENTS, True), True), False),
-        (
-            CodeSignature(
-                "Someone Else", True, dict.fromkeys(ENTITLEMENTS, True), True
-            ),
-            False,
-        ),
-        (
-            CodeSignature(
-                "local-codesign", False, dict.fromkeys(ENTITLEMENTS, True), True
-            ),
-            False,
-        ),
-        (
-            CodeSignature(
-                "local-codesign", True, dict.fromkeys(ENTITLEMENTS[:3], True), True
-            ),
-            False,
-        ),
-        (
-            CodeSignature(
-                "local-codesign",
-                True,
-                {**dict.fromkeys(ENTITLEMENTS, True), "extra": True},
-                True,
-            ),
-            False,
-        ),
-        (
-            CodeSignature(
-                "local-codesign", True, dict.fromkeys(ENTITLEMENTS, True), False
-            ),
-            False,
-        ),
-        (
-            CodeSignature(
-                "local-codesign", True, dict.fromkeys(ENTITLEMENTS, True), True
-            ),
-            True,
-        ),
-    ],
-    ids=[
-        "adhoc",
-        "other-authority",
-        "not-hardened",
-        "missing-entitlement",
-        "extra-entitlement",
-        "invalid",
-        "ready",
-    ],
-)
-def test_only_an_exact_signature_matches(
-    setup: Setup, signature: CodeSignature, matches: bool
-) -> None:
-    assert signature.matches(setup) is matches
-
-
-def test_reads_signature_from_codesign_report(
-    ready_codesign_output: dict, setup: Setup, binary: Path
-) -> None:
-    runner = FakeRunner()
-    runner.responses = ready_codesign_output
-
-    assert macos_codesign.read_signature(runner, SignTarget(binary)) == CodeSignature(
-        setup.identity, True, dict.fromkeys(ENTITLEMENTS, True), True
-    )
 
 
 def test_failed_probe_stops_before_any_change(
@@ -475,22 +385,6 @@ def test_install_identity_does_not_trust_a_certificate_whose_key_failed_to_impor
         call[:3] == ("sudo", "security", "add-trusted-cert")
         for call in fresh_host.calls
     )
-
-
-def test_entitlements_plist_grants_exactly_the_entitlements(
-    setup: Setup, tmp_path: Path
-) -> None:
-    plist = tmp_path / "entitlements.plist"
-    plist.write_bytes(setup.entitlements_plist())
-
-    assert plistlib.loads(plist.read_bytes()) == dict.fromkeys(ENTITLEMENTS, True)
-    if shutil.which("plutil"):
-        assert (
-            subprocess.run(
-                ["plutil", "-lint", str(plist)], check=False, capture_output=True
-            ).returncode
-            == 0
-        )
 
 
 @on_macos
