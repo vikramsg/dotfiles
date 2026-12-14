@@ -36,4 +36,4 @@ git -C <worktree> log --oneline origin/<default branch>..HEAD
 git -C <worktree> diff origin/<default branch>...HEAD
 ```
 
-Read every line of the diff, tests included. Before reporting the PR ready, send back defects, tests that only check trivial or standard-library behaviour or repeat another test, and anything outside the design or brief that the worker has not explained.
+Read every line of the diff, tests included. Before reporting the PR ready, send back any defect, unnecessary code or test, or change outside the design or brief that the worker has not explained.
