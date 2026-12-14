@@ -16,11 +16,11 @@
 | Coordinator | Default worker | Other worker | Observation |
 | --- | --- | --- | --- |
 | OpenCode | OpenCode child session with mini | None | Native background results and `watch task` every five minutes |
-| `agy` | Top-level OpenCode session with full `opencode`, without `parentID` | `--worker agy`: interactive `agy --mode auto --settings <overlay>` | Run `wait task` as a background command |
+| `agy` | Top-level OpenCode session in the full TUI, without `parentID` | `--worker agy`: interactive `agy --mode auto --settings <overlay>` | Run `wait task` as a background command |
 
 An explicit OpenCode model uses `provider/model[#variant]`. An explicit agy model must match an exact first-column ID from `agy models`. Omit `--model` to use the selected CLI's default. Model validation runs before resource creation.
 
-OpenCode sessions are created and moved into their worktree before attachment. An explicit model and variant are set with `POST /api/session/<id>/model` before the TUI starts. Full attachment uses `opencode --session <id>`: OpenCode v2.4.5 has no full-TUI `--model` flag and reads the session's model, unless an in-pane model draft takes precedence. Child attachment uses `opencode mini --session <id>` with `--model` when specified. Mini retains its selected model; ordinary typed input in its pane can undo a later API model change.
+OpenCode workers run in `opencode-native`, which `just mise` installs. A worker starts with the explicit model and variant, or the default when none is given; in the full TUI, a model the user picks in the pane takes precedence. Mini keeps the model it started with, so typing in its pane can undo a later API model change.
 
 `open --pr <n>` uses the PR's head branch on origin. Fork heads and a local branch that differs from the PR head are refused. New branches start from origin's fetched default branch with no upstream.
 

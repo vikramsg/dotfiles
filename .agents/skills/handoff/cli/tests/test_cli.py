@@ -76,7 +76,12 @@ def test_open_send_and_remove_a_worker(repo: Repo, cli_env: dict[str, str]) -> N
         [sys.executable, script, "remove", "task"], cwd=repo.checkout, env=cli_env, capture_output=True, check=True
     )
 
-    assert hc["terminals"][worker["terminal"]]["argv"] == ["opencode", "mini", "--session", worker["worker_session_id"]]
+    assert hc["terminals"][worker["terminal"]]["argv"] == [
+        "opencode-native",
+        "mini",
+        "--session",
+        worker["worker_session_id"],
+    ]
     assert [space["id"] for space in hc["document"]["value"]["spaces"]] == [worker["space_id"]]
     opencode = json.loads((state / "opencode.json").read_text())
     assert opencode["prompts"] == [{"session": worker["worker_session_id"], "text": "brief"}]
