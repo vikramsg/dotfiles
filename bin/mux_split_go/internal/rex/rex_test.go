@@ -9,20 +9,7 @@ import (
 	"testing"
 
 	"mux_split_go/internal/pane"
-	"mux_split_go/internal/runner/runnertest"
 )
-
-const endpoint = "unix:///Users/me/Profile%20Space/server.sock"
-
-var rexCommand = []string{"rex", "--autostart=false", "-S", endpoint}
-
-func call(args ...string) []string { return append(slices.Clone(rexCommand), args...) }
-
-func recordsCall() []string {
-	return call("block", "call", "-b", "block:anchor", "program_resume_records")
-}
-
-func processCall() []string { return call("block", "call", "-b", "block:anchor", "process") }
 
 type obj = map[string]any
 
@@ -80,52 +67,30 @@ func mustJSON(t testing.TB, v any) string {
 	return string(data)
 }
 
-// blockShowing is a block whose Rex replies hold records and a foreground with ancestors.
-func blockShowing(t testing.TB, records []obj, foreground any, ancestors []obj) (Block, *runnertest.Fake) {
+// payload is the replies rex/mux_split.lua passes for a block showing records and a
+// foreground with ancestors.
+func payload(t testing.TB, records []obj, foreground any, ancestors []obj) []byte {
 	t.Helper()
 	if ancestors == nil {
 		ancestors = []obj{}
 	}
-	fake := runnertest.New(t).
-		On(recordsCall(), runnertest.Out(mustJSON(t, obj{"records": records}))).
-		On(processCall(), runnertest.Out(mustJSON(t, obj{
+	return []byte(mustJSON(t, obj{
+		"program_resume_records": obj{"records": records},
+		"process": obj{
 			"foreground": foreground,
 			"ancestors":  ancestors,
 			"child":      obj{"pid": 200, "name": "login", "cwd": "/work/child"},
-		})))
-	server, err := ParseServer(endpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return Block{Runner: fake, Server: server, ID: "block:anchor"}, fake
+		},
+	}))
+}
+
+// blockShowing is the block payload describes.
+func blockShowing(t testing.TB, records []obj, foreground any, ancestors []obj) (Block, error) {
+	t.Helper()
+	return ParseBlock("block:anchor", payload(t, records, foreground, ancestors))
 }
 
 func sameLaunch(a, b pane.Launch) bool { return a.Cwd == b.Cwd && slices.Equal(a.Argv, b.Argv) }
-
-func TestParseServerAcceptsOnlyALocalUnixSocket(t *testing.T) {
-	tests := []struct {
-		raw string
-		ok  bool
-	}{
-		{endpoint, true},
-		{"unix:///tmp/rex.sock", true},
-		{"unix://host/tmp/rex.sock", false},
-		{"unix:relative.sock", false},
-		{"unix://", false},
-		{"tcp://127.0.0.1:1234", false},
-		{"/tmp/rex.sock", false},
-		{"", false},
-	}
-	for _, tt := range tests {
-		server, err := ParseServer(tt.raw)
-		if (err == nil) != tt.ok {
-			t.Errorf("ParseServer(%q) error = %v, want ok %v", tt.raw, err, tt.ok)
-		}
-		if tt.ok && server.endpoint != tt.raw {
-			t.Errorf("ParseServer(%q) endpoint = %q", tt.raw, server.endpoint)
-		}
-	}
-}
 
 func TestStateReadsTheLiveReportOfTheForegroundJob(t *testing.T) {
 	tests := []struct {
@@ -186,16 +151,16 @@ func TestStateReadsTheLiveReportOfTheForegroundJob(t *testing.T) {
 			if tt.records == nil {
 				tt.records = []obj{}
 			}
-			block, fake := blockShowing(t, tt.records, tt.foreground, tt.ancestors)
+			block, err := blockShowing(t, tt.records, tt.foreground, tt.ancestors)
+			if err != nil {
+				t.Fatalf("ParseBlock: %v", err)
+			}
 			state, err := block.State(context.Background())
 			if err != nil {
 				t.Fatalf("State: %v", err)
 			}
 			if got := state.New(); !sameLaunch(got, tt.launch) {
 				t.Errorf("New() = %v, want %v", got, tt.launch)
-			}
-			if calls := fake.Calls(); !slices.EqualFunc(calls, [][]string{recordsCall(), processCall()}, slices.Equal) {
-				t.Errorf("calls = %q", calls)
 			}
 		})
 	}
@@ -219,8 +184,10 @@ func TestStateFailsForAnAmbiguousOrEmptyBlock(t *testing.T) {
 			if tt.records == nil {
 				tt.records = []obj{}
 			}
-			block, _ := blockShowing(t, tt.records, tt.foreground, nil)
-			_, err := block.State(context.Background())
+			block, err := blockShowing(t, tt.records, tt.foreground, nil)
+			if err == nil {
+				_, err = block.State(context.Background())
+			}
 			if err == nil || !strings.Contains(err.Error(), tt.want) || errors.Is(err, pane.ErrForkRefused) {
 				t.Errorf("error = %v, want %q", err, tt.want)
 			}
@@ -230,77 +197,62 @@ func TestStateFailsForAnAmbiguousOrEmptyBlock(t *testing.T) {
 
 func TestStateErrorDoesNotQuoteAMalformedCommand(t *testing.T) {
 	record := rexRecord("", obj{"command": []any{obj{"token": "never-log-this"}}})
-	block, _ := blockShowing(t, []obj{record}, opencodeForeground, nil)
-	fake := block.Runner.(*runnertest.Fake)
-	_, err := block.State(context.Background())
+	_, err := blockShowing(t, []obj{record}, opencodeForeground, nil)
 	if err == nil || strings.Contains(err.Error(), "never-log-this") {
 		t.Errorf("error = %v", err)
 	}
-	if calls := fake.Calls(); len(calls) != 1 {
-		t.Errorf("calls = %q, want only the records", calls)
+}
+
+// rex.json.encode writes an empty Lua table as {}, so Lua passes empty lists that way.
+func TestParseBlockReadsAnEmptyListWrittenAsAnObject(t *testing.T) {
+	data := `{"program_resume_records":{"records":{}},"process":{"foreground":{"pid":300,"name":"zsh","cwd":"/work/shell"},"ancestors":{}}}`
+	block, err := ParseBlock("block:anchor", []byte(data))
+	if err != nil {
+		t.Fatalf("ParseBlock: %v", err)
+	}
+	state, err := block.State(context.Background())
+	if err != nil || !sameLaunch(state.New(), pane.Launch{Cwd: "/work/shell"}) {
+		t.Errorf("State = %v, %v", state, err)
+	}
+	record := `{"owner":{"pid":69613,"name":"opencode.exe"},"command":["opencode"],"reported_command":{},"cwd":"/r"}`
+	data = `{"program_resume_records":{"records":[` + record + `]},"process":{"foreground":` + mustJSON(t, opencodeForeground) + `}}`
+	if block, err = ParseBlock("block:anchor", []byte(data)); err != nil {
+		t.Fatalf("ParseBlock: %v", err)
+	}
+	// An empty raw report wins over the command and names no app.
+	if state, err = block.State(context.Background()); err != nil {
+		t.Fatalf("State: %v", err)
+	}
+	if _, ok := state.(pane.NoApp); !ok {
+		t.Errorf("State = %#v, want NoApp", state)
 	}
 }
 
-func TestSplitPlacesTheLaunchRightOfTheBlock(t *testing.T) {
-	tests := []struct {
-		name     string
-		launch   pane.Launch
-		focus    bool
-		keepOpen bool
-		words    []string
-	}{
-		{"new shell, no directory", pane.Launch{}, true, false, []string{"--focus=true"}},
-		{"new app", pane.Launch{Cwd: "/w", Argv: []string{"agy", "--sandbox"}}, true, false,
-			[]string{"--focus=true", "--cwd", "/w", "--", "agy", "--sandbox"}},
-		{"fork", pane.Launch{Cwd: "/work with spaces", Argv: []string{"opencode", "--session", "ses_fork"}}, false, true,
-			[]string{"--focus=false", "--keep-open", "--cwd", "/work with spaces", "--", "opencode", "--session", "ses_fork"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			argv := append(call("split", "--json", "-b", "block:anchor", "--split", "right"), tt.words...)
-			fake := runnertest.New(t).On(argv, runnertest.Out(`{"block_ids":["block:new","block:other"]}`))
-			server, _ := ParseServer(endpoint)
-			block := Block{Runner: fake, Server: server, ID: "block:anchor"}
-			placement, err := block.Split(context.Background(), tt.launch, tt.focus, tt.keepOpen)
-			if err != nil || placement != (Placement{New: "block:new", Anchor: "block:anchor"}) {
-				t.Errorf("Split = %v, %v", placement, err)
-			}
-		})
-	}
-}
-
-func TestSplitFailsWithoutANewBlock(t *testing.T) {
-	argv := call("split", "--json", "-b", "block:anchor", "--split", "right", "--focus=true")
-	fake := runnertest.New(t).On(argv, runnertest.Out(`{"block_ids":[]}`), runnertest.Fail("no such block"))
-	server, _ := ParseServer(endpoint)
-	block := Block{Runner: fake, Server: server, ID: "block:anchor"}
-	for _, want := range []string{"rex split named no new block", "no such block"} {
-		if _, err := block.Split(context.Background(), pane.Launch{}, true, false); err == nil || err.Error() != want {
-			t.Errorf("Split error = %v, want %q", err, want)
+func TestParseBlockNeedsBothReplies(t *testing.T) {
+	for _, data := range []string{
+		``,
+		`[]`,
+		`{"process":{}}`,
+		`{"program_resume_records":{"records":[]}}`,
+		`{"program_resume_records":{},"process":{}}`,
+		`{"program_resume_records":{"records":"x"},"process":{}}`,
+	} {
+		if _, err := ParseBlock("block:anchor", []byte(data)); err == nil {
+			t.Errorf("ParseBlock(%q) accepted it", data)
 		}
 	}
 }
 
-func TestPlacementJSONAndText(t *testing.T) {
-	p := Placement{New: "block:new", Anchor: "block:anchor"}
-	if got := mustJSON(t, p); got != `{"new":"block:new","anchor":"block:anchor"}` {
-		t.Errorf("JSON = %s", got)
-	}
-	if p.String() != "Placed block:new right of block:anchor" {
-		t.Errorf("String = %q", p.String())
-	}
-}
-
-func BenchmarkState(b *testing.B) {
-	records := runnertest.Out(mustJSON(b, obj{"records": []obj{
+func BenchmarkParseBlockAndState(b *testing.B) {
+	data := payload(b, []obj{
 		rexRecord("ses_background", obj{"owner": obj{"pid": 70000, "name": "opencode.exe"}}),
 		rexRecord("ses_a", obj{"command": []string{"opencode", "--auto", "--session", "ses_a"}}),
-	}}))
-	process := runnertest.Out(mustJSON(b, obj{"foreground": opencodeForeground, "ancestors": []obj{{"pid": 300, "name": "zsh"}}}))
-	replies := runnertest.Replies{}.Reply(recordsCall(), records).Reply(processCall(), process)
-	server, _ := ParseServer(endpoint)
-	block := Block{Runner: replies, Server: server, ID: "block:anchor"}
+	}, opencodeForeground, []obj{{"pid": 300, "name": "zsh"}})
 	for b.Loop() {
+		block, err := ParseBlock("block:anchor", data)
+		if err != nil {
+			b.Fatal(err)
+		}
 		if _, err := block.State(context.Background()); err != nil {
 			b.Fatal(err)
 		}
