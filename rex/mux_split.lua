@@ -1,18 +1,18 @@
--- New Split and Fork Session; keys.lua binds them. Each runs `mux-split` in the pane's Rex
+-- New Split and Fork Session; keys.lua binds them. Each runs `mux-split-go` in the pane's Rex
 -- session, on the session's host; it reads what the pane shows and decides what to open
 -- (see bin/mux_split/README.md).
--- rex.exec.session starts it from the host's login shell, whose PATH finds mux-split,
+-- rex.exec.session starts it from the host's login shell, whose PATH finds mux-split-go,
 -- rex and the OpenCode wrapper. The login files may also set REX_SERVER to another
 -- server, so the action passes the owning server's endpoint, which wins over them.
 
 -- Rex's default 10 s limit can stop a fork of a long session after OpenCode made it.
--- Rex also ends the whole action 30 s after it starts and then drops what mux-split
--- printed, fork included; 25 s stops mux-split first, so the action can still report it.
+-- Rex also ends the whole action 30 s after it starts and then drops what mux-split-go
+-- printed, fork included; 25 s stops mux-split-go first, so the action can still report it.
 local timeout = 25
 
 local owning_endpoint = require("owning_endpoint")
 
--- `mux-split --json` prints one JSON object per line for a Rex block: {"forked": <id>} once
+-- `mux-split-go --json` prints one JSON object per line for a Rex block: {"forked": <id>} once
 -- the fork exists, then the placement or {"error": <message>}. Rex returns stdout and stderr
 -- as one stream, so any other line, such as the login shell's "command not found" or a
 -- traceback, is kept as text.
@@ -43,9 +43,9 @@ local function failure(result, report)
   -- A pydantic error spans several lines; the toast shows one.
   local message = table.concat(parts, " "):gsub("%s*\n%s*", " ")
   if result.timed_out then
-    message = "mux-split did not finish in " .. timeout .. " s" .. (message ~= "" and ": " .. message or "")
+    message = "mux-split-go did not finish in " .. timeout .. " s" .. (message ~= "" and ": " .. message or "")
   elseif message == "" then
-    message = report.forked and "mux-split failed after forking" or "mux-split failed with no output"
+    message = report.forked and "mux-split-go failed after forking" or "mux-split-go failed with no output"
   end
   if report.forked then
     message = message .. " (forked OpenCode session " .. report.forked .. ")"
@@ -54,7 +54,7 @@ local function failure(result, report)
 end
 
 -- Errors use level 0: Rex shows them on one line after "<title> could not be completed.", and a
--- "mux_split.lua:<line>:" prefix would push mux-split's message out of view.
+-- "mux_split.lua:<line>:" prefix would push mux-split-go's message out of view.
 local function mux_split_action(name, title, verb)
   rex.action{
     name = name,
@@ -67,10 +67,10 @@ local function mux_split_action(name, title, verb)
       end
       -- Before Rex server 1.0.2-preview.1, rex.exec is a plain function without .session.
       if type(rex.exec) ~= "table" or not rex.exec.session then
-        error(title .. " needs Rex server 1.0.2-preview.1 or later to run mux-split in the pane's session.", 0)
+        error(title .. " needs Rex server 1.0.2-preview.1 or later to run mux-split-go in the pane's session.", 0)
       end
       local result, err = rex.exec.session(
-        { "mux-split", verb, "--json", "--rex-block", block },
+        { "mux-split-go", verb, "--json", "--rex-block", block },
         { env = { REX_SERVER = owning_endpoint() }, timeout = timeout }
       )
       if not result then error(err, 0) end

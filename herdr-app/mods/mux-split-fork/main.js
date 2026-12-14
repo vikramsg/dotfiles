@@ -1,5 +1,5 @@
 // Forks the OpenCode session shown in the focused pane into a pane to its right, keeping
-// the focus: `mux-split fork --terminal <id>` on the pane's machine forks it and says what
+// the focus: `mux-split-go fork --terminal <id>` on the pane's machine forks it and says what
 // to run (see bin/mux_split/README.md), and terminal.open opens it right of the pane.
 // Opened with `mod.open:mux-split-fork`; this copy acts, then closes itself. Only a failure
 // shows a toast: the new pane is the success.
@@ -7,14 +7,14 @@
 import { View, div } from "gpui-kit";
 import { checking, closeOverlay, exec, focused, notify, panes, props, run } from "herdr";
 
-// mux-split prints this before anything that can fail after OpenCode made the fork, so a
+// mux-split-go prints this before anything that can fail after OpenCode made the fork, so a
 // failure can still say which session to open.
 const forkedLine = (stdout) => stdout.split("\n").find((line) => line.startsWith("Forked OpenCode session:"));
 
 async function fork(address) {
   // `vm-us/t3` is terminal t3 on vm-us; a bare `t3` is on this computer.
   const [machine, terminal] = address.includes("/") ? address.split("/") : [null, address];
-  const r = await exec("zsh", ["-lc", 'mux-split fork --json --terminal "$1"', "mux-split", terminal], { on: machine });
+  const r = await exec("zsh", ["-lc", 'mux-split-go fork --json --terminal "$1"', "mux-split-go", terminal], { on: machine });
   if (r.code !== 0) {
     const error = [r.stderr.trim() || r.stdout.trim() || `exit ${r.code}`, forkedLine(r.stdout)];
     throw new Error([...new Set(error.filter(Boolean))].join("\n"));
@@ -39,7 +39,7 @@ export default class MuxSplitFork extends View {
         if (!panes().some((p) => p.pane === f.pane)) throw new Error("The pane closed; the fork was not opened.");
         const before = new Set(panes().filter((p) => p.tab === f.tab).map((p) => p.pane));
         // terminal.open splits the focused pane, and the focus may have moved while
-        // mux-split ran. Commands apply in order, so it splits f.pane.
+        // mux-split-go ran. Commands apply in order, so it splits f.pane.
         run("pane.focus", { pane: f.pane });
         run("terminal.open", {
           place: "right",

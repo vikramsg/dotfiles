@@ -1,13 +1,15 @@
 # mux-split
 
-The command behind **New Split** (`Cmd+Shift+N`) and **Fork Session** (`Cmd+Shift+F`) in Rex and Herdr. It reads what the focused pane shows, on the pane's machine, and opens a pane immediately right of it: in Rex itself, in Herdr through the app's mods.
+**New Split** (`Cmd+Shift+N`) and **Fork Session** (`Cmd+Shift+F`) in Rex and Herdr read what the focused pane shows, on the pane's machine, and open a pane immediately right of it: in Rex itself, in Herdr through the app's mods.
+
+This directory is the Python implementation, `mux-split`. The keys run the Go implementation, [`mux-split-go`](../mux_split_go/README.md), which takes the same arguments and behaves as this README describes; install it with `just mux-split-go` on every machine whose panes the keys act on (`just agy`, `just rex` and `just herdr-app` run that install).
 
 ```sh
 just mux-split                                    # install or upgrade ~/.local/bin/mux-split
 just --justfile bin/mux_split/justfile test
 ```
 
-The install is a copy, not editable: pulling or editing this checkout does not change the installed command, so run the install again after updating it. Install it on every machine whose panes the keys act on; `just agy`, `just rex` and `just herdr-app` run the same install.
+The install is a copy, not editable: pulling or editing this checkout does not change the installed command, so run the install again after updating it.
 
 ## What the keys do
 
@@ -42,14 +44,14 @@ A report left behind by a program that crashed or was killed, or by one suspende
 
 ## Rex
 
-The shortcuts are the **New Split** and **Fork Session** actions in [`rex/mux_split.lua`](../../rex/mux_split.lua). They run mux-split on the machine of the focused pane's session.
+The shortcuts are the **New Split** and **Fork Session** actions in [`rex/mux_split.lua`](../../rex/mux_split.lua). They run `mux-split-go` on the machine of the focused pane's session.
 
 They need:
 
 - Rex `1.0.2-preview.1` or later on the server that runs the action. For a pane on another machine, that is the Mac's server. An older server shows an error naming this version and starts nothing.
 - The Rex CLI and the pane's running Rex server at stable `1.0.1`/API 31 or later, on the pane's machine.
 
-If a fork fails after OpenCode made it, Rex's error shows the message first, then the fork's session ID; open it with `opencode --session <id>`. mux-split is stopped after 25 s so that the ID still shows. If Rex ends the action at its own 30 s limit first, the ID is lost.
+If a fork fails after OpenCode made it, Rex's error shows the message first, then the fork's session ID; open it with `opencode --session <id>`. mux-split-go is stopped after 25 s so that the ID still shows. If Rex ends the action at its own 30 s limit first, the ID is lost.
 
 `mux-split new|fork --rex-block <block-id>` acts on that block through the Rex server `REX_SERVER` names, which must be a Unix socket on this machine; the actions set it to the server that owns the pane. A forked block stays open after OpenCode exits. With `--json`, it prints one JSON object per line on stdout:
 
@@ -60,7 +62,7 @@ The Lua checks for the actions are in [`rex/tests/mux_split.lua`](../../rex/test
 
 ## Herdr
 
-`mux-split new|fork --terminal <id> --json` reads Herdr terminal `<id>` on this machine, such as `t3`, and prints what to open as one JSON line, `{"cwd": <directory or null>, "argv": [<program and flags>]}`. The Herdr app's `mux-split-new` and `mux-split-fork` mods run it for the focused pane, on the pane's machine, and open that right of the pane with `terminal.open`.
+`mux-split new|fork --terminal <id> --json` reads Herdr terminal `<id>` on this machine, such as `t3`, and prints what to open as one JSON line, `{"cwd": <directory or null>, "argv": [<program and flags>]}`. The Herdr app's `mux-split-new` and `mux-split-fork` mods run `mux-split-go` the same way for the focused pane, on the pane's machine, and open that right of the pane with `terminal.open`.
 
 - The report is read from herdr-core's state file, `$XDG_STATE_HOME/herdr-core/$HC_SESSION/terminals.json` (`~/.local/state` and `default` when unset). It is herdr-core's own format, not a public API: a herdr-core upgrade that changes it makes the keys fail with a validation error.
 - An empty `argv` opens the machine's login shell, and a `null` `cwd` opens in the focused pane's directory.

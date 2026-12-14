@@ -1,4 +1,4 @@
--- Loads mux_split.lua and keys.lua against a fake `rex` and checks the two mux-split actions.
+-- Loads mux_split.lua and keys.lua against a fake `rex` and checks the two mux-split-go actions.
 -- Usage: luajit mux_split.lua REX_CONFIG_DIR
 local dir = assert(arg[1], "usage: luajit mux_split.lua REX_CONFIG_DIR")
 package.path = dir .. "/?.lua;" .. package.path
@@ -52,12 +52,12 @@ rex = {
   end,
   -- Rex 1.0.2-preview.1 and later: a callable table with .session.
   exec = setmetatable({ session = session_exec }, {
-    __call = function() error("the actions run mux-split in the pane's session") end,
+    __call = function() error("the actions run mux-split-go in the pane's session") end,
   }),
-  block = { call = function() error("the actions read panes through mux-split") end },
-  session = { new_split = function() error("mux-split places the new pane") end },
+  block = { call = function() error("the actions read panes through mux-split-go") end },
+  session = { new_split = function() error("mux-split-go places the new pane") end },
   layout = { block = function(spec) return { block = spec } end },
-  -- The JSON lines these checks feed mux-split's output through; anything else is not JSON.
+  -- The JSON lines these checks feed mux-split-go's output through; anything else is not JSON.
   json = {
     decode = function(text)
       local values = {
@@ -102,7 +102,7 @@ for key, expected in pairs({
     return pcall(action.run, context)
   end
 
-  -- Local and remote panes alike run mux-split once in the captured session, pinned to the
+  -- Local and remote panes alike run mux-split-go once in the captured session, pinned to the
   -- owning server's primary socket over the login shell's selectors.
   for _, server in ipairs({ false, "vm-us" }) do
     local ok, result = run(ctx(server or nil))
@@ -110,14 +110,14 @@ for key, expected in pairs({
     assert(#runs == 1 and #calls == 1, "one status read and one run in the pane's session")
     local argv = runs[1].argv
     assert(#argv == 5)
-    assert(argv[1] == "mux-split")
+    assert(argv[1] == "mux-split-go")
     assert(argv[2] == expected.verb)
     assert(argv[3] == "--json")
     assert(argv[4] == "--rex-block")
     assert(argv[5] == captured_block)
     local env = runs[1].env
     assert(env.REX_SERVER == owner, env.REX_SERVER)
-    assert(env.PATH == login_env.PATH, "the login shell's PATH still finds mux-split")
+    assert(env.PATH == login_env.PATH, "the login shell's PATH still finds mux-split-go")
     local limit = runs[1].opts.timeout
     assert(limit > 10 and limit < 30, "past Rex's 10 s default, inside its 30 s action deadline")
   end
@@ -168,7 +168,7 @@ for key, expected in pairs({
   assert(result.placement.anchor == "block:captured")
 
   -- The diagnostic comes first, on one line, in its order; a fork made before the failure
-  -- follows so it can still be opened. Lines that are not mux-split's JSON objects are text.
+  -- follows so it can still be opened. Lines that are not mux-split-go's JSON objects are text.
   local forked = " (forked OpenCode session ses_fork)"
   for _, case in ipairs({
     {
@@ -188,26 +188,26 @@ for key, expected in pairs({
       output = '{"forked": "ses_fork"}\nTraceback (most recent call last):\n  KeyError: \'data\'\n',
       error = "Traceback (most recent call last): KeyError: 'data'" .. forked,
     },
-    { output = "rex-run: line 0: exec: mux-split: not found", error = "rex-run: line 0: exec: mux-split: not found" },
-    -- An older installed mux-split without the JSON lines: its text is shown as it is.
+    { output = "rex-run: line 0: exec: mux-split-go: not found", error = "rex-run: line 0: exec: mux-split-go: not found" },
+    -- Text without the JSON lines, as an older helper printed it, is shown as it is.
     {
       output = "Forked OpenCode session: ses_old\nmux-split: could not place the fork\n",
       error = "Forked OpenCode session: ses_old mux-split: could not place the fork",
     },
-    -- JSON that is not one of mux-split's objects is text, not a fork or an error.
+    -- JSON that is not one of mux-split-go's objects is text, not a fork or an error.
     { output = '7\n"forked"\n', error = '7 "forked"' },
     { output = '{"forked": 7}\n', error = '{"forked": 7}' },
     { output = '["block:x"]\n{"new": "block:other"}\n', error = '["block:x"] {"new": "block:other"}' },
-    { output = '{"forked": "ses_fork"}\n', error = "mux-split failed after forking" .. forked },
+    { output = '{"forked": "ses_fork"}\n', error = "mux-split-go failed after forking" .. forked },
     {
       output = '{"forked": "ses_fork"}\n', timed_out = true,
-      error = "mux-split did not finish in 25 s" .. forked,
+      error = "mux-split-go did not finish in 25 s" .. forked,
     },
     {
       output = "still placing", timed_out = true,
-      error = "mux-split did not finish in 25 s: still placing",
+      error = "mux-split-go did not finish in 25 s: still placing",
     },
-    { output = " \n", error = "mux-split failed with no output" },
+    { output = " \n", error = "mux-split-go failed with no output" },
   }) do
     exec_result = { ok = false, code = case.timed_out and -1 or 1, output = case.output, timed_out = case.timed_out }
     ok, result = run(ctx())
