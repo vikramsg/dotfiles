@@ -48,8 +48,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-DEVELOPER_GROUP = "_developer"
-
 
 @dataclass(frozen=True)
 class CommandResult:
@@ -86,6 +84,8 @@ class Setup:
 
     identity: str
     keychain: Path
+    # Members may use task_for_pid() through developer tools once developer mode is on.
+    developer_group: str
     openssl: Path
     # Each key is set to true in the signature.
     entitlements: tuple[str, ...]
@@ -101,7 +101,7 @@ class SignTargetError(ValueError):
 
 @dataclass(frozen=True)
 class SignTarget:
-    """A binary to sign: a resolved, existing regular file outside every protected directory."""
+    """A binary to sign: a resolved, existing Mach-O file outside every protected directory."""
 
     path: Path
 
@@ -110,6 +110,17 @@ class SignTarget:
         path = raw.expanduser().resolve()
         if not path.is_file():
             raise SignTargetError(f"{raw} resolves to {path}, which is not a file")
+        # Thin 32/64-bit Mach-O in either byte order, or a universal binary. Rejects shell
+        # shims (such as pyenv's) that codesign would otherwise sign as a plain file.
+        with path.open("rb") as handle:
+            magic = handle.read(4)
+        if magic not in {
+            bytes.fromhex(m)
+            for m in ("feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe")
+        }:
+            raise SignTargetError(
+                f"{raw} resolves to {path}, which is not a Mach-O binary"
+            )
         # Compare directories by identity, not spelling: the system volume is
         # case-insensitive, so /USR/BIN/true is /usr/bin/true.
         if any(
@@ -170,9 +181,10 @@ class EnableDeveloperMode:
 @dataclass(frozen=True)
 class AddToDeveloperGroup:
     user: str
+    group: str
 
     def describe(self) -> str:
-        return f"add {self.user} to {DEVELOPER_GROUP} (sudo dseditgroup)"
+        return f"add {self.user} to {self.group} (sudo dseditgroup)"
 
 
 @dataclass(frozen=True)
@@ -236,7 +248,7 @@ def read_host_state(
     ):
         raise CommandFailed(argv, devtools)
     # checkmember prints "yes ..." and exits 0 for a member, "no ..." and exits 67 otherwise.
-    argv = ["dseditgroup", "-o", "checkmember", "-m", user, DEVELOPER_GROUP]
+    argv = ["dseditgroup", "-o", "checkmember", "-m", user, setup.developer_group]
     membership = runner(argv)
     if not membership.stdout.startswith(("yes", "no")):
         raise CommandFailed(argv, membership)
@@ -258,7 +270,7 @@ def plan(state: HostState, setup: Setup, user: str) -> list[Action]:
     if not state.developer_mode:
         actions.append(EnableDeveloperMode())
     if not state.in_developer_group:
-        actions.append(AddToDeveloperGroup(user))
+        actions.append(AddToDeveloperGroup(user, setup.developer_group))
     if not state.identity_installed:
         actions.append(InstallIdentity())
     actions.extend(
@@ -324,14 +336,29 @@ def generate_certificate(
 
 
 def install_identity(runner: Runner, setup: Setup) -> None:
-    """Generate the certificate and key, trust the certificate and import the key.
+    """Generate the certificate and key, import the key, then trust the certificate.
 
-    The key exists on disk only inside a private temporary directory, removed whether or not
-    the import succeeds.
+    The key goes in first so a failure leaves at most an untrusted key behind, never a
+    trusted certificate without its key. The key exists on disk only inside a private
+    temporary directory, removed whether or not the install succeeds.
     """
     with tempfile.TemporaryDirectory(prefix="macos-codesign.") as workdir:
         cert, key = generate_certificate(runner, setup, Path(workdir))
         keychain = str(setup.keychain)
+        # -T: only codesign may use the key without a keychain prompt.
+        run_checked(
+            runner,
+            [
+                "sudo",
+                "security",
+                "import",
+                str(key),
+                "-k",
+                keychain,
+                "-T",
+                "/usr/bin/codesign",
+            ],
+        )
         run_checked(
             runner,
             [
@@ -346,20 +373,6 @@ def install_identity(runner: Runner, setup: Setup) -> None:
                 "-k",
                 keychain,
                 str(cert),
-            ],
-        )
-        # -T: only codesign may use the key without a keychain prompt.
-        run_checked(
-            runner,
-            [
-                "sudo",
-                "security",
-                "import",
-                str(key),
-                "-k",
-                keychain,
-                "-T",
-                "/usr/bin/codesign",
             ],
         )
 
@@ -396,7 +409,7 @@ def apply(actions: Sequence[Action], runner: Runner, setup: Setup) -> None:
         match action:
             case EnableDeveloperMode():
                 run_checked(runner, ["sudo", "DevToolsSecurity", "-enable"])
-            case AddToDeveloperGroup(user):
+            case AddToDeveloperGroup(user, group):
                 run_checked(
                     runner,
                     [
@@ -408,7 +421,7 @@ def apply(actions: Sequence[Action], runner: Runner, setup: Setup) -> None:
                         user,
                         "-t",
                         "user",
-                        DEVELOPER_GROUP,
+                        group,
                     ],
                 )
             case InstallIdentity():
@@ -422,7 +435,7 @@ def report(state: HostState, setup: Setup) -> None:
         return "ok" if ok else "missing"
 
     print(f"developer mode: {mark(state.developer_mode)}")
-    print(f"{DEVELOPER_GROUP} membership: {mark(state.in_developer_group)}")
+    print(f"{setup.developer_group} membership: {mark(state.in_developer_group)}")
     print(
         f"code-signing identity {setup.identity!r} in {setup.keychain}: {mark(state.identity_installed)}"
     )
@@ -479,6 +492,7 @@ def main(
     setup = Setup(
         identity=args.identity,
         keychain=Path("/Library/Keychains/System.keychain"),
+        developer_group="_developer",
         # The system LibreSSL, not whichever openssl is first on PATH: the tests check that its
         # certificate and key import with `security import`.
         openssl=Path("/usr/bin/openssl"),

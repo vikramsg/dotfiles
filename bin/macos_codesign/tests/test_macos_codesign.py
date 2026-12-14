@@ -60,6 +60,7 @@ def setup() -> Setup:
     return Setup(
         identity="local-codesign",
         keychain=Path("/Library/Keychains/System.keychain"),
+        developer_group="_developer",
         openssl=Path("/usr/bin/openssl"),
         entitlements=ENTITLEMENTS,
         protected=(Path("/usr/bin"), Path("/System"), Path("/Library/Developer")),
@@ -169,7 +170,7 @@ def test_fresh_host_plans_every_step_in_order(
 
     assert macos_codesign.plan(state, setup, "alice") == [
         EnableDeveloperMode(),
-        AddToDeveloperGroup("alice"),
+        AddToDeveloperGroup("alice", "_developer"),
         InstallIdentity(),
         Sign(target),
     ]
@@ -191,8 +192,8 @@ def test_fresh_host_setup_runs_privileged_steps_then_signs(
         ("sudo", "DevToolsSecurity", "-enable"),
         ("sudo", "dseditgroup", "-o"),
         ("/usr/bin/openssl", "req", "-new"),
-        ("sudo", "security", "add-trusted-cert"),
         ("sudo", "security", "import"),
+        ("sudo", "security", "add-trusted-cert"),
         ("codesign", "--force", "--options"),
     ]
     assert changing[-1][-1] == str(binary)
@@ -362,6 +363,18 @@ def test_refuses_system_path_spelled_in_another_case(setup: Setup) -> None:
         SignTarget.parse(Path("/USR/BIN/true"), setup.protected)
 
 
+def test_refuses_a_file_that_is_not_mach_o(
+    fresh_host: FakeRunner, tmp_path: Path
+) -> None:
+    shim = tmp_path / "python"
+    shim.write_text('#!/bin/sh\nexec python3.15 "$@"\n')
+
+    assert (
+        macos_codesign.main([str(shim)], fresh_host, "darwin", "alice", tmp_path) == 2
+    )
+    assert fresh_host.calls == []
+
+
 def test_refuses_symlink_into_system_path(setup: Setup, tmp_path: Path) -> None:
     link = tmp_path / "python3"
     link.symlink_to("/usr/bin/true")
@@ -442,7 +455,7 @@ def test_uv_python_without_a_managed_install_stops(
     assert not any(call[0] in {"sudo", "codesign"} for call in prepared_host.calls)
 
 
-def test_install_identity_removes_key_material_after_a_failed_import(
+def test_install_identity_does_not_trust_a_certificate_whose_key_failed_to_import(
     fresh_host: FakeRunner, setup: Setup
 ) -> None:
     fresh_host.responses[("sudo", "security", "import")] = CommandResult(
@@ -458,6 +471,10 @@ def test_install_identity_removes_key_material_after_a_failed_import(
         if call[:3] == ("sudo", "security", "import")
     )
     assert not key.parent.exists()
+    assert not any(
+        call[:3] == ("sudo", "security", "add-trusted-cert")
+        for call in fresh_host.calls
+    )
 
 
 def test_entitlements_plist_grants_exactly_the_entitlements(
