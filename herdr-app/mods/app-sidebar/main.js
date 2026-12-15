@@ -14,9 +14,8 @@
 //
 // `app-sidebar.open:...` (file-tree's and git-changes' double-click and Enter)
 // opens a file in the tab's sidebar nvim, through the socket each app is given
-// as $APP_SIDEBAR_SOCK, on the tab's machine, from a headless nvim that first
-// cancels a half-typed command the sidebar nvim waits on (apps.js's
-// openCommand). `app-sidebar.preview:<path>`
+// as $APP_SIDEBAR_SOCK, on the tab's machine (apps.js's openCommand).
+// `app-sidebar.preview:<path>`
 // (file-tree's click and arrows) shows the file in a leaf the tab runs only
 // while it previews, and `app-sidebar.diff:[<base>:]<path>`
 // and `app-sidebar.commit:<sha>:<path>` (git-changes') show its changes, or a
@@ -29,7 +28,7 @@
 
 import { View, div } from "gpui-kit";
 import { checking, exec, focused, hc, layout, nextCommand, notify, props, run, setShared, shared, spaces, terminals } from "herdr";
-import { APPS, commitDiffCommand, diffCommand, openCommand, previewCommand } from "./apps.js";
+import { APPS, OPEN_WAITING, commitDiffCommand, diffCommand, openCommand, previewCommand } from "./apps.js";
 import { RESULTS_KEY, recordOutcome, showApp } from "./show.js";
 import { SidebarState, parseCommand } from "./state.js";
 
@@ -236,6 +235,7 @@ export default class AppSidebar extends View {
       if (r.code === 0 || before) break;
       await cx.sleep(200);
     }
+    if (r.code === OPEN_WAITING) throw new Error(r.stderr.trim());
     if (r.code !== 0) throw new Error(before ? "This tab's nvim was started before it could take files; quit it and open it again." : r.stderr.trim() || "nvim did not take the file.");
     where.state.shown = { kind: "app", app: "nvim" };
     this.show(address, where.state.ratio, true);

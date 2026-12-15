@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, un
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { commitDiffCommand, diffCommand, openCommand, previewCommand } from "../mods/app-sidebar/apps.js";
+import { OPEN_WAITING, commitDiffCommand, diffCommand, openCommand, previewCommand } from "../mods/app-sidebar/apps.js";
 import { SidebarState, TabState, parseCommand } from "../mods/app-sidebar/state.js";
 
 test("open takes a path alone, or after a line, or after a line and column", () => {
@@ -197,7 +197,7 @@ const FILE = "it's a $file.txt";
 
 // A disposable nvim listening on a socket under a short /tmp path (macOS caps socket paths at
 // 104 bytes), with a three-line FILE to open. `send(keys)` types into it; `read()` gives its
-// mode, current file and cursor.
+// mode, current file, cursor and current line.
 async function withNvim(body) {
   const dir = realpathSync(mkdtempSync("/tmp/app-sidebar-"));
   const socket = join(dir, "s");
@@ -212,7 +212,7 @@ async function withNvim(body) {
       socket,
       send: (keys) => client('vim.rpcrequest(ch, "nvim_input", arg[2])', keys),
       read: () =>
-        JSON.parse(client('io.write(vim.json.encode({ mode = vim.rpcrequest(ch, "nvim_get_mode").mode, file = vim.rpcrequest(ch, "nvim_buf_get_name", 0), cursor = vim.rpcrequest(ch, "nvim_win_get_cursor", 0) }))')),
+        JSON.parse(client('io.write(vim.json.encode({ mode = vim.rpcrequest(ch, "nvim_get_mode").mode, file = vim.rpcrequest(ch, "nvim_buf_get_name", 0), cursor = vim.rpcrequest(ch, "nvim_win_get_cursor", 0), line = vim.rpcrequest(ch, "nvim_get_current_line") }))')),
     });
   } finally {
     server.kill();
@@ -223,11 +223,11 @@ async function withNvim(body) {
 const open = (socket, target) => execFileSync("zsh", ["-fc", openCommand(socket, target)], { env: { PATH: `${dirname(nvim)}:/usr/bin:/bin` }, encoding: "utf8", timeout: 5000 });
 
 test("a file opens, at its clamped line and column, in an nvim waiting on a half-typed command", { skip: !nvim && "nvim is not on PATH" }, async () => {
-  for (const keys of ["g", "<C-w>", "3"]) {
+  for (const keys of ["g", "<C-w>", "3", "di", "vg"]) {
     await withNvim(async ({ dir, socket, send, read }) => {
       send(keys);
       open(socket, { path: join(dir, FILE), line: 9, column: 3 });
-      assert.deepEqual(read(), { mode: "n", file: join(dir, FILE), cursor: [3, 2] }, keys);
+      assert.deepEqual(read(), { mode: "n", file: join(dir, FILE), cursor: [3, 2], line: "three" }, keys);
     });
   }
 });
@@ -236,8 +236,20 @@ test("a file opens in an nvim in insert mode, which stays in insert mode", { ski
   await withNvim(async ({ dir, socket, send, read }) => {
     send("i");
     open(socket, { path: join(dir, FILE), line: null, column: null });
-    assert.deepEqual(read(), { mode: "i", file: join(dir, FILE), cursor: [1, 0] });
+    assert.deepEqual(read(), { mode: "i", file: join(dir, FILE), cursor: [1, 0], line: "one" });
   });
+});
+
+test("an nvim waiting for a key it would type into the buffer is left alone, and opening fails", { skip: !nvim && "nvim is not on PATH" }, async () => {
+  for (const keys of ["i<C-v>", "R<C-v>"]) {
+    await withNvim(async ({ dir, socket, send, read }) => {
+      send(keys);
+      assert.throws(() => open(socket, { path: join(dir, FILE), line: null, column: null }), (e) => e.status === OPEN_WAITING, keys);
+      // The key it waited for is the next one typed.
+      send("a");
+      assert.deepEqual(read(), { mode: keys[0], file: "", cursor: [1, 1], line: "a" }, keys);
+    });
+  }
 });
 
 test("opening fails while no nvim listens on the socket", { skip: !nvim && "nvim is not on PATH" }, () => {
