@@ -267,11 +267,15 @@ export async function runSession<T>(
 
 /**
  * Copies the files at `paths` under `workspace` that exist into `diagnostics`, which must not exist yet, so a trial never
- * writes into another's. They are read without following links and kept owner-only, since they can hold the
- * scenario's private values.
+ * writes into another's. Each is read on its own without following links, so a link at one path refuses only that
+ * one, and kept owner-only, since they can hold the scenario's private values.
  */
 async function keepDiagnostics(workspace: string, paths: ReadonlyArray<string>, diagnostics: string): Promise<void> {
-  const failed = Object.entries(await captureFiles(workspace, paths)).filter(([, content]) => content !== null);
+  const read = await Promise.all(paths.map(async (path) => (await captureFiles(workspace, [path]).catch(() => undefined))?.[path]));
+  const failed = paths.flatMap((path, index) => {
+    const content = read[index];
+    return typeof content === "string" ? [[path, content] as const] : [];
+  });
   if (failed.length === 0) {
     return;
   }
@@ -279,7 +283,7 @@ async function keepDiagnostics(workspace: string, paths: ReadonlyArray<string>, 
   await mkdir(diagnostics, { mode: 0o700 });
   for (const [path, content] of failed) {
     await mkdir(dirname(join(diagnostics, path)), { recursive: true, mode: 0o700 });
-    await writeFile(join(diagnostics, path), content ?? "", { flag: "wx", mode: 0o600 });
+    await writeFile(join(diagnostics, path), content, { flag: "wx", mode: 0o600 });
   }
 }
 

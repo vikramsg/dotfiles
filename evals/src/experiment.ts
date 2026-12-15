@@ -76,10 +76,10 @@ async function mapConcurrently<T, R>(items: ReadonlyArray<T>, concurrency: numbe
 const isScored = (judgment: Judgment): judgment is Extract<Judgment, { kind: "scored" }> => judgment.kind === "scored";
 
 /**
- * Compares each candidate with the one baseline. A trial passes when its judgment passes. A baseline or candidate trial
- * without a captured outcome or a scored judgment makes that candidate's comparison `incomplete`; otherwise it is
- * `accepted` when its pass rate is strictly higher than the baseline's and at least the target. A candidate with no
- * trials, whose search selected no change, is `not-accepted`.
+ * Compares each candidate with the one baseline. A trial passes when its judgment passes. A baseline trial without a
+ * captured outcome or a scored judgment makes every comparison `incomplete`. Otherwise a candidate with no trials,
+ * whose search selected no change, is `not-accepted`; one with such a trial of its own is `incomplete`; and one is
+ * `accepted` when its pass rate is strictly higher than the baseline's and at least the target.
  */
 export function summarize(experimentId: string, rubric: Rubric, target: number, phases: ReadonlyArray<PhaseRun>, candidates: ReadonlyArray<string>): ExperimentResult {
   const trials = phases.flatMap((phase) => phase.trials);
@@ -96,13 +96,15 @@ export function summarize(experimentId: string, rubric: Rubric, target: number, 
   const decided = candidates.map((name) => {
     const candidate = summary(name);
     const decision =
-      candidate.trials === 0
-        ? "not-accepted"
-        : baseline.passRate === null || candidate.passRate === null
-          ? "incomplete"
-          : candidate.passRate > baseline.passRate && candidate.passRate >= target
-            ? "accepted"
-            : "not-accepted";
+      baseline.passRate === null
+        ? "incomplete"
+        : candidate.trials === 0
+          ? "not-accepted"
+          : candidate.passRate === null
+            ? "incomplete"
+            : candidate.passRate > baseline.passRate && candidate.passRate >= target
+              ? "accepted"
+              : "not-accepted";
     return [name, { ...candidate, decision }] as const;
   });
   return { experimentId, target, baseline, candidates: Object.fromEntries(decided) };
@@ -142,9 +144,11 @@ export function poolHoldout(tasks: ReadonlyArray<string>, results: ReadonlyMap<s
     // Σ targetᵢ · trialsᵢ: the passes the pooled target asks for.
     const targetPasses = ran.reduce((sum, result) => sum + (result?.target ?? 0) * (result?.candidates[name]?.trials ?? 0), 0);
     const target = candidate.trials === 0 ? null : targetPasses / candidate.trials;
-    // Cross-multiplied, so the rates compare exactly; the target compares as a task's own decision does, rate against target.
+    // Cross-multiplied, so the rates compare exactly. The weighted sum can round a few units in the last place above an
+    // exact count, such as 0.8 × 3 + 0.6 × 1; a margin that small leaves any real shortfall, such as 2 of 3 against
+    // 0.6666666667, still short.
     const higher = candidate.passes * baseline.trials > baseline.passes * candidate.trials;
-    const meetsTarget = target !== null && candidate.passes / candidate.trials >= target;
+    const meetsTarget = target !== null && targetPasses - candidate.passes <= 8 * Number.EPSILON * Math.max(1, targetPasses);
     const decision = !complete ? "incomplete" : candidate.trials > 0 && higher && meetsTarget ? "accepted" : "not-accepted";
     return [name, { ...candidate, target, decision }] as const;
   });

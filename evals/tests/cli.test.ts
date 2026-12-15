@@ -111,19 +111,16 @@ describe("resolveRun with a definition search", () => {
 describe("baselineStopReason", () => {
   const complete = { trials: 3, scored: 3, passes: 0, passRate: 0, checks: { asks: { passed: 0, failed: 3 } } };
 
-  test("stops a searching or checking run on an incomplete baseline without consulting the check, and otherwise returns the check's verdict", () => {
+  test("stops on an incomplete baseline without consulting the check, and otherwise returns the check's verdict", () => {
     const consulted: Array<object> = [];
     const check = (baselines: object) => (consulted.push(baselines), "does not reproduce");
-    const incomplete = { a: complete, b: { ...complete, scored: 2, passRate: null } };
-    expect(baselineStopReason(incomplete, check, false)).not.toBeNull();
-    expect(baselineStopReason(incomplete, undefined, true)).not.toBeNull();
+    expect(baselineStopReason({ a: complete, b: { ...complete, scored: 2, passRate: null } }, check)).not.toBeNull();
     expect(consulted).toEqual([]);
-    expect(baselineStopReason({ a: complete }, check, true)).toBe("does not reproduce");
-    expect(baselineStopReason({ a: complete }, undefined, true)).toBeNull();
+    expect(baselineStopReason({ a: complete }, check)).toBe("does not reproduce");
   });
 
-  test("lets a run that neither searches nor checks go on, so its other tasks still compare", () => {
-    expect(baselineStopReason({ a: complete, b: { ...complete, scored: 2, passRate: null } }, undefined, false)).toBeNull();
+  test("lets a run without a check go on whatever its baselines, so its other tasks still compare", () => {
+    expect(baselineStopReason({ a: complete, b: { ...complete, scored: 2, passRate: null } }, undefined)).toBeNull();
   });
 });
 

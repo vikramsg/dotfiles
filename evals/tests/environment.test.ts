@@ -267,6 +267,24 @@ describe("runSession on a Claude Agent model", () => {
     await rm(dirname(diagnostics), { recursive: true });
   });
 
+  test("keeps each simulation error file on its own, refusing only one reached through a link", async () => {
+    const outside = join(await mkdtemp(join(tmpdir(), "evals-outside-")), "secret.jsonl");
+    await writeFile(outside, "host secret\n");
+    const { host } = fakeHost(async (request) => {
+      await mkdir(join(request.workspace, ".git", "evals"), { recursive: true });
+      await writeFile(join(request.workspace, ".git", "evals", "unanswered.jsonl"), "{}\n");
+      await symlink(outside, join(request.workspace, ".git", "evals", "linked.jsonl"));
+      return { exitCode: null, stderr: "timed out" };
+    }, session, record());
+    const diagnostics = join(await mkdtemp(join(tmpdir(), "evals-diagnostics-")), "trial-0");
+    const paths = [".git/evals/unanswered.jsonl", ".git/evals/linked.jsonl"];
+
+    await expect(runSession(host, { ...job(), simulationErrorPaths: paths, diagnostics }, async () => "captured")).rejects.toThrow(/runner exited/);
+    expect(await readdir(join(diagnostics, ".git", "evals"))).toEqual(["unanswered.jsonl"]);
+    await rm(dirname(outside), { recursive: true });
+    await rm(dirname(diagnostics), { recursive: true });
+  });
+
   test("keeps no simulation error file reached through a link", async () => {
     const outside = join(await mkdtemp(join(tmpdir(), "evals-outside-")), "secret.jsonl");
     await writeFile(outside, "host secret\n");

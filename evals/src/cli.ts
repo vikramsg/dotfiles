@@ -145,18 +145,27 @@ function verdictLabel(rubric: Rubric, judgment: Judgment): "passed" | "failed" |
 }
 
 /**
- * Why the run stops after its baselines, or null to go on: an incomplete baseline, without a complete set of scored
- * trials, in a run that searches or checks its baselines, since no search may start from one and the check never sees
- * one; or else the definition's `checkBaseline` verdict. A run that does neither goes on, and each task with an
- * incomplete baseline reports an incomplete comparison.
+ * Why the run stops after its baselines, or null to go on: with a `checkBaseline`, an incomplete baseline, without a
+ * complete set of scored trials, since the check never sees one, or else the check's verdict. Without one the run goes
+ * on, and a task with an incomplete baseline runs no search or candidate trial and reports incomplete comparisons.
  */
-export function baselineStopReason(baselines: Record<string, BaselineSummary>, check: Definition["checkBaseline"], searches: boolean): string | null {
+export function baselineStopReason(baselines: Record<string, BaselineSummary>, check: Definition["checkBaseline"]): string | null {
+  if (check === undefined) {
+    return null;
+  }
   const incomplete = Object.entries(baselines).filter(([, baseline]) => baseline.passRate === null);
-  if (incomplete.length > 0 && (searches || check !== undefined)) {
+  if (incomplete.length > 0) {
     return `incomplete baseline: ${incomplete.map(([id, baseline]) => `${id} has ${baseline.scored} of ${baseline.trials} trials scored`).join("; ")}`;
   }
-  return check?.(baselines) ?? null;
+  return check(baselines);
 }
+
+/** Whether a task compares the change its definition's search selects. */
+const runsSharedSearch = (execution: TaskExecution) =>
+  "candidates" in execution ? Object.values(execution.candidates).some((candidate) => "search" in candidate) : !("contextChange" in execution) && !("optimization" in execution);
+
+/** The names of a task's candidates. */
+const candidateNames = (execution: TaskExecution) => ("candidates" in execution ? Object.keys(execution.candidates) : ["candidate"]);
 
 /**
  * The context change of each candidate a task's experiment compares with its baseline. A task with one given change,
@@ -473,8 +482,7 @@ async function main(print: (line: string) => void): Promise<void> {
       baselines.set(id, phase);
       baselineSummaries[id] = baseline;
     }
-    const optimizes = configuration.experiment.search !== undefined || Object.values(tasks).some((task) => "optimization" in task.execution);
-    const stopReason = baselineStopReason(baselineSummaries, definition.checkBaseline, optimizes);
+    const stopReason = baselineStopReason(baselineSummaries, definition.checkBaseline);
     if (stopReason !== null) {
       baselineStop = stopReason;
       log.info({ reason: stopReason }, "baseline check stopped the run");
@@ -486,7 +494,10 @@ async function main(print: (line: string) => void): Promise<void> {
     // own trials on their own tasks only: no baseline or holdout outcome reaches the optimizer.
     let shared: ContextChange | null = null;
     const { search } = configuration.experiment;
-    if (search) {
+    // A task whose baseline is incomplete cannot be compared, so no search runs for it alone.
+    const incomplete = new Set(Object.entries(baselineSummaries).flatMap(([id, baseline]) => (baseline.passRate === null ? [id] : [])));
+    const consumers = Object.entries(tasks).filter(([, task]) => runsSharedSearch(task.execution));
+    if (search && consumers.some(([id]) => !incomplete.has(id))) {
       const searchTasks = search.tasks.map((id): SearchTask => {
         const task = tasks[id];
         if (!task) {
@@ -507,18 +518,20 @@ async function main(print: (line: string) => void): Promise<void> {
     for (const [id, task] of Object.entries(tasks)) {
       const dir = join(out, id);
       const fixture = fixtureOf(task);
-      const changes = await candidateChanges(
-        task.execution,
-        async (execution) => {
-          const searched = await searchContext(run, { dir, tasks: [{ id, execution, fixture, judgment: task.judgment }], optimization: execution.optimization }, { configuration, plan: planOf, relay });
-          searches[id] = { ...searched.cost, selected: searched.selectedChange !== null };
-          const selected = searched.proposals.find(({ proposal }) => proposal.contextChange === searched.selectedChange);
-          log.info({ taskId: id, proposalId: selected?.proposal.id ?? null, score: selected?.score ?? null, ...searched.cost }, selected ? "change selected" : "no change selected");
-          print(JSON.stringify({ search: id, starting: searched.starting.score, proposals: searched.proposals.map(({ proposal, score }) => ({ id: proposal.id, score })) }));
-          return searched;
-        },
-        shared,
-      );
+      const changes = incomplete.has(id)
+        ? Object.fromEntries(candidateNames(task.execution).map((name) => [name, null]))
+        : await candidateChanges(
+            task.execution,
+            async (execution) => {
+              const searched = await searchContext(run, { dir, tasks: [{ id, execution, fixture, judgment: task.judgment }], optimization: execution.optimization }, { configuration, plan: planOf, relay });
+              searches[id] = { ...searched.cost, selected: searched.selectedChange !== null };
+              const selected = searched.proposals.find(({ proposal }) => proposal.contextChange === searched.selectedChange);
+              log.info({ taskId: id, proposalId: selected?.proposal.id ?? null, score: selected?.score ?? null, ...searched.cost }, selected ? "change selected" : "no change selected");
+              print(JSON.stringify({ search: id, starting: searched.starting.score, proposals: searched.proposals.map(({ proposal, score }) => ({ id: proposal.id, score })) }));
+              return searched;
+            },
+            shared,
+          );
       await writeFile(join(dir, "candidates.json"), JSON.stringify(changes, null, 2), { flag: "wx" });
       candidates.set(id, changes);
     }

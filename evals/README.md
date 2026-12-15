@@ -33,7 +33,7 @@ Each experiment lives in [`experiments/`](experiments/README.md), which also say
 | `execution` | The task sessions' agent and permissions, and the fixture source: base and change commits, excluded paths, base edits and, optionally, upstream repositories |
 | `judgment` | When there is one, a judge-only reference such as the accepted commit |
 | `search`, `holdout` | Optional: one search across several tasks and the tasks whose pooled result decides acceptance; see [`DefinitionSearch` and `Holdout`](src/models.ts) |
-| `checkBaseline` | Optional: a function that sees every task's [`BaselineSummary`](src/models.ts), its pass counts and each check's pass and fail counts, once its judgments are frozen, and returns null to go on or the reason to stop the run before any search or candidate trial, such as a baseline that does not reproduce a historical decision |
+| `checkBaseline` | Optional: a check of the frozen baselines that can stop the run before any search, such as when a baseline does not reproduce a historical decision; see [`Definition`](src/models.ts) |
 | `tasks.<id>.execution` | The prompt, the withheld paths, the outcome to capture, optionally a `stopCondition`, the task's own `fixture`, a `bin` directory, a `scenario` and a `replay`, and the candidates: one context change, an `optimization` that searches for one, neither when the task runs the definition's `search`, or `candidates`, named candidates that are each a `contextChange` or `{"search": "definition"}` |
 | `tasks.<id>.judgment` | The rubric: the task as the judge sees it, its materials, its checks and an example |
 | `tasks.<id>.experiment` | Trials per variant and the target pass rate |
@@ -46,7 +46,7 @@ EVALS_AZURE_API_KEY=… mise exec pnpm -- pnpm exec node src/cli.ts experiments/
 
 A run goes in three phases, each finished before the next starts:
 
-1. Every task's baseline trials, judged blind and frozen. In a run that searches or has `checkBaseline`, a baseline with a trial that has no outcome or no judgment stops the run here, before any search; in other runs that task's comparison is incomplete and the other tasks go on. Otherwise `checkBaseline`, when the definition has one, sees the summaries and can stop it. Each summary is also in the task's `baseline/summary.json`.
+1. Every task's baseline trials, judged blind and frozen. With `checkBaseline`, a baseline with a trial that has no outcome or no judgment stops the run here. Without it, that task runs no search or candidate trial and its comparisons are incomplete, while the other tasks go on. Otherwise `checkBaseline`, when the definition has one, sees the summaries and can stop it. Each summary is also in the task's `baseline/summary.json`.
 2. Every search: the definition's `search` and each task's own `optimization`. Each writes its selected change, and each task then writes `candidates.json` with every candidate's change, null for a search that selected none.
 3. Each task's candidates that have a change, in one shuffled order and judged blind together, each compared with the task's one set of baseline trials. A candidate without a change is `not-accepted` with no trials; the task's other candidates still run.
 
