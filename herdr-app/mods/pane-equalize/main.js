@@ -1,5 +1,5 @@
 // Gives the panes of a row or column equal widths or heights when a pane is added to it
-// or removed from it, however that happened (a split key, terminal.open, mux-split, a
+// or removed from it, however that happened (a split key, terminal.open, mux-split-go, a
 // close, `exit`). Herdr runs a mod only while it is shown, so main-copy shows this one as
 // a floating block that draws nothing. What to equalize is decided in equalize.js; this
 // watches panes() and reads and writes the app's layout document on the space's machine

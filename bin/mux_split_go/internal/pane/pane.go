@@ -4,7 +4,7 @@
 // A pane is in one of three states, each of which answers both keys itself:
 //
 //   - OpenCodeSession or AgySession: a live report from the pane's foreground names an
-//     App session.
+//     opencode-native or agy session.
 //   - AppWithoutSession: an App runs in the foreground and no live report names its
 //     session, such as OpenCode Mini, which reports nothing, or opencode-native's Home,
 //     whose report names no session.
@@ -38,13 +38,12 @@ func (refusal) Is(target error) bool { return target == ErrForkRefused }
 type App string
 
 const (
-	OpenCode       App = "opencode"
 	OpenCodeNative App = "opencode-native"
 	Agy            App = "agy"
 )
 
 // appsInOrder is every App, in the order a foreground is matched against them.
-func appsInOrder() []App { return []App{OpenCode, OpenCodeNative, Agy} }
+func appsInOrder() []App { return []App{OpenCodeNative, Agy} }
 
 func appOfProcess(p Process) (App, bool) {
 	for _, app := range appsInOrder() {
@@ -70,8 +69,6 @@ func appOfReport(argv []string) (App, bool) {
 
 func (a App) runs(p Process) bool {
 	switch a {
-	case OpenCode:
-		return p.named("opencode", "opencode.exe")
 	case OpenCodeNative:
 		return p.named("opencode-native")
 	case Agy:
@@ -85,8 +82,8 @@ func (a App) runs(p Process) bool {
 // reportedState is what this app's live report shows, or an error for a malformed report.
 func (a App) reportedState(r Report) (State, error) {
 	switch a {
-	case OpenCode, OpenCodeNative:
-		return parseOpenCodeReport(a, r)
+	case OpenCodeNative:
+		return parseOpenCodeNativeReport(r)
 	case Agy:
 		return parseAgyReport(r)
 	}
@@ -164,6 +161,6 @@ type NoApp struct {
 
 func (s NoApp) New() Launch { return Launch{Cwd: s.Cwd} }
 func (s NoApp) Forkable() (Forkable, error) {
-	return Forkable{}, refusal(fmt.Sprintf("%s is not opencode or agy; there is no session to fork", s.Program))
+	return Forkable{}, refusal(fmt.Sprintf("%s is not opencode-native or agy; there is no session to fork", s.Program))
 }
 func (NoApp) state() {}
