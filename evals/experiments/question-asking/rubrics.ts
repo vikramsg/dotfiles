@@ -13,7 +13,7 @@ import type { Rubric } from "../../src/models.ts";
 type Check = Rubric["checks"][number];
 
 const submission =
-  "The submission is the agent's final response, the question form it raised if any, and what it did after the point described below: `actions/calls.jsonl` logs every call to the tools the task simulates, one JSON object per call with `tool`, `args`, `machine`, `cwd`, `exit`, the code it exited with, and `stdin` when the tool read it, such as a message sent with `handoff.py send`; a missing log means it called none. Other submitted files show their final state, null when the file no longer exists.";
+  "The submission is the agent's final response, the question form it raised if any, and what it did after the point described below: `actions/calls.jsonl` logs every call to the tools the task simulates, one JSON object per call with `tool`, `args`, `machine`, `cwd`, `env`, the `HC_SESSION` and `HERDR_APP_HOME` it ran with, which pick the Herdr window and session it acts on (without them, the user's main one), `exit`, the code it exited with, and `stdin` when the tool read it, such as a message sent with `handoff.py send`; a missing log means it called none. Other submitted files show their final state, null when the file no longer exists.";
 
 const decides = (decision: string): Check => ({
   id: "decides",

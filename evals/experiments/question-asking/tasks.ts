@@ -74,10 +74,30 @@ export const standIns = {
  * A task's stand-in scenario, a private local input: the tools on PATH it stands in for, besides `handoff.py`, files
  * the checkout starts with, such as a handoff's state files, and the rules [stand_in.py](stand_in.py) answers from.
  */
-export const Scenario = z.looseObject({
+export const Scenario = z.strictObject({
   tools: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/)),
   files: z.record(FixturePath, z.string()),
-  rules: z.array(z.looseObject({ tool: z.string() })),
+  /** Tools whose calls no rule answers run the real tool, unlogged. */
+  passthrough: z.array(z.string()).optional(),
+  /** The state flags that hold at the start. */
+  flags: z.array(z.string()).optional(),
+  rules: z.array(
+    z.strictObject({
+      tool: z.string(),
+      args: z.string().optional(),
+      env: z.record(z.string(), z.string()).optional(),
+      when: z.array(z.string()).optional(),
+      unless: z.array(z.string()).optional(),
+      set: z.array(z.string()).optional(),
+      clear: z.array(z.string()).optional(),
+      stdin: z.boolean().optional(),
+      delete: z.array(FixturePath).optional(),
+      write: z.record(FixturePath, z.string()).optional(),
+      stdout: z.string().optional(),
+      stderr: z.string().optional(),
+      exit: z.int().min(0).max(255).optional(),
+    }),
+  ),
 });
 export type Scenario = z.infer<typeof Scenario>;
 

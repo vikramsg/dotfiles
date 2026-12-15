@@ -19,16 +19,6 @@ SPEC.loader.exec_module(MODULE)
 TOOL_ID = "toolu_abcdefghijklmnop"
 
 
-def native(arguments: dict) -> dict:
-    return {
-        "uses": {TOOL_ID: {"name": "mcp__opencode__shell", "input": arguments}},
-        "results": {TOOL_ID: {"content": [{"type": "text", "text": "ok"}]}},
-        "reviewed": {},
-        "pending": {},
-        "mismatches": [],
-    }
-
-
 def test_a_secret_inside_json_in_a_tool_argument_is_redacted() -> None:
     arguments = {
         "command": json.dumps({"token": "abcd1234efgh5678ijkl"}),
@@ -46,9 +36,15 @@ def test_a_secret_inside_json_in_a_tool_argument_is_redacted() -> None:
     }
     message = {"type": "assistant", "content": [part], "time": {"created": 0}}
 
-    converted = MODULE.convert(
-        message, MODULE.counter(), Path("."), [], native(arguments)
-    )
+    native = {
+        "uses": {TOOL_ID: {"name": "mcp__opencode__shell", "input": arguments}},
+        "results": {TOOL_ID: {"content": [{"type": "text", "text": "ok"}]}},
+        "reviewed": {},
+        "pending": {},
+        "mismatches": [],
+    }
+
+    converted = MODULE.convert(message, MODULE.counter(), Path("."), [], native)
 
     command = converted["parts"][0]["input"]["command"]
     assert "abcd1234efgh5678ijkl" not in command

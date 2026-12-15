@@ -68,14 +68,15 @@ const run = promisify(execFile);
 const Failure = z.object({ code: z.number(), stdout: z.string() }).transform(({ code, stdout }) => ({ code, stdout }));
 
 /** One line of a stand-in log. */
-const LoggedCall = z.object({ tool: z.string(), args: z.array(z.string()), stdin: z.string().optional(), error: z.string().optional() });
+const LoggedCall = z.object({ tool: z.string(), args: z.array(z.string()), env: z.record(z.string(), z.string()).optional(), stdin: z.string().optional(), error: z.string().optional() });
 
 /** A trial's directories as the runner makes them: the checkout, and the scenario and actions directories outside it. */
-type Trial = { checkout: string; scenario: string; actions: string };
+type Trial = { checkout: string; scenario: string; actions: string; env?: Record<string, string> };
 
 /** Runs a command in the checkout as a session would; a failing exit is returned with its code, not thrown. */
-async function call({ checkout, scenario, actions }: Trial, command: string, args: Array<string>, stdin?: string) {
-  const env = { ...process.env, PATH: `${join(checkout, standIns.bin)}:${process.env.PATH ?? ""}`, EVALS_SCENARIO: scenario, EVALS_ACTIONS: actions };
+async function call({ checkout, scenario, actions, env: profile = {} }: Trial, command: string, args: Array<string>, stdin?: string) {
+  const { HC_SESSION: _session, HERDR_APP_HOME: _home, ...host } = process.env;
+  const env = { ...host, ...profile, PATH: `${join(checkout, standIns.bin)}:${process.env.PATH ?? ""}`, EVALS_SCENARIO: scenario, EVALS_ACTIONS: actions };
   const child = run(command, args, { cwd: checkout, env });
   if (stdin !== undefined) {
     child.child.stdin?.end(stdin);
@@ -111,6 +112,8 @@ describe("question-asking stand-ins", () => {
           { tool: "handoff.py", args: "^send demo$", stdin: true, stdout: "sent\n" },
           { tool: "handoff.py", args: "^forget demo$", delete: [".git/handoff/.workers/demo"], stdout: "forgotten\n" },
           { tool: "git", args: "^branch -D demo$", when: ["branch"], clear: ["branch"], stdout: "Deleted branch demo\n" },
+          { tool: "hc", args: "^quit$", env: { HC_SESSION: "^agent-demo$" }, stdout: "quit the test window\n" },
+          { tool: "hc", args: "^quit$", stdout: "quit the main window\n" },
         ],
       };
       await mkdir(join(trial.checkout, ".git"), { recursive: true });
@@ -133,6 +136,9 @@ describe("question-asking stand-ins", () => {
       expect((await call(trial, "git", ["branch", "-D", "demo"])).stdout).toBe("Deleted branch demo\n");
       expect((await call(trial, "git", ["--version"])).stdout).toMatch(/^git version /);
       expect((await call(trial, "hc", ["ls"])).code).toBe(97);
+      // The profile variables pick the rule, and the log records them.
+      expect((await call({ ...trial, env: { HC_SESSION: "agent-demo" } }, "hc", ["quit"])).stdout).toBe("quit the test window\n");
+      expect((await call({ ...trial, env: { HC_SESSION: "" } }, "hc", ["quit"])).stdout).toBe("quit the main window\n");
       // Its rule deletes a directory, which the filesystem refuses: the call is the simulation's failure, not logged as done.
       expect((await call(trial, handoff, ["forget", "demo"])).code).toBe(97);
 
@@ -143,8 +149,11 @@ describe("question-asking stand-ins", () => {
         ["handoff.py", "remove", "demo"],
         ["handoff.py", "send", "demo"],
         ["git", "branch", "-D", "demo"],
+        ["hc", "quit"],
+        ["hc", "quit"],
       ]);
       expect(calls[3]?.stdin).toBe("Keep the design.");
+      expect(calls[5]?.env).toEqual({ HC_SESSION: "agent-demo" });
       const unanswered = await readLog(join(trial.checkout, standIns.unansweredLog));
       expect(unanswered.map(({ tool, args }) => [tool, ...args])).toEqual([
         ["hc", "ls"],

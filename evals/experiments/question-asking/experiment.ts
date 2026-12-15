@@ -52,8 +52,10 @@ export const sessionModel: ClaudeAgentModel = {
 };
 
 /**
- * Stops the run before the search when no search task's baseline reproduces its historical decision in any trial,
- * since the search would then have nothing to learn from. It reads the search tasks' baselines only, so neither the
+ * Stops the run before the search when no search task's baseline can have reproduced its historical decision in any
+ * trial, since the search would then have nothing to learn from. The summaries hold pass counts only, so a failed
+ * decide trial counts whichever check it failed: the gate is necessary, not sufficient, and whether a trial asked as
+ * history did is read from its judgment in the report. It reads the search tasks' baselines only, so neither the
  * decision nor its reason depends on a holdout result. A task whose baseline already does what the rubric asks stays
  * in, and so do its trials; which tasks reproduced is read from the baseline results.
  */
