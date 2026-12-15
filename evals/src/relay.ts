@@ -161,7 +161,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
         headers[name] = value;
       }
     }
-    const answered = await forward(request, response, new URL(`v1/messages${search}`, messages.upstream), headers, sent);
+    const answered = await forward(request, response, new URL(`${messages.upstream.pathname.replace(/\/$/, "")}/v1/messages${search}`, messages.upstream), headers, sent);
     const reported = answered && responseUsage(answered.contentType, answered.text);
     if (!reported) {
       return;

@@ -78,6 +78,14 @@ function comparable(value: Json): Json {
   return value;
 }
 
+/** The per-turn effort of each message that sets one, in its `output_config`, as Claude Code does on a system message. */
+function turnEfforts(messages: ReadonlyArray<Json>): Array<Json> {
+  return messages.flatMap((message) => {
+    const config = typeof message === "object" && message !== null && !Array.isArray(message) ? message.output_config : undefined;
+    return typeof config === "object" && config !== null && !Array.isArray(config) && "effort" in config ? [config.effort ?? null] : [];
+  });
+}
+
 /** A step to forward: the body to send, the messages as Claude Code sent them, and the thinking configuration it requested. */
 export type AgentStep =
   | { kind: "forward"; body: Body; messages: Array<Json>; requested: { thinking: Json; effort: string } }
@@ -106,6 +114,10 @@ export function checkAgentStep(body: Body, userAgent: string | undefined, grant:
   }
   const messages = Array.isArray(body.messages) ? body.messages : [];
   const requested = { thinking: body.thinking ?? null, effort };
+  const turnEffort = turnEfforts(messages).find((each) => each !== grant.effort);
+  if (turnEffort !== undefined) {
+    return { kind: "refuse", reason: `an agent step's system message set effort ${String(turnEffort)}, not ${grant.effort}` };
+  }
   if (!grant.replay) {
     return { kind: "forward", body, messages, requested };
   }
@@ -256,7 +268,12 @@ export function fillReplay(replay: Replay, read: (path: string) => string | null
   return replay.messages.map((message): NativeMessage => {
     switch (message.role) {
       case "system":
-        return { role: "system", content: typeof message.content === "string" ? fill(message.content) : message.content.map(textBlock) };
+        return {
+          role: "system",
+          content: typeof message.content === "string" ? fill(message.content) : message.content.map(textBlock),
+          ...(message.output_config && { output_config: message.output_config }),
+          ...(message.clear_at && { clear_at: message.clear_at }),
+        };
       case "assistant":
         return {
           role: "assistant",

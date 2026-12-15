@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -202,7 +203,7 @@ describe("runSession on a Claude Agent model", () => {
     };
     const captured = await runSession(host, { ...job(), replay: () => history }, async (_workspace, report, relay) => ({ costUSD: report.costUSD, relay }));
 
-    expect(captured).toEqual({ costUSD: 5 + 1 + 5, relay: record().record });
+    expect(captured).toEqual({ costUSD: 5 + 1 + 5, relay: { ...record().record, replaySha256: createHash("sha256").update(JSON.stringify(history)).digest("hex") } });
     expect(tokens.grants).toEqual([
       { servedModel: "claude-opus-5-5", effort: "high", claudeCodeVersion: "2.1.306", auxiliaryModels: ["claude-opus-5-5", "claude-haiku-5-5"], replay: { trigger: "Do it", history } },
     ]);
@@ -228,6 +229,16 @@ describe("runSession on a Claude Agent model", () => {
       }, session, seen);
       await expect(runSession(host, job(), async () => null)).rejects.toThrow(reason);
     }
+  });
+
+  test("does not capture a session that left a simulation error file", async () => {
+    const { host } = fakeHost(async (request) => {
+      await mkdir(join(request.workspace, ".git", "evals"), { recursive: true });
+      await writeFile(join(request.workspace, ".git", "evals", "unanswered.jsonl"), "{}\n");
+      await writeFile(join(request.state, "report.json"), JSON.stringify(onClaude));
+      return { exitCode: 0, stderr: "" };
+    }, session, record());
+    await expect(runSession(host, { ...job(), simulationErrorPaths: [".git/evals/unanswered.jsonl"] }, async () => "captured")).rejects.toThrow(/simulation failed: .*unanswered\.jsonl/);
   });
 
   test("refuses to replay on a Responses model", async () => {

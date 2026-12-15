@@ -34,7 +34,7 @@ Each experiment lives in [`experiments/`](experiments/README.md), which also say
 | `judgment` | When there is one, a judge-only reference such as the accepted commit |
 | `search`, `holdout` | Optional: one search across several tasks and the tasks whose pooled result decides acceptance; see [`DefinitionSearch` and `Holdout`](src/models.ts) |
 | `checkBaseline` | Optional: a function that sees every task's baseline summary once its judgments are frozen and returns null to go on or the reason to stop the run before any search or candidate trial, such as a baseline that does not reproduce a historical decision |
-| `tasks.<id>.execution` | The prompt, the withheld paths, the outcome to capture, optionally a `stopCondition`, the task's own `fixture`, a `bin` directory, a `scenario` and a `replay`, and the candidates: one context change, an `optimization` that searches for one, neither when the task runs the definition's `search`, or `candidates`, several of those by name |
+| `tasks.<id>.execution` | The prompt, the withheld paths, the outcome to capture, optionally a `stopCondition`, the task's own `fixture`, a `bin` directory, a `scenario` and a `replay`, and the candidates: one context change, an `optimization` that searches for one, neither when the task runs the definition's `search`, or `candidates`, named candidates that are each a `contextChange` or `{"search": "definition"}` |
 | `tasks.<id>.judgment` | The rubric: the task as the judge sees it, its materials, its checks and an example |
 | `tasks.<id>.experiment` | Trials per variant and the target pass rate |
 
@@ -115,18 +115,18 @@ A task can start its session from an earlier conversation, such as the one an ag
 
 The task's `execution.replay` holds the conversation as Claude Code sends it, and its `prompt` a string that occurs nowhere else. In every agent step, a request with tools, the relay puts the replay in place of the prompt:
 
-- The first replayed message keeps the reminders Claude Code puts before the prompt, such as the trial workspace's git status, and Claude Code's environment block follows it, as in a fresh request. The replay holds no other reminders but its own system messages.
+- Claude Code's own environment block and reminders, such as the git status, describe the trial's workspace and stay where a fresh request has them; [`checkAgentStep`](src/messages.ts) places them. The replay adds no reminders beyond its own system messages.
 - File segments show the variant's files before the agent changes them, through the definition's `render` function, so each variant's skill or guide text reads as if the original session had read it.
 - The original checkout paths in `workspacePaths` read as the trial's workspace.
 
 A trial is an error, never judged, when:
 
 - an agent step lacks the prompt, repeats it or does not extend the step before it, as a compaction would; OpenCode's automatic compaction is off for these sessions;
-- an agent step asks for another model or effort, or comes from another Claude Code version, or a response reports another model;
+- an agent step asks for another model, or another effort at the top level or on a system message, or comes from another Claude Code version, or a response reports another model;
 - an auxiliary request, such as a session title, names an unpriced model or exceeds six per session;
 - an assistant message ran on another model reference or agent, or no agent step reached the relay.
 
-OpenCode reports these sessions as free, so the outcome's cost is the relay's recorded usage at the definition's prices. The relay also records the thinking configuration and effort each agent step asked for and how many thinking blocks its response held; a response without one does not show thinking was off.
+OpenCode reports these sessions as free, so the outcome's cost is the relay's recorded usage at the definition's prices. The outcome's `relay.replaySha256` identifies the replay as the trial's variant rendered it, so trials of one variant share it. The relay also records the thinking configuration and effort each agent step asked for and how many thinking blocks its response held; a response without one does not show thinking was off.
 
 What still differs from the original session:
 

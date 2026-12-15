@@ -3,6 +3,7 @@
  * directory tree per session, a synthetic relay token, the session runner inside the sandbox, and a plain-file capture
  * afterwards. The host never runs git or any other program in a directory a session has written to.
  */
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -43,6 +44,8 @@ export type SessionJob = {
   replay?: (workspace: string) => Array<NativeMessage>;
   /** Files written, by relative path, into the read-only directory `$EVALS_SCENARIO` names. */
   scenario?: Readonly<Record<string, string>>;
+  /** Workspace files whose presence after the session means its simulation failed, so it is not captured. */
+  simulationErrorPaths?: ReadonlyArray<string>;
   writableWorkspace: boolean;
   /** Fills the empty workspace before the session starts. */
   prepare(workspace: string): Promise<void>;
@@ -141,7 +144,7 @@ export function sessionProblems(expected: { model: ModelRef; agent: string }, re
 export async function runSession<T>(
   host: SessionHost,
   job: SessionJob,
-  capture: (workspace: string, report: SessionReport, relay: RelayRecord | undefined, actions: string) => Promise<T>,
+  capture: (workspace: string, report: SessionReport, relay: RelayRecord | undefined, state: string) => Promise<T>,
 ): Promise<T> {
   const root = await realpath(await mkdtemp(join(host.sessionsRoot, "session-")));
   const environment: SandboxEnvironment = {
@@ -152,6 +155,8 @@ export async function runSession<T>(
   };
   const { session } = host;
   let token: string;
+  // The replay as this trial's variant renders it, with a fixed workspace path, so trials of one variant share a digest.
+  const replaySha256 = job.replay && createHash("sha256").update(JSON.stringify(job.replay("<workspace>"))).digest("hex");
   try {
     token = issueToken(host, job, environment.workspace);
   } catch (error) {
@@ -231,14 +236,18 @@ export async function runSession<T>(
       if (problems.length > 0) {
         throw new Error(`the session cannot be scored: ${problems.join("; ")}`);
       }
-      relay = seen.record;
+      relay = { ...seen.record, ...(replaySha256 && { replaySha256 }) };
       report.costUSD = messagesCostUSD(seen.record.usage, session.model.prices);
+    }
+    const failed = Object.entries(await captureFiles(environment.workspace, job.simulationErrorPaths ?? [])).filter(([, content]) => content !== null);
+    if (failed.length > 0) {
+      throw new Error(`the simulation failed: the session left ${failed.map(([path]) => path).join(", ")}`);
     }
     // A session the runner stopped for its stop file or a question form is a result; one that ended by itself must have succeeded.
     if (report.end.kind === "finished" && report.end.outcome !== "succeeded") {
       throw new Error(`session ended ${report.end.outcome}`);
     }
-    return await capture(environment.workspace, report, relay, actions);
+    return await capture(environment.workspace, report, relay, environment.state);
   } finally {
     host.relay.revokeToken(token);
     await rm(root, { recursive: true, force: true });

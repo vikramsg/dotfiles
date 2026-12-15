@@ -250,8 +250,18 @@ const ReplayToolResult = z.strictObject({
   is_error: z.boolean().optional(),
 });
 
-/** Sent as given: a string, or text blocks, whose text may have segments. */
-const ReplaySystem = z.strictObject({ role: z.literal("system"), content: z.union([z.string(), z.array(ReplayTextBlock).min(1)]) });
+/**
+ * Sent as given: a string or text blocks, whose text may have segments, and the per-message fields Claude Code sends:
+ * `output_config`, its per-turn effort, which may come with no content, and `clear_at`.
+ */
+const ReplaySystem = z
+  .strictObject({
+    role: z.literal("system"),
+    content: z.union([z.string(), z.array(ReplayTextBlock)]),
+    output_config: z.strictObject({ effort: ClaudeEffort }).optional(),
+    clear_at: z.enum(["never", "next_user_message"]).optional(),
+  })
+  .refine((message) => message.content.length > 0 || message.output_config !== undefined, "a system message without content must carry output_config");
 
 /**
  * Earlier conversation a task session starts from, as Claude Code sends it in Anthropic Messages requests: user turns
@@ -309,7 +319,12 @@ export type NativeMessage =
         | { type: "tool_result"; tool_use_id: string; content: Array<{ type: "text"; text: string } | z.infer<typeof ReplayImage>>; is_error?: boolean }
       >;
     }
-  | { role: "system"; content: string | Array<{ type: "text"; text: string }> };
+  | {
+      role: "system";
+      content: string | Array<{ type: "text"; text: string }>;
+      output_config?: { effort: z.infer<typeof ClaudeEffort> };
+      clear_at?: "never" | "next_user_message";
+    };
 
 const ExecutionCommon = {
   prompt: z.string(),
@@ -433,11 +448,14 @@ export const Definition = z
       issue("a task with neither a context change nor an optimization needs the definition's search");
     }
     for (const id of search?.tasks ?? []) {
-      const task = tasks[id];
-      if (!task || !shared.some(([sharedId]) => sharedId === id)) {
+      if (!tasks[id] || !shared.some(([sharedId]) => sharedId === id)) {
         issue(`search task ${id} must be a task that runs the definition's search`);
-      } else if (search && !editableIsNotOutcome(search.optimization.editablePaths, task.execution)) {
-        issue(`editable paths must not be search task ${id}'s outcome files or withheld files`);
+      }
+    }
+    // Every task that runs the search's change, holdout tasks too, so the change cannot write a task's answer.
+    for (const [id, task] of shared) {
+      if (search && !editableIsNotOutcome(search.optimization.editablePaths, task.execution)) {
+        issue(`editable paths must not be task ${id}'s outcome files or withheld files`);
       }
     }
     for (const id of holdout ?? []) {
@@ -610,6 +628,8 @@ export const RelayRecord = z.object({
   agentSteps: z.array(z.object({ thinking: z.json(), effort: z.string(), thinkingBlocks: z.int() })),
   auxiliaryRequests: z.int(),
   usage: z.array(MessagesUsage),
+  /** SHA-256 of the replay as the trial's variant rendered it, with `<workspace>` for the workspace path. */
+  replaySha256: z.string().optional(),
 });
 export type RelayRecord = z.infer<typeof RelayRecord>;
 
