@@ -15,9 +15,9 @@ type obj = map[string]any
 
 func rexRecord(session string, fields obj) obj {
 	r := obj{
-		"owner":       obj{"pid": 69613, "name": "opencode.exe"},
-		"program":     "opencode",
-		"command":     []string{"opencode", "--session", session},
+		"owner":       obj{"pid": 69613, "name": "opencode-native"},
+		"program":     "opencode-native",
+		"command":     []string{"opencode-native", "--session", session},
 		"cwd":         "/reported",
 		"reported_at": "2026-12-06T13:10:14Z",
 		"chosen":      true,
@@ -38,10 +38,10 @@ func agyRecord(command ...string) obj {
 }
 
 var (
-	opencodeForeground = obj{
-		"pid": 69613, "name": "opencode.exe",
-		"path":         "/me/.local/lib/node_modules/@opencode/cli/bin/opencode.exe",
-		"invoked_path": "/me/.local/bin/opencode", "argv0": "/me/.local/bin/opencode",
+	nativeForeground = obj{
+		"pid": 69613, "name": "opencode-native",
+		"path":         "/me/.local/bin/opencode-native",
+		"invoked_path": "/me/.local/share/mise/shims/opencode-native", "argv0": "opencode-native",
 		"cwd": "/work/foreground",
 	}
 	// agy under the osc7577 wrapper: Rex reports the wrapper, which leads agy's job and
@@ -100,13 +100,9 @@ func TestStateReadsTheLiveReportOfTheForegroundJob(t *testing.T) {
 		ancestors  []obj
 		launch     pane.Launch
 	}{
-		{"opencode reports from its own process",
-			[]obj{rexRecord("ses_a", obj{"command": []string{"opencode", "--auto", "--standalone", "-s", "ses_a"}})},
-			opencodeForeground, nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode", "--auto", "--standalone"}}},
-		{"opencode-native",
-			[]obj{rexRecord("", obj{"owner": obj{"pid": 69613, "name": "opencode-native"}, "command": []string{"opencode-native", "--standalone", "--session", "ses_a"}})},
-			obj{"pid": 69613, "name": "opencode-native", "argv0": "opencode-native", "cwd": "/work/foreground"},
-			nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode-native", "--standalone"}}},
+		{"opencode-native reports from its own process",
+			[]obj{rexRecord("", obj{"command": []string{"opencode-native", "--standalone", "--session", "ses_a"}})},
+			nativeForeground, nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode-native", "--standalone"}}},
 		{"agy wrapper from a shell",
 			[]obj{agyRecord("-model", "m", "--sandbox", "--conversation", "c1")},
 			agyForeground, []obj{{"pid": 300, "name": "zsh"}, {"pid": 200, "name": "login"}},
@@ -116,27 +112,26 @@ func TestStateReadsTheLiveReportOfTheForegroundJob(t *testing.T) {
 			agyItself, []obj{{"pid": 400, "name": "node"}, {"pid": 300, "name": "zsh"}},
 			pane.Launch{Cwd: "/reported", Argv: []string{"agy"}}},
 		{"the raw report wins over the restart policy",
-			[]obj{rexRecord("ses_rewritten", obj{"reported_command": []string{"/me/bin/opencode", "--no-auto", "--session=ses_b"}})},
-			opencodeForeground, nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode"}}},
-		{"an interpreter's script",
-			[]obj{rexRecord("ses_a", obj{"owner": obj{"pid": 69613, "name": "bun"}})},
-			obj{"pid": 69613, "name": "bun", "path": "/bin/bun", "script": "/bin/opencode"},
-			nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode"}}},
-		// OpenCode Home, Mini or a password server: OpenCode runs, nothing reports.
-		{"no report", nil, opencodeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode"}}},
+			[]obj{rexRecord("ses_rewritten", obj{"reported_command": []string{"/me/bin/opencode-native", "--standalone", "--session", "ses_b"}})},
+			nativeForeground, nil, pane.Launch{Cwd: "/reported", Argv: []string{"opencode-native", "--standalone"}}},
+		{"an interpreter's script", nil,
+			obj{"pid": 69613, "name": "node", "path": "/bin/node", "script": "/me/bin/agy", "cwd": "/work/foreground"},
+			nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"agy"}}},
+		// OpenCode Mini or a --server TUI: OpenCode runs, nothing reports.
+		{"no report", nil, nativeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode-native"}}},
 		{"a detected launch command is not a report",
 			[]obj{rexRecord("ses_a", obj{"source": "detected"})},
-			opencodeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode"}}},
+			nativeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode-native"}}},
 		{"a report left by an exited OpenCode",
-			[]obj{rexRecord("ses_a", obj{"owner": obj{"pid": 99, "name": "opencode.exe"}})},
-			opencodeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode"}}},
+			[]obj{rexRecord("ses_a", obj{"owner": obj{"pid": 99, "name": "opencode-native"}})},
+			nativeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode-native"}}},
 		{"same pid, other name",
 			[]obj{rexRecord("ses_a", obj{"owner": obj{"pid": 69613, "name": "other-process"}})},
-			opencodeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode"}}},
+			nativeForeground, nil, pane.Launch{Cwd: "/work/foreground", Argv: []string{"opencode-native"}}},
 		{"agy without a report", nil, agyItself, []obj{{"pid": 300, "name": "zsh"}},
 			pane.Launch{Cwd: "/work/foreground", Argv: []string{"agy"}}},
 		// OpenCode crashed and kept its report; the shell runs again.
-		{"crashed opencode", []obj{rexRecord("ses_a", nil)}, shellForeground, nil, pane.Launch{Cwd: "/work/shell"}},
+		{"crashed OpenCode", []obj{rexRecord("ses_a", nil)}, shellForeground, nil, pane.Launch{Cwd: "/work/shell"}},
 		// A suspended agy's wrapper is below the shell, not above it.
 		{"suspended agy", []obj{agyRecord("--conversation", "c1")}, shellForeground, []obj{{"pid": 200, "name": "login"}},
 			pane.Launch{Cwd: "/work/shell"}},
@@ -173,10 +168,10 @@ func TestStateFailsForAnAmbiguousOrEmptyBlock(t *testing.T) {
 		foreground any
 		want       string
 	}{
-		{"two live reports", []obj{rexRecord("ses_a", nil), rexRecord("ses_b", nil)}, opencodeForeground, "more than one OSC 7577 report"},
+		{"two live reports", []obj{rexRecord("ses_a", nil), rexRecord("ses_b", nil)}, nativeForeground, "more than one OSC 7577 report"},
 		{"nothing runs", []obj{rexRecord("ses_a", nil)}, nil, "nothing runs in Rex block block:anchor"},
-		{"malformed report", []obj{rexRecord("ses_a", obj{"command": []string{"opencode", "-s"}})}, opencodeForeground, "no value for -s"},
-		{"record without cwd", []obj{rexRecord("ses_a", obj{"cwd": nil})}, opencodeForeground, "without owner, command or cwd"},
+		{"malformed report", []obj{rexRecord("ses_a", obj{"command": []string{"opencode-native", "--session"}})}, nativeForeground, "no value for --session"},
+		{"record without cwd", []obj{rexRecord("ses_a", obj{"cwd": nil})}, nativeForeground, "without owner, command or cwd"},
 		{"foreground without a name", nil, obj{"pid": 1}, "foreground without pid or name"},
 	}
 	for _, tt := range tests {
@@ -197,7 +192,7 @@ func TestStateFailsForAnAmbiguousOrEmptyBlock(t *testing.T) {
 
 func TestStateErrorDoesNotQuoteAMalformedCommand(t *testing.T) {
 	record := rexRecord("", obj{"command": []any{obj{"token": "never-log-this"}}})
-	_, err := blockShowing(t, []obj{record}, opencodeForeground, nil)
+	_, err := blockShowing(t, []obj{record}, nativeForeground, nil)
 	if err == nil || strings.Contains(err.Error(), "never-log-this") {
 		t.Errorf("error = %v", err)
 	}
@@ -214,8 +209,8 @@ func TestParseBlockReadsAnEmptyListWrittenAsAnObject(t *testing.T) {
 	if err != nil || !sameLaunch(state.New(), pane.Launch{Cwd: "/work/shell"}) {
 		t.Errorf("State = %v, %v", state, err)
 	}
-	record := `{"owner":{"pid":69613,"name":"opencode.exe"},"command":["opencode"],"reported_command":{},"cwd":"/r"}`
-	data = `{"program_resume_records":{"records":[` + record + `]},"process":{"foreground":` + mustJSON(t, opencodeForeground) + `}}`
+	record := `{"owner":{"pid":69613,"name":"opencode-native"},"command":["opencode-native"],"reported_command":{},"cwd":"/r"}`
+	data = `{"program_resume_records":{"records":[` + record + `]},"process":{"foreground":` + mustJSON(t, nativeForeground) + `}}`
 	if block, err = ParseBlock("block:anchor", []byte(data)); err != nil {
 		t.Fatalf("ParseBlock: %v", err)
 	}
@@ -245,9 +240,9 @@ func TestParseBlockNeedsBothReplies(t *testing.T) {
 
 func BenchmarkParseBlockAndState(b *testing.B) {
 	data := payload(b, []obj{
-		rexRecord("ses_background", obj{"owner": obj{"pid": 70000, "name": "opencode.exe"}}),
-		rexRecord("ses_a", obj{"command": []string{"opencode", "--auto", "--session", "ses_a"}}),
-	}, opencodeForeground, []obj{{"pid": 300, "name": "zsh"}})
+		rexRecord("ses_background", obj{"owner": obj{"pid": 70000, "name": "opencode-native"}}),
+		rexRecord("ses_a", obj{"command": []string{"opencode-native", "--standalone", "--session", "ses_a"}}),
+	}, nativeForeground, []obj{{"pid": 300, "name": "zsh"}})
 	for b.Loop() {
 		block, err := ParseBlock("block:anchor", data)
 		if err != nil {

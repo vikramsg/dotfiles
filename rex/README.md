@@ -26,7 +26,7 @@ See [record verification](../bin/osc7577/README.md#verification) and Rex's [resu
 
 Run `just mux-split-go` on every machine where you use these shortcuts.
 
-See [mux-split-go](../bin/mux_split_go/README.md#rex) for what the shortcuts need, and [mux-split](../bin/mux_split/README.md) for supported applications and limitations.
+See [mux-split-go](../bin/mux_split_go/README.md#rex) for what the shortcuts need, and [what the keys do](../bin/mux_split_go/README.md#what-the-keys-do) for supported applications and limitations.
 
 ## Right sidebar
 

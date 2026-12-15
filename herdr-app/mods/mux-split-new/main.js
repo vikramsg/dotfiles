@@ -1,6 +1,6 @@
-// Splits the focused pane to the right with a new copy of its agent (opencode or agy, with
-// the flags it runs with) or a shell: `mux-split-go new --terminal <id>` on the pane's machine
-// says what to run (see bin/mux_split/README.md), and terminal.open opens it right of the
+// Splits the focused pane to the right with a new copy of its agent (opencode-native or agy,
+// with the flags it runs with) or a shell: `mux-split-go new --terminal <id>` on the pane's machine
+// says what to run (see bin/mux_split_go/README.md), and terminal.open opens it right of the
 // pane, focused. Opened with `mod.open:mux-split-new`; this copy acts, then closes itself.
 // Only a failure shows a toast.
 

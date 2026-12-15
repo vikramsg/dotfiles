@@ -1,6 +1,6 @@
 -- New Split and Fork Session; keys.lua binds them. Each reads the pane's block through the
 -- server that owns it, runs `mux-split-go` in the pane's Rex session, on the session's host,
--- to decide what to open (see bin/mux_split/README.md), and opens that in a split right of
+-- to decide what to open (see bin/mux_split_go/README.md), and opens that in a split right of
 -- the pane.
 -- rex.exec.session starts mux-split-go from the host's login shell, whose PATH finds it,
 -- and OpenCode's local service file on that host is the one a fork goes to.

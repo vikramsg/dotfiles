@@ -187,9 +187,9 @@ func (s savedTerminals) find(address string) (savedTerminal, error) {
 }
 
 // shownBy is the reported record, if the terminal's foreground job runs it: the foreground
-// process is the reporting program, as OpenCode and the agy wrapper (which leads its job)
-// are, or one it runs under, such as `zsh -c`, other than the terminal's shell, which is
-// in the foreground again once the program has exited.
+// process is the reporting program, as opencode-native and the agy wrapper (which leads its
+// job) are, or one it runs under, such as `zsh -c`, other than the terminal's shell, which
+// is in the foreground again once the program has exited.
 func (r terminalResume) shownBy(foregroundPID int) *record {
 	rec := r.reported()
 	if rec == nil {

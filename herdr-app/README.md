@@ -85,7 +85,7 @@ Mods' keys:
 | `Cmd+Shift+E` | Show the Files panel with the keyboard in it, or hide it and give the keyboard back ([file-tree](#file-tree)); hiding it also hides a leaf preview |
 | `Ctrl+Cmd+F` | Enter or leave full screen |
 | `Cmd+Shift+R` | Reopen OpenCode sessions in terminals restored after a restart |
-| `Cmd+Shift+N` | New copy of the focused pane's agent (OpenCode or agy, with its flags), or a shell, in a pane to its right ([mux-split-new](#mux-split-new-and-mux-split-fork)) |
+| `Cmd+Shift+N` | New copy of the focused pane's agent (`opencode-native` or agy), or a shell, in a pane to its right ([mux-split-new](#mux-split-new-and-mux-split-fork)) |
 | `Cmd+Shift+F` | Fork the focused pane's OpenCode session into a pane to its right ([mux-split-fork](#mux-split-new-and-mux-split-fork)) |
 | `Cmd+Shift+G` | Show the Changes panel with the keyboard in it, or hide it and give the keyboard back ([git-changes](#git-changes)); hiding it also hides a diff or leaf preview |
 | `Cmd+O` | Search the project's files in the Files panel ([file-tree](#file-tree)) |
@@ -172,11 +172,11 @@ macOS full screen on a key. The app's own commands only maximize the window.
 
 ### mux-split-new and mux-split-fork
 
-`Cmd+Shift+N` opens a pane right of the focused one and focuses it, running what the pane shows, new: OpenCode or agy with the flags it runs with, or a shell for anything else. `Cmd+Shift+F` forks the OpenCode session the pane shows into a pane to its right, keeping the focus.
+`Cmd+Shift+N` opens a pane right of the focused one and focuses it, running what the pane shows, new: `opencode-native` with `--standalone` if it runs with it, agy with its persistent flags, or a shell for anything else. `Cmd+Shift+F` forks the OpenCode session the pane shows into a pane to its right, keeping the focus.
 
 - Both run [`mux-split-go`](../bin/mux_split_go/README.md) on the pane's machine, so each machine needs it installed (`just mux-split-go`), and open what it prints with Herdr's `terminal.open`, right of the pane.
-- If the pane closed while mux-split-go ran, nothing opens. A fork that fails after OpenCode made it names the fork's session in the toast.
-- The [mux-split README](../bin/mux_split/README.md#what-the-keys-do) lists what each key does for each kind of pane.
+- If the pane closed while mux-split-go ran, nothing opens. A fork that fails after mux-split-go received the fork's session ID names it in the toast.
+- The [mux-split-go README](../bin/mux_split_go/README.md#what-the-keys-do) lists what each key does for each kind of pane.
 - When the pane's state does not allow the action, a toast says why and no pane opens.
 
 ### opencode-resume

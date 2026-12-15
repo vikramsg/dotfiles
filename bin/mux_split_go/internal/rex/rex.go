@@ -117,7 +117,7 @@ func (p process) check() error {
 }
 
 // owns says whether the record's owner runs the foreground job: it is the foreground, as
-// OpenCode is, or above it, as the agy wrapper is. A program that exited is in neither;
+// opencode-native is, or above it, as the agy wrapper is. A program that exited is in neither;
 // one suspended with Ctrl-Z is below the shell that is foreground again.
 func (p process) owns(r record) bool {
 	if p.Foreground != nil && r.Owner.same(p.Foreground.identity) {
