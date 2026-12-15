@@ -122,7 +122,7 @@ The task's `execution.replay` holds the conversation as Claude Code sends it, an
 A trial is an error, never judged, when:
 
 - an agent step lacks the prompt, repeats it or does not extend the step before it, as a compaction would; OpenCode's automatic compaction is off for these sessions;
-- an agent step asks for another model, or another effort at the top level or on a system message, or comes from another Claude Code version, or a response reports another model;
+- an agent step asks for another model, or another effort at the top level or as its effective per-turn effort, the last one a system message sets in the request as sent, including the replay's, or comes from another Claude Code version, or a response reports another model;
 - an auxiliary request, such as a session title, names an unpriced model or exceeds six per session;
 - an assistant message ran on another model reference or agent, or no agent step reached the relay.
 
