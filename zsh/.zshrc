@@ -107,7 +107,8 @@ alias opencode="opencode-native"
 
 # Replace standard ls with lsd, which adds icons and takes most of ls's flags, so `ls -lath` works.
 # It rejects some macOS-only flags such as `-@`; run `/bin/ls` for those.
-# No default sort: lsd keeps a time sort even when `-S` is added, so baking `-t` in would break `ls -S`.
+# The time sort with the newest at the bottom comes from lsd/config.yaml, not a `-t` here: lsd keeps `-t`
+# even when `-S` is added, while a flag overrides the config's sort.
 alias ls='lsd'
 # One entry per line, files and folders, by full path: a path with a folder in it can be
 # Cmd-clicked in Herdr to open it. lsd prints each path as given, so lsf passes it absolute paths.
