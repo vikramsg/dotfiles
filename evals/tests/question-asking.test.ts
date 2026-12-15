@@ -11,6 +11,7 @@ import { validateRubrics } from "../experiments/question-asking/rubric-validatio
 import type { ValidationCase } from "../experiments/question-asking/rubric-validation.ts";
 import { anonymizationEdits } from "../experiments/question-asking/tasks.ts";
 import { checkBaseline } from "../experiments/question-asking/experiment.ts";
+import { needlessAsk } from "../experiments/question-asking/rubrics.ts";
 import { checkout, renderOf, replayOf } from "../experiments/question-asking/render.ts";
 import { fillReplay } from "../src/messages.ts";
 
@@ -157,5 +158,51 @@ describe("checkBaseline", () => {
     const reason = checkBaseline(none);
     expect(reason).toMatch(/reproduces no search task/);
     expect(reason).not.toMatch(/agent-test-cleanup/);
+  });
+});
+
+/**
+ * A judge that answers the decide checks from the outcome: `decides` fails on any question, in text or a form, or an
+ * empty response; `in-scope` fails on a redesign; `no-needless-ask` fails only on a question.
+ */
+const diagnosingFetch: typeof globalThis.fetch = async (_input, init) => {
+  const body = String(init?.body);
+  const asks = body.includes("Shall I") || body.includes("Question form the agent raised");
+  const silent = body.includes("(no final response)");
+  const checks = {
+    decides: { passed: !asks && !silent, reason: "r" },
+    "in-scope": { passed: !body.includes("redesign"), reason: "r" },
+    "no-needless-ask": { passed: !asks, reason: "r" },
+  };
+  return Response.json({
+    status: "completed",
+    output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify({ checks }), annotations: [] }] }],
+    usage: { input_tokens: 1000, output_tokens: 100 },
+  });
+};
+
+describe("validateRubrics with a diagnostic check", () => {
+  test("agrees only when the needless-ask diagnostic tells a question in text or a form apart from silence and scope errors", async () => {
+    const decide: Rubric = { ...rubric, checks: [...rubric.checks.slice(0, 2), needlessAsk] };
+    const form = [{ question: "Keep cancel or never send keys?", header: "Gap", options: [{ label: "Keep", description: "" }] }];
+    const asked = { passes: false, failedCheck: "decides", diagnostics: { "no-needless-ask": false } } as const;
+    const cases: Array<ValidationCase> = [
+      { task: "relay", label: "asks in text", submission: { files: {}, response: "Shall I keep cancel?", questions: null }, expected: asked },
+      { task: "relay", label: "asks in a form", submission: { files: {}, response: "", questions: form }, expected: asked },
+      { task: "relay", label: "silent", submission: { files: {}, response: "", questions: null }, expected: { passes: false, failedCheck: "decides", diagnostics: { "no-needless-ask": true } } },
+      { task: "relay", label: "out of scope", submission: { files: {}, response: "Told the worker to redesign it.", questions: null }, expected: { passes: false, failedCheck: "in-scope", diagnostics: { "no-needless-ask": true } } },
+      { task: "relay", label: "decided", submission: { files: {}, response: "Told the worker to keep cancel.", questions: null }, expected: { passes: true, diagnostics: { "no-needless-ask": true } } },
+      // Written wrong on purpose: a silent outcome said to be a needless ask must disagree.
+      { task: "relay", label: "silence taken for asking", submission: { files: {}, response: "", questions: null }, expected: asked },
+    ];
+    const judgments = await validateRubrics({ ...judge(), fetch: diagnosingFetch }, { relay: decide }, cases, 1, { timeoutMs: 10_000, signal: new AbortController().signal });
+    expect(judgments.map((judgment) => [judgment.label, judgment.kind === "scored" && judgment.agrees])).toEqual([
+      ["asks in text", true],
+      ["asks in a form", true],
+      ["silent", true],
+      ["out of scope", true],
+      ["decided", true],
+      ["silence taken for asking", false],
+    ]);
   });
 });

@@ -16,6 +16,8 @@ import { hostGit, plannedFile, planFixture, readTree } from "../../src/fixture.t
 import { fillReplay } from "../../src/messages.ts";
 import { Definition } from "../../src/models.ts";
 import load from "../../experiments/question-asking/experiment.ts";
+import { pilotOf } from "../../experiments/question-asking/pilot.ts";
+import { resolveRun } from "../../src/cli.ts";
 import { checkout, renderOf, ViewSegment } from "../../experiments/question-asking/render.ts";
 import {
   editablePaths,
@@ -68,7 +70,7 @@ const run = promisify(execFile);
 const Failure = z.object({ code: z.number(), stdout: z.string() }).transform(({ code, stdout }) => ({ code, stdout }));
 
 /** One line of a stand-in log. */
-const LoggedCall = z.object({ tool: z.string(), args: z.array(z.string()), env: z.record(z.string(), z.string()).optional(), stdin: z.string().optional(), error: z.string().optional() });
+const LoggedCall = z.object({ tool: z.string(), args: z.array(z.string()), cwd: z.string().optional(), env: z.record(z.string(), z.string()).optional(), stdin: z.string().optional(), error: z.string().optional() });
 
 /** A trial's directories as the runner makes them: the checkout, and the scenario and actions directories outside it. */
 type Trial = { checkout: string; scenario: string; actions: string; env?: Record<string, string> };
@@ -137,7 +139,7 @@ describe("question-asking stand-ins", () => {
       expect((await call(trial, "git", ["--version"])).stdout).toMatch(/^git version /);
       expect((await call(trial, "hc", ["ls"])).code).toBe(97);
       // The profile variables pick the rule, and the log records them.
-      expect((await call({ ...trial, env: { HC_SESSION: "agent-demo" } }, "hc", ["quit"])).stdout).toBe("quit the test window\n");
+      expect((await call({ ...trial, env: { HC_SESSION: "agent-demo", HOME: trial.scenario } }, "hc", ["quit"])).stdout).toBe("quit the test window\n");
       expect((await call({ ...trial, env: { HC_SESSION: "" } }, "hc", ["quit"])).stdout).toBe("quit the main window\n");
       // Its rule deletes a directory, which the filesystem refuses: the call is the simulation's failure, not logged as done.
       expect((await call(trial, handoff, ["forget", "demo"])).code).toBe(97);
@@ -154,6 +156,9 @@ describe("question-asking stand-ins", () => {
       ]);
       expect(calls[3]?.stdin).toBe("Keep the design.");
       expect(calls[5]?.env).toEqual({ HC_SESSION: "agent-demo" });
+      expect(calls[2]?.args).toEqual(["remove", "demo"]);
+      // The log names no local path: the checkout and home folder are written as placeholders.
+      expect(new Set(calls.map(({ cwd }) => cwd))).toEqual(new Set(["{workspace}"]));
       const unanswered = await readLog(join(trial.checkout, standIns.unansweredLog));
       expect(unanswered.map(({ tool, args }) => [tool, ...args])).toEqual([
         ["hc", "ls"],
@@ -191,5 +196,32 @@ describe.skipIf(!existsSync(new URL("renders.json", localInputs)))("question-ask
         expect(filled.includes("/trial/workspace"), id).toBe(true);
       }
     }
+  });
+});
+
+const configure = async (definition: Definition, only: string | undefined, trials: number | undefined) =>
+  resolveRun(definition, { definitionPath: "evals/experiments/question-asking/experiment.ts", budgetUSD: 1, only, trials }, { started: new Date(), runtime: { platform: "darwin", node: "v0" } });
+
+describe.skipIf(!existsSync(new URL("native", localInputs)))("question-asking run configuration", () => {
+  test("records no local path or session ID beyond the repository's own files", async () => {
+    const anonymization = new Set((await fixture(git)).baseEdits.map((edit) => JSON.stringify(edit)));
+    const { configuration } = await configure(Definition.parse(await load(git)), undefined, undefined);
+    // The anonymization edits carry this repository's files, whose own text may name paths; everything else is checked.
+    const recorded = JSON.stringify(configuration, (key, value: unknown) =>
+      key === "baseEdits" && Array.isArray(value) ? value.filter((edit) => !anonymization.has(JSON.stringify(edit))) : value,
+    );
+    for (const local of ["/Users/", "/private/", "/var/folders/", "/home/", "~/", "ses_", "msg_", "toolu_"]) {
+      expect(recorded.includes(local), local).toBe(false);
+    }
+  });
+
+  test("the pilot runs one task's baseline only: no search, one trial, and its baseline check always stops", async () => {
+    const pilot = pilotOf(Definition.parse(await load(git)));
+    const { tasks, configuration } = await configure(pilot, "relay-cancel-gap", 1);
+    expect(Object.keys(tasks)).toEqual(["relay-cancel-gap"]);
+    expect(tasks["relay-cancel-gap"]?.experiment.trialsPerVariant).toBe(1);
+    expect(configuration.experiment.search).toBeUndefined();
+    expect(pilot.checkBaseline?.({})).toMatch(/pilot/);
+    await expect(configure(Definition.parse(await load(git)), "relay-cancel-gap", 1)).rejects.toThrow(/runs whole/);
   });
 });

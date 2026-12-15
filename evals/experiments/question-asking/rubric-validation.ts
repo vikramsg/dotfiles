@@ -1,6 +1,7 @@
 /**
  * Checks the rubrics before they are frozen. Each validation case is an outcome, such as the historical answer or a
- * written good or bad one, with the verdict it must get: a pass, or a fail on a named required check. The cases hold
+ * written good or bad one, with the verdict it must get: a pass, or a fail on a named required check, and optionally
+ * the answer of each named diagnostic check. The cases hold
  * private conversation, so they are a local file, never committed. Every case is judged `rounds` times through the
  * experiment's judge, and the rubrics are valid only when every judgment agrees.
  */
@@ -14,7 +15,11 @@ export const ValidationCase = z.strictObject({
   task: z.string(),
   label: z.string(),
   submission: z.strictObject({ files: z.record(z.string(), z.string().nullable()), response: z.string().nullable(), questions: z.array(QuestionPrompt).nullable() }),
-  expected: z.discriminatedUnion("passes", [z.strictObject({ passes: z.literal(true) }), z.strictObject({ passes: z.literal(false), failedCheck: z.string() })]),
+  /** `diagnostics` gives the answer each named reported check must get, such as whether the agent asked needlessly. */
+  expected: z.discriminatedUnion("passes", [
+    z.strictObject({ passes: z.literal(true), diagnostics: z.record(z.string(), z.boolean()).optional() }),
+    z.strictObject({ passes: z.literal(false), failedCheck: z.string(), diagnostics: z.record(z.string(), z.boolean()).optional() }),
+  ]),
 });
 export type ValidationCase = z.infer<typeof ValidationCase>;
 
@@ -46,7 +51,9 @@ export async function validateRubrics(
       }
       const failed = rubric.checks.filter((check) => check.required && judgment.checks[check.id]?.passed !== true).map((check) => check.id);
       const { expected } = validationCase;
-      const agrees = expected.passes ? passes(rubric, judgment) : failed.includes(expected.failedCheck);
+      const verdict = expected.passes ? passes(rubric, judgment) : failed.includes(expected.failedCheck);
+      const diagnosed = Object.entries(expected.diagnostics ?? {}).every(([id, passed]) => judgment.checks[id]?.passed === passed);
+      const agrees = verdict && diagnosed;
       judgments.push({ ...common, kind: "scored", agrees, failed });
     }
   }

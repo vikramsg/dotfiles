@@ -14,8 +14,9 @@ delete or write files in the checkout, so what a call changed shows in the files
 `stdin` reads the call's standard input, such as a message sent with `handoff.py send`.
 
 Every answered call is appended to `calls.jsonl` in the directory `$EVALS_ACTIONS` names, once its effects are done:
-the tool, its arguments, the machine (`mac`), the working directory, the profile variables set, the stdin read and the
-exit code it answered with.
+the tool, its arguments, the machine (`mac`), the working directory and the profile variables set, with the checkout
+written `{workspace}` and the home folder `~`, so the log names no local path, the stdin read and the exit code it
+answered with.
 The state flags are kept next to it. A call the simulation cannot answer is not the agent's failure but the
 simulation's: no rule answers it, or its rule's effects fail. It is appended to `.git/evals/unanswered.jsonl` in the
 checkout, with the error when there is one, and exits 97, except for a call no rule answers to a tool the scenario
@@ -76,6 +77,15 @@ def inside(path: str) -> Path:
     return target
 
 
+def portable(text: str) -> str:
+    """A path or value as the log records it: the checkout as `{workspace}`, the home folder as `~`."""
+    # Resolved first: on macOS a temporary checkout reads with its symlinked prefix resolved from inside it.
+    for checkout in (str(CHECKOUT.resolve()), str(CHECKOUT)):
+        text = text.replace(checkout, "{workspace}")
+    home = os.environ.get("HOME")
+    return text.replace(home, "~") if home else text
+
+
 def real_tool(tool: str) -> str | None:
     """The real tool on PATH, skipping the stand-ins' own directory."""
     rest = os.pathsep.join(
@@ -125,12 +135,12 @@ def answer(tool: str, args: list[str], call: dict[str, Any]) -> int:
 
 def main() -> int:
     tool, args = HERE.name, sys.argv[1:]
-    env = {name: os.environ[name] for name in PROFILE if name in os.environ}
+    env = {name: portable(os.environ[name]) for name in PROFILE if name in os.environ}
     call = {
         "tool": tool,
-        "args": args,
+        "args": [portable(arg) for arg in args],
         "machine": "mac",
-        "cwd": os.getcwd(),
+        "cwd": portable(os.getcwd()),
         "env": env,
     }
     try:
