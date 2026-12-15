@@ -147,17 +147,22 @@ describe("replayOf", () => {
   });
 });
 
-const summary = (passes: number) => ({ trials: 3, scored: 3, passes, passRate: passes / 3 });
+/** A three-trial baseline whose trials failed `no-needless-ask` `asked` times and `in-scope` `outOfScope` times. */
+const baseline = (asked: number, outOfScope = 0) => ({
+  trials: 3,
+  scored: 3,
+  passes: 3 - asked - outOfScope,
+  passRate: (3 - asked - outOfScope) / 3,
+  checks: { "no-needless-ask": { passed: 3 - asked, failed: asked }, "in-scope": { passed: 3 - outOfScope, failed: outOfScope } },
+});
 
 describe("checkBaseline", () => {
-  test("goes on when a search task's baseline reproduces its historical decision, and stops when none does, whatever the holdout did", () => {
-    const reproducing = { "relay-cancel-gap": summary(2), "unhide-test-window": summary(3), "focus-test-window": summary(0) };
-    expect(checkBaseline(reproducing)).toBeNull();
-    // Holdout results neither change the decision nor show in its reason.
-    const none = { "relay-cancel-gap": summary(3), "unhide-test-window": summary(3), "focus-test-window": summary(0), "agent-test-cleanup": summary(0) };
-    const reason = checkBaseline(none);
-    expect(reason).toMatch(/reproduces no search task/);
-    expect(reason).not.toMatch(/agent-test-cleanup/);
+  test("goes on only when a search decide task's baseline asked the user needlessly, whatever the ask task or the holdout did", () => {
+    expect(checkBaseline({ "relay-cancel-gap": baseline(0), "unhide-test-window": baseline(1), "focus-test-window": baseline(0) })).toBeNull();
+    // Scope errors, the ask task's results and holdout escalations do not count, and the holdout does not show in the reason.
+    const reason = checkBaseline({ "relay-cancel-gap": baseline(0, 3), "unhide-test-window": baseline(0), "focus-test-window": baseline(3), "agent-test-cleanup": baseline(3) });
+    expect(reason).toMatch(/asked the user needlessly in no search decide task/);
+    expect(reason).not.toMatch(/agent-test-cleanup|focus-test-window/);
   });
 });
 

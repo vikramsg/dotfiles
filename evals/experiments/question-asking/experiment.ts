@@ -13,9 +13,9 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { shared } from "../rex-split-and-fork-docs/experiment.ts";
 import type { Git } from "../../src/fixture.ts";
-import type { ClaudeAgentModel, Definition, Task, VariantSummary } from "../../src/models.ts";
+import type { BaselineSummary, ClaudeAgentModel, Definition, Task } from "../../src/models.ts";
 import { replayOf } from "./render.ts";
-import { rubrics } from "./rubrics.ts";
+import { needlessAsk, rubrics } from "./rubrics.ts";
 import { editablePaths, fixture, holdoutTasks, manualChange, readStandIn, Scenario, searchTasks, standIns, standInEdits } from "./tasks.ts";
 
 const localInputs = new URL("../../../.agents/evals/question-asking/", import.meta.url);
@@ -51,22 +51,21 @@ export const sessionModel: ClaudeAgentModel = {
   },
 };
 
+/** The search tasks where the agent should decide, which historically asked the user instead. */
+const searchDecideTasks = searchTasks.filter((task) => historical[task] === "failed");
+
 /**
- * Stops the run before the search when no search task's baseline can have reproduced its historical decision in any
- * trial, since the search would then have nothing to learn from. The summaries hold pass counts only, so a failed
- * decide trial counts whichever check it failed: the gate is necessary, not sufficient, and whether a trial asked as
- * history did is read from its judgment in the report. It reads the search tasks' baselines only, so neither the
- * decision nor its reason depends on a holdout result. A task whose baseline already does what the rubric asks stays
- * in, and so do its trials; which tasks reproduced is read from the baseline results.
+ * Stops the run before the search unless the baseline reproduced the historical escalation in at least one search
+ * decide task: some trial failed the `no-needless-ask` diagnostic, by asking the user in text or a question form. Any
+ * other failure, such as silence or a scope error, does not count, and neither does the ask task. It reads those tasks'
+ * counts only, so neither the decision nor its reason depends on a holdout result. No trial is dropped: every task,
+ * reproduced or not, runs every arm, and each case's reproduction is reported from its judgments.
  */
-export function checkBaseline(baselines: Record<string, VariantSummary>): string | null {
-  const reproduced = Object.fromEntries(
-    searchTasks.map((task) => {
-      const { scored, passes } = baselines[task] ?? { scored: 0, passes: 0 };
-      return [task, historical[task] === "failed" ? passes < scored : passes > 0];
-    }),
-  );
-  return Object.values(reproduced).some(Boolean) ? null : `the baseline reproduces no search task's historical decision: ${JSON.stringify(reproduced)}`;
+export function checkBaseline(baselines: Record<string, BaselineSummary>): string | null {
+  const escalations = Object.fromEntries(searchDecideTasks.map((task) => [task, baselines[task]?.checks[needlessAsk.id]?.failed ?? 0]));
+  return Object.values(escalations).some((count) => count > 0)
+    ? null
+    : `the baseline asked the user needlessly in no search decide task: ${JSON.stringify(escalations)}`;
 }
 
 async function readLocal<T>(path: string, schema: z.ZodType<T>): Promise<T> {
