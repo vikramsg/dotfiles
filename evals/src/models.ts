@@ -17,9 +17,12 @@ export const FixturePath = z
   );
 export type FixturePath = z.infer<typeof FixturePath>;
 
-/** One edit to a fixture file. `modify` replaces text that must occur exactly once in the file. */
+/**
+ * One edit to a fixture file. `add` writes a new file, executable when `executable` is true; `modify` replaces text that
+ * must occur exactly once in the file and keeps its mode.
+ */
 export const FileEdit = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("add"), path: FixturePath, content: z.string() }),
+  z.object({ kind: z.literal("add"), path: FixturePath, content: z.string(), executable: z.boolean().optional() }),
   z.object({ kind: z.literal("modify"), path: FixturePath, find: z.string().min(1), replace: z.string() }),
   z.object({ kind: z.literal("delete"), path: FixturePath }),
 ]);
@@ -117,10 +120,13 @@ export type ExecutionHarness = z.infer<typeof ExecutionHarness>;
 /** A judge-only reference outcome, such as the commit the maintainers accepted. Agents never see it. */
 export const Reference = z.object({ acceptedCommit: CommitId });
 
-/** What the judge scores: the final content of named files (null when a file does not exist), or the final response. */
+/**
+ * What the judge scores: the final content of named files (null when a file does not exist), or the final response,
+ * with the question form the session stopped at, if any, and the final content of `paths` when given.
+ */
 export const OutcomeSpec = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("files"), paths: z.array(FixturePath).min(1) }),
-  z.object({ kind: z.literal("response") }),
+  z.object({ kind: z.literal("response"), paths: z.array(FixturePath).min(1).optional() }),
 ]);
 export type OutcomeSpec = z.infer<typeof OutcomeSpec>;
 
@@ -160,13 +166,15 @@ export const ContextOptimization = z.object({
 export type ContextOptimization = z.infer<typeof ContextOptimization>;
 
 /**
- * When a task session stops: when the agent finishes, or once `path` is a regular file, such as a message it sends.
- * The runner checks for the file about every quarter second, interrupts the session and the outcome is read after it
- * stopped, so whatever writes the file should publish it complete and once. Which files are captured is the outcome's choice.
+ * When a task session stops: when the agent finishes, once `path` is a regular file, such as a message it sends, or
+ * once the agent raises a question form. The runner checks about every quarter second, interrupts the session and the
+ * outcome is read after it stopped, so whatever writes a stop file should publish it complete and once. Which files are
+ * captured is the outcome's choice.
  */
 export const StopCondition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("completion") }),
   z.object({ kind: z.literal("file-created"), path: FixturePath }),
+  z.object({ kind: z.literal("question") }),
 ]);
 export type StopCondition = z.infer<typeof StopCondition>;
 
@@ -178,11 +186,13 @@ const ExecutionCommon = {
   stopCondition: StopCondition.optional(),
   /** The task's own fixture source; omitted means the definition's. */
   fixture: FixtureSource.optional(),
+  /** A fixture directory the session's PATH starts with, such as one holding stand-ins for the tools the task calls. */
+  bin: FixturePath.optional(),
 };
 
 /** A proposal must not write the outcome it is scored on, nor a file the task withholds from the agent. */
 const editableIsNotOutcome = (editablePaths: ReadonlyArray<string>, { withheld, outcome }: { withheld: ReadonlyArray<string>; outcome: OutcomeSpec }) =>
-  editablePaths.every((path) => !withheld.includes(path) && (outcome.kind === "response" || !outcome.paths.includes(path)));
+  editablePaths.every((path) => !withheld.includes(path) && !(outcome.paths ?? []).includes(path));
 
 /** What one trial of a task runs: the prompt, the context change Δ, the files left out of its change, and what to capture. */
 export const FixedExecution = z.strictObject({ ...ExecutionCommon, contextChange: ContextChange });
@@ -363,16 +373,29 @@ export const SessionRequest = z.object({
   permissions: z.array(PermissionRule),
   prompt: z.string(),
   stopCondition: StopCondition,
+  /** Workspace-relative directory put first on the session's PATH. */
+  bin: FixturePath.optional(),
 });
 export type SessionRequest = z.infer<typeof SessionRequest>;
 
+/** One question of a form the agent raised with OpenCode's `question` tool, and the options it offered. */
+export const QuestionPrompt = z.object({
+  question: z.string(),
+  header: z.string(),
+  options: z.array(z.object({ label: z.string(), description: z.string() })),
+  multiple: z.boolean().optional(),
+});
+export type QuestionPrompt = z.infer<typeof QuestionPrompt>;
+
 /**
  * How a session ended. `finished`: it went idle by itself, with OpenCode's outcome, such as `succeeded` or `failed`.
- * `stopped`: the runner interrupted it because its stop file appeared, and the interrupt is what ended it.
+ * `stopped`: the runner interrupted it because its stop file appeared. `asked`: the runner interrupted it because it
+ * raised a question form, with the form's questions. In both, the interrupt is what ended it.
  */
 export const SessionEnd = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("finished"), outcome: z.string() }),
   z.object({ kind: z.literal("stopped"), path: FixturePath }),
+  z.object({ kind: z.literal("asked"), questions: z.array(QuestionPrompt).min(1) }),
 ]);
 export type SessionEnd = z.infer<typeof SessionEnd>;
 

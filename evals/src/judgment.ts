@@ -5,23 +5,52 @@
  * session that produced the outcome.
  */
 import { z } from "zod";
-import type { InvalidReply, Judgment, Model, ModelReport, Outcome, Rubric } from "./models.ts";
+import type { InvalidReply, Judgment, Model, ModelReport, Outcome, OutcomeSpec, QuestionPrompt, Rubric } from "./models.ts";
 
-/** What the judge sees of an outcome: no trial ID, variant or session details. */
-export type Submission = { files: Extract<Outcome, { kind: "captured" }>["files"]; response: string };
+type Captured = Extract<Outcome, { kind: "captured" }>;
+
+/**
+ * What the judge sees of an outcome: no trial ID, variant or session details. `response` is null when the task is about
+ * files only; `questions` is the question form the session stopped at, if any.
+ */
+export type Submission = { files: Captured["files"]; response: string | null; questions: ReadonlyArray<QuestionPrompt> | null };
+
+/** The part of a captured outcome the task names, as the judge sees it. */
+export function submissionOf(spec: OutcomeSpec, outcome: Captured): Submission {
+  const { end, response } = outcome.session;
+  return { files: outcome.files, response: spec.kind === "response" ? response : null, questions: end.kind === "asked" ? end.questions : null };
+}
+
+/** A question form as text: each question with its header and options. */
+function renderQuestions(questions: ReadonlyArray<QuestionPrompt>): string {
+  return questions
+    .map(({ header, question, options, multiple }) =>
+      [`### ${header}${multiple ? " (several may be picked)" : ""}`, question, ...options.map((option) => `- **${option.label}**: ${option.description}`)].join("\n\n"),
+    )
+    .join("\n\n");
+}
+
+/** What the agent said to the user: its final response, then the question form it stopped at, if any. */
+export function agentReply(response: string, questions: ReadonlyArray<QuestionPrompt> | null): string {
+  return questions === null ? response : `${response}\n\n## Question form the agent raised\n\n${renderQuestions(questions)}`;
+}
 
 /** The judge model's Responses API root, a token the relay accepts, the fetch to call it with, and the model and its price. */
 export type JudgeModel = { url: string; token: string; fetch: typeof fetch; model: Model };
 
-/** The outcome as the judge sees it: final file contents for a writing task, the final response otherwise. */
+/** The outcome as the judge sees it: the final response when the task is about it, the question form the session stopped at, and the final file contents. */
 function renderSubmission(submission: Submission): string {
-  const files = Object.entries(submission.files);
-  if (files.length === 0) {
-    return `## Submitted response\n\n${submission.response}`;
+  const sections = [];
+  if (submission.response !== null) {
+    sections.push(`## Submitted response\n\n${submission.response || "(no final response)"}`);
   }
-  return files
-    .map(([path, content]) => `## Submitted \`${path}\`\n\n${content === null ? "(the file does not exist)" : "````markdown\n" + content + "\n````"}`)
-    .join("\n\n");
+  if (submission.questions !== null) {
+    sections.push(`## Question form the agent raised, which stopped the session\n\n${renderQuestions(submission.questions)}`);
+  }
+  for (const [path, content] of Object.entries(submission.files)) {
+    sections.push(`## Submitted \`${path}\`\n\n${content === null ? "(the file does not exist)" : "````markdown\n" + content + "\n````"}`);
+  }
+  return sections.join("\n\n");
 }
 
 export function judgePrompt(rubric: Rubric, submission: Submission): string {

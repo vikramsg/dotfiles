@@ -13,7 +13,7 @@ export async function runTrial(
   host: SessionHost,
   git: Git,
   trial: Trial,
-  task: { prompt: string; stopCondition: StopCondition; harness: ExecutionHarness; outcome: OutcomeSpec; plan: FixturePlan; upstream?: SessionJob["upstream"]; timeoutMs: number },
+  task: { prompt: string; stopCondition: StopCondition; harness: ExecutionHarness; outcome: OutcomeSpec; bin?: string; plan: FixturePlan; upstream?: SessionJob["upstream"]; timeoutMs: number },
   signal: AbortSignal,
 ): Promise<Outcome> {
   const job: SessionJob = {
@@ -21,6 +21,7 @@ export async function runTrial(
     permissions: task.harness.permissions,
     prompt: task.prompt,
     stopCondition: task.stopCondition,
+    ...(task.bin !== undefined && { bin: task.bin }),
     writableWorkspace: true,
     prepare: (workspace) => writeFixture(git, task.plan, workspace),
     ...(task.upstream && { upstream: task.upstream }),
@@ -31,7 +32,7 @@ export async function runTrial(
     return await runSession(host, job, async (workspace, session) => ({
       kind: "captured",
       trialId: trial.id,
-      files: task.outcome.kind === "files" ? await captureFiles(workspace, task.outcome.paths) : {},
+      files: await captureFiles(workspace, task.outcome.paths ?? []),
       session,
     }));
   } catch (error) {

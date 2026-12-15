@@ -36,6 +36,7 @@ function fakeSteps(passes: (trial: Trial) => boolean, failTrial?: string) {
   let ids = 0;
   const steps: ExperimentSteps = {
     concurrency: 2,
+    outcome: { kind: "files", paths: ["README.md"] },
     random: () => 0.5,
     blindId: () => `blind-${ids++}`,
     async runTrial(trial) {
@@ -88,7 +89,7 @@ describe("runExperiment", () => {
     const { steps, seen } = fakeSteps(() => true);
     await runExperiment("demo", task, steps);
     for (const judged of seen.judged) {
-      expect(Object.keys(judged.submission).sort()).toEqual(["files", "response"]);
+      expect(Object.keys(judged.submission).sort()).toEqual(["files", "questions", "response"]);
       expect(judged.blindId).toMatch(/^blind-\d+$/);
     }
   });

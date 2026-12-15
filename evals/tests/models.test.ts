@@ -65,6 +65,7 @@ describe("Definition with a search and a holdout", () => {
       { ...base, search: search(["a"]), tasks: { a: shared() } },
       { ...base, search: search(["a", "a"]), tasks: { a: shared() } },
       { ...base, search: search(["a", "b"]), tasks: { a: shared(), b: shared({ kind: "files", paths: ["REVIEW.md"] }) } },
+      { ...base, search: search(["a", "b"]), tasks: { a: shared(), b: shared({ kind: "response", paths: ["REVIEW.md"] }) } },
       { ...base, search: search(["a", "b"]), holdout: ["b"], tasks: { a: shared(), b: shared() } },
       { ...base, search: search(["a", "missing"]), tasks: { a: shared() } },
     ]) {

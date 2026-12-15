@@ -27,6 +27,8 @@ export type SessionJob = {
   permissions: Array<PermissionRule>;
   prompt: string;
   stopCondition: StopCondition;
+  /** Workspace-relative directory put first on the session's PATH. */
+  bin?: string;
   writableWorkspace: boolean;
   /** Fills the empty workspace before the session starts. */
   prepare(workspace: string): Promise<void>;
@@ -94,6 +96,7 @@ export async function runSession<T>(
       permissions: job.permissions,
       prompt: job.prompt,
       stopCondition: job.stopCondition,
+      ...(job.bin !== undefined && { bin: job.bin }),
     };
     const requestPath = join(environment.state, "request.json");
     await writeFile(requestPath, JSON.stringify(request));
@@ -120,7 +123,7 @@ export async function runSession<T>(
       throw new Error("the session wrote no report");
     }
     const report = SessionReport.parse(JSON.parse(reportText));
-    // A session the runner stopped for its stop file is a result; one that ended by itself must have succeeded.
+    // A session the runner stopped for its stop file or a question form is a result; one that ended by itself must have succeeded.
     if (report.end.kind === "finished" && report.end.outcome !== "succeeded") {
       throw new Error(`session ended ${report.end.outcome}`);
     }

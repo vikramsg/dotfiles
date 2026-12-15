@@ -159,7 +159,7 @@ export async function fixedExecution(
 /** Steps that run a task's trials with the plan `planOf` picks and judge them blind, writing outcomes and judgments to `dir`. */
 function trialSteps(
   run: RunContext,
-  task: { execution: Pick<FixedExecution, "prompt" | "outcome" | "stopCondition">; fixture: FixtureSource; judgment: Rubric },
+  task: { execution: Pick<FixedExecution, "prompt" | "outcome" | "stopCondition" | "bin">; fixture: FixtureSource; judgment: Rubric },
   configuration: RunConfiguration,
   dir: string,
   planOf: (trial: Trial) => FixturePlan,
@@ -180,6 +180,7 @@ function trialSteps(
         stopCondition: task.execution.stopCondition ?? { kind: "completion" },
         harness: execution.harness,
         outcome: task.execution.outcome,
+        ...(task.execution.bin !== undefined && { bin: task.execution.bin }),
         plan: planOf(trial),
         ...(upstream && { upstream }),
         timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000,
@@ -202,6 +203,7 @@ function trialSteps(
   };
   return {
     concurrency: run.concurrency,
+    outcome: task.execution.outcome,
     random: () => randomInt(2 ** 32) / 2 ** 32,
     blindId: () => randomBytes(6).toString("hex"),
     runTrial: async (trial) => {
@@ -236,7 +238,7 @@ function trialSteps(
 type Planner = (fixture: FixtureSource, task: { withheld: ReadonlyArray<string>; contextChange: ContextChange | null }) => Promise<FixturePlan>;
 
 /** One task a search runs on: its execution's prompt and outcome, its fixture source and its rubric. */
-type SearchTask = { id: string; execution: Pick<FixedExecution, "prompt" | "withheld" | "outcome" | "stopCondition">; fixture: FixtureSource; judgment: Rubric };
+type SearchTask = { id: string; execution: Pick<FixedExecution, "prompt" | "withheld" | "outcome" | "stopCondition" | "bin">; fixture: FixtureSource; judgment: Rubric };
 
 /**
  * Searches for one context change across `tasks`, writing each searched context's trials of each task to

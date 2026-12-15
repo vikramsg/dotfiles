@@ -33,7 +33,7 @@ Each experiment lives in [`experiments/`](experiments/README.md), which also say
 | `execution` | The task sessions' agent and permissions, and the fixture source: base and change commits, excluded paths, base edits and, optionally, upstream repositories |
 | `judgment` | When there is one, a judge-only reference such as the accepted commit |
 | `search`, `holdout` | Optional: one search across several tasks and the tasks whose pooled result decides acceptance; see [`DefinitionSearch` and `Holdout`](src/models.ts) |
-| `tasks.<id>.execution` | The prompt, the withheld paths, the outcome to capture, optionally a `stopCondition` and the task's own `fixture`, and the context change, an `optimization` that searches for one, or neither when the task runs the definition's `search` |
+| `tasks.<id>.execution` | The prompt, the withheld paths, the outcome to capture, optionally a `stopCondition`, the task's own `fixture` and a `bin` directory, and the context change, an `optimization` that searches for one, or neither when the task runs the definition's `search` |
 | `tasks.<id>.judgment` | The rubric: the task as the judge sees it, its materials, its checks and an example |
 | `tasks.<id>.experiment` | Trials per variant and the target pass rate |
 
@@ -48,16 +48,18 @@ The run writes raw output, not a recorded run, to `.agents/evals/<run id>/` at t
 - `--only <task id>` runs one of the definition's tasks, such as `rex-review`; `--trials <n>` overrides the trials per variant, for a pilot.
 - `--budget-usd` is an admission threshold, not a cap: once the recorded cost passes it, no new session, judgment or optimizer model call starts, and work already running finishes. The comparison is then incomplete, even when every outcome was captured but some are unjudged. Recorded cost covers sessions that wrote a report, judge calls that answered, including replies that were not a valid verdict, and optimizer model calls; a failed session's or failed judge call's usage is not counted, so the limits below bound it.
 - Each session is stopped after 30 minutes, each judgment after 15, and each session's model requests are capped at 200.
-- A task session runs until the agent finishes, unless the task's `stopCondition` is `{"kind": "file-created", "path": …}`. Then the runner checks for that fixture file about every quarter second and, once it is a regular file, interrupts the session; the outcome is captured after the session has stopped.
-  - Nothing may exist at the path when the session starts.
-  - The stop lags the file by up to a quarter second plus the interrupt, and the outcome is read afterwards, not at the moment the file appeared. A file written in several steps, or changed during that lag, can be captured part-written or changed. Have whatever writes the file publish it complete and only once, for example by writing a temporary file and hard-linking it into place.
-  - A session that ends by itself, without the file or with it, is captured as usual. One that ended by itself without succeeding is an error, never a stop.
+- A task's `stopCondition` ([`src/models.ts`](src/models.ts)) says when its session ends. A session that ends by itself is captured as usual either way, and one that ended by itself without succeeding is an error, never a stop.
+  - `{"kind": "completion"}`, the default: when the agent finishes.
+  - `{"kind": "file-created", "path": …}`: once that fixture file exists as a regular file. Nothing may exist at the path when the session starts. The outcome is read after the session has stopped, so a file written in several steps, or changed meanwhile, can be captured part-written or changed: have whatever writes it publish it complete and only once, for example by writing a temporary file and hard-linking it into place.
+  - `{"kind": "question"}`: once the agent raises a form with OpenCode's `question` tool. The first form's questions and options are recorded, and a `response` outcome shows them to the judge beside the final response. The harness must not deny `question`, or the session can only run to completion.
+- An outcome of `{"kind": "response", "paths": […]}` gives the judge the final response and those files' final content.
+- `bin` names a fixture directory the agent's PATH starts with, for stand-ins of the tools a task calls. A base edit that adds a file there needs `"executable": true`.
 
 The output directory gets one directory per task:
 
 | File | Holds |
 | --- | --- |
-| `outcome-<trial>.json` | The outcome: the files or response the task is about, and the session's models, reads, cost, tokens and how it ended: `finished` by itself, or `stopped` by its stop condition |
+| `outcome-<trial>.json` | The outcome: the files or response the task is about, and the session's models, reads, cost, tokens and how it ended: `finished` by itself, `stopped` by its stop file, or `asked`, with the question form that stopped it |
 | `judgments.json` | Every judgment by blind ID, written before any is matched to a variant |
 | `assignment.json` | The order trials started in, and which trial each blind ID belongs to |
 | `result.json` | Pass counts and rates per variant and the decision |

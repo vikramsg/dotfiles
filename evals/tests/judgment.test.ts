@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
-import { judgeOutcome, judgePrompt, judgmentCostUSD, parseVerdict, verdictSchema } from "../src/judgment.ts";
+import { judgeOutcome, judgePrompt, judgmentCostUSD, parseVerdict, submissionOf, verdictSchema } from "../src/judgment.ts";
 import type { JudgeModel } from "../src/judgment.ts";
-import type { Model, Rubric } from "../src/models.ts";
+import type { Model, Outcome, Rubric } from "../src/models.ts";
 
 const rubric: Rubric = {
   task: "Grade the README.",
@@ -16,10 +16,29 @@ const rubric: Rubric = {
 
 describe("judge", () => {
   test("the prompt holds every check and the submission but not the context change", () => {
-    const prompt = judgePrompt(rubric, { files: { "README.md": "Final docs" }, response: "done" });
+    const prompt = judgePrompt(rubric, { files: { "README.md": "Final docs" }, response: null, questions: null });
     expect(prompt).toContain("Final docs");
     expect(rubric.checks.every((check) => prompt.includes(check.question))).toBe(true);
     expect(prompt).not.toContain("Write for readers.");
+  });
+
+  test("a response outcome shows the response, every question and option of the form it stopped at, and its files", () => {
+    const questions = [{ header: "Pick", question: "Which way?", options: [{ label: "Left (Recommended)", description: "Shorter" }, { label: "Right", description: "Longer" }] }];
+    const asked = judgePrompt(rubric, { files: { "log.jsonl": "{\"call\":1}" }, response: "I asked.", questions });
+    const shown = ["I asked.", "Which way?", "Pick", "Left (Recommended)", "Shorter", "Right", "Longer", "{\"call\":1}"];
+    expect(shown.every((text) => asked.includes(text))).toBe(true);
+  });
+
+  test("a files outcome gives the judge the files but not the agent's response", () => {
+    const outcome: Extract<Outcome, { kind: "captured" }> = {
+      kind: "captured",
+      trialId: "t",
+      files: { "README.md": "Final docs" },
+      session: { response: "I wrote the docs.", end: { kind: "finished", outcome: "succeeded" }, models: [], filesRead: [], costUSD: 0, tokens: { input: 0, output: 0, reasoning: 0 } },
+    };
+    const prompt = judgePrompt(rubric, submissionOf({ kind: "files", paths: ["README.md"] }, outcome));
+    expect(prompt).toContain("Final docs");
+    expect(prompt).not.toContain("I wrote the docs.");
   });
 });
 
@@ -103,7 +122,7 @@ function scriptedJudge(replies: Array<Reply>) {
   };
   const judgeModel: JudgeModel = { url: "http://127.0.0.1:1/v1", token: "synthetic", fetch, model };
   const judge = (limits = { timeoutMs: 10_000, signal: new AbortController().signal }) =>
-    judgeOutcome(judgeModel, rubric, "blind-1", { files: { "README.md": "Docs" }, response: "done" }, limits);
+    judgeOutcome(judgeModel, rubric, "blind-1", { files: { "README.md": "Docs" }, response: null, questions: null }, limits);
   return { judge, judgeModel, requests };
 }
 
@@ -191,7 +210,7 @@ describe("judgeOutcome", () => {
       }
       return Response.json(replyBody({ text: malformed }));
     };
-    await judgeOutcome(judgeModel, rubric, "blind-1", { files: {}, response: "done" }, { timeoutMs: 50, signal: new AbortController().signal });
+    await judgeOutcome(judgeModel, rubric, "blind-1", { files: {}, response: "done", questions: null }, { timeoutMs: 50, signal: new AbortController().signal });
     expect(abortedAtStart).toEqual([false, true]);
   });
 
@@ -202,7 +221,7 @@ describe("judgeOutcome", () => {
         init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
       });
     const stop = new AbortController();
-    const judging = judgeOutcome(judgeModel, rubric, "blind-1", { files: {}, response: "done" }, { timeoutMs: 10_000, signal: stop.signal });
+    const judging = judgeOutcome(judgeModel, rubric, "blind-1", { files: {}, response: "done", questions: null }, { timeoutMs: 10_000, signal: stop.signal });
     stop.abort();
     expect(await judging).toMatchObject({ kind: "error", error: "aborted" });
   });

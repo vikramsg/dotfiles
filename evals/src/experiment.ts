@@ -3,12 +3,14 @@
  * outcome, then the comparison and the acceptance decision. Also runs one context's search trials for an optimization,
  * judged the same way. Judgments are handed to `freeze` before any judgment is matched to its trial.
  */
-import { judgmentCostUSD, passes } from "./judgment.ts";
+import { agentReply, judgmentCostUSD, passes, submissionOf } from "./judgment.ts";
 import type { Submission } from "./judgment.ts";
-import type { ContextScore, ExperimentResult, HoldoutResult, Judgment, Outcome, Rubric, Task, Trial, Variant } from "./models.ts";
+import type { ContextScore, ExperimentResult, HoldoutResult, Judgment, Outcome, OutcomeSpec, Rubric, Task, Trial, Variant } from "./models.ts";
 
 export type ExperimentSteps = {
   runTrial: (trial: Trial) => Promise<Outcome>;
+  /** What of each outcome the judge sees. */
+  outcome: OutcomeSpec;
   judge: (blindId: string, submission: Submission) => Promise<Judgment>;
   /** Persists the judgments; called once, before they are matched to variants. */
   freeze: (judgments: ReadonlyArray<Judgment>) => Promise<void>;
@@ -135,7 +137,7 @@ async function judgeBlind(outcomes: ReadonlyArray<Outcome>, steps: ExperimentSte
     outcomes.flatMap((outcome) => (outcome.kind === "captured" ? [{ blindId: steps.blindId(), outcome }] : [])),
     steps.random,
   );
-  const judgments = await mapConcurrently(blinded, steps.concurrency, ({ blindId, outcome }) => steps.judge(blindId, { files: outcome.files, response: outcome.session.response }));
+  const judgments = await mapConcurrently(blinded, steps.concurrency, ({ blindId, outcome }) => steps.judge(blindId, submissionOf(steps.outcome, outcome)));
   await steps.freeze(judgments);
   return { assignment: Object.fromEntries(blinded.map(({ blindId, outcome }) => [blindId, outcome.trialId])), judgments };
 }
@@ -161,7 +163,8 @@ export async function runExperiment(
 }
 
 /**
- * Scores one context's judged search trials for the optimizer: each trial's full response, whether it passed, the
+ * Scores one context's judged search trials for the optimizer: each trial's full response and the question form it
+ * stopped at, whether it passed, the
  * judge's reasons for the required checks it failed, and the cost of its sessions and judge calls. Passed and optional checks give no
  * reasons; the judgments keep them. A trial without an outcome or a scored judgment makes the score `incomplete`,
  * never a failure.
@@ -188,7 +191,7 @@ export function scoreProposal(rubric: Rubric, outcomes: ReadonlyArray<Outcome>, 
           {
             trialId: outcome.trialId,
             passed: passes(rubric, judgment),
-            response: outcome.session.response,
+            response: agentReply(outcome.session.response, outcome.session.end.kind === "asked" ? outcome.session.end.questions : null),
             reasons: rubric.checks.flatMap((check) => {
               const verdict = judgment.checks[check.id];
               return check.required && verdict && !verdict.passed ? [verdict.reason] : [];

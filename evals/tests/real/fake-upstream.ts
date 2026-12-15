@@ -7,13 +7,36 @@ const UpstreamBody = z.looseObject({ model: z.string().optional(), input: z.unkn
 export type UpstreamRequest = { path: string; headers: IncomingHttpHeaders; body: z.infer<typeof UpstreamBody> };
 
 type Json = string | number | boolean | null | Array<Json> | { [key: string]: Json };
+type Call = { tool: string; arguments: { [key: string]: Json } };
 /**
- * One scripted model turn: call a function tool with JSON arguments, apply a patch, or answer with text. `hold` starts
- * a streamed response that never ends, so the session stays busy until it is interrupted.
+ * One scripted model turn: call a function tool with JSON arguments, call several in one response, apply a patch, or
+ * answer with text. `hold` starts a streamed response that never ends, so the session stays busy until it is
+ * interrupted.
  */
-export type Turn = { tool: string; arguments: { [key: string]: Json } } | { patch: string } | { text: string } | { hold: true };
+export type Turn = Call | { calls: Array<Call> } | { patch: string } | { text: string } | { hold: true };
 
 function events(turn: Exclude<Turn, { hold: true }>) {
+  if ("calls" in turn) {
+    const items = turn.calls.map((call, index) => ({
+      type: "function_call",
+      id: `fc_${index}`,
+      call_id: `call_${Math.random().toString(36).slice(2)}`,
+      name: call.tool,
+      arguments: JSON.stringify(call.arguments),
+      status: "completed",
+    }));
+    const response = { id: "resp_1", object: "response", created_at: 1, model: "fake", status: "in_progress", output: [] as Array<object> };
+    const usage = { input_tokens: 10, output_tokens: 5, output_tokens_details: { reasoning_tokens: 0 }, input_tokens_details: { cached_tokens: 0 } };
+    return [
+      { type: "response.created", response },
+      ...items.flatMap((item, index) => [
+        { type: "response.output_item.added", output_index: index, item: { ...item, arguments: "", status: "in_progress" } },
+        { type: "response.function_call_arguments.delta", item_id: item.id, output_index: index, delta: item.arguments },
+        { type: "response.output_item.done", output_index: index, item },
+      ]),
+      { type: "response.completed", response: { ...response, status: "completed", output: items, usage } },
+    ];
+  }
   if ("patch" in turn) {
     const item = { type: "custom_tool_call", id: "ct_1", call_id: `call_${Math.random().toString(36).slice(2)}`, name: "patch", input: turn.patch, status: "completed" };
     const response = { id: "resp_1", object: "response", created_at: 1, model: "fake", status: "in_progress", output: [] as Array<object> };

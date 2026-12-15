@@ -78,6 +78,14 @@ describe("taskPaths", () => {
 });
 
 describe("applyEdits", () => {
+  test("adds a file executable only when the edit says so", () => {
+    const added = applyEdits(tree({}), [
+      { kind: "add", path: "bin/tool", content: "#!", executable: true },
+      { kind: "add", path: "notes.md", content: "n" },
+    ]);
+    expect([added.get("bin/tool")?.executable, added.get("notes.md")?.executable]).toEqual([true, false]);
+  });
+
   test("refuses a modify whose text is missing or not unique", () => {
     const files = tree({ "a.md": "x x\n" });
     expect(() => applyEdits(files, [{ kind: "modify", path: "a.md", find: "x", replace: "y" }])).toThrow(/exactly once/);
