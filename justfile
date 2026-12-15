@@ -99,6 +99,21 @@ reviewr: mise
         fi; \
         echo "reviewr config symlinked at $TARGET -> $SOURCE"
 
+# Link lsd's config, which sorts `ls` by time; mise installs lsd
+lsd:
+    @SOURCE="{{justfile_directory()}}/lsd/config.yaml"; \
+        TARGET="${XDG_CONFIG_HOME:-$HOME/.config}/lsd/config.yaml"; \
+        mkdir -p "$(dirname "$TARGET")"; \
+        if [ -L "$TARGET" ] && [ "$(readlink "$TARGET")" = "$SOURCE" ]; then \
+            :; \
+        elif [ -e "$TARGET" ] || [ -L "$TARGET" ]; then \
+            echo "ERROR: $TARGET exists and is not the managed symlink. Move or migrate it manually first."; \
+            exit 1; \
+        else \
+            ln -s "$SOURCE" "$TARGET"; \
+        fi; \
+        echo "lsd config symlinked at $TARGET -> $SOURCE"
+
 # Link herdr-core's settings; the core runs the Herdr app's terminals on every machine
 herdr-core:
     @SOURCE="{{justfile_directory()}}/herdr-core/config.toml"; \
@@ -435,7 +450,7 @@ git-doctor:
         echo "Git identity resolves without printing PII."
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax agy mux-split-go rex-sidebar
+all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lsd lazygit ziggity pax agy mux-split-go rex-sidebar
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests
