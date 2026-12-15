@@ -22,7 +22,7 @@ afterAll(async () => {
 const harness: ExecutionHarness = { agent: "build", permissions: [] };
 const git = hostGit(resolve(import.meta.dirname, "../.."));
 const trial: Trial = { id: "t-question", experimentId: "real", variant: "baseline", index: 0 };
-const run = (task: { plan: FixturePlan; stopCondition: StopCondition; outcome: OutcomeSpec; bin?: string; scenario?: Record<string, string> }) =>
+const run = (task: { plan: FixturePlan; stopCondition: StopCondition; outcome: OutcomeSpec; bin?: string; scenario?: Record<string, string>; simulationErrorPaths?: Array<string> }) =>
   runTrial(real.host, git, trial, { prompt: "Go.", harness, timeoutMs: 120_000, ...task }, AbortSignal.timeout(150_000));
 
 const questions = [
@@ -75,5 +75,20 @@ describe("bin", () => {
     });
 
     expect(outcome).toMatchObject({ kind: "captured", files: { "hello.txt": "Hello from the scenario\n", "actions/log.txt": "hello world\n" } });
+  });
+
+  test("makes the trial an error when a stand-in leaves a simulation error file", async () => {
+    const unanswered = '#!/bin/sh\nmkdir -p .git/evals\necho \'{"argv":"unknown"}\' >> .git/evals/unanswered.jsonl\nexit 97\n';
+    real.upstream.setScript([{ tool: "shell", arguments: { command: "stand-in", description: "Call the stand-in" } }, { text: "Done." }]);
+    const plan: FixturePlan = {
+      committed: applyEdits(new Map(), [
+        { kind: "add", path: "notes.md", content: "Notes\n" },
+        { kind: "add", path: ".git/tools/stand-in", content: unanswered, executable: true },
+      ]),
+      uncommitted: new Map(),
+    };
+    const outcome = await run({ plan, stopCondition: { kind: "completion" }, outcome: { kind: "response" }, bin: ".git/tools", simulationErrorPaths: [".git/evals/unanswered.jsonl"] });
+
+    expect(outcome).toMatchObject({ kind: "error", error: expect.stringMatching(/simulation failed.*unanswered\.jsonl/) });
   });
 });

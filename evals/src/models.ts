@@ -329,6 +329,11 @@ const ExecutionCommon = {
    * records only each file's SHA-256, so a definition can read it from files git ignores.
    */
   scenario: z.record(FixturePath, z.string()).optional(),
+  /**
+   * Workspace files whose presence after the session means the simulation failed, such as a stand-in's log of requests
+   * it could not answer: the trial is then an error, never judged.
+   */
+  simulationErrorPaths: z.array(FixturePath).min(1).optional(),
 };
 
 /** A proposal must not write the outcome it is scored on, nor a file the task withholds from the agent. */

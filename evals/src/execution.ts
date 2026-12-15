@@ -25,6 +25,7 @@ export async function runTrial(
     bin?: string;
     replay?: Replay;
     scenario?: Readonly<Record<string, string>>;
+    simulationErrorPaths?: ReadonlyArray<string>;
     plan: FixturePlan;
     upstream?: SessionJob["upstream"];
     timeoutMs: number;
@@ -33,6 +34,10 @@ export async function runTrial(
 ): Promise<Outcome> {
   try {
     return await runSession(host, jobOf(git, task, signal), async (workspace, session, relay, actions) => {
+      const failed = Object.entries(await captureFiles(workspace, task.simulationErrorPaths ?? [])).filter(([, content]) => content !== null);
+      if (failed.length > 0) {
+        throw new Error(`the simulation failed: the session left ${failed.map(([path]) => path).join(", ")}`);
+      }
       const logged = Object.entries(await captureFiles(actions, task.outcome.actionPaths ?? [])).map(([path, content]) => [`actions/${path}`, content] as const);
       const files = await captureFiles(workspace, task.outcome.paths ?? []);
       if (logged.some(([path]) => path in files)) {
