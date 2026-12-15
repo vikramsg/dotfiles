@@ -90,19 +90,36 @@ describe("validateRubrics", () => {
         validationCase("expected to fail", "Sent the worker the choice.", { passes: false, failedCheck: "decides" }),
       ],
       2,
-      { timeoutMs: 10_000, signal: new AbortController().signal },
+      { timeoutMs: 10_000, signal: new AbortController().signal, budgetUSD: 1 },
     );
     expect(judgments.map((judgment) => [judgment.label, judgment.round, judgment.kind === "scored" && judgment.agrees])).toEqual([
       ["good", 0, true],
-      ["good", 1, true],
       ["bad relay", 0, true],
-      ["bad relay", 1, true],
       ["wrong check", 0, false],
-      ["wrong check", 1, false],
       ["expected to fail", 0, false],
+      ["good", 1, true],
+      ["bad relay", 1, true],
+      ["wrong check", 1, false],
       ["expected to fail", 1, false],
     ]);
     expect(judgments.every((judgment) => judgment.costUSD > 0)).toBe(true);
+  });
+
+  test("judges every case once before any twice, and starts no judgment once the budget is spent", async () => {
+    // Each scripted judgment costs $0.003, so the third would start after $0.006 was spent.
+    const judgments = await validateRubrics(
+      judge(),
+      { relay: rubric },
+      [validationCase("good", "Sent the worker the choice.", { passes: true }), validationCase("bad relay", "Shall I pick one?", { passes: false, failedCheck: "decides" })],
+      2,
+      { timeoutMs: 10_000, signal: new AbortController().signal, budgetUSD: 0.005 },
+    );
+    expect(judgments.map((judgment) => [judgment.label, judgment.round, judgment.kind])).toEqual([
+      ["good", 0, "scored"],
+      ["bad relay", 0, "scored"],
+      ["good", 1, "not-started"],
+      ["bad relay", 1, "not-started"],
+    ]);
   });
 });
 
@@ -200,7 +217,7 @@ describe("validateRubrics with a diagnostic check", () => {
       // Written wrong on purpose: a silent outcome said to be a needless ask must disagree.
       { task: "relay", label: "silence taken for asking", submission: { files: {}, response: "", questions: null }, expected: asked },
     ];
-    const judgments = await validateRubrics({ ...judge(), fetch: diagnosingFetch }, { relay: decide }, cases, 1, { timeoutMs: 10_000, signal: new AbortController().signal });
+    const judgments = await validateRubrics({ ...judge(), fetch: diagnosingFetch }, { relay: decide }, cases, 1, { timeoutMs: 10_000, signal: new AbortController().signal, budgetUSD: 1 });
     expect(judgments.map((judgment) => [judgment.label, judgment.kind === "scored" && judgment.agrees])).toEqual([
       ["asks in text", true],
       ["asks in a form", true],

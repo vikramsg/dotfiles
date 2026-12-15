@@ -23,28 +23,43 @@ export const ValidationCase = z.strictObject({
 });
 export type ValidationCase = z.infer<typeof ValidationCase>;
 
-/** One judgment of one case: whether it agrees with the expected verdict, the required checks that failed, or the judge's error. */
+/**
+ * One judgment of one case: whether it agrees with the expected verdict, the required checks that failed and every
+ * check's answer, the judge's error, or that it was not started because the budget was spent.
+ */
 export type CaseJudgment = { task: string; label: string; round: number; costUSD: number } & (
-  | { kind: "scored"; agrees: boolean; failed: Array<string> }
+  | { kind: "scored"; agrees: boolean; failed: Array<string>; checks: Record<string, { passed: boolean; reason: string }> }
   | { kind: "error"; error: string }
+  | { kind: "not-started" }
 );
 
+/**
+ * Judges every case `rounds` times, each case once before any case a second time, so a spent budget leaves whole
+ * rounds. A judgment starts only while the judgments so far cost less than `budgetUSD`.
+ */
 export async function validateRubrics(
   judge: JudgeModel,
   rubrics: Readonly<Record<string, Rubric>>,
   cases: ReadonlyArray<ValidationCase>,
   rounds: number,
-  limits: { timeoutMs: number; signal: AbortSignal },
+  limits: { timeoutMs: number; signal: AbortSignal; budgetUSD: number },
 ): Promise<Array<CaseJudgment>> {
   const judgments: Array<CaseJudgment> = [];
-  for (const [index, validationCase] of cases.entries()) {
-    const rubric = rubrics[validationCase.task];
-    if (!rubric) {
-      throw new Error(`validation case ${validationCase.label} names unknown task ${validationCase.task}`);
-    }
-    for (let round = 0; round < rounds; round += 1) {
+  let spentUSD = 0;
+  for (let round = 0; round < rounds; round += 1) {
+    for (const [index, validationCase] of cases.entries()) {
+      const rubric = rubrics[validationCase.task];
+      if (!rubric) {
+        throw new Error(`validation case ${validationCase.label} names unknown task ${validationCase.task}`);
+      }
+      const named = { task: validationCase.task, label: validationCase.label, round };
+      if (spentUSD >= limits.budgetUSD) {
+        judgments.push({ ...named, costUSD: 0, kind: "not-started" });
+        continue;
+      }
       const judgment = await judgeOutcome(judge, rubric, `case-${index}-${round}`, validationCase.submission, limits);
-      const common = { task: validationCase.task, label: validationCase.label, round, costUSD: judgmentCostUSD(judgment) };
+      const common = { ...named, costUSD: judgmentCostUSD(judgment) };
+      spentUSD += common.costUSD;
       if (judgment.kind === "error") {
         judgments.push({ ...common, kind: "error", error: judgment.error });
         continue;
@@ -53,8 +68,7 @@ export async function validateRubrics(
       const { expected } = validationCase;
       const verdict = expected.passes ? passes(rubric, judgment) : failed.includes(expected.failedCheck);
       const diagnosed = Object.entries(expected.diagnostics ?? {}).every(([id, passed]) => judgment.checks[id]?.passed === passed);
-      const agrees = verdict && diagnosed;
-      judgments.push({ ...common, kind: "scored", agrees, failed });
+      judgments.push({ ...common, kind: "scored", agrees: verdict && diagnosed, failed, checks: judgment.checks });
     }
   }
   return judgments;
