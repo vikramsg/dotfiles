@@ -95,7 +95,7 @@ class RexFixture {
     const realBin = `${this.root}/real`;
     fs.mkdirSync(realBin);
     this.env.PATH = `${this.root}/.local/share/osc7577/bin:${realBin}:${this.env.PATH}`;
-    new Installation(packageRoot, this.env, { execve: true }).install("agy", () => {});
+    new Installation(packageRoot, this.env, { execve: true }).install(() => {});
     fs.writeFileSync(`${this.root}/observer.mjs`, `
 import fs from "node:fs";
 fs.appendFileSync(${JSON.stringify(`${this.root}/observations.jsonl`)}, JSON.stringify({

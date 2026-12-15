@@ -21,7 +21,7 @@ What a pane shows is decided from its foreground process and the OSC 7577 report
 | OpenCode `--standalone` with a reported session | A new OpenCode `--standalone`, with its other flags, in the reported directory; focused | Refused: the standalone server is private, so the session cannot be forked |
 | agy with a reported conversation | A new `agy` in the reported directory, keeping `--model`, `--effort`, `--mode`, `--agent`, `--add-dir`, `--project`, `--sandbox`, `--dangerously-skip-permissions`, `--remote-agent` and `--remote-control` as spelled; focused | Refused: agy does not support forking conversations |
 | OpenCode whose report names no session, such as `opencode-native`'s Home | A new OpenCode with the reported flags in the reported directory; focused | Refused: the app has no active session to fork |
-| OpenCode or agy without a report, such as `opencode`'s Home, `/clear`, OpenCode Mini, an OpenCode `--server` whose password is in the environment, or agy before its first message | A bare `opencode`, `opencode-native` or `agy` in the foreground's directory; focused | Refused: the app has no active session to fork. The launch command's session and stale reports are never used |
+| OpenCode or agy without a report, such as `opencode`, which reports nothing, OpenCode Mini, an `opencode-native --server`, or agy before its first message | A bare `opencode`, `opencode-native` or `agy` in the foreground's directory; focused | Refused: the app has no active session to fork. The launch command's session and stale reports are never used |
 | A shell or any other program, including a pane with a stale report left by an app that exited and a program other than OpenCode or agy that reports for itself | A shell in the foreground's directory; when that cannot be read, Rex's default directory or, in Herdr, the focused pane's; focused | Refused, naming the foreground program |
 | A report from OpenCode or agy with an argument the keys do not know, a repeated session or `--server`, OpenCode's `--standalone` with `--server`, agy without a conversation, or a flag without its value; more than one live report; nothing running | Fails with an error | Fails with an error |
 
@@ -29,14 +29,14 @@ What a pane shows is decided from its foreground process and the OSC 7577 report
 - `opencode-native` reports neither `--auto`, which it leaves for the user to grant each time, nor any session under `--server`: a pane split or forked from it starts without `--auto`, and an `opencode-native --server` pane counts as one without a report.
 - Both programs fork through `opencode api`, so `opencode` must be on `PATH` to fork from `opencode-native` too; they share OpenCode's local service.
 - A fork that fails after OpenCode created it prints `Forked OpenCode session: <id>` first, or `{"forked": "<id>"}` in a [Rex `--json` run](#rex), so it can still be opened; mux-split does not delete it or retry.
-- The new program is started by name, through the pane machine's login shell, so `opencode` and `agy` resolve to their [osc7577 wrappers](../osc7577/README.md) and report their sessions in turn. `opencode-native` reports OSC 7577 itself and needs no wrapper.
+- The new program is started by name, through the pane machine's login shell. `opencode-native` reports OSC 7577 itself, and `agy` resolves to its [osc7577 wrapper](../osc7577/README.md), so both report their sessions in turn. The login shell reads no `.zshrc`, so `opencode` there is not aliased to `opencode-native`: a copy of an `opencode` pane is again OpenCode without a report.
 - agy reports only under the osc7577 wrapper. An agy started any other way, such as through mise's shim when that comes first on `PATH`, is always "without a reported session".
 
 ## Which report counts
 
 A report counts only while the program that sent it runs the pane's foreground job:
 
-- `opencode`, through the osc7577 plugin, and `opencode-native` report from their own process, which is the foreground.
+- `opencode-native` reports from its own process, which is the foreground.
 - agy's wrapper reports for agy. Both Rex and Herdr name the wrapper as the foreground, since it leads agy's job.
 - In Rex, the owner may also be an ancestor of the foreground. In Herdr, the foreground may be a process the owner runs under, such as `zsh -lc 'opencode; :'`, but not the terminal's own shell.
 

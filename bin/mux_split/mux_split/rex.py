@@ -159,7 +159,7 @@ def show_in_rex(
 ) -> str:
     """Splits the block to the right with launch and returns the new block's ID. Rex
     starts the command in the pane machine's login shell, so its PATH finds the osc7577
-    wrappers and mise's tools, which the Rex server's own PATH lacks."""
+    agy wrapper and mise's tools, which the Rex server's own PATH lacks."""
     argv = [*rex.command("split"), "--json", "-b", block_id]
     argv += ["--split", "right", f"--focus={str(focus).lower()}"]
     if keep_open:

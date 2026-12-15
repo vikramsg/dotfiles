@@ -1,5 +1,4 @@
 {
-  "plugins": ["./osc7577-opencode"],
   "keybinds": {
     "agent.cycle": "tab",
     "input.newline": "shift+return,alt+return,ctrl+return,ctrl+j",

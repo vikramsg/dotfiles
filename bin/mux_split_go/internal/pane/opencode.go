@@ -28,9 +28,9 @@ func (StandaloneServer) flags() []string { return []string{"--standalone"} }
 func (s RemoteServer) flags() []string   { return []string{"--server", s.URL.String()} }
 
 // OpenCodeTui is what an OpenCode report says besides its session: the program, its
-// persistent flags and the directory it runs in. The osc7577 OpenCode plugin
-// (bin/osc7577/plugins/opencode/models.js) reports `opencode [--auto] [--standalone |
-// --server <url>] --session <id>`. opencode-native reports for itself
+// persistent flags and the directory it runs in. opencode reports `opencode [--auto]
+// [--standalone | --server <url>] --session <id>` only while it runs the osc7577 OpenCode
+// plugin, which this repository no longer installs. opencode-native reports for itself
 // `opencode-native [--session <id>] [--standalone]`, without --session on its Home, and
 // reports nothing under --server. Either shape is read with the same rules.
 type OpenCodeTui struct {
@@ -77,7 +77,7 @@ func (OpenCodeSession) state() {}
 
 // RemoteOrigin is an OpenCode server reached with --server, and the directory on this
 // machine the reported TUI runs in. The server's session directories may be on another
-// machine, so a fork opens in this directory, as the osc7577 reporter resumes it.
+// machine, so a fork opens in this directory, where the report says the TUI runs.
 type RemoteOrigin struct {
 	URL *url.URL
 	Cwd string

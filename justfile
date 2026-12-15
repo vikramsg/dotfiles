@@ -169,7 +169,6 @@ opencode: npm-global-bin
     ln -sfn {{justfile_directory()}}/opencode/AGENTS.md ~/.config/opencode/AGENTS.md
     ln -sfn {{justfile_directory()}}/opencode/agents ~/.config/opencode/agents
     ln -sfn {{justfile_directory()}}/opencode/commands ~/.config/opencode/commands
-    just --justfile "{{justfile_directory()}}/bin/osc7577/justfile" install-opencode
     ln -sfn {{justfile_directory()}}/skills/show-me ~/.config/opencode/skills/show-me
     ln -sfn {{justfile_directory()}}/skills/herdr ~/.config/opencode/skills/herdr
     ln -sfn {{justfile_directory()}}/skills/reflect ~/.config/opencode/skills/reflect
@@ -183,27 +182,18 @@ opencode: npm-global-bin
     @echo "OpenCode Herdr skill symlinked to ~/.config/opencode/skills/herdr"
     @echo "OpenCode reflect skill symlinked to ~/.config/opencode/skills/reflect"
     @echo "OpenCode socratic-tutor skill symlinked to ~/.config/opencode/skills/socratic-tutor"
-    @echo "New OpenCode launches use the OSC 7577 wrapper and token handoff; running processes keep their launch environment."
 
 # Install GitHub pull request statistics tool
 gh-stats:
     uv tool install "{{justfile_directory()}}/bin/gh_stats" --force --no-cache
 
-# Migrate managed legacy OSC 7577 links/login lines, preserving old commands needed by saved terminals.
-osc7577-migrate-cleanup:
-    just --justfile "{{justfile_directory()}}/bin/osc7577/justfile" migrate-cleanup
+# Verify the agy wrapper installation and print live record checks.
+osc7577-verify:
+    just --justfile "{{justfile_directory()}}/bin/osc7577/justfile" verify
 
-# Remove the legacy PATH bridge only after all running launcher environments are refreshed.
-osc7577-cleanup-old-path:
-    just --justfile "{{justfile_directory()}}/bin/osc7577/justfile" cleanup-old-path
-
-# Verify shared wrapper installation and print live record checks.
-osc7577-verify plugin="":
-    just --justfile "{{justfile_directory()}}/bin/osc7577/justfile" verify "{{plugin}}"
-
-# Print independent retirement guidance; changes nothing.
-osc7577-retire plugin:
-    just --justfile "{{justfile_directory()}}/bin/osc7577/justfile" "retire-{{plugin}}"
+# Print what to remove once agy reports OSC 7577 itself; changes nothing.
+osc7577-retire:
+    just --justfile "{{justfile_directory()}}/bin/osc7577/justfile" retire-agy
 
 # Install standalone OpenCode API cost reporting.
 ocost:
