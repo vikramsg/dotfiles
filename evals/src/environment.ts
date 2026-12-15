@@ -46,6 +46,11 @@ export type SessionJob = {
   scenario?: Readonly<Record<string, string>>;
   /** Workspace files whose presence after the session means its simulation failed, so it is not captured. */
   simulationErrorPaths?: ReadonlyArray<string>;
+  /**
+   * A host directory, outside every session, where the simulation error files a session leaves are kept for diagnosis
+   * before its directories are removed; it must not exist yet. Without it they are only removed.
+   */
+  diagnostics?: string;
   writableWorkspace: boolean;
   /** Fills the empty workspace before the session starts. */
   prepare(workspace: string): Promise<void>;
@@ -241,8 +246,19 @@ export async function runSession<T>(
       report.costUSD = messagesCostUSD(seen.record.usage, session.model.prices);
     }
     const failed = Object.entries(await captureFiles(environment.workspace, job.simulationErrorPaths ?? [])).filter(([, content]) => content !== null);
+    if (failed.length > 0 && job.diagnostics !== undefined) {
+      // Read without following links above; kept owner-only, since the files can hold the scenario's private values.
+      await mkdir(dirname(job.diagnostics), { recursive: true, mode: 0o700 });
+      // Not recursive, so a trial never writes into another's diagnostics.
+      await mkdir(job.diagnostics, { mode: 0o700 });
+      for (const [path, content] of failed) {
+        await mkdir(dirname(join(job.diagnostics, path)), { recursive: true, mode: 0o700 });
+        await writeFile(join(job.diagnostics, path), content ?? "", { flag: "wx", mode: 0o600 });
+      }
+    }
     if (failed.length > 0) {
-      throw new Error(`the simulation failed: the session left ${failed.map(([path]) => path).join(", ")}`);
+      const kept = job.diagnostics === undefined ? "" : "; kept in the trial's diagnostics directory";
+      throw new Error(`the simulation failed: the session left ${failed.map(([path]) => path).join(", ")}${kept}`);
     }
     // A session the runner stopped for its stop file or a question form is a result; one that ended by itself must have succeeded.
     if (report.end.kind === "finished" && report.end.outcome !== "succeeded") {

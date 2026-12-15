@@ -207,7 +207,7 @@ function trialSteps(
         ...(task.execution.bin !== undefined && { bin: task.execution.bin }),
         ...(task.execution.replay && { replay: task.execution.replay }),
         ...(task.execution.scenario && { scenario: task.execution.scenario }),
-        ...(task.execution.simulationErrorPaths && { simulationErrorPaths: task.execution.simulationErrorPaths }),
+        ...(task.execution.simulationErrorPaths && { simulationErrorPaths: task.execution.simulationErrorPaths, diagnostics: join(dir, "diagnostics", trial.id) }),
         plan: planOf(trial),
         ...(upstream && { upstream }),
         timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000,

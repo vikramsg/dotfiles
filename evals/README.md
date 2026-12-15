@@ -62,7 +62,7 @@ The run writes raw output, not a recorded run, to `.agents/evals/<run id>/` at t
 - An outcome of `{"kind": "response", "paths": […]}` gives the judge the final response and those files' final content.
 - `bin` names a fixture directory the agent's PATH starts with, for stand-ins of the tools a task calls. A base edit that adds a file there needs `"executable": true`.
 - `scenario` holds data for the stand-ins by path, such as the results they fake. The definition can read it from files git ignores: before each session the host writes it into a directory outside the workspace that the session can read but not write, `$EVALS_SCENARIO`, and `run.json` records only each file's SHA-256.
-- `simulationErrorPaths` names workspace files whose presence after the session makes the trial an error, never judged, such as a stand-in's log of requests it could not answer.
+- `simulationErrorPaths` names workspace files whose presence after the session makes the trial an error, never judged, such as a stand-in's log of requests it could not answer. Before the session's directories are removed, those files are kept, owner-readable only, in the phase directory's `diagnostics/<trial>/` for diagnosis; they can hold scenario values, so they never go into a recorded run.
 - Stand-ins can write into `$EVALS_ACTIONS`, a writable directory outside the workspace, such as a log of the actions they faked. The outcome's `actionPaths` names the files there the judge sees, as `actions/<path>`.
 
 The output directory gets one directory per task. Its `baseline/` and `candidates/` directories each hold one phase's trials:
