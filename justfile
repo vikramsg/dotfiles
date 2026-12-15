@@ -101,18 +101,20 @@ reviewr: mise
 
 # Link lsd's config, which sorts `ls` by time; mise installs lsd
 lsd:
-    @SOURCE="{{justfile_directory()}}/lsd/config.yaml"; \
-        TARGET="${XDG_CONFIG_HOME:-$HOME/.config}/lsd/config.yaml"; \
-        mkdir -p "$(dirname "$TARGET")"; \
-        if [ -L "$TARGET" ] && [ "$(readlink "$TARGET")" = "$SOURCE" ]; then \
-            :; \
-        elif [ -e "$TARGET" ] || [ -L "$TARGET" ]; then \
-            echo "ERROR: $TARGET exists and is not the managed symlink. Move or migrate it manually first."; \
-            exit 1; \
-        else \
-            ln -s "$SOURCE" "$TARGET"; \
-        fi; \
-        echo "lsd config symlinked at $TARGET -> $SOURCE"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    SOURCE="{{justfile_directory()}}/lsd/config.yaml"
+    TARGET="${XDG_CONFIG_HOME:-$HOME/.config}/lsd/config.yaml"
+    mkdir -p "$(dirname "$TARGET")"
+    if [ -L "$TARGET" ] && [ "$(readlink "$TARGET")" = "$SOURCE" ]; then
+        :
+    elif [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
+        echo "ERROR: $TARGET exists and is not the managed symlink. Move or migrate it manually first."
+        exit 1
+    else
+        ln -s "$SOURCE" "$TARGET"
+    fi
+    echo "lsd config symlinked at $TARGET -> $SOURCE"
 
 # Link herdr-core's settings; the core runs the Herdr app's terminals on every machine
 herdr-core:
@@ -344,8 +346,8 @@ macflow: link-macflow-config
     just --justfile "{{justfile_directory()}}/bin/macflow/justfile" link-skill "$HOME/.config/opencode/skills/macflow"
     just --justfile "{{justfile_directory()}}/bin/macflow/justfile" install
 
-# Set up zsh and prompt configuration symlinks
-zsh:
+# Set up zsh and prompt configuration symlinks, and lsd's config for the `ls` alias
+zsh: lsd
     @echo "Setting up zsh and prompt configuration symlinks..."
     mkdir -p ~/.config
     @SOURCE="{{justfile_directory()}}/zsh/.zshenv"; TARGET="$HOME/.zshenv"; \
@@ -450,7 +452,7 @@ git-doctor:
         echo "Git identity resolves without printing PII."
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lsd lazygit ziggity pax agy mux-split-go rex-sidebar
+all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax agy mux-split-go rex-sidebar
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests
