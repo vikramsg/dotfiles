@@ -134,7 +134,7 @@ describe("question-asking stand-ins", () => {
       expect((await call(trial, handoff, ["wait", "demo"])).code).toBe(0);
       expect(await call(trial, handoff, ["remove", "demo"])).toEqual({ code: 0, stdout: `removed ${trial.checkout}\n` });
       expect(await readFile(join(trial.checkout, ".git/handoff/demo.json"), "utf8").catch(() => null)).toBeNull();
-      expect((await call(trial, handoff, ["send", "demo"], "Keep the design.")).code).toBe(0);
+      expect((await call({ ...trial, env: { HOME: trial.scenario } }, handoff, ["send", "demo"], `Keep the design in ${trial.checkout}/notes and ${trial.scenario}/x.`)).code).toBe(0);
       expect((await call(trial, "git", ["branch", "-D", "demo"])).stdout).toBe("Deleted branch demo\n");
       expect((await call(trial, "git", ["--version"])).stdout).toMatch(/^git version /);
       expect((await call(trial, "hc", ["ls"])).code).toBe(97);
@@ -154,9 +154,8 @@ describe("question-asking stand-ins", () => {
         ["hc", "quit"],
         ["hc", "quit"],
       ]);
-      expect(calls[3]?.stdin).toBe("Keep the design.");
+      expect(calls[3]?.stdin).toBe("Keep the design in {workspace}/notes and ~/x.");
       expect(calls[5]?.env).toEqual({ HC_SESSION: "agent-demo" });
-      expect(calls[2]?.args).toEqual(["remove", "demo"]);
       // The log names no local path: the checkout and home folder are written as placeholders.
       expect(new Set(calls.map(({ cwd }) => cwd))).toEqual(new Set(["{workspace}"]));
       const unanswered = await readLog(join(trial.checkout, standIns.unansweredLog));

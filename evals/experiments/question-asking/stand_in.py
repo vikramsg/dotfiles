@@ -15,8 +15,8 @@ delete or write files in the checkout, so what a call changed shows in the files
 
 Every answered call is appended to `calls.jsonl` in the directory `$EVALS_ACTIONS` names, once its effects are done:
 the tool, its arguments, the machine (`mac`), the working directory and the profile variables set, with the checkout
-written `{workspace}` and the home folder `~`, so the log names no local path, the stdin read and the exit code it
-answered with.
+written `{workspace}` and the home folder `~`, so the log names no local path, the stdin read, with the same
+placeholders, and the exit code it answered with.
 The state flags are kept next to it. A call the simulation cannot answer is not the agent's failure but the
 simulation's: no rule answers it, or its rule's effects fail. It is appended to `.git/evals/unanswered.jsonl` in the
 checkout, with the error when there is one, and exits 97, except for a call no rule answers to a tool the scenario
@@ -115,7 +115,7 @@ def answer(tool: str, args: list[str], call: dict[str, Any]) -> int:
             os.execv(real, [real, *args])
         raise LookupError("the evaluation's stand-in has no answer for this call")
     if rule.get("stdin"):
-        call["stdin"] = sys.stdin.read()
+        call["stdin"] = portable(sys.stdin.read())
     for path in rule.get("delete", []):
         inside(path).unlink(missing_ok=True)
     for path, content in rule.get("write", {}).items():

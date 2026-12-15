@@ -5,7 +5,9 @@
  *
  * The full definition cannot run one task, since a definition with a search runs whole, and its `--trials` would
  * still run every arm and the search. The pilot has no search or holdout, gives every task one candidate, and its
- * baseline check always stops the run, so only the selected task's baseline trials run and are judged.
+ * baseline check always stops the run, so only the selected task's baseline trials run and are judged. It loads the
+ * whole definition first, so every task's replay and scenario must be in `.agents/evals/question-asking/`, not only the
+ * selected task's.
  */
 import type { Git } from "../../src/fixture.ts";
 import type { Definition } from "../../src/models.ts";
