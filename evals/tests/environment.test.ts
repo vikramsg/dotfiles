@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { captureFiles, runSession } from "../src/environment.ts";
 import type { SessionHost, SessionJob, SessionModel } from "../src/environment.ts";
@@ -235,14 +235,72 @@ describe("runSession on a Claude Agent model", () => {
     }
   });
 
-  test("does not capture a session that left a simulation error file", async () => {
+  test("does not capture a session that left a simulation error file, and keeps the file for diagnosis outside the session", async () => {
+    const secret = '{"argv":["gh","pr","merge"],"token":"private-value"}\n';
     const { host } = fakeHost(async (request) => {
       await mkdir(join(request.workspace, ".git", "evals"), { recursive: true });
-      await writeFile(join(request.workspace, ".git", "evals", "unanswered.jsonl"), "{}\n");
+      await writeFile(join(request.workspace, ".git", "evals", "unanswered.jsonl"), secret);
       await writeFile(join(request.state, "report.json"), JSON.stringify(onClaude));
       return { exitCode: 0, stderr: "" };
     }, session, record());
-    await expect(runSession(host, { ...job(), simulationErrorPaths: [".git/evals/unanswered.jsonl"] }, async () => "captured")).rejects.toThrow(/simulation failed: .*unanswered\.jsonl/);
+    const diagnostics = join(await mkdtemp(join(tmpdir(), "evals-diagnostics-")), "trial-0");
+    const failure = runSession(host, { ...job(), simulationErrorPaths: [".git/evals/unanswered.jsonl"], diagnostics }, async () => "captured");
+
+    await expect(failure).rejects.toThrow(/simulation failed: .*unanswered\.jsonl/);
+    await expect(failure).rejects.not.toThrow(/private-value/);
+    expect(await readFile(join(diagnostics, ".git", "evals", "unanswered.jsonl"), "utf8")).toBe(secret);
+    expect(await readdir(dir)).toEqual([]);
+    await rm(dirname(diagnostics), { recursive: true });
+  });
+
+  test("keeps a simulation error file when the session runner fails, and still reports the runner's failure", async () => {
+    const { host } = fakeHost(async (request) => {
+      await mkdir(join(request.workspace, ".git", "evals"), { recursive: true });
+      await writeFile(join(request.workspace, ".git", "evals", "unanswered.jsonl"), "{}\n");
+      return { exitCode: null, stderr: "timed out" };
+    }, session, record());
+    const diagnostics = join(await mkdtemp(join(tmpdir(), "evals-diagnostics-")), "trial-0");
+
+    await expect(runSession(host, { ...job(), simulationErrorPaths: [".git/evals/unanswered.jsonl"], diagnostics }, async () => "captured")).rejects.toThrow(/runner exited/);
+    expect(await readFile(join(diagnostics, ".git", "evals", "unanswered.jsonl"), "utf8")).toBe("{}\n");
+    expect(await readdir(dir)).toEqual([]);
+    await rm(dirname(diagnostics), { recursive: true });
+  });
+
+  test("keeps each simulation error file on its own, refusing only one reached through a link", async () => {
+    const outside = join(await mkdtemp(join(tmpdir(), "evals-outside-")), "secret.jsonl");
+    await writeFile(outside, "host secret\n");
+    const { host } = fakeHost(async (request) => {
+      await mkdir(join(request.workspace, ".git", "evals"), { recursive: true });
+      await writeFile(join(request.workspace, ".git", "evals", "unanswered.jsonl"), "{}\n");
+      await symlink(outside, join(request.workspace, ".git", "evals", "linked.jsonl"));
+      return { exitCode: null, stderr: "timed out" };
+    }, session, record());
+    const diagnostics = join(await mkdtemp(join(tmpdir(), "evals-diagnostics-")), "trial-0");
+    const paths = [".git/evals/unanswered.jsonl", ".git/evals/linked.jsonl"];
+
+    await expect(runSession(host, { ...job(), simulationErrorPaths: paths, diagnostics }, async () => "captured")).rejects.toThrow(/runner exited/);
+    expect(await readdir(join(diagnostics, ".git", "evals"))).toEqual(["unanswered.jsonl"]);
+    await rm(dirname(outside), { recursive: true });
+    await rm(dirname(diagnostics), { recursive: true });
+  });
+
+  test("keeps no simulation error file reached through a link", async () => {
+    const outside = join(await mkdtemp(join(tmpdir(), "evals-outside-")), "secret.jsonl");
+    await writeFile(outside, "host secret\n");
+    const { host } = fakeHost(async (request) => {
+      await mkdir(join(request.workspace, ".git"), { recursive: true });
+      await symlink(dirname(outside), join(request.workspace, ".git", "evals"));
+      await writeFile(join(request.state, "report.json"), JSON.stringify(onClaude));
+      return { exitCode: 0, stderr: "" };
+    }, session, record());
+    const diagnostics = join(await mkdtemp(join(tmpdir(), "evals-diagnostics-")), "trial-0");
+
+    await expect(runSession(host, { ...job(), simulationErrorPaths: [".git/evals/secret.jsonl"], diagnostics }, async () => "captured")).rejects.toThrow(/not a regular file/);
+    await expect(readdir(diagnostics)).rejects.toThrow();
+    expect(await readdir(dir)).toEqual([]);
+    await rm(dirname(outside), { recursive: true });
+    await rm(dirname(diagnostics), { recursive: true });
   });
 
   test("refuses to replay on a Responses model", async () => {

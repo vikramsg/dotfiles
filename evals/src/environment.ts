@@ -46,6 +46,11 @@ export type SessionJob = {
   scenario?: Readonly<Record<string, string>>;
   /** Workspace files whose presence after the session means its simulation failed, so it is not captured. */
   simulationErrorPaths?: ReadonlyArray<string>;
+  /**
+   * A host directory, outside every session, where the simulation error files a session leaves are kept for diagnosis
+   * before its directories are removed; it must not exist yet. Without it they are only removed.
+   */
+  diagnostics?: string;
   writableWorkspace: boolean;
   /** Fills the empty workspace before the session starts. */
   prepare(workspace: string): Promise<void>;
@@ -251,7 +256,34 @@ export async function runSession<T>(
     return await capture(environment.workspace, report, relay, environment.state);
   } finally {
     host.relay.revokeToken(token);
+    // Whatever ended the session, including a runner failure or timeout, its simulation error files are kept before
+    // its directories go; a failure to keep them leaves the session's own error as the one reported.
+    if (job.diagnostics !== undefined) {
+      await keepDiagnostics(environment.workspace, job.simulationErrorPaths ?? [], job.diagnostics).catch(() => undefined);
+    }
     await rm(root, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Copies the files at `paths` under `workspace` that exist into `diagnostics`, which must not exist yet, so a trial never
+ * writes into another's. Each is read on its own without following links, so a link at one path refuses only that
+ * one, and kept owner-only, since they can hold the scenario's private values.
+ */
+async function keepDiagnostics(workspace: string, paths: ReadonlyArray<string>, diagnostics: string): Promise<void> {
+  const read = await Promise.all(paths.map(async (path) => (await captureFiles(workspace, [path]).catch(() => undefined))?.[path]));
+  const failed = paths.flatMap((path, index) => {
+    const content = read[index];
+    return typeof content === "string" ? [[path, content] as const] : [];
+  });
+  if (failed.length === 0) {
+    return;
+  }
+  await mkdir(dirname(diagnostics), { recursive: true, mode: 0o700 });
+  await mkdir(diagnostics, { mode: 0o700 });
+  for (const [path, content] of failed) {
+    await mkdir(dirname(join(diagnostics, path)), { recursive: true, mode: 0o700 });
+    await writeFile(join(diagnostics, path), content, { flag: "wx", mode: 0o600 });
   }
 }
 

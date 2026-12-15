@@ -411,8 +411,8 @@ export const DefinitionSearch = z
 export type DefinitionSearch = z.infer<typeof DefinitionSearch>;
 
 /**
- * Tasks whose results decide together whether the candidate is accepted: their passes are pooled, and the candidate
- * must pass strictly more of them than the baseline. Each task's own decision is still reported.
+ * Tasks whose results decide together whether each candidate is accepted, by the rule of `poolHoldout` in
+ * `experiment.ts`. Each task's own decision is still reported.
  */
 export const Holdout = z.array(TaskId).min(1);
 

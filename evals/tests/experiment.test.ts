@@ -91,6 +91,8 @@ describe("an experiment's phases", () => {
     expect(candidate.result.candidates).toMatchObject({ manual: { decision: "not-accepted" }, gepa: { trials: 3, scored: 2, passRate: null, decision: "incomplete" } });
     const baseline = await compare(fakeSteps(() => true, "demo-baseline-1").steps, ["manual"]);
     expect(baseline.result.candidates).toMatchObject({ manual: { decision: "incomplete" } });
+    const unrun = summarize("demo", task.judgment, task.experiment.target, [baseline.phases[0]!], ["manual"]);
+    expect(unrun.candidates).toMatchObject({ manual: { trials: 0, decision: "incomplete" } });
   });
 
   test("does not compare a candidate whose search selected no change, and still compares the others", async () => {
@@ -191,6 +193,15 @@ describe("poolHoldout", () => {
     expect(poolHoldout(["a", "b", "c"], below).candidates.candidate?.decision).toBe("not-accepted");
     const equal = new Map([["a", resultOf("a", 3, 3)], ["b", resultOf("b", 3, 3)]]);
     expect(poolHoldout(["a", "b"], equal).candidates.candidate?.decision).toBe("not-accepted");
+    // 2/3 just misses a target of 0.6666666667, as the task's own decision says.
+    const met = new Map<string, ExperimentResult>([
+      ["a", { ...resultOf("a", 0, 2), target: 0.8 }],
+      ["b", { experimentId: "b", target: 0.6, baseline: { trials: 1, scored: 1, passes: 0, passRate: 0 }, candidates: { candidate: { trials: 1, scored: 1, passes: 1, passRate: 1, decision: "accepted" } } }],
+    ]);
+    // 3 of 4 meets 0.8 × 3 + 0.6 × 1 exactly, though the weighted sum rounds above 3.
+    expect(poolHoldout(["a", "b"], met).candidates.candidate?.decision).toBe("accepted");
+    const boundary = new Map([["a", { ...resultOf("a", 1, 2), target: 0.6666666667 }]]);
+    expect(poolHoldout(["a"], boundary).candidates.candidate?.decision).toBe("not-accepted");
   });
 
   test("is incomplete when a holdout task's comparison is incomplete or the task never ran", () => {

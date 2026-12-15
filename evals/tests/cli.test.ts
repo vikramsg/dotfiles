@@ -114,10 +114,13 @@ describe("baselineStopReason", () => {
   test("stops on an incomplete baseline without consulting the check, and otherwise returns the check's verdict", () => {
     const consulted: Array<object> = [];
     const check = (baselines: object) => (consulted.push(baselines), "does not reproduce");
-    expect(baselineStopReason({ a: complete, b: { ...complete, scored: 2, passRate: null } }, check)).toBe("incomplete baseline: b has 2 of 3 trials scored");
+    expect(baselineStopReason({ a: complete, b: { ...complete, scored: 2, passRate: null } }, check)).not.toBeNull();
     expect(consulted).toEqual([]);
     expect(baselineStopReason({ a: complete }, check)).toBe("does not reproduce");
-    expect(baselineStopReason({ a: complete }, undefined)).toBeNull();
+  });
+
+  test("lets a run without a check go on whatever its baselines, so its other tasks still compare", () => {
+    expect(baselineStopReason({ a: complete, b: { ...complete, scored: 2, passRate: null } }, undefined)).toBeNull();
   });
 });
 

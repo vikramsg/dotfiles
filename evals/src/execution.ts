@@ -26,6 +26,7 @@ export async function runTrial(
     replay?: Replay;
     scenario?: Readonly<Record<string, string>>;
     simulationErrorPaths?: ReadonlyArray<string>;
+    diagnostics?: string;
     plan: FixturePlan;
     upstream?: SessionJob["upstream"];
     timeoutMs: number;
@@ -58,6 +59,7 @@ function jobOf(git: Git, task: Parameters<typeof runTrial>[3], signal: AbortSign
     ...(replay && { replay: (workspace: string) => fillReplay(replay, (path) => plannedFile(task.plan, path), workspace) }),
     ...(task.scenario && { scenario: task.scenario }),
     ...(task.simulationErrorPaths && { simulationErrorPaths: task.simulationErrorPaths }),
+    ...(task.diagnostics !== undefined && { diagnostics: task.diagnostics }),
     writableWorkspace: true,
     prepare: (workspace) => writeFixture(git, task.plan, workspace),
     ...(task.upstream && { upstream: task.upstream }),
