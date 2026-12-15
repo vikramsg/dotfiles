@@ -164,9 +164,8 @@ export async function runExperiment(
 
 /**
  * Scores one context's judged search trials for the optimizer: each trial's full response and the question form it
- * stopped at, whether it passed, the
- * judge's reasons for the required checks it failed, and the cost of its sessions and judge calls. Passed and optional checks give no
- * reasons; the judgments keep them. A trial without an outcome or a scored judgment makes the score `incomplete`,
+ * stopped at, whether it passed, the judge's reasons for the required checks it failed, and the cost of its sessions
+ * and judge calls. Passed and optional checks give no reasons; the judgments keep them. A trial without an outcome or a scored judgment makes the score `incomplete`,
  * never a failure.
  */
 export function scoreProposal(rubric: Rubric, outcomes: ReadonlyArray<Outcome>, judged: Judged): ContextScore {
