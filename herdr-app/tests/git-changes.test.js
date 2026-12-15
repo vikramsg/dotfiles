@@ -13,8 +13,8 @@ import {
   worktreeName, worktreeRows,
 } from "../mods/git-changes/changes.js";
 import { ChangeTree } from "../mods/git-changes/tree.js";
-import { Picker } from "../mods/git-changes/picker.js";
-import { SHORTCUTS, helpRow, panelKey } from "../mods/git-changes/keys.js";
+import { Picker, pickerKey } from "../mods/git-changes/picker.js";
+import { SHORTCUTS, helpKey, helpRow, panelKey } from "../mods/git-changes/keys.js";
 
 test("git status marks: added, untracked, modified, deleted and conflicts", () => {
   const out = ["A  new.txt", "?? sp ace.txt", " M a/b.js", "MM c.js", "D  gone.txt", " D a/old.js", "UU x", "AA y", ""].join("\0");
@@ -158,27 +158,34 @@ test("the worktree picker starts on the worktree shown and filters by name or br
 
 const key = (k, extra = {}) => ({ key: k, key_char: k.length === 1 ? k : null, modifiers: {}, ...extra });
 
-test("in the tree, u, b, g, w and ? pick a scope, a picker or the menu, Esc leaves and arrows move", () => {
-  assert.deepEqual(panelKey("tree", key("u")), { kind: "uncommitted" });
-  assert.deepEqual(panelKey("tree", key("b")), { kind: "pick", what: "base" });
-  assert.deepEqual(panelKey("tree", key("g")), { kind: "pick", what: "commit" });
-  assert.deepEqual(panelKey("tree", key("w")), { kind: "pick", what: "worktree" });
-  assert.deepEqual(panelKey("tree", key("/", { key_char: "?", modifiers: { shift: true } })), { kind: "help", open: true });
-  assert.deepEqual(panelKey("tree", key("escape")), { kind: "leave" });
-  assert.deepEqual(panelKey("tree", key("down")), { kind: "tree", key: "down" });
-  assert.equal(panelKey("tree", key("x")), null);
-  assert.equal(panelKey("tree", key("left", { modifiers: { platform: true, alt: true } })), null);
+test("in the tree, u, b, g and w pick a scope or a picker, Esc leaves and arrows move", () => {
+  assert.deepEqual(panelKey(key("u")), { kind: "uncommitted" });
+  assert.deepEqual(panelKey(key("b")), { kind: "pick", what: "base" });
+  assert.deepEqual(panelKey(key("g")), { kind: "pick", what: "commit" });
+  assert.deepEqual(panelKey(key("w")), { kind: "pick", what: "worktree" });
+  assert.deepEqual(panelKey(key("escape")), { kind: "leave" });
+  assert.deepEqual(panelKey(key("down")), { kind: "tree", key: "down" });
+  assert.equal(panelKey(key("x")), null);
+  assert.equal(panelKey(key("left", { modifiers: { platform: true, alt: true } })), null);
 });
 
-test("in the menu, ? and Esc close it, arrows scroll it, u, b, g and w still act and Enter does nothing", () => {
-  assert.deepEqual(panelKey("help", key("/", { key_char: "?" })), { kind: "help", open: false });
-  assert.deepEqual(panelKey("help", key("escape")), { kind: "help", open: false });
-  assert.deepEqual(panelKey("help", key("down")), { kind: "scroll", delta: 1 });
-  assert.deepEqual(panelKey("help", key("enter")), { kind: "none" });
-  assert.deepEqual(panelKey("help", key("g")), { kind: "pick", what: "commit" });
-  assert.deepEqual(panelKey("help", key("w")), { kind: "pick", what: "worktree" });
+test("in the menu, Esc closes it and arrows scroll it; over the tree u, b, g and w still act", () => {
+  assert.deepEqual(helpKey(key("escape"), "picker"), { kind: "close" });
+  assert.deepEqual(helpKey(key("down"), "picker"), { kind: "scroll", delta: 1 });
+  assert.deepEqual(helpKey(key("enter"), "tree"), { kind: "none" });
+  assert.deepEqual(helpKey(key("g"), "tree"), { kind: "pick", what: "commit" });
+  assert.deepEqual(helpKey(key("g"), "picker"), { kind: "none" });
   assert.equal(helpRow(0, -1), 0);
   assert.equal(helpRow(SHORTCUTS.length - 1, 1), SHORTCUTS.length - 1);
+});
+
+test("the picker's field leaves Up, Down, Ctrl+P, Ctrl+N and Esc to the panel", () => {
+  assert.deepEqual(pickerKey(key("down")), { kind: "move", delta: 1 });
+  assert.deepEqual(pickerKey(key("p", { modifiers: { control: true } })), { kind: "move", delta: -1 });
+  assert.deepEqual(pickerKey(key("n", { modifiers: { control: true } })), { kind: "move", delta: 1 });
+  assert.deepEqual(pickerKey(key("escape")), { kind: "close" });
+  assert.equal(pickerKey(key("x")), null);
+  assert.equal(pickerKey(key("down", { modifiers: { platform: true, alt: true } })), null);
 });
 
 test("on a real repository, each scope's git commands list what changed", () => {

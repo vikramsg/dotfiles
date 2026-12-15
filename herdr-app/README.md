@@ -43,7 +43,7 @@ The app saves choices made in its Settings window and zoom keys into this file, 
 
 `keys.json` is the app's default key map plus the `Ctrl+Space` prefix keys from `herdr/config.toml`, two launchers and the mods' keys. App upgrades don't add new default shortcuts to an edited file: after an update, compare it with `herdr-app commands` and add them by hand.
 
-Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` move the keyboard across panes, the app sidebar and the panel ([zone-nav](#zone-nav)), `Cmd+Alt+H/J/K/L` move the focused pane's border left / down / up / right by 40 px, `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
+Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` move the keyboard across panes, the app sidebar and the panel ([zone-nav](#zone-nav)), `Cmd+Alt+H/J/K/L` move the focused pane's, app sidebar's or panel's border left / down / up / right by 40 px ([UX contract](UX-CONTRACT.md#moving-and-resizing)), `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
 
 `Cmd+$` (`Cmd+Shift+4` on a US layout) renames the tab, in place of the default `F2` and `prefix+$`.
 
@@ -51,7 +51,7 @@ Closing:
 
 | Keys | Action |
 | --- | --- |
-| `Cmd+W` / `Cmd+Shift+W` | Close the focused pane; on a tab's last pane, close the tab. In the app sidebar, `Cmd+W` hides it ([zone-nav](#zone-nav)) |
+| `Cmd+W` / `Cmd+Shift+W` | Close the focused pane; on a tab's last pane, close the tab. In the app sidebar, `Cmd+W` hides it; in the panel, either key or `prefix+x` hides the panel ([zone-nav](#zone-nav)) |
 | `Ctrl+Cmd+W` | Close the tab |
 
 Either key asks first when it would close a space's last tab, since that closes the space.
@@ -135,12 +135,26 @@ Mouse and keys in the tree:
 | --- | --- | --- |
 | Click | Preview in the sidebar's leaf; the keyboard stays in the panel | Open or close |
 | Double-click | Open in the sidebar's nvim, which takes the keyboard | |
-| `Up` / `Down` | Preview once the selection rests for 150 ms | Select only |
+| `Up` / `Down`, `k` / `j` | Preview once the selection rests for 150 ms | Select only |
 | `Enter` | Open in nvim | Open or close |
-| `Right` | | Open, or move to its first entry when open |
-| `Left` | Move to the parent folder | Close when open, else move to the parent |
+| `Right`, `l` | `l` opens it in nvim | Open, or move to its first entry when open |
+| `Left`, `h` | Move to the parent folder | Close when open, else move to the parent |
 | `/` | Search | Search |
 | `Esc` | Give the keyboard back to the pane or sidebar it came from | Give the keyboard back to the pane or sidebar it came from |
+
+`?`, or a click on `?` in the bottom bar, lists these keys in any state. `Cmd+W` hides the panel.
+
+File actions run on the machine the tree is on, and never replace an existing file or folder:
+
+| Key | Menu item | Action |
+| --- | --- | --- |
+| `a` | New File, New Folder | Asks for a name, inside the selected folder or beside the selected file. A name ending in `/` makes a folder, and so does New Folder. `src/lib/` makes both folders; `src/lib/index.ts` makes the missing folders and the file. The new entry is selected and scrolled to. |
+| `r` | Rename | Asks for a new name in the same folder. |
+| `d` | Delete | Asks first: `y` or Delete deletes, `n`, `Esc` or Cancel keeps it. A folder goes with everything in it; a link goes as itself, never what it points to. |
+| `y` | Copy Path | Copies the absolute path, on the tree's machine. |
+| `Shift+F10` | | Opens the menu for the selected row. |
+
+Right-click a row for its menu, or blank space for the top folder's (New File, New Folder, Copy Path). The menu leaves the selection and the preview alone, and its keys act on the row it was opened for: `Up` / `Down` or `k` / `j` move, `Enter` runs, the letters above run their item, `Esc` closes.
 
 Search lists every file of the project the folder is in: the whole repository, or the folder outside one, on the project's machine. It lists the files nvim's Find Files (`Space + f`) does: dotfiles and git-ignored files too, but not `.git` or the names in [`nvim/file-excludes`](../nvim/file-excludes), read as `~/.config/nvim/file-excludes` on that machine. It needs ripgrep (`rg`) there, and looks at the first 20,000 files.
 
@@ -148,7 +162,8 @@ Search lists every file of the project the folder is in: the whole repository, o
 - Type parts of the path, in any order. End with `:12` to go to a line, or `:12:5` to a line and column.
 - The best match is selected. `Enter` opens the selected file in the sidebar's nvim and ends the search.
 - `Up` / `Down` move through the results and preview the file once the selection rests for 150 ms; typing previews nothing. A click previews and a double-click opens.
-- `Esc` ends the search and goes back to the tree.
+- `Esc` ends the search and goes back to the tree, as it was.
+- Letters are text, so a literal `?` is pasted: `?` shows the keys.
 
 ### git-changes
 
@@ -156,7 +171,7 @@ The panel's Changes tab, in place of Herdr's own Changes: the files changed in t
 
 - The header names the scope it lists. `u` shows `Uncommitted`: what changed against `HEAD`, staged or not, and untracked files. `b` picks a local branch and shows `vs <branch>`: what changed since `HEAD`'s merge base with it; each worktree keeps its choice. `g` picks one of the latest commits on `HEAD` and shows its changes.
 - `w` picks another worktree of the repository and reviews it in the panel, with `⎇ <folder>` in the header, until the focused pane moves to another folder. It changes neither git nor the Herdr space.
-- `?`, or a click on `?` in the bottom bar, lists the panel's keys.
+- `?`, or a click on `?` in the bottom bar, lists the panel's keys, also over a picker. `Cmd+W` hides the panel.
 - Picking a file shows its diff in the [app-sidebar](#app-sidebar) in `leaf diff`, as file-tree's previews do, and leaves the keyboard in the panel. Its keys are leaf's; `Cmd+Alt+Left` moves into it. `Enter` or a double-click opens the file in the sidebar's nvim.
 - leaf's `y` copies the cursor's line or `V` selection as a quote for an agent: the file and lines, then the diff around them.
 - `Cmd+Shift+G` (changes-panel) shows the panel on Changes with the keyboard in it, or hides it and the preview, as files-panel does for Files.
@@ -246,8 +261,10 @@ Herdr's `workspace-status` draws both ends in one block and cannot leave one out
 - Between panes, and up and down, they move as Herdr's own pane keys do.
 - Right from the rightmost pane goes to the sidebar, and right again to the panel. Left goes back the same way, to the pane you left.
 - From the panel, left goes to the sidebar, or to the pane when the sidebar is hidden.
-- In `main-copy`, `Cmd+W` goes to zone-nav too (`keys.json`'s `layout:main-copy` section; other layouts have no zone-nav and keep `pane.close`): Herdr's `pane.close` does nothing while the sidebar has the keyboard, so zone-nav hides the sidebar there through [app-sidebar](#app-sidebar) and closes the focused pane anywhere else. With Files focused, Herdr still counts the pane behind it as focused, so `Cmd+W` closes that pane.
-- `keys.json` binds the same keys, ending in `:panel`, in `mod:file-tree` and `mod:git-changes`, which is how zone-nav knows that the panel has the keyboard. zone-nav names no panel mod: it gives the keyboard to the mod the layout shows in the panel.
+- In `main-copy`, `Cmd+W` and `Cmd+Alt+H/J/K/L` go to zone-nav too (`keys.json`'s `layout:main-copy` section; other layouts have no zone-nav and keep `pane.close` and `pane.resize`). Herdr's pane commands do nothing while the sidebar has the keyboard, and act on the pane behind a panel, as Herdr still counts that pane as focused. So zone-nav acts on the area with the keyboard:
+  - `Cmd+W` hides the sidebar through [app-sidebar](#app-sidebar), hides the panel and any preview, or closes the focused pane. The keyboard goes to an area that stays.
+  - `Cmd+Alt+H/J/K/L` move the sidebar's or the panel's left border as the [UX contract](UX-CONTRACT.md#moving-and-resizing) describes, or resize the pane with Herdr's `pane.resize`.
+- `keys.json` binds the same keys, ending in `:panel`, in `mod:file-tree` and `mod:git-changes`, which is how zone-nav knows that the panel has the keyboard. `Cmd+Shift+W` and `prefix+x` there hide the panel as `Cmd+W` does. zone-nav names no panel mod: it gives the keyboard to the mod the layout shows in the panel.
 - `just herdr-app` adds it to `main-copy` as a floating block that draws nothing, so it hears its keys.
 
 ### worktree-new

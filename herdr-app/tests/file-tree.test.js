@@ -1,15 +1,17 @@
-// file-tree's tree and its keys, git's marks (tree.js), the project search (search.js) and the
-// icon lookup (icons.js).
+// file-tree's tree and its keys, git's marks (tree.js), the project search (search.js), the
+// icon lookup (icons.js), the file actions (actions.js) and what keys do in each layer (panel.js).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitStatus, Tree } from "../mods/file-tree/tree.js";
 import { FileIndex, parseQuery, resultStep } from "../mods/file-tree/search.js";
 import { IconTheme } from "../mods/file-tree/icons.js";
+import { CREATE, DELETE, RENAME, ROOT, addFolder, menuItems, parseAdd, parseRename } from "../mods/file-tree/actions.js";
+import { confirmKey, focusOf, menuKey, treeKey } from "../mods/file-tree/panel.js";
 
 // src/ (open, holding lib/ and main.js), docs/ (closed), README.md.
 function sample() {
@@ -119,9 +121,22 @@ test("an ignored folder fades everything under it, an ignored file only itself",
   assert.equal(s.marks.size, 0);
 });
 
-test("the folder listing's NUL-separated kinds and names become entries", () => {
-  assert.deepEqual(Tree.parseListing("d\0src\0f\0a b.md\0"), [{ name: "src", dir: true }, { name: "a b.md", dir: false }]);
-  assert.deepEqual(Tree.parseListing(""), []);
+test("the folder listing marks folders and links, a link to a folder opening as one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "file-tree-list-"));
+  try {
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "a b.md"), "");
+    symlinkSync("src", join(dir, "to-src"));
+    symlinkSync("a b.md", join(dir, "to-file"));
+    const out = execFileSync("sh", ["-c", Tree.LIST, "file-tree", dir], { encoding: "utf8" });
+    const sorted = Tree.parseListing(out).sort((a, b) => a.name.localeCompare(b.name));
+    assert.deepEqual(sorted, [
+      { name: "a b.md", dir: false, link: false }, { name: "src", dir: true, link: false },
+      { name: "to-file", dir: false, link: true }, { name: "to-src", dir: true, link: true },
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a query is its words, with a line and a column at its end", () => {
@@ -205,4 +220,137 @@ test("an open folder gets its open icon, named or with -open", () => {
   assert.equal(icons.folderIcon("src", null, true), "mods/file-icons/folder-src-open.svg");
   assert.equal(icons.folderIcon(".github", null, true), "mods/file-icons/folder-github-open-special.svg");
   assert.equal(icons.folderIcon("other", null, true), "mods/file-icons/folder-open.svg");
+});
+
+test("l opens a folder and opens a file in nvim", () => {
+  const tree = sample();
+  tree.selected = "docs";
+  assert.deepEqual(tree.key("l"), { kind: "load", path: "docs" });
+  tree.selected = "src/main.js";
+  assert.deepEqual(tree.key("l"), { kind: "open", path: "src/main.js" });
+});
+
+test("revealing a new entry opens the folders above it and selects it", () => {
+  const tree = sample();
+  tree.reveal("docs/a/b.md");
+  assert.deepEqual([...tree.open], ["src", "docs", "docs/a"]);
+  assert.equal(tree.selected, "docs/a/b.md");
+});
+
+test("a renamed folder keeps what was open and selected under it", () => {
+  const tree = sample();
+  tree.setEntries("src/lib", [{ name: "a.js", dir: false }]);
+  tree.open.add("src/lib");
+  tree.selected = "src/lib/a.js";
+  tree.rename("src", "app");
+  assert.deepEqual([...tree.open], ["app", "app/lib"]);
+  assert.equal(tree.selected, "app/lib/a.js");
+  assert.ok(tree.entries.has("app/lib"));
+});
+
+test("a deleted entry closes what was open under it and moves the selection to the row before", () => {
+  const tree = sample();
+  tree.setEntries("src/lib", [{ name: "a.js", dir: false }]);
+  tree.open.add("src/lib");
+  tree.selected = "src/lib/a.js";
+  tree.remove("src/lib");
+  assert.equal(tree.selected, "src");
+  assert.deepEqual([...tree.open], ["src"]);
+  tree.selected = "docs";
+  tree.remove("docs");
+  assert.equal(tree.selected, "src");
+});
+
+test("a new entry goes inside a folder, beside a file, or at the top", () => {
+  assert.equal(addFolder({ kind: "row", path: "src/lib", dir: true, link: false }), "src/lib");
+  assert.equal(addFolder({ kind: "row", path: "src/main.js", dir: false, link: false }), "src");
+  assert.equal(addFolder({ kind: "row", path: "README.md", dir: false, link: false }), "");
+  assert.equal(addFolder(ROOT), "");
+});
+
+test("the add prompt makes a folder with a trailing / or from New Folder, and missing folders on the way", () => {
+  assert.deepEqual(parseAdd("src/lib/", false), { ok: true, path: "src/lib", dir: true });
+  assert.deepEqual(parseAdd("src/lib/index.ts", false), { ok: true, path: "src/lib/index.ts", dir: false });
+  assert.deepEqual(parseAdd("lib", true), { ok: true, path: "lib", dir: true });
+  for (const bad of ["", "  ", "/etc/x", "a//b", "../x", "a/./b", "/"]) assert.equal(parseAdd(bad, false).ok, false, bad);
+});
+
+test("a rename is a new name in the same folder", () => {
+  assert.deepEqual(parseRename("b.ts", "a.ts"), { ok: true, name: "b.ts" });
+  for (const bad of ["", "a.ts", "x/b.ts", "..", "."]) assert.equal(parseRename(bad, "a.ts").ok, false, bad);
+});
+
+test("the top folder's menu has no Rename or Delete", () => {
+  assert.deepEqual(menuItems(ROOT).map((i) => i.id), ["add", "folder", "copy"]);
+  assert.deepEqual(menuItems({ kind: "row", path: "a", dir: false, link: false }).map((i) => i.id), ["add", "folder", "rename", "delete", "copy"]);
+});
+
+// Runs an actions.js script with real sh; whether it worked.
+const run = (script, ...args) => {
+  try {
+    execFileSync("sh", ["-c", script, "file-tree", ...args], { stdio: "pipe" });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test("the scripts create, rename and delete without replacing anything, a link as itself", () => {
+  const dir = mkdtempSync(join(tmpdir(), "file-tree-act-"));
+  try {
+    assert.ok(run(CREATE, "f", join(dir, "a/b/c.ts")));
+    assert.ok(run(CREATE, "d", join(dir, "a/d")));
+    writeFileSync(join(dir, "a/b/c.ts"), "kept");
+    assert.ok(!run(CREATE, "f", join(dir, "a/b/c.ts")));
+    assert.ok(!run(CREATE, "d", join(dir, "a/b/c.ts")));
+    assert.equal(readFileSync(join(dir, "a/b/c.ts"), "utf8"), "kept");
+    writeFileSync(join(dir, "a/other.ts"), "other");
+    assert.ok(!run(RENAME, join(dir, "a/other.ts"), join(dir, "a/b/c.ts")));
+    assert.ok(!run(RENAME, join(dir, "a/other.ts"), join(dir, "a/d")));
+    assert.equal(readFileSync(join(dir, "a/b/c.ts"), "utf8"), "kept");
+    assert.ok(existsSync(join(dir, "a/other.ts")) && !existsSync(join(dir, "a/d/other.ts")));
+    assert.ok(run(RENAME, join(dir, "a/other.ts"), join(dir, "a/renamed.ts")));
+    assert.equal(readFileSync(join(dir, "a/renamed.ts"), "utf8"), "other");
+    symlinkSync("b", join(dir, "a/to-b"));
+    assert.ok(run(DELETE, join(dir, "a/to-b")));
+    assert.ok(existsSync(join(dir, "a/b/c.ts")));
+    assert.throws(() => lstatSync(join(dir, "a/to-b")));
+    assert.ok(run(DELETE, join(dir, "a/b")));
+    assert.ok(!existsSync(join(dir, "a/b")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const press = (k, extra = {}) => ({ key: k, key_char: k.length === 1 ? k : undefined, modifiers: {}, ...extra });
+
+test("tree keys: vim letters move, letters pick actions, Shift+F10 opens the menu", () => {
+  assert.deepEqual(treeKey(press("j")), { kind: "tree", key: "down" });
+  assert.deepEqual(treeKey(press("h")), { kind: "tree", key: "left" });
+  assert.deepEqual(treeKey(press("l")), { kind: "tree", key: "l" });
+  assert.deepEqual(treeKey(press("d")), { kind: "act", action: "delete" });
+  assert.deepEqual(treeKey(press("f10", { modifiers: { shift: true, function: true } })), { kind: "menu" });
+  assert.equal(treeKey(press("left", { modifiers: { platform: true, alt: true } })), null);
+});
+
+test("the menu's letters act on its own target, and Enter on the highlighted item", () => {
+  const menu = { kind: "menu", target: ROOT, at: 1 };
+  assert.deepEqual(menuKey(press("enter"), menu), { kind: "run", item: "folder" });
+  assert.deepEqual(menuKey(press("y"), menu), { kind: "run", item: "copy" });
+  assert.deepEqual(menuKey(press("d"), menu), { kind: "none" }); // the top folder has no Delete
+  assert.deepEqual(menuKey(press("escape"), menu), { kind: "close" });
+});
+
+test("only y confirms a delete; Enter does nothing", () => {
+  assert.deepEqual(confirmKey(press("y")), { kind: "delete" });
+  assert.deepEqual(confirmKey(press("enter")), { kind: "none" });
+  assert.deepEqual(confirmKey(press("escape")), { kind: "close" });
+});
+
+test("closing a layer gives the keyboard back to what is under it", () => {
+  const prompt = { kind: "prompt" };
+  assert.equal(focusOf({ mode: "search", layer: null, help: { row: 0 } }), "root");
+  assert.equal(focusOf({ mode: "search", layer: null, help: null }), "search");
+  assert.equal(focusOf({ mode: "tree", layer: prompt, help: null }), "name");
+  assert.equal(focusOf({ mode: "tree", layer: { kind: "menu" }, help: null }), "root");
 });

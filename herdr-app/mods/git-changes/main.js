@@ -8,8 +8,13 @@
 // Its location and its watch-and-poll refresh are file-tree's.
 //
 // Commands (`git-changes.<command>`): focus (changes-panel's show, zone-nav's landing), leave
-// (changes-panel's hide), and picker:up, picker:down, picker:escape from the picker's search
-// field (bound on each open, see openPicker).
+// (changes-panel's hide), hide (zone-nav's Cmd+W: close what is open, the keyboard goes
+// elsewhere) and help (keys.json's `?`, which a key binding takes before the picker's field
+// types it).
+//
+// Keys reach the root's on_key_down from the tree and, as the field leaves Up, Down, Ctrl+P,
+// Ctrl+N and Esc to it, from the picker: no binding the mod makes is needed, which a keys.json
+// reload would drop.
 //
 // Its edge is accent while the tree or the picker has the keyboard, like a focused pane's.
 
@@ -22,8 +27,8 @@ import {
   parseStatus, parseWorktrees, reviewed, sameBase, scopeLabel, sidebarDiff, worktreeKey, worktreeName, worktreeRows,
 } from "./changes.js";
 import { ChangeTree } from "./tree.js";
-import { Picker } from "./picker.js";
-import { SHORTCUTS, helpRow, panelKey } from "./keys.js";
+import { Picker, pickerKey } from "./picker.js";
+import { SHORTCUTS, helpKey, helpRow, panelKey } from "./keys.js";
 
 // Where the changes are: the focused pane's folder and its space's machine; for the sidebar's
 // terminal (no pane), its folder and the machine in its address. As file-tree's.
@@ -42,7 +47,6 @@ const under = (root, path) => `${root.endsWith("/") ? root : `${root}/`}${path}`
 export default class GitChanges extends View {
   // How long the selection must rest before an arrow shows its diff, as file-tree's preview.
   static PREVIEW_AFTER = 150;
-  static PICKER_CONTEXT = "mod == git-changes > GitChangesPicker > Input";
   // How often the view checks whether it still has the keyboard (see init).
   static FOCUS_CHECK = 100;
 
@@ -53,9 +57,11 @@ export default class GitChanges extends View {
     this.tree = new ChangeTree();
     this.place = null; // see visit()
     // What the panel shows below its header, one at a time:
-    //   { kind: "tree" } | { kind: "help", row } (the shortcuts menu, row its highlighted one)
-    //   | { kind: "picker", what: "base" | "commit" | "worktree", list: Picker }
+    //   { kind: "tree" } | { kind: "picker", what: "base" | "commit" | "worktree", list: Picker }
     this.body = { kind: "tree" };
+    // The shortcuts menu over the body, row its highlighted one, or null. The body stays as it
+    // was under it, the picker's query and selection included.
+    this.help = null;
     this.pickerTurn = 0; // the listing that may open a picker; closePicker moves it on
     this.pickerLoading = false;
     this.pickerScroll = ScrollHandle.new();
@@ -78,13 +84,10 @@ export default class GitChanges extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (c === "focus") (this.body.kind === "picker" ? this.query : this.handle).focus();
+        if (c === "focus") this.refocus();
         else if (c === "leave") this.leave();
-        else if ((c === "picker:up" || c === "picker:down") && this.body.kind === "picker") {
-          this.body.list.move(c === "picker:up" ? -1 : 1);
-          this.pickerScroll.scroll_to_item(this.body.list.selected);
-        }
-        else if (c === "picker:escape") this.closePicker();
+        else if (c === "hide") this.drop();
+        else if (c === "help") this.toggleHelp();
         cx.notify();
       }
     });
@@ -302,11 +305,28 @@ export default class GitChanges extends View {
     return this.handle.is_focused() || this.queryFocused;
   }
 
-  // Gives the keyboard back to where Herdr has its focus: the tab's pane, or the sidebar.
-  leave() {
+  // The keyboard goes to the shortcuts menu while it shows, else to the picker's field, with its
+  // query as it was, or the tree.
+  refocus() {
+    (this.body.kind === "picker" && !this.help ? this.query : this.handle).focus();
+  }
+
+  toggleHelp() {
+    this.help = this.help ? null : { row: 0 };
+    if (this.help) this.helpScroll.scroll_to_item(0);
+    this.refocus();
+  }
+
+  // Closes the picker and the menu, and drops a waiting diff, keeping the tree as it is.
+  drop() {
     this.cancelPreview();
     this.closePicker(false);
-    if (this.body.kind === "help") this.body = { kind: "tree" };
+    this.help = null;
+  }
+
+  // Gives the keyboard back to where Herdr has its focus: the tab's pane, or the sidebar.
+  leave() {
+    this.drop();
     const f = focused();
     if (f?.pane) run("pane.focus", { pane: f.pane });
     else if (f?.terminal) run("pane.focus", { terminal: f.terminal });
@@ -317,24 +337,37 @@ export default class GitChanges extends View {
     else if (action.kind === "open") this.open(action.file);
   }
 
-  treeKey(e, cx) {
-    if (this.body.kind === "picker" || !this.handle.is_focused()) return;
-    const action = panelKey(this.body.kind, e);
+  // Every key reaches here, from the tree, the menu or the picker's field; the top layer takes it.
+  keyDown(e, cx) {
+    let action;
+    if (this.help) action = helpKey(e, this.body.kind);
+    else if (this.body.kind === "picker") {
+      const k = pickerKey(e);
+      if (!k) return;
+      if (k.kind === "close") this.closePicker();
+      else {
+        this.body.list.move(k.delta);
+        this.pickerScroll.scroll_to_item(this.body.list.selected);
+      }
+      cx.stop_propagation();
+      cx.notify();
+      return;
+    } else if (this.handle.is_focused()) action = panelKey(e);
     if (!action) return;
     // A picker still listing would open over what this key shows: it is cancelled.
-    if (action.kind !== "tree" && action.kind !== "none") this.closePicker(false);
+    if (action.kind === "uncommitted" || action.kind === "pick" || action.kind === "leave") this.closePicker(false);
     if (action.kind === "leave") this.leave();
-    else if (action.kind === "help") this.body = action.open ? { kind: "help", row: 0 } : { kind: "tree" };
+    else if (action.kind === "close") this.toggleHelp();
     else if (action.kind === "scroll") {
-      this.body = { kind: "help", row: helpRow(this.body.row, action.delta) };
+      this.help = { row: helpRow(this.help.row, action.delta) };
       // The menu's first child is its title: row 0 scrolls back to it.
-      this.helpScroll.scroll_to_item(this.body.row === 0 ? 0 : this.body.row + 1);
+      this.helpScroll.scroll_to_item(this.help.row === 0 ? 0 : this.help.row + 1);
     }
     else if (action.kind === "uncommitted") {
-      this.body = { kind: "tree" };
+      this.help = null;
       this.setScope(UNCOMMITTED, cx);
     } else if (action.kind === "pick") {
-      this.body = { kind: "tree" };
+      this.help = null;
       this.openPicker(action.what, cx);
     } else if (action.kind === "tree") {
       this.cancelPreview();
@@ -347,17 +380,9 @@ export default class GitChanges extends View {
     cx.notify();
   }
 
-  // The footer's `?`: the menu opens or closes, and the tree takes the keyboard so that `?` and
-  // Esc close it.
-  clickHelp(cx) {
-    this.closePicker(false);
-    this.handle.focus();
-    this.body = this.body.kind === "help" ? { kind: "tree" } : { kind: "help", row: 0 };
-    cx.notify();
-  }
-
   clickRow(row, count, cx) {
     this.cancelPreview();
+    this.help = null;
     this.handle.focus();
     this.note = null;
     this.tree.selected = row.path;
@@ -372,14 +397,11 @@ export default class GitChanges extends View {
   // HEAD; `w` (what "worktree"): the repository's worktrees. All on the repository's machine,
   // then the picker opens on what the panel shows now. `w` lists from the pane's own worktree,
   // which every worktree of the repository lists the same: a picked one may be gone.
-  // Its field's Up, Down, Ctrl+P, Ctrl+N and Esc are bound on every open: Herdr drops a script's
-  // bindings whenever keys.json reloads, and nothing tells the mod.
   openPicker(what, cx) {
     const place = this.place, cwd = what === "worktree" ? place?.home : place?.root;
     if (!cwd || this.pickerLoading) return;
     const turn = ++this.pickerTurn;
     this.pickerLoading = true;
-    cx.bind_keys(Object.entries(Picker.KEYS).map(([keystroke, to]) => ({ keystroke, action: `git-changes.picker:${to}`, context: GitChanges.PICKER_CONTEXT })));
     const git = (args) => exec("git", args, { cwd, on: place.on });
     cx.spawn(async (cx) => {
       let r;
@@ -405,7 +427,7 @@ export default class GitChanges extends View {
         this.query.set_value("");
         this.body = { kind: "picker", what, list: new Picker(rows) };
         this.note = null;
-        this.query.focus();
+        this.refocus();
         this.pickerScroll.scroll_to_item(this.body.list.selected);
       }
       cx.notify();
@@ -459,7 +481,7 @@ export default class GitChanges extends View {
 
   pickerView(t) {
     const { what, list } = this.body;
-    return v_flex().key_context("GitChangesPicker").flex_1().min_h(0)
+    return v_flex().size_full()
       .child(h_flex().h(32).flex_none().mx(6).mt(6).px(8).items_center().rounded(7).border_1().border_color(t.accent).bg(t.background)
         .child(Input.new(this.query).flex_1().h_full().text_size(12.5).text_color(t.foreground)))
       .child(v_flex().id("gc-picker").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.pickerScroll).p(6).children(list.rows().map((row, i) =>
@@ -475,23 +497,22 @@ export default class GitChanges extends View {
   }
 
   helpView(t) {
-    return v_flex().id("gc-help").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.helpScroll).p(8).gap(4)
+    return v_flex().id("gc-help").size_full().overflow_y_scrollbar().track_scroll(this.helpScroll).p(8).gap(4)
       .child(div().pb(4).text_size(11).text_color(t.dim).child("Shortcuts · ? or Esc closes"))
       .children(SHORTCUTS.map(({ keys, what }, i) => h_flex().px(4).py(1).gap(8).items_start().rounded(5)
-        .when(i === this.body.row, (el) => el.bg(t.selected))
+        .when(i === this.help.row, (el) => el.bg(t.selected))
         .child(div().w(72).flex_none().text_size(11.5).font_semibold().child(keys))
         .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child(what))));
   }
 
-  // The bottom bar: the last action's note, and the `?` that opens the shortcuts menu. A picker
-  // has a bar of its own instead.
+  // The bottom bar: the last action's note, and the `?` that opens the shortcuts menu.
   footer(t) {
-    const help = this.body.kind === "help";
+    const help = Boolean(this.help);
     return h_flex().h(24).flex_none().px(8).gap(6).items_center().border_t(1).border_color(t.border)
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.blocked).child(this.note ?? ""))
       .child(div().id("gc-help-toggle").flex_none().px(6).rounded(5).border_1().text_size(11).cursor_pointer()
         .border_color(help ? t.accent : t.border).text_color(help ? t.foreground : t.dim).hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => this.clickHelp(cx))
+        .on_click((_e, cx) => { this.toggleHelp(); cx.notify(); })
         .child("?"));
   }
 
@@ -521,16 +542,24 @@ export default class GitChanges extends View {
     const rows = this.tree.rows();
     const empty = place?.error || (place?.loading ? "Loading changes…" : !place?.cwd ? "No folder"
       : this.scope.kind === "branch" ? "No changes on this branch" : this.scope.kind === "commit" ? "No changes in this commit" : "No uncommitted changes");
-    const picking = this.body.kind === "picker";
-    const body = picking ? this.pickerView(t) : this.body.kind === "help" ? this.helpView(t)
-      : v_flex().id("gc-rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).p(6)
-        .children(rows.map((r) => this.treeRow(r, t, focusedHere)))
-        .when(!rows.length, (el) => el.child(this.message(empty, t, place?.error ? t.blocked : null)));
+    const picking = this.body.kind === "picker", help = Boolean(this.help);
+    // The tree stays laid out under a picker and the menu, and the picker under the menu, so
+    // each is as it was when what is over it closes; hidden, they take no clicks. A scroll area
+    // wraps itself for its scrollbar, so the absolute box around one is a plain div.
+    const over = (content) => div().absolute().inset_0().bg(t.background).child(content);
+    const tree = v_flex().id("gc-rows").size_full().overflow_y_scrollbar().track_scroll(this.scroll).p(6)
+      .when(picking || help, (el) => el.invisible())
+      .children(rows.map((r) => this.treeRow(r, t, focusedHere)))
+      .when(!rows.length, (el) => el.child(this.message(empty, t, place?.error ? t.blocked : null)));
+    const body = div().relative().flex_1().min_h(0)
+      .child(tree)
+      .when(picking, (el) => el.child(over(this.pickerView(t)).when(help, (el) => el.invisible())))
+      .when(help, (el) => el.child(over(this.helpView(t))));
     return v_flex().id("git-changes").track_focus(this.handle).size_full().min_h(0).overflow_hidden().rounded(6).border_1()
       .border_color(focusedHere ? t.accent : t.border).text_color(t.foreground).text_size(13)
-      .on_key_down((e, cx) => this.treeKey(e, cx))
+      .on_key_down((e, cx) => this.keyDown(e, cx))
       .child(this.header(t))
       .child(body)
-      .when(!picking, (el) => el.child(this.footer(t)));
+      .child(this.footer(t));
   }
 }

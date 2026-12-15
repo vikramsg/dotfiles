@@ -5,12 +5,13 @@
 // terminal block) and the right panel (Files or Changes, each a focusable mod).
 //
 // ZoneCommand, from `zone-nav.<command>`:
-//   { verb: "go", direction, fromPanel }   go:left|right|up|down[:panel]
-//   { verb: "find-file" }                  find-file
-//   { verb: "close" }                      close
+//   { verb: "go", direction, fromPanel }       go:left|right|up|down[:panel]
+//   { verb: "resize", direction, fromPanel }   resize:left|right|up|down[:panel]
+//   { verb: "close", fromPanel }               close[:panel]
+//   { verb: "find-file" }                      find-file
 // `fromPanel`: the key came from a panel mod's own keys.json section (`mod:file-tree`,
 // `mod:git-changes`), which send `:panel`, as Herdr says nowhere else that a panel mod has the
-// keyboard. The global keys send none.
+// keyboard. The global and layout keys send none.
 //
 // PanelState, what the layout shows in the panel: { mod }, the mod of panel-body's shown child,
 // null while the panel is hidden. The layout owns which mod each tab holds; nothing here names one.
@@ -29,11 +30,13 @@
 const DIRECTIONS = ["left", "right", "up", "down"];
 
 export function parseCommand(raw) {
-  const [verb, direction, claim, ...rest] = raw.split(":");
-  if ((verb === "find-file" || verb === "close") && direction === undefined) return { verb };
-  if (verb !== "go" || rest.length) throw new Error(`Unknown zone-nav command "${raw}".`);
-  if (!DIRECTIONS.includes(direction)) throw new Error(`No direction "${direction}" for zone-nav.go.`);
-  if (claim !== undefined && claim !== "panel") throw new Error(`zone-nav.go takes ":panel" or nothing after the direction, not "${claim}".`);
+  const [verb, ...args] = raw.split(":");
+  if (verb === "find-file" && !args.length) return { verb };
+  if (verb === "close" && args.length <= 1 && (args[0] ?? "panel") === "panel") return { verb, fromPanel: args[0] === "panel" };
+  const [direction, claim, ...rest] = args;
+  if ((verb !== "go" && verb !== "resize") || rest.length) throw new Error(`Unknown zone-nav command "${raw}".`);
+  if (!DIRECTIONS.includes(direction)) throw new Error(`No direction "${direction}" for zone-nav.${verb}.`);
+  if (claim !== undefined && claim !== "panel") throw new Error(`zone-nav.${verb} takes ":panel" or nothing after the direction, not "${claim}".`);
   return { verb, direction, fromPanel: claim === "panel" };
 }
 
@@ -61,4 +64,49 @@ export function plan({ from, direction, sidebar, panel }) {
   }
   if (from === "panel" && direction === "left") return sidebar ? { kind: "sidebar" } : { kind: "pane" };
   return { kind: "none" };
+}
+
+// How far a resize key moves a border, in px at zoom 1, as Herdr's pane.resize does.
+export const RESIZE_PX = 40;
+// Herdr's divider drag keeps both sides at least this wide.
+const DRAG_FLOOR = 24;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+// WorkBody, main-copy's work-body row as it is on screen: { width: the row's px at zoom 1,
+// padding, gap, main: { id, weight }, sidebar: { weight, min, max } | null while hidden,
+// panel: { px, min, max } | null while hidden }. min and max are null when unset.
+//
+// ResizeStep: { kind: "pane" } (Herdr's pane.resize) | { kind: "none" }
+//   | { kind: "layout", sizes: [{ id, size: { px } | { weight } }] } (layout.resize each).
+//
+// The sidebar and the panel each move their left border: Left widens them, Right narrows them,
+// and up and down move nothing. The sidebar's width is the share of the row the panes leave it,
+// so its new width rescales both weights as a drag of that border does, and the panel keeps its
+// width. The panel's width is px.
+export function resizeStep({ zone, direction, body }) {
+  if (zone === "panes") return { kind: "pane" };
+  if (direction !== "left" && direction !== "right") return { kind: "none" };
+  const by = direction === "left" ? RESIZE_PX : -RESIZE_PX;
+  if (zone === "panel" && body.panel) {
+    const { px, min, max } = body.panel;
+    const next = clamp(px + by, min ?? DRAG_FLOOR, max ?? Infinity);
+    return next === px ? { kind: "none" } : { kind: "layout", sizes: [{ id: "panel", size: { px: next } }] };
+  }
+  if (zone !== "sidebar" || !body.sidebar) return { kind: "none" };
+  const { main, sidebar, panel } = body;
+  const total = body.width - 2 * body.padding - body.gap * (panel ? 2 : 1) - (panel ? clamp(panel.px, panel.min ?? 0, panel.max ?? Infinity) : 0);
+  if (total <= 2 * DRAG_FLOOR) return { kind: "none" };
+  const sum = main.weight + sidebar.weight;
+  const now = (total * sidebar.weight) / sum;
+  const next = clamp(now + by, Math.max(DRAG_FLOOR, sidebar.min ?? 0), Math.min(sidebar.max ?? Infinity, total - DRAG_FLOOR));
+  if (Math.abs(next - now) < 0.5) return { kind: "none" };
+  return { kind: "layout", sizes: [{ id: main.id, size: { weight: (sum * (total - next)) / total } }, { id: "app-sidebar", size: { weight: (sum * next) / total } }] };
+}
+
+// Where the keyboard goes when Cmd+W hides the panel: back to the sidebar Herdr has focused,
+// unless it shows a preview, which hiding the panel ends, else to the tab's pane.
+//   focused: herdr's focused(). sidebarTerminal: as zoneOf's. preview: the sidebar shows one.
+export function afterPanel({ focused, sidebarTerminal, preview }) {
+  const sidebar = !focused?.pane && focused?.terminal != null && focused.terminal === sidebarTerminal;
+  return sidebar && !preview ? { kind: "sidebar" } : { kind: "pane" };
 }
