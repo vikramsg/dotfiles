@@ -1,13 +1,14 @@
-// app-sidebar's commands, its per-tab decisions and widths (state.js), and the leaf command
-// it runs (apps.js).
+// app-sidebar's commands, its per-tab decisions and widths (state.js), and the leaf and nvim
+// commands it runs (apps.js).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { commitDiffCommand, diffCommand, previewCommand } from "../mods/app-sidebar/apps.js";
+import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { commitDiffCommand, diffCommand, openCommand, previewCommand } from "../mods/app-sidebar/apps.js";
 import { SidebarState, TabState, parseCommand } from "../mods/app-sidebar/state.js";
 
 test("open takes a path alone, or after a line, or after a line and column", () => {
@@ -179,6 +180,70 @@ test("a commit's diff is its own patch: a change, a file it deleted, a root comm
     const merge = run("HEAD", "b.txt");
     assert.match(merge, /^\+bee$/m);
     assert.doesNotMatch(merge, /^\+\+\+ b\/sub/m);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+const nvim = (() => {
+  try {
+    return execFileSync("zsh", ["-lc", "whence -p nvim"], { encoding: "utf8" }).trim() || null;
+  } catch {
+    return null;
+  }
+})();
+
+const FILE = "it's a $file.txt";
+
+// A disposable nvim listening on a socket under a short /tmp path (macOS caps socket paths at
+// 104 bytes), with a three-line FILE to open. `send(keys)` types into it; `read()` gives its
+// mode, current file and cursor.
+async function withNvim(body) {
+  const dir = realpathSync(mkdtempSync("/tmp/app-sidebar-"));
+  const socket = join(dir, "s");
+  const server = spawn(nvim, ["--clean", "--headless", "--listen", socket], { stdio: "ignore" });
+  const client = (lua, ...args) =>
+    execFileSync(nvim, ["--clean", "--headless", "-l", "-", socket, ...args], { input: `local ch = vim.fn.sockconnect("pipe", arg[1], { rpc = true })\n${lua}`, encoding: "utf8", timeout: 5000 });
+  try {
+    writeFileSync(join(dir, FILE), "one\ntwo\nthree\n");
+    for (let i = 0; i < 100 && !existsSync(socket); i++) await sleep(20);
+    await body({
+      dir,
+      socket,
+      send: (keys) => client('vim.rpcrequest(ch, "nvim_input", arg[2])', keys),
+      read: () =>
+        JSON.parse(client('io.write(vim.json.encode({ mode = vim.rpcrequest(ch, "nvim_get_mode").mode, file = vim.rpcrequest(ch, "nvim_buf_get_name", 0), cursor = vim.rpcrequest(ch, "nvim_win_get_cursor", 0) }))')),
+    });
+  } finally {
+    server.kill();
+    rmSync(dir, { recursive: true });
+  }
+}
+
+const open = (socket, target) => execFileSync("zsh", ["-fc", openCommand(socket, target)], { env: { PATH: `${dirname(nvim)}:/usr/bin:/bin` }, encoding: "utf8", timeout: 5000 });
+
+test("a file opens, at its clamped line and column, in an nvim waiting on a half-typed command", { skip: !nvim && "nvim is not on PATH" }, async () => {
+  for (const keys of ["g", "<C-w>", "3"]) {
+    await withNvim(async ({ dir, socket, send, read }) => {
+      send(keys);
+      open(socket, { path: join(dir, FILE), line: 9, column: 3 });
+      assert.deepEqual(read(), { mode: "n", file: join(dir, FILE), cursor: [3, 2] }, keys);
+    });
+  }
+});
+
+test("a file opens in an nvim in insert mode, which stays in insert mode", { skip: !nvim && "nvim is not on PATH" }, async () => {
+  await withNvim(async ({ dir, socket, send, read }) => {
+    send("i");
+    open(socket, { path: join(dir, FILE), line: null, column: null });
+    assert.deepEqual(read(), { mode: "i", file: join(dir, FILE), cursor: [1, 0] });
+  });
+});
+
+test("opening fails while no nvim listens on the socket", { skip: !nvim && "nvim is not on PATH" }, () => {
+  const dir = mkdtempSync("/tmp/app-sidebar-");
+  try {
+    assert.throws(() => open(join(dir, "s"), { path: "/a", line: null, column: null }), (e) => e.status !== 0 && e.signal === null);
   } finally {
     rmSync(dir, { recursive: true });
   }

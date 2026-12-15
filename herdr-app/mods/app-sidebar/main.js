@@ -14,7 +14,9 @@
 //
 // `app-sidebar.open:...` (file-tree's and git-changes' double-click and Enter)
 // opens a file in the tab's sidebar nvim, through the socket each app is given
-// as $APP_SIDEBAR_SOCK, on the tab's machine. `app-sidebar.preview:<path>`
+// as $APP_SIDEBAR_SOCK, on the tab's machine, from a headless nvim that first
+// cancels a half-typed command the sidebar nvim waits on (apps.js's
+// openCommand). `app-sidebar.preview:<path>`
 // (file-tree's click and arrows) shows the file in a leaf the tab runs only
 // while it previews, and `app-sidebar.diff:[<base>:]<path>`
 // and `app-sidebar.commit:<sha>:<path>` (git-changes') show its changes, or a
@@ -27,7 +29,7 @@
 
 import { View, div } from "gpui-kit";
 import { checking, exec, focused, hc, layout, nextCommand, notify, props, run, setShared, shared, spaces, terminals } from "herdr";
-import { APPS, commitDiffCommand, diffCommand, previewCommand } from "./apps.js";
+import { APPS, commitDiffCommand, diffCommand, openCommand, previewCommand } from "./apps.js";
 import { RESULTS_KEY, recordOutcome, showApp } from "./show.js";
 import { SidebarState, parseCommand } from "./state.js";
 
@@ -72,28 +74,10 @@ function addBlock(tree) {
   return block;
 }
 
-// Run in the sidebar's nvim with [path, line, column] as _A, line and column 1-based or
-// vim.NIL (truthy in Lua, hence the type checks): picks a window holding a file (not the
-// explorer's, a nofile buffer), opens the path there and puts the cursor at the line and
-// column, each clamped to the file.
-const OPEN_LUA = [
-  "(function(a)",
-  "local p, l, c = a[1], a[2], a[3]",
-  "for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do",
-  "local b = vim.api.nvim_win_get_buf(w)",
-  'if vim.bo[b].buftype == "" and vim.api.nvim_win_get_config(w).relative == "" then vim.api.nvim_set_current_win(w) break end',
-  "end",
-  "vim.cmd.drop(vim.fn.fnameescape(p))",
-  'if type(l) == "number" then',
-  "local n = math.min(math.max(l, 1), vim.api.nvim_buf_line_count(0))",
-  'local text = vim.api.nvim_buf_get_lines(0, n - 1, n, false)[1] or ""',
-  'local col = type(c) == "number" and math.min(math.max(c - 1, 0), math.max(#text - 1, 0)) or 0',
-  "vim.api.nvim_win_set_cursor(0, { n, col })",
-  'vim.cmd("normal! zz")',
-  "end",
-  "return 1",
-  "end)(_A)",
-].join(" ");
+// Only an nvim that is genuinely busy takes this long to open a file. The sidebar runs its
+// commands one at a time, so such an nvim must not hold up the next ones (leaf previews) for
+// Herdr's default 30 s.
+const OPEN_TIMEOUT_MS = 5000;
 
 const machineOf = (address) => (address.includes("/") ? address.split("/")[0] : null);
 // Per tab: the tab's id is in the socket's name, so a restarted nvim takes it over.
@@ -245,13 +229,10 @@ export default class AppSidebar extends View {
   async openFile(target, where, cx) {
     const before = instance(where.tab, "nvim");
     const address = await this.ensureApp(where, "nvim", cx);
-    const quote = (s) => `'${s.replaceAll("'", "''")}'`;
-    const arg = (n) => (n === null ? "v:null" : String(n));
-    const expr = `luaeval(${quote(OPEN_LUA)}, [${quote(target.path)}, ${arg(target.line)}, ${arg(target.column)}])`;
     // A new nvim takes a moment to listen.
     let r;
     for (let i = 0; i < 30; i++) {
-      r = await exec("zsh", ["-lc", 'exec nvim --server "$1" --remote-expr "$2"', "zsh", socketOf(where.tab), expr], { on: where.machine });
+      r = await exec("zsh", ["-lc", openCommand(socketOf(where.tab), target)], { on: where.machine, timeout: OPEN_TIMEOUT_MS });
       if (r.code === 0 || before) break;
       await cx.sleep(200);
     }

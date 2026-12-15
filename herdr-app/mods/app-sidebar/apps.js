@@ -1,4 +1,5 @@
-// The apps the sidebar can show. Bind a key to `app-sidebar.toggle:<name>` in
+// The commands the sidebar runs: the apps it can show, its leaf previews, and
+// opening a file in its nvim. Bind a key to `app-sidebar.toggle:<name>` in
 // keys.json. Each is a command for `zsh -lc` (so Homebrew and mise are on its
 // PATH), run on the tab's machine in its focused pane's folder.
 
@@ -46,6 +47,44 @@ export function commitDiffCommand(path, sha) {
     `d=${p}; ` + 'd=${d:h}; while [ ! -d "$d" ]; do d=${d:h}; done',
     `leaf diff --patch =(git --no-optional-locks -C "$d" show --first-parent -m --format= --no-ext-diff --no-textconv --no-color ${quote(sha)} -- ${p})`,
   ].join("\n");
+}
+
+// Run in the sidebar's nvim by nvim_exec_lua with path, line and column as `...`, line and
+// column 1-based or vim.NIL (truthy in Lua, hence the type checks): picks a window holding a
+// file (not the explorer's, a nofile buffer), opens the path there and puts the cursor at the
+// line and column, each clamped to the file.
+const OPEN_LUA = `
+local p, l, c = ...
+for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+  local b = vim.api.nvim_win_get_buf(w)
+  if vim.bo[b].buftype == "" and vim.api.nvim_win_get_config(w).relative == "" then vim.api.nvim_set_current_win(w) break end
+end
+vim.cmd.drop(vim.fn.fnameescape(p))
+if type(l) == "number" then
+  local n = math.min(math.max(l, 1), vim.api.nvim_buf_line_count(0))
+  local text = vim.api.nvim_buf_get_lines(0, n - 1, n, false)[1] or ""
+  local col = type(c) == "number" and math.min(math.max(c - 1, 0), math.max(#text - 1, 0)) or 0
+  vim.api.nvim_win_set_cursor(0, { n, col })
+  vim.cmd("normal! zz")
+end`;
+
+// Run by a headless nvim with the socket, OPEN_LUA, path, line and column as `arg`, line and
+// column "" when absent. An nvim waiting on a half-typed normal command (`g`, a count, Ctrl+W)
+// handles no request but nvim_get_mode until a key comes, so that command is cancelled first;
+// insert and command-line mode are left alone. A failed connect or request raises, so the
+// client exits non-zero with the error on stderr.
+const OPEN_CLIENT_LUA = `
+local ch = vim.fn.sockconnect("pipe", arg[1], { rpc = true })
+if vim.rpcrequest(ch, "nvim_get_mode").blocking then vim.rpcrequest(ch, "nvim_input", "<C-\\\\><C-N>") end
+local n = function(s) return tonumber(s) or vim.NIL end
+vim.rpcrequest(ch, "nvim_exec_lua", arg[2], { arg[3], n(arg[4]), n(arg[5]) })`;
+
+// The command that opens `target` ({path, line, column}) in the nvim listening on `socket`
+// (`app-sidebar.open:...`), for `zsh -lc`. The client's code goes in on stdin, as the mod's
+// files are not on a remote tab's machine.
+export function openCommand(socket, target) {
+  const args = [socket, OPEN_LUA, target.path, String(target.line ?? ""), String(target.column ?? "")].map(quote).join(" ");
+  return `exec nvim --clean --headless -l - ${args} <<<${quote(OPEN_CLIENT_LUA)}`;
 }
 
 const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
