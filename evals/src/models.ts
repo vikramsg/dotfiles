@@ -428,8 +428,9 @@ export const Definition = z
     /**
      * Checks every task's baseline once its judgments are frozen and before any search or candidate trial starts, such
      * as whether the baseline reproduces a historical decision. It returns null to go on, or why the run stops there.
+     * It runs only when every baseline is complete: a baseline trial without an outcome or judgment stops the run.
      */
-    checkBaseline: z.custom<(baselines: Record<string, VariantSummary>) => string | null>((value) => typeof value === "function").optional(),
+    checkBaseline: z.custom<(baselines: Record<string, BaselineSummary>) => string | null>((value) => typeof value === "function").optional(),
     tasks: z.record(TaskId, Task).refine((tasks) => Object.keys(tasks).length > 0, "a definition needs at least one task"),
   })
   .superRefine(({ environment, search, holdout, tasks }, context) => {
@@ -681,6 +682,13 @@ export type Judgment = z.infer<typeof Judgment>;
 export const VariantSummary = z.object({ trials: z.int(), scored: z.int(), passes: z.int(), passRate: z.number().nullable() });
 export type VariantSummary = z.infer<typeof VariantSummary>;
 
+/**
+ * A task's baseline as `checkBaseline` sees it: its summary and, for each rubric check, how many scored judgments
+ * passed and failed it, counted from the frozen judgments without any trial or outcome.
+ */
+export const BaselineSummary = VariantSummary.extend({ checks: z.record(z.string(), z.object({ passed: z.int(), failed: z.int() })) });
+export type BaselineSummary = z.infer<typeof BaselineSummary>;
+
 const Decision = z.enum(["accepted", "not-accepted", "incomplete"]);
 
 /**
@@ -705,6 +713,7 @@ export type ExperimentResult = z.infer<typeof ExperimentResult>;
 export const HoldoutResult = z.object({
   tasks: z.array(z.string()),
   baseline: z.object({ trials: z.int(), passes: z.int() }),
-  candidates: z.record(CandidateName, z.object({ trials: z.int(), passes: z.int(), decision: Decision })),
+  /** `target` is the candidate's pooled target: each task's target weighted by its trials. */
+  candidates: z.record(CandidateName, z.object({ trials: z.int(), passes: z.int(), target: z.number().nullable(), decision: Decision })),
 });
 export type HoldoutResult = z.infer<typeof HoldoutResult>;

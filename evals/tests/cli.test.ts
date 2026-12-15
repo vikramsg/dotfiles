@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { candidateChanges, resolveRun } from "../src/cli.ts";
+import { baselineStopReason, candidateChanges, resolveRun } from "../src/cli.ts";
 import type { Definition, OptimizationResult, SearchExecution, Task } from "../src/models.ts";
 
 const task = (id: string): Task => ({
@@ -105,6 +105,19 @@ describe("resolveRun with a definition search", () => {
     const { configuration } = resolveRun(searching, { ...options, only: undefined, trials: undefined }, context);
     expect(configuration.experiment).toMatchObject({ search: searching.search, holdout: ["c"] });
     expect(() => resolveRun(searching, { ...options, only: "c", trials: undefined }, context)).toThrow(/runs whole/);
+  });
+});
+
+describe("baselineStopReason", () => {
+  const complete = { trials: 3, scored: 3, passes: 0, passRate: 0, checks: { asks: { passed: 0, failed: 3 } } };
+
+  test("stops on an incomplete baseline without consulting the check, and otherwise returns the check's verdict", () => {
+    const consulted: Array<object> = [];
+    const check = (baselines: object) => (consulted.push(baselines), "does not reproduce");
+    expect(baselineStopReason({ a: complete, b: { ...complete, scored: 2, passRate: null } }, check)).toBe("incomplete baseline: b has 2 of 3 trials scored");
+    expect(consulted).toEqual([]);
+    expect(baselineStopReason({ a: complete }, check)).toBe("does not reproduce");
+    expect(baselineStopReason({ a: complete }, undefined)).toBeNull();
   });
 });
 

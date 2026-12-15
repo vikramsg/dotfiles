@@ -21,7 +21,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import { runTrial } from "./execution.ts";
 import { optimizeContext } from "./ax.ts";
-import { evaluateProposal, poolHoldout, runPhase, summarize } from "./experiment.ts";
+import { baselineSummary, evaluateProposal, poolHoldout, runPhase, summarize } from "./experiment.ts";
 import type { ExperimentSteps, PhaseRun } from "./experiment.ts";
 import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
 import type { FixturePlan, Git, Tree } from "./fixture.ts";
@@ -44,7 +44,7 @@ import type {
   Task,
   TaskExecution,
   Trial,
-  VariantSummary,
+  BaselineSummary,
 } from "./models.ts";
 import { linePrinter } from "./print.ts";
 import { startRelay } from "./relay.ts";
@@ -142,6 +142,18 @@ function verdictLabel(rubric: Rubric, judgment: Judgment): "passed" | "failed" |
     default:
       return judgment satisfies never;
   }
+}
+
+/**
+ * Why the run stops after its baselines, or null to go on: a baseline without a complete set of scored trials, which no
+ * search may start from, or else the definition's `checkBaseline` verdict. The check never sees an incomplete baseline.
+ */
+export function baselineStopReason(baselines: Record<string, BaselineSummary>, check: Definition["checkBaseline"]): string | null {
+  const incomplete = Object.entries(baselines).filter(([, baseline]) => baseline.passRate === null);
+  if (incomplete.length > 0) {
+    return `incomplete baseline: ${incomplete.map(([id, baseline]) => `${id} has ${baseline.scored} of ${baseline.trials} trials scored`).join("; ")}`;
+  }
+  return check?.(baselines) ?? null;
 }
 
 /**
@@ -444,7 +456,7 @@ async function main(print: (line: string) => void): Promise<void> {
     // 1. The baseline of every task, judged blind and frozen before any search or candidate trial starts, so the
     // optimizer never runs alongside it and every candidate is compared with this one set of trials.
     const baselines = new Map<string, PhaseRun>();
-    const baselineSummaries: Record<string, VariantSummary> = {};
+    const baselineSummaries: Record<string, BaselineSummary> = {};
     for (const [id, task] of Object.entries(tasks)) {
       const dir = join(out, id, "baseline");
       await mkdir(dir, { recursive: true });
@@ -452,13 +464,14 @@ async function main(print: (line: string) => void): Promise<void> {
       const plan = await planOf(fixture, { withheld: task.execution.withheld, contextChange: null });
       const phase = await runPhase(id, ["baseline"], task.experiment.trialsPerVariant, trialSteps(run, { execution: task.execution, fixture, judgment: task.judgment }, configuration, dir, () => plan));
       await writeFile(join(dir, "assignment.json"), JSON.stringify({ order: phase.order, blindIds: phase.assignment }, null, 2));
-      const baseline = summarize(id, task.judgment, task.experiment.target, [phase], []).baseline;
+      const baseline = baselineSummary(id, task.judgment, phase);
       log.info({ taskId: id, passes: baseline.passes, scored: baseline.scored, trials: baseline.trials, spentUSD }, "baseline judged");
+      await writeFile(join(dir, "summary.json"), JSON.stringify(baseline, null, 2));
       print(JSON.stringify({ baseline: id, ...baseline }));
       baselines.set(id, phase);
       baselineSummaries[id] = baseline;
     }
-    const stopReason = definition.checkBaseline?.(baselineSummaries) ?? null;
+    const stopReason = baselineStopReason(baselineSummaries, definition.checkBaseline);
     if (stopReason !== null) {
       baselineStop = stopReason;
       log.info({ reason: stopReason }, "baseline check stopped the run");

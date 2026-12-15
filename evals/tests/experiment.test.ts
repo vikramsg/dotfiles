@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { evaluateProposal, poolHoldout, runPhase, summarize } from "../src/experiment.ts";
+import { baselineSummary, evaluateProposal, poolHoldout, runPhase, summarize } from "../src/experiment.ts";
 import type { ExperimentSteps } from "../src/experiment.ts";
 import type { Submission } from "../src/judgment.ts";
 import type { ExperimentResult, Judgment, ModelReport, Outcome, SessionReport, Task, Trial } from "../src/models.ts";
@@ -109,6 +109,20 @@ describe("an experiment's phases", () => {
   });
 });
 
+describe("baselineSummary", () => {
+  test("counts each check's passes and failures over the baseline's scored judgments only", async () => {
+    const { steps } = fakeSteps((trial) => trial.index === 0, "demo-baseline-2");
+    const phase = await runPhase("demo", ["baseline"], 3, steps);
+    expect(baselineSummary("demo", task.judgment, phase)).toEqual({
+      trials: 3,
+      scored: 2,
+      passes: 1,
+      passRate: null,
+      checks: { good: { passed: 1, failed: 1 }, short: { passed: 0, failed: 2 } },
+    });
+  });
+});
+
 describe("evaluateProposal", () => {
   const trials = [0, 1].map((index): Trial => ({ id: `demo-search-p1-${index}`, experimentId: "demo-search", variant: "candidate", index }));
 
@@ -159,19 +173,24 @@ const notCompared = (experimentId: string): ExperimentResult => ({
 });
 
 describe("poolHoldout", () => {
-  test("accepts only when the candidate passes strictly more pooled holdout trials, whatever each task decided", () => {
+  test("accepts a pooled rate strictly higher than the baseline's that meets the pooled target, whatever each task decided", () => {
     const results = new Map([
-      ["a", resultOf("a", 0, 2)],
-      ["b", resultOf("b", 2, 1)],
-      ["c", resultOf("c", 1, 1)],
-      ["d", resultOf("d", 3, 0)],
+      ["a", resultOf("a", 2, 2)],
+      ["b", resultOf("b", 2, 2)],
+      ["c", resultOf("c", 1, 2)],
     ]);
     expect(poolHoldout(["a", "b", "c"], results)).toEqual({
       tasks: ["a", "b", "c"],
-      baseline: { trials: 9, passes: 3 },
-      candidates: { candidate: { trials: 9, passes: 4, decision: "accepted" } },
+      baseline: { trials: 9, passes: 5 },
+      candidates: { candidate: { trials: 9, passes: 6, target: 2 / 3, decision: "accepted" } },
     });
-    expect(poolHoldout(["a", "d"], results).candidates.candidate?.decision).toBe("not-accepted");
+  });
+
+  test("does not accept a higher pooled rate below the pooled target, or an equal one", () => {
+    const below = new Map([["a", resultOf("a", 0, 1)], ["b", resultOf("b", 0, 0)], ["c", resultOf("c", 0, 0)]]);
+    expect(poolHoldout(["a", "b", "c"], below).candidates.candidate?.decision).toBe("not-accepted");
+    const equal = new Map([["a", resultOf("a", 3, 3)], ["b", resultOf("b", 3, 3)]]);
+    expect(poolHoldout(["a", "b"], equal).candidates.candidate?.decision).toBe("not-accepted");
   });
 
   test("is incomplete when a holdout task's comparison is incomplete or the task never ran", () => {

@@ -6,7 +6,7 @@
  */
 import { agentReply, judgmentCostUSD, passes, submissionOf } from "./judgment.ts";
 import type { Submission } from "./judgment.ts";
-import type { ContextScore, ExperimentResult, HoldoutResult, Judgment, Outcome, OutcomeSpec, Rubric, Trial, Variant } from "./models.ts";
+import type { BaselineSummary, ContextScore, ExperimentResult, HoldoutResult, Judgment, Outcome, OutcomeSpec, Rubric, Trial, Variant } from "./models.ts";
 
 export type ExperimentSteps = {
   runTrial: (trial: Trial) => Promise<Outcome>;
@@ -109,10 +109,26 @@ export function summarize(experimentId: string, rubric: Rubric, target: number, 
 }
 
 /**
- * Pools the holdout tasks' results for each candidate name: it is accepted when it passes strictly more holdout trials
- * than the baseline. A holdout task without that candidate, without a complete comparison for it, or without any
- * result makes its decision `incomplete`, and so does a mix of compared tasks and tasks whose search selected no
- * change; when none was compared it is `not-accepted`.
+ * A task's baseline phase as `checkBaseline` sees it: the baseline's summary and per-check pass and fail counts over its
+ * scored judgments.
+ */
+export function baselineSummary(experimentId: string, rubric: Rubric, phase: PhaseRun): BaselineSummary {
+  const scored = phase.judgments.filter(isScored);
+  const checks = Object.fromEntries(
+    rubric.checks.map(({ id }) => {
+      const passed = scored.filter((judgment) => judgment.checks[id]?.passed === true).length;
+      return [id, { passed, failed: scored.length - passed }];
+    }),
+  );
+  return { ...summarize(experimentId, rubric, 0, [phase], []).baseline, checks };
+}
+
+/**
+ * Pools the holdout tasks' results for each candidate name: it is accepted when its pooled pass rate is strictly higher
+ * than the baseline's pooled rate and at least its pooled target, each task's target weighted by the candidate's trials
+ * of that task. A holdout task without that candidate, without a complete comparison for it, or without any result
+ * makes its decision `incomplete`, and so does a mix of compared tasks and tasks whose search selected no change; when
+ * none was compared it is `not-accepted`.
  */
 export function poolHoldout(tasks: ReadonlyArray<string>, results: ReadonlyMap<string, ExperimentResult>): HoldoutResult {
   const ran = tasks.map((id) => results.get(id));
@@ -123,8 +139,14 @@ export function poolHoldout(tasks: ReadonlyArray<string>, results: ReadonlyMap<s
     const candidate = own.reduce((sum, result) => ({ trials: sum.trials + (result?.trials ?? 0), passes: sum.passes + (result?.passes ?? 0) }), { trials: 0, passes: 0 });
     const compared = own.filter((result) => result !== undefined && result.trials !== 0).length;
     const complete = own.every((result) => result !== undefined && result.decision !== "incomplete") && (compared === 0 || compared === own.length);
-    const decision = !complete ? "incomplete" : candidate.passes > baseline.passes ? "accepted" : "not-accepted";
-    return [name, { ...candidate, decision }] as const;
+    // Σ targetᵢ · trialsᵢ: the passes the pooled target asks for.
+    const targetPasses = ran.reduce((sum, result) => sum + (result?.target ?? 0) * (result?.candidates[name]?.trials ?? 0), 0);
+    const target = candidate.trials === 0 ? null : targetPasses / candidate.trials;
+    // Cross-multiplied, so the rates compare exactly; the small tolerance keeps a rate equal to the target from failing on rounding.
+    const higher = candidate.passes * baseline.trials > baseline.passes * candidate.trials;
+    const meetsTarget = candidate.passes >= targetPasses - 1e-9;
+    const decision = !complete ? "incomplete" : candidate.trials > 0 && higher && meetsTarget ? "accepted" : "not-accepted";
+    return [name, { ...candidate, target, decision }] as const;
   });
   return { tasks: [...tasks], baseline, candidates: Object.fromEntries(pooled) };
 }

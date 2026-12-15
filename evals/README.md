@@ -33,7 +33,7 @@ Each experiment lives in [`experiments/`](experiments/README.md), which also say
 | `execution` | The task sessions' agent and permissions, and the fixture source: base and change commits, excluded paths, base edits and, optionally, upstream repositories |
 | `judgment` | When there is one, a judge-only reference such as the accepted commit |
 | `search`, `holdout` | Optional: one search across several tasks and the tasks whose pooled result decides acceptance; see [`DefinitionSearch` and `Holdout`](src/models.ts) |
-| `checkBaseline` | Optional: a function that sees every task's baseline summary once its judgments are frozen and returns null to go on or the reason to stop the run before any search or candidate trial, such as a baseline that does not reproduce a historical decision |
+| `checkBaseline` | Optional: a function that sees every task's [`BaselineSummary`](src/models.ts), its pass counts and each check's pass and fail counts, once its judgments are frozen, and returns null to go on or the reason to stop the run before any search or candidate trial, such as a baseline that does not reproduce a historical decision |
 | `tasks.<id>.execution` | The prompt, the withheld paths, the outcome to capture, optionally a `stopCondition`, the task's own `fixture`, a `bin` directory, a `scenario` and a `replay`, and the candidates: one context change, an `optimization` that searches for one, neither when the task runs the definition's `search`, or `candidates`, named candidates that are each a `contextChange` or `{"search": "definition"}` |
 | `tasks.<id>.judgment` | The rubric: the task as the judge sees it, its materials, its checks and an example |
 | `tasks.<id>.experiment` | Trials per variant and the target pass rate |
@@ -46,7 +46,7 @@ EVALS_AZURE_API_KEY=… mise exec pnpm -- pnpm exec node src/cli.ts experiments/
 
 A run goes in three phases, each finished before the next starts:
 
-1. Every task's baseline trials, judged blind and frozen. `checkBaseline`, when the definition has one, sees their summaries and can stop the run here.
+1. Every task's baseline trials, judged blind and frozen. A baseline with a trial that has no outcome or no judgment stops the run here, before any search; otherwise `checkBaseline`, when the definition has one, sees the summaries and can stop it. Each summary is also in the task's `baseline/summary.json`.
 2. Every search: the definition's `search` and each task's own `optimization`. Each writes its selected change, and each task then writes `candidates.json` with every candidate's change, null for a search that selected none.
 3. Each task's candidates that have a change, in one shuffled order and judged blind together, each compared with the task's one set of baseline trials. A candidate without a change is `not-accepted` with no trials; the task's other candidates still run.
 
@@ -86,7 +86,7 @@ Beside them, the task's directory holds:
 - `environment`, `execution` and `judgment`: the definition's sections with the limits the run applied, the Node version and platform, and judgments per outcome.
 - `experiment`: concurrency, trial order, budget and the acceptance rule.
 - `tasks`: the tasks that ran, after `--only` and `--trials`, with their check IDs but not the judge's materials or example, which the definition rebuilds from its commits. A replay is recorded as its message count and SHA-256, and a scenario as each file's SHA-256, never their content.
-- `totals`: the recorded cost, whether it passed the budget, whether the run was stopped and, as `baselineStop`, why `checkBaseline` stopped it, and for each searched task its search cost and whether a change was selected.
+- `totals`: the recorded cost, whether it passed the budget, whether the run was stopped and, as `baselineStop`, why the run stopped after its baselines, and for each searched task its search cost and whether a change was selected.
 
 ### Give task sessions an upstream repository
 
@@ -107,7 +107,7 @@ The search ends early, with no further proposals, once the starting context or a
 | `search/<proposal>-<task>-<slots>/` | One searched context's outcomes, frozen judgments and blind assignment for one task; `starting` is the starting context |
 | `optimization.json` | Each searched context's pass rate and judge feedback, refused proposals, the selected change and the search cost |
 
-A definition's `search` writes the same files to `shared-search/` at the top, and its `holdout` decision for each candidate name goes to `holdout.json`. The search never sees a baseline or holdout trial: it runs its own search trials on its own tasks only.
+A definition's `search` writes the same files to `shared-search/` at the top, and its `holdout` decision for each candidate name goes to `holdout.json`. A candidate is accepted on the holdout when its pooled pass rate is strictly higher than the baseline's and at least its pooled target, each holdout task's target weighted by the candidate's trials of that task. The search never sees a baseline or holdout trial: it runs its own search trials on its own tasks only.
 
 ## Replay a conversation on Claude Agent
 
