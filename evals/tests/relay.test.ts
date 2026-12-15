@@ -188,6 +188,9 @@ describe("relay Messages route", () => {
       expect(response.status).toBe(403);
       expect(messagesRelay.messagesRecord(token)?.violations).toEqual([expect.stringMatching(reason)]);
     }
+    const lowered = messagesRelay.issueMessagesToken({ ...grant, replay: { ...grant.replay, history: [...history, { role: "system" as const, content: [], output_config: { effort: "low" as const } }] } });
+    expect((await send(lowered, step([trigger, environment]))).status).toBe(403);
+    expect(messagesRelay.messagesRecord(lowered)?.violations).toEqual([expect.stringMatching(/replay's system message sets effort low/)]);
     expect(received.length).toBe(before);
 
     const token = messagesRelay.issueMessagesToken(grant);

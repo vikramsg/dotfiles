@@ -131,7 +131,8 @@ OpenCode reports these sessions as free, so the outcome's cost is the relay's re
 What still differs from the original session:
 
 - The replay has no thinking blocks, whose signatures bind them to the original conversation, so the model continues without its earlier reasoning. Anthropic documents that it may turn thinking off for a history it finds incompatible.
-- Every arm runs the OpenCode version in `package.json`. Sessions recorded on OpenCode 2.4.4 or 2.4.5 saw a different Code Mode tool catalog in the system prompt and different wording in the `execute` tool's description; their messages, other tools, request fields and session titles match.
+- Every arm runs the OpenCode version in `package.json`. Sessions recorded on OpenCode 2.4.4 or 2.4.5 saw a different Code Mode tool catalog in the system prompt and different wording in the `execute` tool's description; in fakes, their messages, other tools and request fields matched.
+- Session titles are generated from the task's prompt, not from the replayed conversation.
 - The environment block and git status describe the trial's workspace and date, not the original's.
 - A subagent's model calls carry no replay and are refused.
 

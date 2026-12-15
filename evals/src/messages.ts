@@ -145,6 +145,11 @@ export function checkAgentStep(body: Body, userAgent: string | undefined, grant:
     ...rest,
     ...messages.slice(1 + environment.length),
   ];
+  // The replay's own system messages can set a per-turn effort too, and the last one set applies.
+  const replayedEffort = turnEfforts(replayed).find((each) => each !== grant.effort);
+  if (replayedEffort !== undefined) {
+    return { kind: "refuse", reason: `the replay's system message sets effort ${String(replayedEffort)}, not ${grant.effort}` };
+  }
   return { kind: "forward", body: { ...body, messages: replayed }, messages, requested };
 }
 
