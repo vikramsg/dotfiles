@@ -16,6 +16,7 @@
     "test:real": "vitest run --project real"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.301",
     "@anthropic-ai/sandbox-runtime": "0.0.83",
     "@ax-llm/ax": "25.6.6",
     "@opencode/sdk": "2.5.1",
@@ -35,5 +36,8 @@
     "skills": {
       "autoInstall": false
     }
+  },
+  "optionalDependencies": {
+    "@anthropic-ai/claude-agent-sdk-darwin-arm64": "0.3.306"
   }
 }

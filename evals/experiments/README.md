@@ -28,7 +28,7 @@ The CLI writes raw output to `.agents/evals/<run id>/`, which git ignores; see [
 Recording the run afterwards is manual:
 
 1. Create `runs/<run-id>/` from `run.id` in the raw `run.json`.
-2. Write `results.json` from each task's `result.json`, `assignment.json`, `judgments.json` and `outcome-<trial>.json`, plus `run` and `totals` in `run.json`; for a searched task, also from its `optimization.json` and each `search/` directory. Keep every trial, and leave out local paths, session IDs and credentials.
+2. Write `results.json` from each task's `result.json` and `candidates.json`, and the `assignment.json`, `judgments.json` and `outcome-<trial>.json` in its `baseline/` and `candidates/` directories, plus `run` and `totals` in `run.json`; for a searched task, also from its `optimization.json` and each `search/` directory. Keep every trial, and leave out local paths, session IDs and credentials.
 3. Write `manifest.json` from `run.json` without `totals`, and add what the CLI does not record:
    - in `run.definition`, the commit and its URL;
    - in `environment.runtime`, the pnpm version and the package versions from `pnpm-lock.yaml`;

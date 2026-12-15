@@ -22,7 +22,7 @@ afterAll(async () => {
 const harness: ExecutionHarness = { agent: "build", permissions: [] };
 const git = hostGit(resolve(import.meta.dirname, "../.."));
 const trial: Trial = { id: "t-question", experimentId: "real", variant: "baseline", index: 0 };
-const run = (task: { plan: FixturePlan; stopCondition: StopCondition; outcome: OutcomeSpec; bin?: string }) =>
+const run = (task: { plan: FixturePlan; stopCondition: StopCondition; outcome: OutcomeSpec; bin?: string; scenario?: Record<string, string>; simulationErrorPaths?: Array<string> }) =>
   runTrial(real.host, git, trial, { prompt: "Go.", harness, timeoutMs: 120_000, ...task }, AbortSignal.timeout(150_000));
 
 const questions = [
@@ -56,18 +56,39 @@ describe("question stop condition", () => {
   });
 });
 
-/** A plain shell script, so the check needs nothing beyond the sandbox's own shell. */
-const hello = "#!/bin/sh\necho 'Hello from bin' > hello.txt\n";
+/** A plain shell script, so the check needs nothing beyond the sandbox's own shell: it greets from the scenario and logs its call. */
+const hello = '#!/bin/sh\ncat "$EVALS_SCENARIO/greeting.txt" > hello.txt\necho "hello $*" >> "$EVALS_ACTIONS/log.txt"\n';
 
 describe("bin", () => {
-  test("a fixture directory's executables run by name from the agent's shell", async () => {
-    real.upstream.setScript([{ tool: "shell", arguments: { command: "hello", description: "Say hello" } }, { text: "Done." }]);
+  test("a fixture directory's executables run by name from the agent's shell, read the scenario and log to the actions directory", async () => {
+    real.upstream.setScript([{ tool: "shell", arguments: { command: "hello world", description: "Say hello" } }, { text: "Done." }]);
     const plan: FixturePlan = { committed: applyEdits(new Map(), [
         { kind: "add", path: "notes.md", content: "Notes\n" },
         { kind: "add", path: ".git/tools/hello", content: hello, executable: true },
       ]), uncommitted: new Map() };
-    const outcome = await run({ plan, stopCondition: { kind: "completion" }, outcome: { kind: "files", paths: ["hello.txt"] }, bin: ".git/tools" });
+    const outcome = await run({
+      plan,
+      stopCondition: { kind: "completion" },
+      outcome: { kind: "files", paths: ["hello.txt"], actionPaths: ["log.txt"] },
+      bin: ".git/tools",
+      scenario: { "greeting.txt": "Hello from the scenario\n" },
+    });
 
-    expect(outcome).toMatchObject({ kind: "captured", files: { "hello.txt": "Hello from bin\n" } });
+    expect(outcome).toMatchObject({ kind: "captured", files: { "hello.txt": "Hello from the scenario\n", "actions/log.txt": "hello world\n" } });
+  });
+
+  test("makes the trial an error when a stand-in leaves a simulation error file", async () => {
+    const unanswered = '#!/bin/sh\nmkdir -p .git/evals\necho \'{"argv":"unknown"}\' >> .git/evals/unanswered.jsonl\nexit 97\n';
+    real.upstream.setScript([{ tool: "shell", arguments: { command: "stand-in", description: "Call the stand-in" } }, { text: "Done." }]);
+    const plan: FixturePlan = {
+      committed: applyEdits(new Map(), [
+        { kind: "add", path: "notes.md", content: "Notes\n" },
+        { kind: "add", path: ".git/tools/stand-in", content: unanswered, executable: true },
+      ]),
+      uncommitted: new Map(),
+    };
+    const outcome = await run({ plan, stopCondition: { kind: "completion" }, outcome: { kind: "response" }, bin: ".git/tools", simulationErrorPaths: [".git/evals/unanswered.jsonl"] });
+
+    expect(outcome).toMatchObject({ kind: "error", error: expect.stringMatching(/simulation failed.*unanswered\.jsonl/) });
   });
 });

@@ -4,8 +4,14 @@
  */
 import { z } from "zod";
 
-/** Which context a trial runs with: the starting context s, or s′ = s + Δ. */
-export const Variant = z.enum(["baseline", "candidate"]);
+/**
+ * A name for a context change a task's experiment compares with the baseline, such as `manual` or `gepa`. A task with
+ * one given change or one search names it `candidate`.
+ */
+export const CandidateName = z.string().regex(/^[a-z0-9-]+$/).refine((name) => name !== "baseline", "baseline is not a candidate name");
+
+/** Which context a trial runs with: the starting context s, `baseline`, or one candidate's s′ = s + Δ. */
+export const Variant = z.union([z.literal("baseline"), CandidateName]);
 export type Variant = z.infer<typeof Variant>;
 
 /** A path relative to the fixture root, with no `..`, `.` or empty segment, so it cannot name a file outside it. */
@@ -106,6 +112,38 @@ export const Model = ModelRef.extend({
 });
 export type Model = z.infer<typeof Model>;
 
+/** Claude Code's effort levels, which OpenCode's Claude Agent provider offers as model variants. */
+export const ClaudeEffort = z.enum(["low", "medium", "high", "xhigh", "max"]);
+
+/** USD per million tokens of an Anthropic Messages response, by kind of token. */
+export const MessagesPrice = TokenPrice.extend({ cacheWriteUSDPerMillion: z.number().nonnegative(), cacheReadUSDPerMillion: z.number().nonnegative() });
+export type MessagesPrice = z.infer<typeof MessagesPrice>;
+
+/**
+ * The model task sessions run on when it is not the run's `model`: OpenCode's Claude Agent provider, which drives a
+ * pinned Claude Code executable whose Anthropic Messages requests go through the host relay to `upstream`. `id` is
+ * OpenCode's alias, such as `opus`, and `servedModel` the API model every agent step must request and every response
+ * report, such as `claude-opus-5-5`. `prices` holds the served model and every model an auxiliary request, such as a
+ * session title, may use; the relay refuses any other. The key comes from EVALS_ANTHROPIC_API_KEY.
+ */
+export const ClaudeAgentModel = z
+  .strictObject({
+    providerID: z.literal("claude-agent"),
+    id: z.string().min(1),
+    variant: ClaudeEffort,
+    servedModel: z.string().min(1),
+    claudeCode: z.strictObject({
+      /** Relative to the `evals/` package, such as `node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude`. */
+      executable: FixturePath,
+      /** The version Claude Code reports in each request's `user-agent`, such as `2.1.306`. */
+      version: z.string().regex(/^\d+\.\d+\.\d+$/),
+    }),
+    upstream: z.url(),
+    prices: z.record(z.string(), MessagesPrice),
+  })
+  .refine(({ servedModel, prices }) => prices[servedModel] !== undefined, "prices must include the served model");
+export type ClaudeAgentModel = z.infer<typeof ClaudeAgentModel>;
+
 export const PermissionRule = z.object({
   action: z.string(),
   resource: z.string(),
@@ -124,9 +162,12 @@ export const Reference = z.object({ acceptedCommit: CommitId });
  * What the judge scores: the final content of named files (null when a file does not exist), or the final response,
  * with the question form the session stopped at, if any, and the final content of `paths` when given.
  */
+/** Files the task's stand-ins wrote into `$EVALS_ACTIONS`, such as a log of the actions they faked, which the judge sees as `actions/<path>`. */
+const actionPaths = z.array(FixturePath).min(1).optional();
+
 export const OutcomeSpec = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("files"), paths: z.array(FixturePath).min(1) }),
-  z.object({ kind: z.literal("response"), paths: z.array(FixturePath).min(1).optional() }),
+  z.object({ kind: z.literal("files"), paths: z.array(FixturePath).min(1), actionPaths }),
+  z.object({ kind: z.literal("response"), paths: z.array(FixturePath).min(1).optional(), actionPaths }),
 ]);
 export type OutcomeSpec = z.infer<typeof OutcomeSpec>;
 
@@ -178,6 +219,98 @@ export const StopCondition = z.discriminatedUnion("kind", [
 ]);
 export type StopCondition = z.infer<typeof StopCondition>;
 
+/**
+ * Text in a replayed message: literal text, or segments the host joins for each trial before its session starts.
+ * A file segment is that fixture file as the trial's variant plans it, before the agent changes anything, passed
+ * through `render` when given: a pure function the definition owns, such as one that reproduces a `read` range or a
+ * grep's output.
+ */
+const ReplayText = z.union([
+  z.string(),
+  z
+    .array(
+      z.union([
+        z.strictObject({ text: z.string() }),
+        z.strictObject({ file: FixturePath, render: z.custom<(content: string) => string>((value) => typeof value === "function").optional() }),
+      ]),
+    )
+    .min(1),
+]);
+
+const ReplayImage = z.strictObject({
+  type: z.literal("image"),
+  source: z.strictObject({ type: z.literal("base64"), media_type: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]), data: z.base64() }),
+});
+const ReplayTextBlock = z.strictObject({ type: z.literal("text"), text: ReplayText });
+const ReplayToolUse = z.strictObject({ type: z.literal("tool_use"), id: z.string().min(1), name: z.string().min(1), input: z.record(z.string(), z.json()) });
+const ReplayToolResult = z.strictObject({
+  type: z.literal("tool_result"),
+  tool_use_id: z.string().min(1),
+  content: z.array(z.union([ReplayTextBlock, ReplayImage])),
+  is_error: z.boolean().optional(),
+});
+
+/** Sent as given: a string, or text blocks, whose text may have segments. */
+const ReplaySystem = z.strictObject({ role: z.literal("system"), content: z.union([z.string(), z.array(ReplayTextBlock).min(1)]) });
+
+/**
+ * Earlier conversation a task session starts from, as Claude Code sends it in Anthropic Messages requests: user turns
+ * with text and images, assistant turns with text and tool calls, each call's result in the very next message, which is
+ * the user's, and `system` messages, such as reminders, between them, each sent with its content as given: a string or
+ * text blocks. It starts with a user message and ends with a user or system message, so it ends at a user turn or
+ * mid-turn after completed tool results. It holds no thinking blocks: their signatures bind them to the original
+ * conversation. Only a Claude Agent session model can replay.
+ *
+ * `workspacePaths` are the original session's checkout paths: wherever one occurs in a text, a tool call's input or a
+ * tool result, the trial's workspace path takes its place, the longest first.
+ */
+export const Replay = z.strictObject({
+  messages: z
+    .array(
+      z.discriminatedUnion("role", [
+        z.strictObject({ role: z.literal("user"), content: z.array(z.union([ReplayTextBlock, ReplayImage, ReplayToolResult])).min(1) }),
+        z.strictObject({ role: z.literal("assistant"), content: z.array(z.union([ReplayTextBlock, ReplayToolUse])).min(1) }),
+        ReplaySystem,
+      ]),
+    )
+    .min(1)
+    .superRefine((messages, context) => {
+      const issue = (message: string) => context.addIssue({ code: "custom", message });
+      if (messages[0]?.role !== "user" || messages.at(-1)?.role === "assistant") {
+        issue("a replay starts with a user message and ends with a user or system message");
+      }
+      const turns = messages.filter((message) => message.role !== "system");
+      for (const [index, message] of turns.entries()) {
+        if (index > 0 && turns[index - 1]?.role === message.role) {
+          issue(`replay turn ${index} has the same role as the one before it, not counting system messages`);
+        }
+      }
+      for (const [index, message] of messages.entries()) {
+        const previous = messages[index - 1];
+        const called = previous?.role === "assistant" ? previous.content.flatMap((block) => (block.type === "tool_use" ? [block.id] : [])) : [];
+        const answered = message.role === "user" ? message.content.flatMap((block) => (block.type === "tool_result" ? [block.tool_use_id] : [])) : [];
+        if (called.length !== answered.length || called.some((id) => !answered.includes(id))) {
+          issue(`replay message ${index} must answer exactly the tool calls of the message before it`);
+        }
+      }
+    }),
+  workspacePaths: z.array(z.string().regex(/^\/./)).optional(),
+});
+export type Replay = z.infer<typeof Replay>;
+
+/** A replay message as one trial's session sends it: every text filled in. */
+export type NativeMessage =
+  | {
+      role: "user" | "assistant";
+      content: Array<
+        | { type: "text"; text: string }
+        | z.infer<typeof ReplayImage>
+        | z.infer<typeof ReplayToolUse>
+        | { type: "tool_result"; tool_use_id: string; content: Array<{ type: "text"; text: string } | z.infer<typeof ReplayImage>>; is_error?: boolean }
+      >;
+    }
+  | { role: "system"; content: string | Array<{ type: "text"; text: string }> };
+
 const ExecutionCommon = {
   prompt: z.string(),
   withheld: z.array(FixturePath),
@@ -188,6 +321,19 @@ const ExecutionCommon = {
   fixture: FixtureSource.optional(),
   /** A fixture directory the session's PATH starts with, such as one holding stand-ins for the tools the task calls. */
   bin: FixturePath.optional(),
+  /** Earlier conversation the session starts from, in place of the prompt; see {@link Replay}. */
+  replay: Replay.optional(),
+  /**
+   * Data the task's stand-ins read, such as the results they fake, by path: written before the session starts into a
+   * directory outside the workspace that the session can read but not write, named by `$EVALS_SCENARIO`. `run.json`
+   * records only each file's SHA-256, so a definition can read it from files git ignores.
+   */
+  scenario: z.record(FixturePath, z.string()).optional(),
+  /**
+   * Workspace files whose presence after the session means the simulation failed, such as a stand-in's log of requests
+   * it could not answer: the trial is then an error, never judged.
+   */
+  simulationErrorPaths: z.array(FixturePath).min(1).optional(),
 };
 
 /** A proposal must not write the outcome it is scored on, nor a file the task withholds from the agent. */
@@ -209,11 +355,22 @@ export type SearchExecution = z.infer<typeof SearchExecution>;
 export const SharedSearchExecution = z.strictObject(ExecutionCommon);
 export type SharedSearchExecution = z.infer<typeof SharedSearchExecution>;
 
+/** One candidate of a task with several: a given context change, or the change its definition's `search` selects. */
+export const Candidate = z.union([z.strictObject({ contextChange: ContextChange }), z.strictObject({ search: z.literal("definition") })]);
+export type Candidate = z.infer<typeof Candidate>;
+
+/** A task whose experiment compares several candidates with one set of baseline trials. */
+export const CandidatesExecution = z.strictObject({
+  ...ExecutionCommon,
+  candidates: z.record(CandidateName, Candidate).refine((candidates) => Object.keys(candidates).length > 0, "a task needs at least one candidate"),
+});
+export type CandidatesExecution = z.infer<typeof CandidatesExecution>;
+
 /**
- * A task's execution has a given context change, an optimization of its own that searches for one, or neither, when
- * it runs the change of its definition's `search`.
+ * A task's execution has a given context change, an optimization of its own that searches for one, neither, when it
+ * runs the change of its definition's `search`, or named candidates, each one of those changes.
  */
-export const TaskExecution = z.union([FixedExecution, SearchExecution, SharedSearchExecution]);
+export const TaskExecution = z.union([FixedExecution, SearchExecution, SharedSearchExecution, CandidatesExecution]);
 export type TaskExecution = z.infer<typeof TaskExecution>;
 
 export const TaskExperiment = z.object({
@@ -247,16 +404,31 @@ export const Holdout = z.array(TaskId).min(1);
 /** What an experiment definition's default export resolves to: the parts every task shares, and the tasks by ID. */
 export const Definition = z
   .object({
-    environment: z.object({ model: Model }),
+    /** `model` serves judge and optimizer calls, and task sessions unless `sessionModel` is given. */
+    environment: z.object({ model: Model, sessionModel: ClaudeAgentModel.optional() }),
     execution: z.object({ harness: ExecutionHarness, fixture: FixtureSource }),
     judgment: z.object({ reference: Reference.optional() }),
     search: DefinitionSearch.optional(),
     holdout: Holdout.optional(),
+    /**
+     * Checks every task's baseline once its judgments are frozen and before any search or candidate trial starts, such
+     * as whether the baseline reproduces a historical decision. It returns null to go on, or why the run stops there.
+     */
+    checkBaseline: z.custom<(baselines: Record<string, VariantSummary>) => string | null>((value) => typeof value === "function").optional(),
     tasks: z.record(TaskId, Task).refine((tasks) => Object.keys(tasks).length > 0, "a definition needs at least one task"),
   })
-  .superRefine(({ search, holdout, tasks }, context) => {
+  .superRefine(({ environment, search, holdout, tasks }, context) => {
     const issue = (message: string) => context.addIssue({ code: "custom", message });
-    const shared = Object.entries(tasks).filter(([, task]) => SharedSearchExecution.safeParse(task.execution).success);
+    const shared = Object.entries(tasks).filter(
+      ([, task]) =>
+        SharedSearchExecution.safeParse(task.execution).success ||
+        ("candidates" in task.execution && Object.values(task.execution.candidates).some((candidate) => "search" in candidate)),
+    );
+    for (const [id, task] of Object.entries(tasks)) {
+      if (task.execution.replay && !environment.sessionModel) {
+        issue(`task ${id} replays a conversation, which needs a Claude Agent sessionModel`);
+      }
+    }
     if (shared.length > 0 && !search) {
       issue("a task with neither a context change nor an optimization needs the definition's search");
     }
@@ -286,6 +458,7 @@ export const RunConfiguration = z.object({
   environment: z.object({
     runtime: z.object({ platform: z.string(), node: z.string() }),
     model: Model.extend({ maxRequestsPerSession: z.int().positive() }),
+    sessionModel: ClaudeAgentModel.optional(),
   }),
   execution: z.object({ harness: ExecutionHarness.extend({ sessionTimeoutMinutes: z.number().positive() }), fixture: FixtureSource }),
   judgment: z.object({
@@ -303,7 +476,13 @@ export const RunConfiguration = z.object({
   tasks: z.record(
     TaskId,
     z.object({
+      /**
+       * Without its replay and scenario, which can hold private conversation and data; `replay` identifies the replay
+       * and `scenario` holds each scenario file's SHA-256 instead.
+       */
       execution: TaskExecution,
+      replay: z.object({ messages: z.int().positive(), sha256: z.string() }).optional(),
+      scenario: z.record(FixturePath, z.string()).optional(),
       judgment: z.object({
         checks: z.object({
           required: z.array(z.string()),
@@ -375,6 +554,8 @@ export const SessionRequest = z.object({
   stopCondition: StopCondition,
   /** Workspace-relative directory put first on the session's PATH. */
   bin: FixturePath.optional(),
+  /** An integration the session's model needs, connected in the fresh database before the session starts. */
+  connect: z.object({ integrationID: z.string(), methodID: z.string() }).optional(),
 });
 export type SessionRequest = z.infer<typeof SessionRequest>;
 
@@ -404,12 +585,33 @@ export const SessionReport = z.object({
   response: z.string(),
   end: SessionEnd,
   models: z.array(ModelRef),
+  /** The agents its assistant messages ran as. */
+  agents: z.array(z.string()),
   /** Workspace-relative paths the agent read, and `skill:<id>` for each skill it loaded. */
   filesRead: z.array(z.string()),
+  /** OpenCode's figure; for a Claude Agent session, which OpenCode reports as free, the relay's usage priced instead. */
   costUSD: z.number(),
   tokens: z.object({ input: z.int(), output: z.int(), reasoning: z.int() }),
 });
 export type SessionReport = z.infer<typeof SessionReport>;
+
+/** One Messages response's model and tokens, as the relay saw them. */
+export const MessagesUsage = z.object({ model: z.string(), input: z.int(), output: z.int(), cacheWrite: z.int(), cacheRead: z.int() });
+
+/**
+ * What the relay saw of a Claude Agent session's model requests, all of which passed its checks: agent steps, with
+ * tools, and auxiliary requests, such as session titles, and each response's usage.
+ */
+export const RelayRecord = z.object({
+  /**
+   * Each agent step in order: the `thinking` configuration and effort it requested, and the thinking blocks its
+   * response held. No block does not show thinking was off: adaptive thinking may skip it.
+   */
+  agentSteps: z.array(z.object({ thinking: z.json(), effort: z.string(), thinkingBlocks: z.int() })),
+  auxiliaryRequests: z.int(),
+  usage: z.array(MessagesUsage),
+});
+export type RelayRecord = z.infer<typeof RelayRecord>;
 
 /**
  * A trial's result. `captured` holds O even when the agent changed nothing useful; `error` means the harness or the
@@ -421,6 +623,7 @@ export const Outcome = z.discriminatedUnion("kind", [
     trialId: z.string(),
     files: z.record(FixturePath, z.string().nullable()),
     session: SessionReport,
+    relay: RelayRecord.optional(),
   }),
   z.object({ kind: z.literal("error"), trialId: z.string(), error: z.string() }),
 ]);
@@ -456,29 +659,32 @@ export const Judgment = z.discriminatedUnion("kind", [
 export type Judgment = z.infer<typeof Judgment>;
 
 export const VariantSummary = z.object({ trials: z.int(), scored: z.int(), passes: z.int(), passRate: z.number().nullable() });
+export type VariantSummary = z.infer<typeof VariantSummary>;
+
+const Decision = z.enum(["accepted", "not-accepted", "incomplete"]);
 
 /**
- * The experiment's decision. `incomplete` means at least one trial has no outcome or no judgment, so the variants
- * cannot be compared; `accepted` means the candidate's observed pass rate is strictly higher and meets the target.
- * `not-accepted` with no trials means its search selected no change, so no comparison ran.
+ * The experiment's decision for each candidate against the one baseline. `incomplete` means a trial of the baseline
+ * or of that candidate has no outcome or no judgment, so they cannot be compared; `accepted` means the candidate's
+ * observed pass rate is strictly higher and meets the target. `not-accepted` with no trials means its search selected
+ * no change, so it was not compared.
  */
 export const ExperimentResult = z.object({
   experimentId: z.string(),
   target: z.number(),
   baseline: VariantSummary,
-  candidate: VariantSummary,
-  decision: z.enum(["accepted", "not-accepted", "incomplete"]),
+  candidates: z.record(CandidateName, VariantSummary.extend({ decision: Decision })),
 });
 export type ExperimentResult = z.infer<typeof ExperimentResult>;
 
 /**
- * The pooled decision over a definition's holdout tasks. `incomplete` means a holdout task has an incomplete comparison
- * or no result. A task whose search selected no change has a `not-accepted` result with no trials, so it pools no passes.
+ * The pooled decision over a definition's holdout tasks, for each candidate name they share. `incomplete` means a
+ * holdout task has an incomplete comparison for it or no result. A task whose search selected no change has a
+ * `not-accepted` result with no trials, so it pools no passes.
  */
 export const HoldoutResult = z.object({
   tasks: z.array(z.string()),
   baseline: z.object({ trials: z.int(), passes: z.int() }),
-  candidate: z.object({ trials: z.int(), passes: z.int() }),
-  decision: z.enum(["accepted", "not-accepted", "incomplete"]),
+  candidates: z.record(CandidateName, z.object({ trials: z.int(), passes: z.int(), decision: Decision })),
 });
 export type HoldoutResult = z.infer<typeof HoldoutResult>;

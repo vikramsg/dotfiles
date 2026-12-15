@@ -26,10 +26,10 @@ export async function startRealHost() {
     price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 },
   };
   const upstream = await startFakeUpstream(model.id);
-  const relay = await startRelay({ upstream: upstream.url, model: model.id, apiKey: fakeRealKey, maxRequestsPerToken: 20 });
+  const relay = await startRelay({ responses: { upstream: upstream.url, model: model.id, apiKey: fakeRealKey }, maxRequestsPerToken: 20 });
   const allowedHosts = [new URL(relay.url).host];
   const sandbox = await openSandbox(allowedHosts);
-  const host: SessionHost = { model: { ...model, upstream: upstream.url.href }, sandbox, relay, allowedHosts, runtime, sessionsRoot };
+  const host: SessionHost = { session: { kind: "responses", model: { ...model, upstream: upstream.url.href } }, sandbox, relay, allowedHosts, runtime, sessionsRoot };
   return {
     host,
     upstream,
