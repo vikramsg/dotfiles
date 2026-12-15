@@ -107,7 +107,8 @@ export class Installation {
     log("  bin/osc7577/, and the osc7577 recipes and install-agy delegation in the root justfile");
     log("  the AGY_OSC7577_STATE publication in agy/statusline.sh");
     log("  the osc7577 PATH entries in zsh/.zshenv and zsh/.zshrc");
-    log(`  ${this.bin} and the osc7577 lines at the end of ${this.loginFiles.join(" and ")}`);
+    log(`  ${this.executable()}, then ${this.bin} if it is empty`);
+    log(`  the osc7577 lines at the end of ${this.loginFiles.join(" and ")}`);
     log("This command changes nothing.");
   }
 }

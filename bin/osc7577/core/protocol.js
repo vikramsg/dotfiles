@@ -54,4 +54,3 @@ export class ProgramResume {
     return `\x1b]7577;${body}:mac=${mac}\x1b\\`;
   }
 }
-
