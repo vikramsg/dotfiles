@@ -88,6 +88,9 @@ const step = (messages: Array<object>, overrides: object = {}) => ({
   ...overrides,
 });
 
+/** A system message that only sets the per-turn effort, as Claude Code sends one. */
+const effort = (level: "low" | "high") => ({ role: "system" as const, content: [], output_config: { effort: level } });
+
 const MessagesBody = z.looseObject({ model: z.string(), messages: z.array(z.json()).optional() });
 
 describe("relay Messages route", () => {
@@ -178,7 +181,7 @@ describe("relay Messages route", () => {
       [step([trigger], { model: "claude-sonnet-5-5" }), undefined, /requested claude-sonnet-5-5/],
       [step([trigger], { output_config: { effort: "low" } }), undefined, /effort low/],
       [step([trigger]), "claude-cli/2.1.300 (external)", /Claude Code 2.1.300/],
-      [step([trigger, { role: "system", content: [], output_config: { effort: "low" } }]), undefined, /system message set effort low/],
+      [step([trigger, { role: "system", content: [], output_config: { effort: "low" } }]), undefined, /per-turn effort is low/],
       [step([{ role: "user", content: "something else" }]), undefined, /prefix is missing/],
       [step([trigger, { role: "assistant", content: "x" }, trigger]), undefined, /prefix is duplicated/],
     ];
@@ -188,7 +191,17 @@ describe("relay Messages route", () => {
       expect(response.status).toBe(403);
       expect(messagesRelay.messagesRecord(token)?.violations).toEqual([expect.stringMatching(reason)]);
     }
+    const lowered = messagesRelay.issueMessagesToken({ ...grant, replay: { ...grant.replay, history: [...history, { role: "system" as const, content: [], output_config: { effort: "low" as const } }] } });
+    expect((await send(lowered, step([trigger, environment]))).status).toBe(403);
+    expect(messagesRelay.messagesRecord(lowered)?.violations).toEqual([expect.stringMatching(/per-turn effort is low/)]);
     expect(received.length).toBe(before);
+
+    // An earlier turn's effort that a later one supersedes is history, not this step's setting.
+    const [first, ...others] = history;
+    const superseded = messagesRelay.issueMessagesToken({ ...grant, replay: { ...grant.replay, history: [first!, effort("low"), ...others, effort("high")] } });
+    const forwarded = await send(superseded, step([trigger, environment]));
+    expect(forwarded.status).toBe(200);
+    await forwarded.text();
 
     const token = messagesRelay.issueMessagesToken(grant);
     await (await send(token, step([trigger, environment, { role: "assistant", content: "a" }, { role: "user", content: "b" }]))).text();

@@ -173,6 +173,10 @@ const record = (violations: Array<string> = []): MessagesRecord => ({
   },
 });
 
+const unrendered = () => {
+  throw new Error("the replay names SKILL.md, which the fixture does not have");
+};
+
 describe("runSession on a Claude Agent model", () => {
   const claude: ClaudeAgentModel = {
     providerID: "claude-agent",
@@ -244,6 +248,12 @@ describe("runSession on a Claude Agent model", () => {
   test("refuses to replay on a Responses model", async () => {
     const { host } = fakeHost(async () => ({ exitCode: 0, stderr: "" }));
     await expect(runSession(host, { ...job(), replay: () => history }, async () => null)).rejects.toThrow(/only a Claude Agent session/);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  test("removes the session directory when the replay cannot be rendered", async () => {
+    const { host } = fakeHost(async () => ({ exitCode: 0, stderr: "" }), session, record());
+    await expect(runSession(host, { ...job(), replay: unrendered }, async () => null)).rejects.toThrow(/SKILL.md/);
     expect(await readdir(dir)).toEqual([]);
   });
 });

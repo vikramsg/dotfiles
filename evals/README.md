@@ -122,7 +122,7 @@ The task's `execution.replay` holds the conversation as Claude Code sends it, an
 A trial is an error, never judged, when:
 
 - an agent step lacks the prompt, repeats it or does not extend the step before it, as a compaction would; OpenCode's automatic compaction is off for these sessions;
-- an agent step asks for another model, or another effort at the top level or on a system message, or comes from another Claude Code version, or a response reports another model;
+- an agent step asks for another model, or another effort at the top level or as its effective per-turn effort, the last one a system message sets in the request as sent, including the replay's, or comes from another Claude Code version, or a response reports another model;
 - an auxiliary request, such as a session title, names an unpriced model or exceeds six per session;
 - an assistant message ran on another model reference or agent, or no agent step reached the relay.
 
@@ -131,7 +131,8 @@ OpenCode reports these sessions as free, so the outcome's cost is the relay's re
 What still differs from the original session:
 
 - The replay has no thinking blocks, whose signatures bind them to the original conversation, so the model continues without its earlier reasoning. Anthropic documents that it may turn thinking off for a history it finds incompatible.
-- Every arm runs the OpenCode version in `package.json`. Sessions recorded on OpenCode 2.4.4 or 2.4.5 saw a different Code Mode tool catalog in the system prompt and different wording in the `execute` tool's description; their messages, other tools, request fields and session titles match.
+- Every arm runs the OpenCode version in `package.json`. Sessions recorded on OpenCode 2.4.4 or 2.4.5 saw a different Code Mode tool catalog in the system prompt and different wording in the `execute` tool's description; in fakes, their messages, other tools and request fields matched.
+- Session titles are generated from the task's prompt, not from the replayed conversation.
 - The environment block and git status describe the trial's workspace and date, not the original's.
 - A subagent's model calls carry no replay and are refused.
 

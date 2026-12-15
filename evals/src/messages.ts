@@ -114,11 +114,16 @@ export function checkAgentStep(body: Body, userAgent: string | undefined, grant:
   }
   const messages = Array.isArray(body.messages) ? body.messages : [];
   const requested = { thinking: body.thinking ?? null, effort };
-  const turnEffort = turnEfforts(messages).find((each) => each !== grant.effort);
-  if (turnEffort !== undefined) {
-    return { kind: "refuse", reason: `an agent step's system message set effort ${String(turnEffort)}, not ${grant.effort}` };
-  }
+  const wrongEffort = (sent: ReadonlyArray<Json>): AgentStep | null => {
+    // A per-turn effort applies until the next one, so only the last one set holds for the step's answer.
+    const last = turnEfforts(sent).at(-1);
+    return last === undefined || last === grant.effort ? null : { kind: "refuse", reason: `an agent step's per-turn effort is ${String(last)}, not ${grant.effort}` };
+  };
   if (!grant.replay) {
+    const refused = wrongEffort(messages);
+    if (refused) {
+      return refused;
+    }
     return { kind: "forward", body, messages, requested };
   }
   const { trigger, history } = grant.replay;
@@ -145,7 +150,8 @@ export function checkAgentStep(body: Body, userAgent: string | undefined, grant:
     ...rest,
     ...messages.slice(1 + environment.length),
   ];
-  return { kind: "forward", body: { ...body, messages: replayed }, messages, requested };
+  // Checked on the request as sent, since the replay's own system messages can set a per-turn effort too.
+  return wrongEffort(replayed) ?? { kind: "forward", body: { ...body, messages: replayed }, messages, requested };
 }
 
 export type Usage = { model: string; input: number; output: number; cacheWrite: number; cacheRead: number };

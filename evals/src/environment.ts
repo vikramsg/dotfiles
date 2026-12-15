@@ -155,9 +155,10 @@ export async function runSession<T>(
   };
   const { session } = host;
   let token: string;
-  // The replay as this trial's variant renders it, with a fixed workspace path, so trials of one variant share a digest.
-  const replaySha256 = job.replay && createHash("sha256").update(JSON.stringify(job.replay("<workspace>"))).digest("hex");
+  let replaySha256: string | undefined;
   try {
+    // The replay as this trial's variant renders it, with a fixed workspace path, so trials of one variant share a digest.
+    replaySha256 = job.replay && createHash("sha256").update(JSON.stringify(job.replay("<workspace>"))).digest("hex");
     token = issueToken(host, job, environment.workspace);
   } catch (error) {
     await rm(root, { recursive: true, force: true });
