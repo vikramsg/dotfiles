@@ -304,6 +304,7 @@ export default class FileTree extends View {
     if (!this.place?.cwd) return;
     this.cancelPreview();
     this.help = null;
+    this.lastMenu = null;
     this.note = null;
     this.layer = { kind: "menu", target, at: 0, point, place: this.place };
     this.handle.focus();
@@ -497,6 +498,7 @@ export default class FileTree extends View {
   // Search lists the project's files once, on its machine, each time it opens.
   enterSearch(cx) {
     this.note = null;
+    this.lastMenu = null;
     if (this.mode.kind === "search" || !this.place?.cwd) return;
     this.cancelPreview();
     const mode = (this.mode = { kind: "search", index: null, error: null, rows: [], total: 0, at: 0 });
@@ -679,7 +681,9 @@ export default class FileTree extends View {
         // over it, and Esc brings it back.
         .on_mouse_down("left", (_e, cx) => {
           cx.stop_propagation();
-          if (!this.help && !this.layer && this.lastMenu?.place === this.place) this.layer = this.lastMenu;
+          const menu = this.lastMenu, tree = this.place?.tree;
+          const shown = menu?.place === this.place && this.mode.kind === "tree" && (menu.target.kind === "root" || tree.rows().some((r) => r.path === menu.target.path));
+          if (!this.help && !this.layer && shown) this.layer = menu;
           this.lastMenu = null;
           this.toggleHelp();
           cx.notify();

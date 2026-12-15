@@ -261,7 +261,7 @@ Herdr's `workspace-status` draws both ends in one block and cannot leave one out
 - Between panes, and up and down, they move as Herdr's own pane keys do.
 - Right from the rightmost pane goes to the sidebar, and right again to the panel. Left goes back the same way, to the pane you left.
 - From the panel, left goes to the sidebar, or to the pane when the sidebar is hidden.
-- In `main-copy`, `Cmd+W` and `Cmd+Alt+H/J/K/L` act on the area with the keyboard, as the [UX contract](UX-CONTRACT.md#moving-and-resizing) describes. `Cmd+W` hides the sidebar through [app-sidebar](#app-sidebar), hides the panel with any preview, or closes the focused pane; the keyboard goes to an area that stays. `Cmd+Alt+H/J/K/L` move the sidebar's or the panel's left border, or resize the pane. Other layouts keep Herdr's own pane keys.
+- In `main-copy`, `Cmd+W` and `Cmd+Alt+H/J/K/L` act on the area with the keyboard, as the [UX contract](UX-CONTRACT.md#moving-and-resizing) describes. Other layouts keep Herdr's own pane keys.
 - `just herdr-app` adds it to `main-copy` as a floating block that draws nothing, so it hears its keys.
 
 ### worktree-new

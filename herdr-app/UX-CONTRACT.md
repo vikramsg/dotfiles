@@ -31,7 +31,7 @@ The Files panel's [keys and actions](README.md#file-tree):
 - Search lists the project's files on the tree's machine. Typing never opens or previews a match; `Enter` or a double-click opens it in the editor.
 - New File, New Folder, Rename, Delete and Copy Path each have a key, and a menu on right-click or `Shift+F10` that shows those keys. The menu's keys act on the entry it was opened for.
 - Adding makes any missing folders on the way, then selects the new entry and scrolls to it.
-- An action runs on the machine the tree is on and never replaces an existing file or folder. Delete asks first, removes a folder with everything in it and a link as itself, and refuses when the entry changed since you confirmed.
+- An action runs on the machine the tree is on and never replaces an existing file or folder.
 - A menu, prompt or confirmation belongs to the folder it was opened in: moving to another folder closes it.
 
 ## Showing an app

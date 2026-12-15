@@ -427,7 +427,9 @@ export default class GitChanges extends View {
         this.query.set_value("");
         this.body = { kind: "picker", what, list: new Picker(rows) };
         this.note = null;
-        this.refocus();
+        // The field takes the keyboard only if the panel still has it: a move away while the
+        // list loaded keeps the keyboard where it went.
+        if (this.focusedHere()) this.refocus();
         this.pickerScroll.scroll_to_item(this.body.list.selected);
       }
       cx.notify();
