@@ -64,7 +64,7 @@ end
 
 -- Opens launch right of block: focused for New Split; for Fork Session behind the pane, and
 -- kept open after OpenCode exits so its pane shows why. Rex starts the command in the
--- pane machine's login shell, so its PATH finds the osc7577 wrappers and mise's tools.
+-- pane machine's login shell, so its PATH finds the osc7577 agy wrapper and mise's tools.
 local function open_split(session, block, launch, fork)
   local options = {}
   if type(launch.argv) == "table" and #launch.argv > 0 then options.command = launch.argv end

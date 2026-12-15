@@ -92,7 +92,7 @@
       "args": {
         "name": "OpenCode",
         "argv": [
-          "opencode"
+          "opencode-native"
         ]
       }
     },
@@ -131,7 +131,7 @@
       "args": {
         "name": "OpenCode",
         "argv": [
-          "opencode"
+          "opencode-native"
         ]
       }
     },

@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
 
 export class ResumeCommand {
@@ -56,25 +55,3 @@ export class ProgramResume {
   }
 }
 
-/**
- * Consume and close a PID-addressed descriptor once; inherited markers leave it untouched.
- * `handoff` is "<fd>:<pid>", supplied by the OpenCode shell wrapper.
- */
-export function takeHandedToken(handoff, pid) {
-  const match = /^(\d+):(\d+)$/.exec(handoff ?? "");
-  if (!match || Number(match[2]) !== pid) return null;
-  const fd = Number(match[1]);
-  // Standard input/output/error are never token handoff descriptors.
-  if (!Number.isSafeInteger(fd) || fd < 3) return null;
-  try {
-    return fs.readFileSync(fd, "utf8").trim();
-  } catch {
-    return null;
-  } finally {
-    try {
-      fs.closeSync(fd);
-    } catch {
-      // A failed read can mean the descriptor was already closed.
-    }
-  }
-}

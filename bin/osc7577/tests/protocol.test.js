@@ -1,9 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { ProgramResume, ResumeCommand, takeHandedToken } from "../core/protocol.js";
-import { temporary, decode } from "./fixtures.js";
+import { ProgramResume, ResumeCommand } from "../core/protocol.js";
+import { decode } from "./fixtures.js";
 
 // The spec's examples sign with this token; their mac values are the spec's own.
 function resume() { return new ProgramResume("dummy-token-replace-me", 74877); }
@@ -45,37 +43,6 @@ test("a command the protocol can't carry is reported as a clear", () => {
 
 test("a malformed token is refused", () => {
   assert.throws(() => new ProgramResume("short", 1), TypeError);
-});
-
-// A descriptor holding the token followed by a newline, as the wrapper's here-document leaves it.
-function descriptor(t) {
-  const file = path.join(temporary(t), "token");
-  fs.writeFileSync(file, `${"t".repeat(32)}\n`);
-  return fs.openSync(file, "r");
-}
-
-test("the handed-over token is read once and its descriptor closed", (t) => {
-  const fd = descriptor(t);
-  assert.equal(takeHandedToken(`${fd}:4242`, 4242), "t".repeat(32));
-  assert.throws(() => fs.fstatSync(fd), { code: "EBADF" });
-});
-
-test("a handoff addressed to another process leaves the descriptor alone", (t) => {
-  const fd = descriptor(t);
-  assert.equal(takeHandedToken(`${fd}:4242`, 4243), null);
-  assert.equal(fs.readFileSync(fd, "utf8"), `${"t".repeat(32)}\n`);
-  fs.closeSync(fd);
-  assert.equal(takeHandedToken(undefined, 4242), null);
-});
-
-test("malformed and standard-stream handoffs leave descriptors untouched", (t) => {
-  const fd = descriptor(t);
-  for (const handoff of ["bad", `${fd}:wrong`, `${fd}:4242:extra`, "1:4242"]) {
-    assert.equal(takeHandedToken(handoff, 4242), null);
-  }
-  assert.equal(fs.fstatSync(fd).isFile(), true);
-  fs.closeSync(fd);
-  assert.equal(takeHandedToken(`${fd}:4242`, 4242), null);
 });
 
 test("Unicode and empty later arguments round-trip as argv, not shell source", () => {

@@ -37,7 +37,7 @@ class Fork(BaseModel):
 
 class Launch(BaseModel):
     """What a new pane runs. Programs are named, not resolved, so the pane's login shell
-    finds them on its PATH, including the OSC 7577 wrappers. No argv starts the machine's
+    finds them on its PATH, including the osc7577 agy wrapper. No argv starts the machine's
     shell; no cwd leaves the directory to the multiplexer (Herdr: the source pane's)."""
 
     model_config = ConfigDict(frozen=True)
@@ -184,7 +184,7 @@ class RemoteServer(BaseModel):
 class RemoteOrigin(BaseModel):
     """An OpenCode server reached with `--server`, and the directory on this machine the
     reported TUI runs in. The server's session directories may be on another machine, so
-    a fork opens in this directory, as the osc7577 reporter resumes it."""
+    a fork opens in this directory, where the report says the TUI runs."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -220,9 +220,9 @@ class ForkableOpenCode(BaseModel):
 
 class OpenCodeTui(BaseModel):
     """What an OpenCode report says besides its session: the program, its persistent
-    flags and the directory it runs in. The osc7577 OpenCode plugin
-    (bin/osc7577/plugins/opencode/models.js) reports `opencode [--auto] [--standalone |
-    --server <url>] --session <id>`. `opencode-native` reports for itself
+    flags and the directory it runs in. `opencode` reports `opencode [--auto] [--standalone |
+    --server <url>] --session <id>` only while it runs the osc7577 OpenCode plugin, which
+    this repository no longer installs. `opencode-native` reports for itself
     `opencode-native [--session <id>] [--standalone]`, without `--session` on its Home,
     and reports nothing under `--server`. Either shape is read with the same rules."""
 

@@ -18,7 +18,7 @@ Rex needs its [trust rule](../rex/README.md#terminal-resume), and interactive re
 
 The token stays in the wrapper, outside the real tool's environment. Empty conversation ID and clean quit clear the record; terminal-loss signals and non-zero exit preserve it. See [verification](../bin/osc7577/README.md#verification) for live record checks and `just osc7577-verify agy` for read-only installation checks.
 
-When the installed Antigravity CLI reports OSC 7577 natively, `just osc7577-retire agy` prints Antigravity-only removal guidance. Keep OpenCode's plugin and shared PATH setup if they are still needed.
+When the installed Antigravity CLI reports OSC 7577 natively, `just osc7577-retire` prints what to remove.
 
 ## Settings merge
 
