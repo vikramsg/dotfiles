@@ -6,11 +6,11 @@ local actions, bindings = {}, {}
 -- events is every Rex call and run, in order; splits holds new_split's arguments.
 local events, runs, splits = {}, {}, {}
 local fail, block_errors, split_reply = nil, {}, nil
-local new_launch = '{"cwd":"/work","argv":["opencode","--auto"]}'
+local new_launch = '{"cwd":"/work","argv":["opencode-native"]}'
 local exec_result = { ok = true, code = 0, output = new_launch }
 
-local records = { records = { { owner = { pid = 1, name = "opencode" }, command = { "opencode" } } } }
-local process = { foreground = { pid = 1, name = "opencode" } }
+local records = { records = { { owner = { pid = 1, name = "opencode-native" }, command = { "opencode-native" } } } }
+local process = { foreground = { pid = 1, name = "opencode-native" } }
 
 local function session_exec(argv, opts)
   events[#events + 1] = "exec"
@@ -52,16 +52,16 @@ rex = {
     -- The JSON lines these checks feed mux-split-go's output through; anything else is not JSON.
     decode = function(text)
       local values = {
-        [new_launch] = { cwd = "/work", argv = { "opencode", "--auto" } },
+        [new_launch] = { cwd = "/work", argv = { "opencode-native" } },
         ['{"cwd":null,"argv":[]}'] = { argv = {} },
-        ['{"cwd":"/work with spaces","argv":["opencode","--session","ses_fork"]}'] = {
-          cwd = "/work with spaces", argv = { "opencode", "--session", "ses_fork" },
+        ['{"cwd":"/work with spaces","argv":["opencode-native","--session","ses_fork"]}'] = {
+          cwd = "/work with spaces", argv = { "opencode-native", "--session", "ses_fork" },
         },
         ['{"forked": "ses_fork"}'] = { forked = "ses_fork" },
         ['{"error": "could not fork"}'] = { error = "could not fork" },
         ['{"error": "two\\nlines"}'] = { error = "two\nlines" },
-        ['{"error": "zsh is not opencode or agy; there is no session to fork"}'] = {
-          error = "zsh is not opencode or agy; there is no session to fork",
+        ['{"error": "zsh is not opencode-native or agy; there is no session to fork"}'] = {
+          error = "zsh is not opencode-native or agy; there is no session to fork",
         },
         ["7"] = 7,
         ['"forked"'] = "forked",
@@ -115,7 +115,7 @@ for key, expected in pairs({
     assert(same(env, { MUX_SPLIT_REX_PANE = { encoded = { program_resume_records = records, process = process } } }))
     local limit = runs[1].opts.timeout
     assert(limit > 10 and limit < 30, "past Rex's 10 s default, inside its 30 s action deadline")
-    local options = { command = { "opencode", "--auto" }, cwd = "/work" }
+    local options = { command = { "opencode-native" }, cwd = "/work" }
     if fork then options.exit = { on_completion = false } end
     assert(same(splits[1], {
       session_id = "session:captured", anchor_id = captured_block, direction = "horizontal", side = "after",
@@ -161,7 +161,7 @@ for key, expected in pairs({
   -- A fork's success returns the fork with its placement; a fork opens its own directory.
   exec_result = {
     ok = true, code = 0,
-    output = '{"forked": "ses_fork"}\n{"cwd":"/work with spaces","argv":["opencode","--session","ses_fork"]}\n',
+    output = '{"forked": "ses_fork"}\n{"cwd":"/work with spaces","argv":["opencode-native","--session","ses_fork"]}\n',
   }
   ok, result = run(ctx())
   assert(ok and result.forked == "ses_fork" and result.placement.new == "block:new", tostring(result))
@@ -186,8 +186,8 @@ for key, expected in pairs({
     { output = '{"forked": "ses_fork"}\n{"error": "could not fork"}\n', error = "could not fork" .. forked },
     { output = '{"forked": "ses_fork"}\n{"error": "two\\nlines"}\n', error = "two lines" .. forked },
     {
-      output = '{"error": "zsh is not opencode or agy; there is no session to fork"}\n',
-      error = "zsh is not opencode or agy; there is no session to fork",
+      output = '{"error": "zsh is not opencode-native or agy; there is no session to fork"}\n',
+      error = "zsh is not opencode-native or agy; there is no session to fork",
     },
     { output = "rex-run: line 0: exec: mux-split-go: not found", error = "rex-run: line 0: exec: mux-split-go: not found" },
     -- JSON that is not one of mux-split-go's objects is text, not a fork, launch or error.

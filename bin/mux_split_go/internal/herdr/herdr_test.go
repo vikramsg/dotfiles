@@ -18,10 +18,10 @@ import (
 
 type obj = map[string]any
 
-// word is a resume word for a report by pid; a string argv is an opencode session.
+// word is a resume word for a report by pid; a string argv is an opencode-native session.
 func word(pid int, argv any, offset int, ancestors ...int) obj {
 	if session, ok := argv.(string); ok {
-		argv = []string{"opencode", "--session", session}
+		argv = []string{"opencode-native", "--session", session}
 	}
 	identities := []obj{}
 	for _, a := range ancestors {
@@ -102,16 +102,16 @@ func TestTheReportedSessionIsShown(t *testing.T) {
 		session  string
 	}{
 		// Started on ses_a and switched to ses_b in the TUI: the report wins.
-		{"latest report over the launch command", resume(0, obj{"100": word(100, "ses_b", 20)}), 100, []string{"/bin/opencode", "-s", "ses_a"}, "ses_b"},
+		{"latest report over the launch command", resume(0, obj{"100": word(100, "ses_b", 20)}), 100, []string{"/bin/opencode-native", "--session", "ses_a"}, "ses_b"},
 		// OpenCode 200 runs in a shell inside OpenCode 100, and reported later.
-		{"an inner opencode does not take the outer's place",
+		{"an inner OpenCode does not take the outer's place",
 			resume(0, obj{"100": word(100, "ses_outer", 10), "200": word(200, "ses_inner", 30, 150, 100)}),
-			100, []string{"/bin/opencode"}, "ses_outer"},
+			100, []string{"/bin/opencode-native"}, "ses_outer"},
 		{"the latest of two outermost reports",
 			resume(0, obj{"100": word(100, "ses_old", 10), "a": word(150, "ses_new", 40)}),
-			150, []string{"/bin/opencode"}, "ses_new"},
-		// `zsh -lc 'opencode; :'`: the wrapper 150 leads the foreground job, under shell 90.
-		{"run under a wrapper", resume(90, obj{"100": word(100, "ses_a", 10, 150, 90)}), 150, []string{"zsh", "-lc", "opencode; :"}, "ses_a"},
+			150, []string{"/bin/opencode-native"}, "ses_new"},
+		// `zsh -lc 'opencode-native; :'`: the wrapper 150 leads the foreground job, under shell 90.
+		{"run under a wrapper", resume(90, obj{"100": word(100, "ses_a", 10, 150, 90)}), 150, []string{"zsh", "-lc", "opencode-native; :"}, "ses_a"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -145,18 +145,18 @@ func TestWithoutALiveAppReportNewOpensTheAppOrAShellAndForkRefuses(t *testing.T)
 		refusal  string
 	}{
 		// OpenCode crashed, so its report stayed; the terminal's shell runs again.
-		{"crashed", resume(90, obj{"100": word(100, "ses_old", 10, 90)}), 90, []string{"zsh", "-l"}, nil, "zsh is not opencode or agy"},
+		{"crashed", resume(90, obj{"100": word(100, "ses_old", 10, 90)}), 90, []string{"zsh", "-l"}, nil, "zsh is not opencode-native or agy"},
 		// OpenCode quit and cleared its report; the shell runs.
-		{"cleared", resume(90, obj{"100": cleared(10)}), 90, []string{"zsh", "-l"}, nil, "zsh is not opencode or agy"},
-		{"another opencode", resume(90, obj{"100": word(100, "ses_old", 10)}), 300, []string{"/bin/opencode"}, []string{"opencode"}, "opencode has no active session"},
+		{"cleared", resume(90, obj{"100": cleared(10)}), 90, []string{"zsh", "-l"}, nil, "zsh is not opencode-native or agy"},
+		{"another OpenCode", resume(90, obj{"100": word(100, "ses_old", 10)}), 300, []string{"/bin/opencode-native"}, []string{"opencode-native"}, "opencode-native has no active session"},
 		// agy on its home screen: the wrapper cleared its report.
 		{"agy home", resume(90, obj{"100": cleared(10)}), 100, agyWrapper, []string{"agy"}, "agy has no active session"},
-		{"driverless program", resume(90, obj{"100": word(100, []string{"zed", "--project", "p"}, 10)}), 100, []string{"zed"}, nil, "zed is not opencode or agy"},
-		{"no reports", resume(90, obj{}), 100, []string{"nvim", "notes.md"}, nil, "nvim is not opencode or agy"},
+		{"driverless program", resume(90, obj{"100": word(100, []string{"zed", "--project", "p"}, 10)}), 100, []string{"zed"}, nil, "zed is not opencode-native or agy"},
+		{"no reports", resume(90, obj{}), 100, []string{"nvim", "notes.md"}, nil, "nvim is not opencode-native or agy"},
 		// Without reports, the launch command's session does not count.
-		{"no resume, opencode", obj{"address": "t1"}, 100, []string{"/home/me/.local/bin/opencode", "-s", "ses_a"}, []string{"opencode"}, "opencode has no active session"},
+		{"no resume, opencode-native", obj{"address": "t1"}, 100, []string{"/home/me/.local/bin/opencode-native", "--session", "ses_a"}, []string{"opencode-native"}, "opencode-native has no active session"},
 		{"no resume, agy", obj{"address": "t1"}, 100, agyWrapper, []string{"agy"}, "agy has no active session"},
-		{"no resume, ssh", obj{"address": "t1"}, 100, []string{"ssh", "-s", "subsystem"}, nil, "ssh is not opencode or agy"},
+		{"no resume, ssh", obj{"address": "t1"}, 100, []string{"ssh", "-s", "subsystem"}, nil, "ssh is not opencode-native or agy"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -182,8 +182,8 @@ func TestStateFails(t *testing.T) {
 		argv     []string
 		want     string
 	}{
-		{"malformed opencode", resume(0, obj{"100": word(100, []string{"opencode", "--session"}, 10)}), []string{"opencode"}, "no value for --session"},
-		{"unsupported flag", resume(0, obj{"100": word(100, []string{"opencode", "--session", "ses_a", "--bogus"}, 10)}), []string{"opencode"}, "unsupported argument --bogus"},
+		{"malformed opencode-native", resume(0, obj{"100": word(100, []string{"opencode-native", "--session"}, 10)}), []string{"opencode-native"}, "no value for --session"},
+		{"unsupported flag", resume(0, obj{"100": word(100, []string{"opencode-native", "--session", "ses_a", "--bogus"}, 10)}), []string{"opencode-native"}, "unsupported argument --bogus"},
 		{"agy without a conversation", resume(0, obj{"100": word(100, []string{"agy", "--model", "m"}, 10)}), agyWrapper, "names no conversation"},
 		{"repeated conversation", resume(0, obj{"100": word(100, []string{"agy", "--conversation", "c1", "--conversation", "c2"}, 10)}), agyWrapper, "more than one conversation"},
 		{"missing terminal", obj{"address": "t2"}, []string{"zsh"}, "herdr-core has no terminal t1"},

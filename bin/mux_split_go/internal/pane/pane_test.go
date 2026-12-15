@@ -26,26 +26,20 @@ func mustState(t *testing.T, p Process, live *Report) State {
 	return state
 }
 
-func TestNewOpenCodeKeepsTheReportedFlagsButNotTheSession(t *testing.T) {
+func TestNewOpenCodeKeepsStandaloneButNotTheSession(t *testing.T) {
 	tests := []struct {
 		argv []string
 		new  []string
 	}{
-		{[]string{"opencode", "--session", "ses_a"}, []string{"opencode"}},
-		{[]string{"opencode", "--auto", "-s", "ses_a"}, []string{"opencode", "--auto"}},
-		{[]string{"opencode", "--standalone", "--session=ses_a"}, []string{"opencode", "--standalone"}},
-		{[]string{"opencode", "--server", "http://host:1234", "--session", "ses_a"}, []string{"opencode", "--server", "http://host:1234/"}},
-		{[]string{"opencode", "--no-auto", "--standalone=false", "-s", "ses_a"}, []string{"opencode"}},
-		{[]string{"opencode", "--auto=OFF", "--standalone=0", "-s", "ses_a"}, []string{"opencode"}},
-		{[]string{"/me/bin/opencode", "--session=ses_a"}, []string{"opencode"}},
 		{[]string{"opencode-native", "--session", "ses_a"}, []string{"opencode-native"}},
 		// A session ID only starts with `ses`: `--session` creates one by any such name.
 		{[]string{"opencode-native", "--session", "ses b"}, []string{"opencode-native"}},
 		{[]string{"opencode-native", "--session", "ses_a", "--standalone"}, []string{"opencode-native", "--standalone"}},
+		{[]string{"/me/bin/opencode-native", "--standalone", "--session", "ses_a"}, []string{"opencode-native", "--standalone"}},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.argv, " "), func(t *testing.T) {
-			state := mustState(t, process("opencode"), reported(tt.argv...))
+			state := mustState(t, process("opencode-native"), reported(tt.argv...))
 			if _, ok := state.(OpenCodeSession); !ok {
 				t.Fatalf("state = %T, want OpenCodeSession", state)
 			}
@@ -56,59 +50,24 @@ func TestNewOpenCodeKeepsTheReportedFlagsButNotTheSession(t *testing.T) {
 	}
 }
 
-func TestOpenCodeForkOpensWithTheReportedFlagsOnThisMachine(t *testing.T) {
-	tests := []struct {
-		program string
-		flags   []string
-		server  string
-	}{
-		{"opencode", []string{"--auto"}, ""},
-		{"opencode", []string{"--auto"}, "http://host:1234/"},
-		// opencode-native reports neither --auto nor a --server.
-		{"opencode-native", nil, ""},
+func TestOpenCodeForkOpensTheForkInItsDirectory(t *testing.T) {
+	source, err := mustState(t, process("opencode-native"), reported("opencode-native", "--session", "ses_a")).Forkable()
+	if err != nil {
+		t.Fatalf("Forkable: %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.program+tt.server, func(t *testing.T) {
-			var connection []string
-			if tt.server != "" {
-				connection = []string{"--server", tt.server}
-			}
-			argv := slices.Concat([]string{tt.program}, tt.flags, connection, []string{"--session", "ses_a"})
-			source, err := mustState(t, process(tt.program), reported(argv...)).Forkable()
-			if err != nil {
-				t.Fatalf("Forkable: %v", err)
-			}
-			if source.SessionID != "ses_a" {
-				t.Errorf("SessionID = %q", source.SessionID)
-			}
-			gotServer := ""
-			if source.Server() != nil {
-				gotServer = source.Server().String()
-			}
-			if gotServer != tt.server {
-				t.Errorf("Server() = %q, want %q", gotServer, tt.server)
-			}
-			// A remote server's fork directory may be on that server's machine.
-			cwd := "/fork"
-			if tt.server != "" {
-				cwd = "/reported"
-			}
-			want := Launch{Cwd: cwd, Argv: slices.Concat([]string{tt.program}, tt.flags, connection, []string{"--session", "ses_fork"})}
-			if got := source.Launch(Fork{ID: "ses_fork", Directory: "/fork"}); !sameLaunch(got, want) {
-				t.Errorf("Launch = %v, want %v", got, want)
-			}
-		})
+	if source.SessionID != "ses_a" {
+		t.Errorf("SessionID = %q", source.SessionID)
+	}
+	want := Launch{Cwd: "/fork", Argv: []string{"opencode-native", "--session", "ses_fork"}}
+	if got := source.Launch(Fork{ID: "ses_fork", Directory: "/fork"}); !sameLaunch(got, want) {
+		t.Errorf("Launch = %v, want %v", got, want)
 	}
 }
 
 func TestStandaloneOpenCodeCannotBeForked(t *testing.T) {
-	for _, program := range []string{"opencode", "opencode-native"} {
-		t.Run(program, func(t *testing.T) {
-			_, err := mustState(t, process(program), reported(program, "--standalone", "--session", "ses_a")).Forkable()
-			if !errors.Is(err, ErrForkRefused) || !strings.Contains(err.Error(), "standalone") {
-				t.Errorf("Forkable error = %v, want a standalone refusal", err)
-			}
-		})
+	_, err := mustState(t, process("opencode-native"), reported("opencode-native", "--standalone", "--session", "ses_a")).Forkable()
+	if !errors.Is(err, ErrForkRefused) || !strings.Contains(err.Error(), "standalone") {
+		t.Errorf("Forkable error = %v, want a standalone refusal", err)
 	}
 }
 
@@ -116,7 +75,6 @@ func TestSessionLessOpenCodeReportOpensTheAppWithItsFlagsAndCannotFork(t *testin
 	tests := []struct{ argv, new []string }{
 		{[]string{"opencode-native"}, []string{"opencode-native"}},
 		{[]string{"opencode-native", "--standalone"}, []string{"opencode-native", "--standalone"}},
-		{[]string{"opencode", "--auto"}, []string{"opencode", "--auto"}},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.argv, " "), func(t *testing.T) {
@@ -154,23 +112,17 @@ func TestNewAgyKeepsEveryPersistentFlagAsSpelledButNotTheConversation(t *testing
 
 func TestMalformedAppReportIsAnErrorThatQuotesNoValue(t *testing.T) {
 	tests := [][]string{
-		{"opencode", "-s"},
-		{"opencode", "--session", "--auto"},
-		{"opencode", "-s", "../ses_wrong"},
-		{"opencode", "-s", "ses_a", "--session", "ses_b"},
-		{"opencode", "-s", "ses_a", "--server"},
-		{"opencode", "-s", "ses_a", "--server", "file:///not-a-server"},
-		{"opencode", "-s", "ses_a", "--server", "http://user:secret-value@[bad"},
-		{"opencode", "-s", "ses_a", "--standalone", "--server", "http://one"},
-		{"opencode", "-s", "ses_a", "--prompt", "secret-value"},
-		{"opencode", "-s", "ses_a", "--prompt=secret-value"},
-		{"opencode", "-s", "ses_a", "secret-value"},
-		{"opencode", "--no-auto=secret-value", "-s", "ses_a"},
-		{"opencode-native", "--prompt", "secret-value"},
-		{"opencode-native", "-s"},
-		{"opencode-native", "-s", "ses_a", "--session", "ses_b"},
-		{"opencode-native", "--server", "http://one", "--server", "http://two"},
-		{"opencode-native", "--standalone", "--server", "http://one"},
+		{"opencode-native", "--session"},
+		{"opencode-native", "--session", "--standalone"},
+		{"opencode-native", "--session", "../ses_wrong"},
+		{"opencode-native", "--session", "ses_a", "--session", "ses_b"},
+		{"opencode-native", "--session", "ses_a", "--prompt", "secret-value"},
+		{"opencode-native", "--session", "ses_a", "--prompt=secret-value"},
+		{"opencode-native", "--session", "ses_a", "secret-value"},
+		{"opencode-native", "--session=ses_a"},
+		{"opencode-native", "-s", "ses_a"},
+		{"opencode-native", "--auto", "--session", "ses_a"},
+		{"opencode-native", "--server", "http://one"},
 		{"agy"},
 		{"agy", "--model", "m"},
 		{"agy", "--conversation"},
@@ -202,8 +154,6 @@ func TestTheForegroundNamesItsApp(t *testing.T) {
 		app    App
 		hasApp bool
 	}{
-		{"opencode.exe", process("opencode.exe", "opencode"), OpenCode, true},
-		{"bun", process("bun", "opencode"), OpenCode, true},
 		{"native", process("opencode-native"), OpenCodeNative, true},
 		{"antigravity", process("antigravity", "agy"), Agy, true},
 		// herdr-core reports the agy wrapper, which leads agy's job.
@@ -229,10 +179,10 @@ func TestWithoutALiveReportTheForegroundDecides(t *testing.T) {
 		launch  Launch
 		refusal string
 	}{
-		{"opencode", process("opencode"), Launch{Cwd: "/fg", Argv: []string{"opencode"}}, "opencode has no active session to fork"},
+		{"opencode-native", process("opencode-native"), Launch{Cwd: "/fg", Argv: []string{"opencode-native"}}, "opencode-native has no active session to fork"},
 		{"agy", process("antigravity", "agy"), Launch{Cwd: "/fg", Argv: []string{"agy"}}, "agy has no active session to fork"},
-		{"shell", process("zsh"), Launch{Cwd: "/fg"}, "zsh is not opencode or agy; there is no session to fork"},
-		{"unknown directory", Process{Program: "zsh", Names: []string{"zsh"}}, Launch{}, "zsh is not opencode or agy; there is no session to fork"},
+		{"shell", process("zsh"), Launch{Cwd: "/fg"}, "zsh is not opencode-native or agy; there is no session to fork"},
+		{"unknown directory", Process{Program: "zsh", Names: []string{"zsh"}}, Launch{}, "zsh is not opencode-native or agy; there is no session to fork"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -252,15 +202,15 @@ func TestLiveReportFromAProgramWithoutADriverIsAnotherProgram(t *testing.T) {
 	if state != (NoApp{Program: "zed", Cwd: "/fg"}) {
 		t.Errorf("state = %#v", state)
 	}
-	if _, err := state.Forkable(); !errors.Is(err, ErrForkRefused) || !strings.Contains(err.Error(), "zed is not opencode or agy") {
+	if _, err := state.Forkable(); !errors.Is(err, ErrForkRefused) || !strings.Contains(err.Error(), "zed is not opencode-native or agy") {
 		t.Errorf("Forkable error = %v", err)
 	}
 }
 
 func TestLiveReportNamesTheAppEvenWhenAnotherProgramIsInFront(t *testing.T) {
 	// OpenCode opened an editor: the editor is in the foreground, OpenCode owns the job.
-	state := mustState(t, process("nvim"), reported("opencode", "--session", "ses_a"))
-	if got, want := state.New(), (Launch{Cwd: "/reported", Argv: []string{"opencode"}}); !sameLaunch(got, want) {
+	state := mustState(t, process("nvim"), reported("opencode-native", "--session", "ses_a"))
+	if got, want := state.New(), (Launch{Cwd: "/reported", Argv: []string{"opencode-native"}}); !sameLaunch(got, want) {
 		t.Errorf("New() = %v, want %v", got, want)
 	}
 }
@@ -272,12 +222,12 @@ func TestLaunchJSONAndText(t *testing.T) {
 		text   string
 	}{
 		{Launch{}, `{"cwd":null,"argv":[]}`, "Open a shell in the default directory"},
-		{Launch{Cwd: "/w x", Argv: []string{"opencode", "--session", "ses it's"}}, `{"cwd":"/w x","argv":["opencode","--session","ses it's"]}`, `Open opencode --session 'ses it'"'"'s' in /w x`},
+		{Launch{Cwd: "/w x", Argv: []string{"opencode-native", "--session", "ses it's"}}, `{"cwd":"/w x","argv":["opencode-native","--session","ses it's"]}`, `Open opencode-native --session 'ses it'"'"'s' in /w x`},
 		{Launch{Argv: []string{"agy", ""}}, `{"cwd":null,"argv":["agy",""]}`, "Open agy '' in the default directory"},
-		// Written as Python writes them, not as \u0026, \u003c and \u003e.
-		{Launch{Cwd: "/a&b<c>", Argv: []string{"opencode", "--server", "http://h/?a=1&b=<2>"}},
-			`{"cwd":"/a&b<c>","argv":["opencode","--server","http://h/?a=1&b=<2>"]}`,
-			`Open opencode --server 'http://h/?a=1&b=<2>' in /a&b<c>`},
+		// Written as the bytes themselves, not as \u0026, \u003c and \u003e.
+		{Launch{Cwd: "/a&b<c>", Argv: []string{"agy", "--project", "h/?a=1&b=<2>"}},
+			`{"cwd":"/a&b<c>","argv":["agy","--project","h/?a=1&b=<2>"]}`,
+			`Open agy --project 'h/?a=1&b=<2>' in /a&b<c>`},
 	}
 	for _, tt := range tests {
 		got, err := tt.launch.MarshalJSON()
@@ -298,8 +248,8 @@ func TestLaunchJSONAndText(t *testing.T) {
 }
 
 func BenchmarkStateOpenCodeReport(b *testing.B) {
-	p := process("opencode.exe", "opencode")
-	live := reported("opencode", "--auto", "--server", "http://host:1234", "--session", "ses_a")
+	p := process("opencode-native")
+	live := reported("opencode-native", "--standalone", "--session", "ses_a")
 	for b.Loop() {
 		if _, err := p.State(live); err != nil {
 			b.Fatal(err)

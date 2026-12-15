@@ -1,6 +1,6 @@
 // Forks the OpenCode session shown in the focused pane into a pane to its right, keeping
 // the focus: `mux-split-go fork --terminal <id>` on the pane's machine forks it and says what
-// to run (see bin/mux_split/README.md), and terminal.open opens it right of the pane.
+// to run (see bin/mux_split_go/README.md), and terminal.open opens it right of the pane.
 // Opened with `mod.open:mux-split-fork`; this copy acts, then closes itself. Only a failure
 // shows a toast: the new pane is the success.
 

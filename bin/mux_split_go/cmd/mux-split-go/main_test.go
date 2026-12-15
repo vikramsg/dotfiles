@@ -160,45 +160,27 @@ func rexEnv(t testing.TB, pane, stateHome string) env {
 
 func TestRexForkForksTheReportedSessionAndPrintsItsLaunch(t *testing.T) {
 	tests := []struct {
-		program string
-		flags   []string
-		remote  bool
 		session string
 		path    string
 	}{
-		{"opencode", []string{"--auto"}, false, "ses_shown", "ses_shown"},
-		{"opencode", []string{"--auto"}, true, "ses_shown", "ses_shown"},
+		{"ses_shown", "ses_shown"},
 		// A session ID goes into the API path encoded.
-		{"opencode-native", nil, false, "ses shown", "ses%20shown"},
+		{"ses shown", "ses%20shown"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.program+map[bool]string{true: " remote"}[tt.remote], func(t *testing.T) {
+		t.Run(tt.session, func(t *testing.T) {
 			o := newOpenCode(t, map[string]string{
 				"/api/session/" + tt.path + "/fork": forkReply("/work with spaces"),
 				"/api/session/ses_fork/prompt":      `{"data":{}}`,
 			})
-			var connection []string
-			if tt.remote {
-				connection = []string{"--server", o.URL + "/"}
-			}
-			pane := rexPane(t, tt.program, slices.Concat([]string{tt.program}, tt.flags, connection, []string{"--session", tt.session})...)
-			// The remote case has no service file: it must not need one.
-			home := t.TempDir()
-			if !tt.remote {
-				home = o.stateHome(t)
-			}
+			pane := rexPane(t, "opencode-native", "opencode-native", "--session", tt.session)
 
-			got := runWith(rexEnv(t, pane, home), "fork", "--json", "--rex-block", "block:anchor")
+			got := runWith(rexEnv(t, pane, o.stateHome(t)), "fork", "--json", "--rex-block", "block:anchor")
 
 			if got.code != 0 || got.stderr != "" {
 				t.Fatalf("run = %+v", got)
 			}
-			// A remote server's session directory may be on another machine.
-			cwd := "/work with spaces"
-			if tt.remote {
-				cwd = "/reported"
-			}
-			launch := obj{"cwd": cwd, "argv": slices.Concat([]string{tt.program}, tt.flags, connection, []string{"--session", "ses_fork"})}
+			launch := obj{"cwd": "/work with spaces", "argv": []string{"opencode-native", "--session", "ses_fork"}}
 			if lines := jsonLines(t, got.stdout); !sameJSON(t, lines, obj{"forked": "ses_fork"}, launch) {
 				t.Errorf("stdout = %v", lines)
 			}
@@ -217,7 +199,7 @@ func TestRexNewPrintsTheLaunch(t *testing.T) {
 		command []string
 		want    string
 	}{
-		{"opencode", "opencode", []string{"opencode", "--auto", "-s", "ses_a"}, `{"cwd":"/reported","argv":["opencode","--auto"]}`},
+		{"opencode-native", "opencode-native", []string{"opencode-native", "--standalone", "--session", "ses_a"}, `{"cwd":"/reported","argv":["opencode-native","--standalone"]}`},
 		{"node without the agy script", "node", nil, `{"cwd":"/work/foreground","argv":[]}`},
 		{"shell", "zsh", nil, `{"cwd":"/work/foreground","argv":[]}`},
 	}
@@ -244,10 +226,10 @@ func TestRexForkRefusesBeforeAnyChange(t *testing.T) {
 		command []string
 		refusal string
 	}{
-		{"standalone", "opencode", []string{"opencode", "--standalone", "--session", "ses_a"}, "this OpenCode runs --standalone; its private server cannot be reached to fork the session"},
+		{"standalone", "opencode-native", []string{"opencode-native", "--standalone", "--session", "ses_a"}, "this OpenCode runs --standalone; its private server cannot be reached to fork the session"},
 		{"agy", "node", []string{"agy", "--model", "m", "--conversation", "c1"}, "agy does not support forking conversations"},
 		{"no session", "opencode-native", []string{"opencode-native"}, "opencode-native has no active session to fork"},
-		{"shell", "zsh", nil, "zsh is not opencode or agy; there is no session to fork"},
+		{"shell", "zsh", nil, "zsh is not opencode-native or agy; there is no session to fork"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -267,9 +249,9 @@ func TestRexMalformedReportFailsBothKeysBeforeAnyChange(t *testing.T) {
 	for _, verb := range []string{"new", "fork"} {
 		t.Run(verb, func(t *testing.T) {
 			o := newOpenCode(t, nil)
-			pane := rexPane(t, "opencode", "opencode", "-s", "ses_a", "--prompt", "a-secret-value")
+			pane := rexPane(t, "opencode-native", "opencode-native", "--session", "ses_a", "--prompt", "a-secret-value")
 			got := runWith(rexEnv(t, pane, o.stateHome(t)), verb, "--rex-block", "block:anchor")
-			if got.code != 1 || got.stdout != "" || got.stderr != "mux-split-go: the opencode report has an unsupported argument --prompt\n" {
+			if got.code != 1 || got.stdout != "" || got.stderr == "" || strings.Contains(got.stderr, "a-secret-value") {
 				t.Errorf("run = %+v", got)
 			}
 			if len(o.calls) != 0 {
@@ -288,7 +270,7 @@ func promptFails(t *testing.T) *openCode {
 // ID comes first, and no launch follows.
 func TestAForkWhoseWaitMessageFailsStillReportsTheFork(t *testing.T) {
 	pane := func(t *testing.T, o *openCode) env {
-		return rexEnv(t, rexPane(t, "opencode", "opencode", "--session", "ses_a"), o.stateHome(t))
+		return rexEnv(t, rexPane(t, "opencode-native", "opencode-native", "--session", "ses_a"), o.stateHome(t))
 	}
 	t.Run("json", func(t *testing.T) {
 		got := runWith(pane(t, promptFails(t)), "fork", "--json", "--rex-block", "block:anchor")
@@ -339,7 +321,7 @@ func TestHerdrNewPrintsTheLaunchForTheAppToOpen(t *testing.T) {
 		words obj
 		want  string
 	}{
-		{"opencode", []string{"opencode"}, report("opencode", "--auto", "--session", "ses_a"), `{"cwd":"/reported","argv":["opencode","--auto"]}`},
+		{"opencode-native", []string{"opencode-native"}, report("opencode-native", "--session", "ses_a"), `{"cwd":"/reported","argv":["opencode-native"]}`},
 		{"native home", []string{"opencode-native"}, report("opencode-native", "--standalone"), `{"cwd":"/reported","argv":["opencode-native","--standalone"]}`},
 		{"agy without a report", []string{"node", "/me/dotfiles/bin/osc7577/plugins/agy/runtime/agy"}, obj{}, `{"cwd":"/work/foreground","argv":["agy"]}`},
 		// A shell gets a shell: the app opens the machine's own when given no program.
@@ -360,14 +342,15 @@ func TestHerdrNewPrintsTheLaunchForTheAppToOpen(t *testing.T) {
 
 func TestHerdrForkTellsTheForkToWaitAndPrintsItsLaunch(t *testing.T) {
 	o := newOpenCode(t, map[string]string{
-		"/api/session/ses_a/fork":      forkReply("/remote/work"),
+		"/api/session/ses_a/fork":      forkReply("/fork/work"),
 		"/api/session/ses_fork/prompt": `{}`,
 	})
-	fake, e := herdrTerminal(t, []string{"/bin/opencode"}, report("opencode", "--auto", "--server", o.URL, "--session", "ses_a"))
+	fake, e := herdrTerminal(t, []string{"/bin/opencode-native"}, report("opencode-native", "--session", "ses_a"))
+	o.writeService(t, e.Getenv("XDG_STATE_HOME"))
 
 	got := runWith(e, "fork", "--json", "--terminal", "t1")
 
-	want := "Forked OpenCode session: ses_fork\n" + `{"cwd":"/reported","argv":["opencode","--auto","--server","` + o.URL + `/","--session","ses_fork"]}` + "\n"
+	want := "Forked OpenCode session: ses_fork\n" + `{"cwd":"/fork/work","argv":["opencode-native","--session","ses_fork"]}` + "\n"
 	if got != (result{0, want, ""}) {
 		t.Errorf("run = %+v", got)
 	}
@@ -381,7 +364,7 @@ func TestHerdrForkTellsTheForkToWaitAndPrintsItsLaunch(t *testing.T) {
 
 func TestHerdrFailuresGoToStderr(t *testing.T) {
 	t.Run("refusal", func(t *testing.T) {
-		fake, e := herdrTerminal(t, []string{"opencode"}, report("opencode", "--standalone", "--session", "ses_a"))
+		fake, e := herdrTerminal(t, []string{"opencode-native"}, report("opencode-native", "--standalone", "--session", "ses_a"))
 		got := runWith(e, "fork", "--json", "--terminal", "t1")
 		if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "--standalone") {
 			t.Errorf("run = %+v", got)
@@ -392,7 +375,7 @@ func TestHerdrFailuresGoToStderr(t *testing.T) {
 	})
 	t.Run("wait message", func(t *testing.T) {
 		o := promptFails(t)
-		_, e := herdrTerminal(t, []string{"opencode"}, report("opencode", "--session", "ses_a"))
+		_, e := herdrTerminal(t, []string{"opencode-native"}, report("opencode-native", "--session", "ses_a"))
 		o.writeService(t, e.Getenv("XDG_STATE_HOME"))
 		got := runWith(e, "fork", "--json", "--terminal", "t1")
 		if got.code != 1 || got.stdout != "Forked OpenCode session: ses_fork\n" || got.stderr == "" {
@@ -450,7 +433,7 @@ func TestAFailedStdoutWriteFailsTheRun(t *testing.T) {
 	})
 	t.Run("rex fork notice", func(t *testing.T) {
 		o := promptFails(t)
-		e := rexEnv(t, rexPane(t, "opencode", "opencode", "--session", "ses_a"), o.stateHome(t))
+		e := rexEnv(t, rexPane(t, "opencode-native", "opencode-native", "--session", "ses_a"), o.stateHome(t))
 		var stderr bytes.Buffer
 		code := run(context.Background(), []string{"fork", "--json", "--rex-block", "block:anchor"}, e, failingWriter{}, &stderr)
 		// The fork exists, so its ID must still reach the user.
@@ -486,7 +469,7 @@ func TestRunFailsBeforeReadingThePane(t *testing.T) {
 		})
 	}
 	t.Run("fork without a local service", func(t *testing.T) {
-		got := runWith(rexEnv(t, rexPane(t, "opencode", "opencode", "--session", "ses_a"), t.TempDir()), "fork", "--json", "--rex-block", "b")
+		got := runWith(rexEnv(t, rexPane(t, "opencode-native", "opencode-native", "--session", "ses_a"), t.TempDir()), "fork", "--json", "--rex-block", "b")
 		if got.code != 1 || len(jsonLines(t, got.stdout)) != 1 || !strings.Contains(got.stdout, "cannot read OpenCode's local service file") {
 			t.Errorf("run = %+v", got)
 		}
@@ -530,7 +513,7 @@ func BenchmarkRexFork(b *testing.B) {
 		"/api/session/ses_a/fork":      forkReply("/work"),
 		"/api/session/ses_fork/prompt": `{}`,
 	})
-	e := rexEnv(b, rexPane(b, "opencode", "opencode", "--auto", "--session", "ses_a"), o.stateHome(b))
+	e := rexEnv(b, rexPane(b, "opencode-native", "opencode-native", "--session", "ses_a"), o.stateHome(b))
 	for b.Loop() {
 		if got := runWith(e, "fork", "--json", "--rex-block", "block:anchor"); got.code != 0 {
 			b.Fatal(got)

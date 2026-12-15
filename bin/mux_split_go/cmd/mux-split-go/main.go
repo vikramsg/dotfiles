@@ -1,9 +1,9 @@
 // Command mux-split-go splits or forks what a Rex block or Herdr terminal shows into a pane
 // to its right. It changes nothing when the pane's state does not allow the action.
 //
-// Inner to outer: runner runs Herdr's command; opencode forks OpenCode sessions over HTTP;
-// pane turns a pane's live OSC 7577 report and foreground into a pane.State, which answers
-// both keys; rex reads that state from the replies rex/mux_split.lua passes in, herdr from
+// Inner to outer: runner runs Herdr's command; opencodeapi forks sessions on OpenCode's
+// local service over HTTP; pane turns a pane's live OSC 7577 report and foreground into a
+// pane.State, which answers both keys; rex reads that state from the replies rex/mux_split.lua passes in, herdr from
 // hc. Neither places the pane: rex/mux_split.lua and the Herdr app open the launch printed
 // here. This file puts those steps in order, and main alone reads the environment and the
 // arguments.
@@ -17,14 +17,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
 
 	"mux_split_go/internal/herdr"
-	"mux_split_go/internal/opencode"
+	"mux_split_go/internal/opencodeapi"
 	"mux_split_go/internal/pane"
 	"mux_split_go/internal/rex"
 	"mux_split_go/internal/runner"
@@ -191,11 +190,15 @@ func forkFrom(ctx context.Context, t Target, e env, notify func(forkID string) e
 	if err != nil {
 		return pane.Launch{}, err
 	}
-	endpoint, err := openCodeEndpoint(e, source.Server())
+	home, err := stateHome(e)
 	if err != nil {
 		return pane.Launch{}, err
 	}
-	client := opencode.Client{HTTP: e.HTTP, Endpoint: endpoint}
+	endpoint, err := opencodeapi.LocalService(home)
+	if err != nil {
+		return pane.Launch{}, err
+	}
+	client := opencodeapi.Client{HTTP: e.HTTP, Endpoint: endpoint}
 	fork, err := client.Fork(ctx, source.SessionID)
 	if err != nil {
 		return pane.Launch{}, err
@@ -213,18 +216,6 @@ func forkFrom(ctx context.Context, t Target, e env, notify func(forkID string) e
 func forkNotice(w io.Writer, id string) error {
 	_, err := fmt.Fprintf(w, "Forked OpenCode session: %s\n", id)
 	return err
-}
-
-// openCodeEndpoint is server, or OpenCode's shared local service when server is nil.
-func openCodeEndpoint(e env, server *url.URL) (opencode.Endpoint, error) {
-	if server != nil {
-		return opencode.RemoteServer(server), nil
-	}
-	home, err := stateHome(e)
-	if err != nil {
-		return opencode.Endpoint{}, err
-	}
-	return opencode.LocalService(home)
 }
 
 // terminalsFile is herdr-core's state file for HC_SESSION (default "default"); an empty

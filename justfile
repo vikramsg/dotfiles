@@ -207,10 +207,6 @@ herdr-profile:
 rex-profile:
     just --justfile "{{justfile_directory()}}/bin/rex_profile/justfile" install
 
-# Install the Python mux-split, which takes the same arguments as mux-split-go
-mux-split:
-    just --justfile "{{justfile_directory()}}/bin/mux_split/justfile" install
-
 # Install mux-split-go, which Rex's and Herdr's split and fork keys run on the pane's machine; mise provides Go
 mux-split-go: mise
     just --justfile "{{justfile_directory()}}/bin/mux_split_go/justfile" install

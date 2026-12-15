@@ -1,6 +1,6 @@
-// Package opencode is OpenCode's HTTP API as mux-split-go uses it: forking a session and
-// adding a message to the fork.
-package opencode
+// Package opencodeapi is the HTTP client for OpenCode's shared local service, as
+// mux-split-go uses it: forking a session and adding a message to the fork.
+package opencodeapi
 
 import (
 	"bytes"
@@ -18,16 +18,15 @@ import (
 	"mux_split_go/internal/pane"
 )
 
-// Endpoint is an OpenCode server's root URL, with only its scheme and host, and the Basic
-// credentials it takes, if any. The API is at the root whatever path, query or fragment
-// the server's URL has, as `opencode api --server` calls it.
+// Endpoint is OpenCode's shared local service: its root URL, with only its scheme and
+// host, and the password it takes as Basic auth for user "opencode".
 type Endpoint struct {
-	root url.URL
-	auth *url.Userinfo
+	root     url.URL
+	password string
 }
 
 // LocalService is OpenCode's shared local service, as the service file under stateHome
-// (XDG_STATE_HOME or ~/.local/state) names it. It takes Basic auth as user "opencode".
+// (XDG_STATE_HOME or ~/.local/state) names it.
 func LocalService(stateHome string) (Endpoint, error) {
 	file := filepath.Join(stateHome, "opencode", "service.json")
 	data, err := os.ReadFile(file)
@@ -45,13 +44,7 @@ func LocalService(stateHome string) (Endpoint, error) {
 	if err != nil || base.Scheme != "http" && base.Scheme != "https" || base.Host == "" || service.Password == "" {
 		return Endpoint{}, fmt.Errorf("OpenCode's local service file %s has no http URL or password", file)
 	}
-	return Endpoint{root: url.URL{Scheme: base.Scheme, Host: base.Host}, auth: url.UserPassword("opencode", service.Password)}, nil
-}
-
-// RemoteServer is the server a TUI reaches with --server. Credentials in the URL become
-// Basic auth and are left out of the root, so no error quotes them.
-func RemoteServer(u *url.URL) Endpoint {
-	return Endpoint{root: url.URL{Scheme: u.Scheme, Host: u.Host}, auth: u.User}
+	return Endpoint{root: url.URL{Scheme: base.Scheme, Host: base.Host}, password: service.Password}, nil
 }
 
 // Client calls Endpoint's API through HTTP. One HTTP client serves every call, so they
@@ -67,10 +60,7 @@ func (c Client) post(ctx context.Context, apiPath string, body []byte, reply any
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if c.Endpoint.auth != nil {
-		password, _ := c.Endpoint.auth.Password()
-		req.SetBasicAuth(c.Endpoint.auth.Username(), password)
-	}
+	req.SetBasicAuth("opencode", c.Endpoint.password)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err
@@ -123,7 +113,7 @@ func (c Client) Fork(ctx context.Context, parentID string) (pane.Fork, error) {
 		return pane.Fork{}, err
 	}
 	if reply.Data.ID == "" || reply.Data.Location.Directory == "" {
-		return pane.Fork{}, errors.New("opencode's fork reply has no session ID or directory")
+		return pane.Fork{}, errors.New("OpenCode's fork reply has no session ID or directory")
 	}
 	return pane.Fork{ID: reply.Data.ID, Directory: reply.Data.Location.Directory}, nil
 }
