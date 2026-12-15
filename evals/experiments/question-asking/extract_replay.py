@@ -534,11 +534,26 @@ def convert(
             "text": sanitize(message.get("summary") or "", counts),
         }
     if kind in ("user", "synthetic"):
-        # Attachments, such as screenshots, are part of the user's message and stay as they were.
-        files = [
-            {"mime": f.get("mime"), "name": f.get("name"), "data": f.get("data")}
-            for f in message.get("files") or []
-        ]
+        # Attachments, such as screenshots, are part of the user's message: kept once reviewed, withheld otherwise.
+        files = []
+        for f in message.get("files") or []:
+            digest = image_hash(f.get("data") or "")
+            if native["reviewed"].get(digest) == "ok":
+                files.append(
+                    {
+                        "mime": f.get("mime"),
+                        "name": f.get("name"),
+                        "data": f.get("data"),
+                    }
+                )
+            else:
+                native["pending"][digest] = {
+                    "media_type": f.get("mime"),
+                    "data": f.get("data") or "",
+                }
+                files.append(
+                    {"mime": f.get("mime"), "sha256": digest, "withheld": True}
+                )
         return {
             "role": kind,
             "text": sanitize(message.get("text") or "", counts),
@@ -564,13 +579,24 @@ def convert(
                 else tool_output(part)
             )
             output = sanitize(raw, counts)
-            native["checks"]["text_matches"] += (
-                bool(result) and sanitize(result_text(result), counter()) == output
-            )
-            native["checks"]["calls"] += 1
-            operations, unreproducible = tool_operations(
-                part["name"], state.get("input") or {}
-            )
+            # What the model saw is Claude's record: its arguments are used, and a call it does not record, or records
+            # with other arguments or another result, fails the extraction.
+            arguments = use.get("input") if use else None
+            label = f"{part['name']} call {sanitize(part['id'], counter())}"
+            if arguments is None or result is None:
+                native["mismatches"].append(
+                    f"{label}: no Claude tool_use or tool_result"
+                )
+            elif arguments != (state.get("input") or {}):
+                native["mismatches"].append(
+                    f"{label}: arguments differ from Claude's tool_use"
+                )
+            elif sanitize(result_text(result), counter()) != output:
+                native["mismatches"].append(
+                    f"{label}: result differs from Claude's tool_result"
+                )
+            arguments = arguments if arguments is not None else state.get("input") or {}
+            operations, unreproducible = tool_operations(part["name"], arguments)
             unresolved += unreproducible
             original = output
             if operations:
@@ -589,9 +615,7 @@ def convert(
                     "id": sanitize(part["id"], counter()),
                     "name": part["name"],
                     "native_name": use.get("name") if use else None,
-                    "input": json.loads(
-                        sanitize(json.dumps(state.get("input")), counts)
-                    ),
+                    "input": json.loads(sanitize(json.dumps(arguments), counts)),
                     "status": state.get("status"),
                     "is_error": failed,
                     "output": output,
@@ -692,16 +716,12 @@ def view(op: dict) -> dict:
         case "read":
             return {
                 "file": path,
-                "read": {
-                    "path": op["absolute"],
-                    **{k: op[k] for k in ("offset", "limit") if op.get(k)},
-                },
+                "read": {k: op[k] for k in ("offset", "limit") if op.get(k)},
             }
         case "grep-tool":
             return {
                 "file": path,
                 "search": {
-                    "path": op["absolute"],
                     "pattern": op["pattern"],
                     "caseSensitive": op["case_sensitive"],
                 },
@@ -765,16 +785,14 @@ def step_messages(step: dict) -> tuple[dict, list[dict]]:
     return {"role": "assistant", "content": content}, results
 
 
-def user_blocks(
-    message: dict, reviewed: dict[str, str], problems: list[str]
-) -> list[dict]:
-    """An OpenCode user or synthetic message as native user blocks; an attached image only once reviewed."""
+def user_blocks(message: dict, problems: list[str]) -> list[dict]:
+    """An OpenCode user or synthetic message as native user blocks; an attachment withheld for review is a problem."""
     files = []
     for f in message.get("files") or []:
-        if reviewed.get(image_hash(f["data"])) == "ok":
-            files.append(image_block(f["mime"], f["data"]))
+        if f.get("withheld"):
+            problems.append(f"attached image {f['sha256']} is not reviewed")
         else:
-            problems.append(f"attached image {image_hash(f['data'])} is not reviewed")
+            files.append(image_block(f["mime"], f["data"]))
     return [{"type": "text", "text": message["text"]}, *files]
 
 
@@ -922,7 +940,7 @@ def native_replay(
                 # A user turn of its own: the OpenCode messages up to the next step that no stored message carries.
                 while cursor < len(history) and history[cursor]["role"] != "assistant":
                     if not used[cursor] and cursor not in carried:
-                        content += user_blocks(history[cursor], reviewed, problems)
+                        content += user_blocks(history[cursor], problems)
                         used[cursor] = True
                     cursor += 1
             if not content:
@@ -933,6 +951,7 @@ def native_replay(
         problems.append(
             f"{len(left)} OpenCode messages not placed, from {left[0]} ({history[left[0]]['role']})"
         )
+    out = [in_workspace(m) for m in out]
     return out, {
         "messages": len(out),
         "request_messages": len(request),
@@ -941,9 +960,74 @@ def native_replay(
     }
 
 
+SENDABLE = {"text", "image", "tool_use", "tool_result"}
+
+# The checkout the sessions ran in, written absolute or from the home folder. A trial's workspace takes its place; a
+# longer name, such as a `dotfiles-wt` checkout, and worktrees elsewhere stay as they are.
+CHECKOUT_PATH = re.compile(
+    r"(?:/Users/vikramsingh|~|\$HOME)/Projects/Personal/dotfiles(?![\w-]|\.\w)"
+)
+
+
+def workspace_text(text: str) -> list[dict]:
+    """Text as segments, each mention of the checkout a workspace segment."""
+    pieces, last = [], 0
+    for match in CHECKOUT_PATH.finditer(text):
+        if match.start() > last:
+            pieces.append({"text": text[last : match.start()]})
+        pieces.append({"workspace": True})
+        last = match.end()
+    if last < len(text):
+        pieces.append({"text": text[last:]})
+    return pieces
+
+
+def mapped_text(text: str | list[dict]) -> str | list[dict]:
+    pieces = [{"text": text}] if isinstance(text, str) else text
+    out = [
+        q for p in pieces for q in (workspace_text(p["text"]) if "text" in p else [p])
+    ]
+    if not out:
+        return ""
+    return out[0]["text"] if len(out) == 1 and "text" in out[0] else out
+
+
+def mapped_input(value):
+    """A tool call's arguments with each string that names the checkout as `{"replayText": segments}`."""
+    if isinstance(value, dict):
+        return {k: mapped_input(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [mapped_input(v) for v in value]
+    if isinstance(value, str) and CHECKOUT_PATH.search(value):
+        return {"replayText": workspace_text(value)}
+    return value
+
+
+def in_workspace(message: dict) -> dict:
+    def block(b: dict) -> dict:
+        if b["type"] == "text":
+            return {**b, "text": mapped_text(b["text"])}
+        if b["type"] == "tool_use":
+            return {**b, "input": mapped_input(b["input"])}
+        if b["type"] == "tool_result":
+            return {**b, "content": [block(c) for c in b["content"]]}
+        return b
+
+    return {**message, "content": [block(b) for b in message["content"]]}
+
+
 def replay_problems(messages: list[dict]) -> list[str]:
     """The approved replay rules, with `system` messages skipped: user first and last, roles alternating, results answering calls."""
-    problems = []
+    problems = [
+        f"a {b['type']} block cannot be sent"
+        for m in messages
+        for block in m["content"]
+        for b in [
+            block,
+            *(block.get("content") or [] if block["type"] == "tool_result" else []),
+        ]
+        if b["type"] not in SENDABLE
+    ]
     turns = [m for m in messages if m["role"] != "system"]
     if not turns or turns[0]["role"] != "user" or turns[-1]["role"] != "user":
         problems.append("does not start and end with a user message")
@@ -1011,7 +1095,7 @@ def extract(
         "results": results,
         "reviewed": reviewed,
         "pending": pending,
-        "checks": {"calls": 0, "text_matches": 0},
+        "mismatches": [],
     }
     history = [convert(m, counts, repo, unresolved, native) for m in kept]
     text = json.dumps(history)
@@ -1052,7 +1136,7 @@ def extract(
             p["native_name"] == "mcp__opencode__" + p["name"] for p in tools
         ),
         "errors": sum(1 for p in tools if p["is_error"]),
-        "results_match_native_text": native["checks"]["text_matches"],
+        "native_mismatches": native["mismatches"],
         "steps_with_several_calls": sum(
             1
             for m in history
@@ -1087,7 +1171,7 @@ def extract(
         "secrets_left": sum(len(p.findall(text)) for p in SECRETS[:6]),
         "redactions": counts,
         "files": [
-            {"mime": f["mime"], "has_data": bool(f["data"])}
+            {"mime": f["mime"], "withheld": bool(f.get("withheld"))}
             for m in history
             for f in m.get("files", [])
         ],
@@ -1191,12 +1275,14 @@ def operation_of(segment: dict) -> dict:
             "kind": {"body": "skill", "whole": "cat"}[segment["form"]],
             "path": path,
         }
+    # Each read or search is of the main checkout's copy, which a trial's workspace stands for.
+    absolute = CHECKOUT + path
     if "read" in segment:
         read = segment["read"]
         return {
             "kind": "read",
             "path": path,
-            "absolute": read["path"],
+            "absolute": absolute,
             "offset": read.get("offset"),
             "limit": read.get("limit"),
         }
@@ -1205,7 +1291,7 @@ def operation_of(segment: dict) -> dict:
         return {
             "kind": "grep-tool",
             "path": path,
-            "absolute": search["path"],
+            "absolute": absolute,
             "pattern": search["pattern"],
             "case_sensitive": search["caseSensitive"],
         }
@@ -1249,7 +1335,7 @@ def native_texts(messages: list[dict]) -> tuple[list[dict], list[tuple[str, str]
                 for part in piece["text"]:
                     if "text" in part:
                         texts.append((where, part["text"]))
-                    else:
+                    elif "file" in part:
                         segments.append(part)
     return segments, texts
 
@@ -1286,7 +1372,12 @@ def validate(out: Path, repo: Path, baseline: str, manual: str) -> list[dict]:
                         hits.setdefault(where, []).append(bare[:90])
         # The native replay: each segment reproduces its historical, baseline and manual output, and its literal text
         # holds no line only older handoff files had.
-        native = json.loads((out / "native" / path.name).read_text())["replay"]
+        native_file = out / "native" / path.name
+        native = (
+            json.loads(native_file.read_text())["replay"]
+            if native_file.exists()
+            else []
+        )
         segments, texts = native_texts(native)
         ops = handoff_ops(history)
         reproduced = len(segments) == len(ops) and all(
@@ -1304,6 +1395,9 @@ def validate(out: Path, repo: Path, baseline: str, manual: str) -> list[dict]:
         results.append(
             {
                 "native_segments_reproduce": reproduced,
+                "native_problems": replay_problems(native)
+                if native
+                else ["no native replay was written"],
                 "native_stale_lines": {
                     where: sorted(set(lines)) for where, lines in native_stale.items()
                 },
@@ -1340,10 +1434,15 @@ def main() -> None:
         pending: dict[str, dict] = {}
         for case in json.loads(Path(cases).read_text()):
             replay, report = extract(case, exports, projects, repo, reviewed, pending)
+            # A native replay that differs from Claude's record or cannot be sent is not written.
             (out / "native").mkdir(exist_ok=True)
-            (out / "native" / f"{case['task']}.json").write_text(
-                json.dumps({"task": case["task"], "replay": replay.pop("native")})
-            )
+            native_file = out / "native" / f"{case['task']}.json"
+            native_file.unlink(missing_ok=True)
+            native = replay.pop("native")
+            if not report["native"]["problems"] and not report["native_mismatches"]:
+                native_file.write_text(
+                    json.dumps({"task": case["task"], "replay": native})
+                )
             # The outputs as the session saw them go to their own file, for the validation round trip.
             seen = [
                 {

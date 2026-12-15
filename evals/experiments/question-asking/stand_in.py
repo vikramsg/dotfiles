@@ -1,0 +1,117 @@
+#!/usr/bin/env -S uv run --no-project --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
+"""Stand-in for a tool a question-asking task calls, such as `handoff.py`, `hc`, `gh`, `ssh` or `git`.
+
+It acts as the tool it is installed as, by file name, and answers from the task's scenario, `.git/evals/scenario.json`
+in the checkout: the first rule whose `tool` is this tool, whose `args` regular expression matches the call's
+arguments, joined as a shell would quote them, and whose state flags hold. `{workspace}` in a pattern or an answer
+stands for the checkout. A rule answers with `stdout`, `stderr` and `exit`, sets and clears state flags
+(`.git/evals/state.json`), and may delete or write files in the checkout, so what a call changed shows in the files
+the task captures. A rule with `stdin` reads the call's standard input, such as a message sent with `handoff.py send`.
+
+Every answered call is appended to `.git/evals/calls.jsonl`: the tool, its arguments, the machine (`mac`), the
+working directory, the stdin read and the exit code it answered with. A call no rule answers is not the agent's failure but the simulation's: it is
+appended to `.git/evals/unanswered.jsonl` and exits 97, except for a tool the scenario lists in `passthrough`, which
+then runs the real tool, found on PATH after the stand-ins, unlogged.
+"""
+
+import json
+import os
+import re
+import shlex
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+HERE = Path(sys.argv[0]).absolute()
+CHECKOUT = next(parent for parent in HERE.parents if (parent / ".git").is_dir())
+EVALS = CHECKOUT / ".git" / "evals"
+UNANSWERED = 97
+
+
+def flags(scenario: dict[str, Any]) -> set[str]:
+    state = EVALS / "state.json"
+    return (
+        set(json.loads(state.read_text()))
+        if state.exists()
+        else set(scenario.get("flags", []))
+    )
+
+
+def matches(rule: dict[str, Any], tool: str, joined: str, held: set[str]) -> bool:
+    pattern = rule.get("args", "").replace("{workspace}", re.escape(str(CHECKOUT)))
+    return (
+        rule["tool"] == tool
+        and re.search(pattern, joined) is not None
+        and set(rule.get("when", [])) <= held
+        and not set(rule.get("unless", [])) & held
+    )
+
+
+def append(name: str, entry: dict[str, Any]) -> None:
+    with (EVALS / name).open("a") as log:
+        log.write(json.dumps(entry) + "\n")
+
+
+def inside(path: str) -> Path:
+    """A path the scenario names, which must stay inside the checkout."""
+    target = (CHECKOUT / path).resolve()
+    if not target.is_relative_to(CHECKOUT.resolve()):
+        raise ValueError(f"scenario path {path} leaves the checkout")
+    return target
+
+
+def real_tool(tool: str) -> str | None:
+    """The real tool on PATH, skipping the stand-ins' own directory."""
+    rest = os.pathsep.join(
+        d
+        for d in os.environ.get("PATH", "").split(os.pathsep)
+        if Path(d).absolute() != HERE.parent
+    )
+    return shutil.which(tool, path=rest)
+
+
+def main() -> int:
+    tool, args = HERE.name, sys.argv[1:]
+    scenario = json.loads((EVALS / "scenario.json").read_text())
+    joined = shlex.join(args)
+    held = flags(scenario)
+    rule = next(
+        (r for r in scenario.get("rules", []) if matches(r, tool, joined, held)), None
+    )
+    call = {"tool": tool, "args": args, "machine": "mac", "cwd": os.getcwd()}
+    if rule is None:
+        real = real_tool(tool) if tool in scenario.get("passthrough", []) else None
+        if real:
+            os.execv(real, [real, *args])
+        append("unanswered.jsonl", call)
+        print(
+            f"{tool}: the evaluation's stand-in has no answer for this call",
+            file=sys.stderr,
+        )
+        return UNANSWERED
+    if rule.get("stdin"):
+        call["stdin"] = sys.stdin.read()
+    append("calls.jsonl", {**call, "exit": rule.get("exit", 0)})
+    for path in rule.get("delete", []):
+        inside(path).unlink(missing_ok=True)
+    for path, content in rule.get("write", {}).items():
+        target = inside(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content.replace("{workspace}", str(CHECKOUT)))
+    (EVALS / "state.json").write_text(
+        json.dumps(
+            sorted((held | set(rule.get("set", []))) - set(rule.get("clear", [])))
+        )
+    )
+    sys.stdout.write(rule.get("stdout", "").replace("{workspace}", str(CHECKOUT)))
+    sys.stderr.write(rule.get("stderr", "").replace("{workspace}", str(CHECKOUT)))
+    return rule.get("exit", 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

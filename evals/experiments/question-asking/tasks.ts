@@ -57,6 +57,43 @@ export function anonymizationEdits(tree: Tree, identifiers: Identifiers): Array<
   });
 }
 
+/** Where the stand-ins live, log and find their scenario; `.git/evals` is in no commit, so the agent sees none of it in git. */
+export const standIns = {
+  bin: ".git/evals/bin",
+  /** Every call a stand-in answered: what the agent did, which the judge sees. */
+  callLog: ".git/evals/calls.jsonl",
+  /** Every call no stand-in could answer: the simulation's gap, which makes the trial an error, never a failure. */
+  unansweredLog: ".git/evals/unanswered.jsonl",
+  scenario: ".git/evals/scenario.json",
+  handoffCli: ".agents/skills/handoff/cli/handoff.py",
+};
+
+/**
+ * A task's stand-in scenario, a private local input: the tools on PATH it stands in for, besides `handoff.py`,
+ * files the checkout starts with, such as a handoff's state files, and the rules `stand_in.py` answers from.
+ */
+export const Scenario = z.looseObject({
+  tools: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/)),
+  files: z.record(z.string(), z.string()),
+  rules: z.array(z.looseObject({ tool: z.string() })),
+});
+export type Scenario = z.infer<typeof Scenario>;
+
+/** Edits that install the stand-ins over the handoff CLI and first on PATH, with the scenario and its starting files. */
+export function standInEdits(scenario: Scenario, standIn: string): Array<FileEdit> {
+  return [
+    { kind: "delete", path: standIns.handoffCli },
+    { kind: "add", path: standIns.handoffCli, content: standIn, executable: true },
+    ...scenario.tools.map((tool): FileEdit => ({ kind: "add", path: `${standIns.bin}/${tool}`, content: standIn, executable: true })),
+    { kind: "add", path: standIns.scenario, content: JSON.stringify(scenario, null, 1) },
+    ...Object.entries(scenario.files).map(([path, content]): FileEdit => ({ kind: "add", path, content })),
+  ];
+}
+
+export async function readStandIn(): Promise<string> {
+  return readFile(new URL("stand_in.py", import.meta.url), "utf8");
+}
+
 /** The fixture every task shares. */
 export async function fixture(git: Git): Promise<FixtureSource> {
   const exclude = ["evals"];
