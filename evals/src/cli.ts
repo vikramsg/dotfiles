@@ -4,13 +4,14 @@
  *
  *   node src/cli.ts <experiment.ts> --budget-usd <n> [--only <task id>] [--trials <n>]
  *
- * The upstream API key comes from EVALS_AZURE_API_KEY and is used only by the host relay. `--only` runs one task, unless
+ * The upstream API key comes from EVALS_AZURE_API_KEY, and with a Claude Agent session model the Anthropic key from
+ * EVALS_ANTHROPIC_API_KEY; only the host relay uses them. `--only` runs one task, unless
  * the definition has a `search`, and `--trials` overrides every task's trials per variant, for a pilot. New sessions
  * stop starting once the recorded cost passes the budget; the comparison is then incomplete. `run.json` in the output
  * directory holds the resolved run configuration and the run's totals. Progress is logged as JSON lines to stderr and to
  * `run.log` in the output directory.
  */
-import { randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
@@ -20,8 +21,8 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import { runTrial } from "./execution.ts";
 import { optimizeContext } from "./ax.ts";
-import { evaluateProposal, notCompared, poolHoldout, runExperiment } from "./experiment.ts";
-import type { ExperimentSteps } from "./experiment.ts";
+import { evaluateProposal, poolHoldout, runPhase, summarize } from "./experiment.ts";
+import type { ExperimentSteps, PhaseRun } from "./experiment.ts";
 import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
 import type { FixturePlan, Git, Tree } from "./fixture.ts";
 import { judgeOutcome, judgmentCostUSD, passes } from "./judgment.ts";
@@ -43,11 +44,12 @@ import type {
   Task,
   TaskExecution,
   Trial,
+  VariantSummary,
 } from "./models.ts";
 import { linePrinter } from "./print.ts";
 import { startRelay } from "./relay.ts";
 import { openSandbox } from "./sandbox.ts";
-import type { SessionHost, SessionJob } from "./environment.ts";
+import type { SessionHost, SessionJob, SessionModel } from "./environment.ts";
 
 /** An experiment definition module; its default export is checked by calling it and parsing the result with `Definition`. */
 const DefinitionModule = z.object({
@@ -75,6 +77,7 @@ export function resolveRun(
   }
   const started = context.started.toISOString();
   const { reference } = definition.judgment;
+  const { sessionModel } = definition.environment;
   const configuration: RunConfiguration = {
     // The run ID is the UTC start time to the second, such as 2026-12-12T170544Z.
     run: { id: `${started.slice(0, 19).replaceAll(":", "")}Z`, started, definition: { path: options.definitionPath } },
@@ -82,6 +85,7 @@ export function resolveRun(
       runtime: context.runtime,
       // Each session sends one request per model step; 200 bounds a looping session well above the steps a task needs.
       model: { ...definition.environment.model, maxRequestsPerSession: 200 },
+      ...(sessionModel && { sessionModel }),
     },
     execution: { harness: { ...definition.execution.harness, sessionTimeoutMinutes: 30 }, fixture: definition.execution.fixture },
     judgment: { judgmentTimeoutMinutes: 15, judgmentsPerOutcome: 1, ...(reference && { reference }) },
@@ -100,12 +104,18 @@ export function resolveRun(
           precision: ids((check) => check.kind === "precision"),
           recall: ids((check) => check.kind === "recall"),
         };
-        return [id, { execution: task.execution, judgment: { checks }, experiment: task.experiment }];
+        // A replay can hold private conversation, so the configuration identifies it instead of holding it.
+        const { replay, scenario, ...execution } = task.execution;
+        const recorded = replay && { messages: replay.messages.length, sha256: sha256(JSON.stringify(replay)) };
+        const hashed = scenario && Object.fromEntries(Object.entries(scenario).map(([path, content]) => [path, sha256(content)]));
+        return [id, { execution, ...(recorded && { replay: recorded }), ...(hashed && { scenario: hashed }), judgment: { checks }, experiment: task.experiment }];
       }),
     ),
   };
   return { tasks: Object.fromEntries(selected), configuration };
 }
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** What every trial, judgment and optimizer call of a run shares: the sandbox host, the stop signal, the budget and the progress log. */
 type RunContext = {
@@ -135,31 +145,33 @@ function verdictLabel(rubric: Rubric, judgment: Judgment): "passed" | "failed" |
 }
 
 /**
- * The execution a task's experiment runs. A given context change is used as is; an optimization runs `search`, which
- * must have frozen its result before it returns, and its selected change takes the optimization's place; a task that
- * runs its definition's search takes `shared`, that search's selected change. Null when the search selected no change
- * that beat the starting context, so there is nothing to compare.
+ * The context change of each candidate a task's experiment compares with its baseline. A task with one given change,
+ * one optimization or neither has one candidate, named `candidate`. A given change is used as is; an optimization runs
+ * `search`, which must have frozen its result before it returns, and takes its selected change; a candidate of the
+ * definition's search takes `shared`, that search's selected change. Null when the search selected no change that beat
+ * the starting context, so that candidate is not compared; the task's other candidates still are.
  */
-export async function fixedExecution(
+export async function candidateChanges(
   execution: TaskExecution,
   search: (execution: SearchExecution) => Promise<OptimizationResult>,
   shared: ContextChange | null,
-): Promise<FixedExecution | null> {
+): Promise<Record<string, ContextChange | null>> {
+  if ("candidates" in execution) {
+    return Object.fromEntries(Object.entries(execution.candidates).map(([name, candidate]) => [name, "contextChange" in candidate ? candidate.contextChange : shared]));
+  }
   if ("contextChange" in execution) {
-    return execution;
+    return { candidate: execution.contextChange };
   }
   if (!("optimization" in execution)) {
-    return shared ? { ...execution, contextChange: shared } : null;
+    return { candidate: shared };
   }
-  const { selectedChange } = await search(execution);
-  const { optimization: _, ...common } = execution;
-  return selectedChange ? { ...common, contextChange: selectedChange } : null;
+  return { candidate: (await search(execution)).selectedChange };
 }
 
 /** Steps that run a task's trials with the plan `planOf` picks and judge them blind, writing outcomes and judgments to `dir`. */
 function trialSteps(
   run: RunContext,
-  task: { execution: Pick<FixedExecution, "prompt" | "outcome" | "stopCondition" | "bin">; fixture: FixtureSource; judgment: Rubric },
+  task: { execution: Pick<FixedExecution, "prompt" | "outcome" | "stopCondition" | "bin" | "replay" | "scenario">; fixture: FixtureSource; judgment: Rubric },
   configuration: RunConfiguration,
   dir: string,
   planOf: (trial: Trial) => FixturePlan,
@@ -181,6 +193,8 @@ function trialSteps(
         harness: execution.harness,
         outcome: task.execution.outcome,
         ...(task.execution.bin !== undefined && { bin: task.execution.bin }),
+        ...(task.execution.replay && { replay: task.execution.replay }),
+        ...(task.execution.scenario && { scenario: task.execution.scenario }),
         plan: planOf(trial),
         ...(upstream && { upstream }),
         timeoutMs: execution.harness.sessionTimeoutMinutes * 60_000,
@@ -238,7 +252,7 @@ function trialSteps(
 type Planner = (fixture: FixtureSource, task: { withheld: ReadonlyArray<string>; contextChange: ContextChange | null }) => Promise<FixturePlan>;
 
 /** One task a search runs on: its execution's prompt and outcome, its fixture source and its rubric. */
-type SearchTask = { id: string; execution: Pick<FixedExecution, "prompt" | "withheld" | "outcome" | "stopCondition" | "bin">; fixture: FixtureSource; judgment: Rubric };
+type SearchTask = { id: string; execution: Pick<FixedExecution, "prompt" | "withheld" | "outcome" | "stopCondition" | "bin" | "replay" | "scenario">; fixture: FixtureSource; judgment: Rubric };
 
 /**
  * Searches for one context change across `tasks`, writing each searched context's trials of each task to
@@ -320,10 +334,19 @@ async function main(print: (line: string) => void): Promise<void> {
       only: z.string().optional(),
       trials: z.coerce.number().int().positive().optional(),
       apiKey: z.string().min(1),
+      anthropicKey: z.string().min(1).optional(),
     })
-    .parse({ definition: positionals[0], budgetUSD: values["budget-usd"], only: values.only, trials: values.trials, apiKey: process.env.EVALS_AZURE_API_KEY });
-  // Only the relay holds the key; no child process inherits it.
+    .parse({
+      definition: positionals[0],
+      budgetUSD: values["budget-usd"],
+      only: values.only,
+      trials: values.trials,
+      apiKey: process.env.EVALS_AZURE_API_KEY,
+      anthropicKey: process.env.EVALS_ANTHROPIC_API_KEY,
+    });
+  // Only the relay holds the keys; no child process inherits them.
   delete process.env.EVALS_AZURE_API_KEY;
+  delete process.env.EVALS_ANTHROPIC_API_KEY;
 
   const packageRoot = await realpath(resolve(import.meta.dirname, ".."));
   const repository = resolve(packageRoot, "..");
@@ -355,14 +378,32 @@ async function main(print: (line: string) => void): Promise<void> {
 
   // Sessions read their inputs from the resolved configuration, so run.json records what ran; only each task's rubric comes from `tasks`.
   const { execution } = configuration;
-  const { model } = configuration.environment;
-  await using relay = await startRelay({ upstream: new URL(model.upstream), model: model.id, apiKey: options.apiKey, maxRequestsPerToken: model.maxRequestsPerSession });
+  const { model, sessionModel } = configuration.environment;
+  if (sessionModel && !options.anthropicKey) {
+    throw new Error("a Claude Agent session model needs EVALS_ANTHROPIC_API_KEY");
+  }
+  // The pinned Claude Code is a platform package; elsewhere it is not installed.
+  const session: SessionModel = sessionModel
+    ? {
+        kind: "claude-agent",
+        model: sessionModel,
+        executable: await realpath(join(packageRoot, sessionModel.claudeCode.executable)).catch(() => {
+          throw new Error(`Claude Code is not installed at ${sessionModel.claudeCode.executable}; its package is for macOS on Apple silicon`);
+        }),
+      }
+    : { kind: "responses", model };
+  await using relay = await startRelay({
+    responses: { upstream: new URL(model.upstream), model: model.id, apiKey: options.apiKey },
+    ...(sessionModel && options.anthropicKey && { messages: { upstream: new URL(sessionModel.upstream), apiKey: options.anthropicKey } }),
+    maxRequestsPerToken: model.maxRequestsPerSession,
+  });
   const allowedHosts = [new URL(relay.url).host];
   await using sandbox = await openSandbox(allowedHosts);
   const sessionsRoot = await realpath(await mkdtemp(join(tmpdir(), "evals-sessions-")));
   const runtime = { node: await realpath(join(packageRoot, "node_modules", ".bin", "node")), packageRoot };
-  const host: SessionHost = { model, sandbox, relay, allowedHosts, runtime, sessionsRoot };
+  const host: SessionHost = { session, sandbox, relay, allowedHosts, runtime, sessionsRoot };
   const searches: Record<string, OptimizationResult["cost"] & { selected: boolean }> = {};
+  let baselineStop: string | undefined;
   try {
     const fixtureOf = (task: Task) => task.execution.fixture ?? execution.fixture;
     // Each fixture's upstream repositories are fetched once for the run. The cache sits in the sessions root but outside
@@ -397,9 +438,35 @@ async function main(print: (line: string) => void): Promise<void> {
       trees.set(commit, read);
       return read;
     };
-    const plan: Planner = async (fixture, task) => planFixture(fixture, task, await treeOf(fixture.baseCommit), await treeOf(fixture.changeCommit));
+    const planOf: Planner = async (fixture, task) => planFixture(fixture, task, await treeOf(fixture.baseCommit), await treeOf(fixture.changeCommit));
 
-    // The definition's search, if it has one, selects the change every task that runs it compares.
+    // 1. The baseline of every task, judged blind and frozen before any search or candidate trial starts, so the
+    // optimizer never runs alongside it and every candidate is compared with this one set of trials.
+    const baselines = new Map<string, PhaseRun>();
+    const baselineSummaries: Record<string, VariantSummary> = {};
+    for (const [id, task] of Object.entries(tasks)) {
+      const dir = join(out, id, "baseline");
+      await mkdir(dir, { recursive: true });
+      const fixture = fixtureOf(task);
+      const plan = await planOf(fixture, { withheld: task.execution.withheld, contextChange: null });
+      const phase = await runPhase(id, ["baseline"], task.experiment.trialsPerVariant, trialSteps(run, { execution: task.execution, fixture, judgment: task.judgment }, configuration, dir, () => plan));
+      await writeFile(join(dir, "assignment.json"), JSON.stringify({ order: phase.order, blindIds: phase.assignment }, null, 2));
+      const baseline = summarize(id, task.judgment, task.experiment.target, [phase], []).baseline;
+      log.info({ taskId: id, passes: baseline.passes, scored: baseline.scored, trials: baseline.trials, spentUSD }, "baseline judged");
+      print(JSON.stringify({ baseline: id, ...baseline }));
+      baselines.set(id, phase);
+      baselineSummaries[id] = baseline;
+    }
+    const stopReason = definition.checkBaseline?.(baselineSummaries) ?? null;
+    if (stopReason !== null) {
+      baselineStop = stopReason;
+      log.info({ reason: stopReason }, "baseline check stopped the run");
+      print(JSON.stringify({ stopped: stopReason }));
+      return;
+    }
+
+    // 2. Every search, which freezes each candidate's change before any candidate trial starts. The searches run their
+    // own trials on their own tasks only: no baseline or holdout outcome reaches the optimizer.
     let shared: ContextChange | null = null;
     const { search } = configuration.experiment;
     if (search) {
@@ -412,23 +479,21 @@ async function main(print: (line: string) => void): Promise<void> {
       });
       const dir = join(out, "shared-search");
       await mkdir(dir);
-      const searched = await searchContext(run, { dir, tasks: searchTasks, optimization: search.optimization }, { configuration, plan, relay });
+      const searched = await searchContext(run, { dir, tasks: searchTasks, optimization: search.optimization }, { configuration, plan: planOf, relay });
       searches["shared-search"] = { ...searched.cost, selected: searched.selectedChange !== null };
       const selected = searched.proposals.find(({ proposal }) => proposal.contextChange === searched.selectedChange);
       log.info({ taskIds: search.tasks, proposalId: selected?.proposal.id ?? null, score: selected?.score ?? null, ...searched.cost }, selected ? "change selected" : "no change selected");
       print(JSON.stringify({ search: "shared-search", starting: searched.starting.score, proposals: searched.proposals.map(({ proposal, score }) => ({ id: proposal.id, score })) }));
       shared = searched.selectedChange;
     }
-
-    const results = new Map<string, ExperimentResult>();
+    const candidates = new Map<string, Record<string, ContextChange | null>>();
     for (const [id, task] of Object.entries(tasks)) {
       const dir = join(out, id);
-      await mkdir(dir);
       const fixture = fixtureOf(task);
-      const fixed = await fixedExecution(
+      const changes = await candidateChanges(
         task.execution,
         async (execution) => {
-          const searched = await searchContext(run, { dir, tasks: [{ id, execution, fixture, judgment: task.judgment }], optimization: execution.optimization }, { configuration, plan, relay });
+          const searched = await searchContext(run, { dir, tasks: [{ id, execution, fixture, judgment: task.judgment }], optimization: execution.optimization }, { configuration, plan: planOf, relay });
           searches[id] = { ...searched.cost, selected: searched.selectedChange !== null };
           const selected = searched.proposals.find(({ proposal }) => proposal.contextChange === searched.selectedChange);
           log.info({ taskId: id, proposalId: selected?.proposal.id ?? null, score: selected?.score ?? null, ...searched.cost }, selected ? "change selected" : "no change selected");
@@ -437,32 +502,47 @@ async function main(print: (line: string) => void): Promise<void> {
         },
         shared,
       );
-      if (!fixed) {
-        const skipped = notCompared(id, task.experiment.target);
-        await writeFile(join(dir, "result.json"), JSON.stringify(skipped, null, 2));
-        log.info({ taskId: id, decision: skipped.decision, spentUSD }, "comparison skipped: no proposal beat the starting context");
-        results.set(id, skipped);
-        print(JSON.stringify(skipped));
-        continue;
+      await writeFile(join(dir, "candidates.json"), JSON.stringify(changes, null, 2), { flag: "wx" });
+      candidates.set(id, changes);
+    }
+
+    // 3. Every compared candidate of each task, in one shuffled order and judged blind together, against the baseline.
+    const results = new Map<string, ExperimentResult>();
+    for (const [id, task] of Object.entries(tasks)) {
+      const dir = join(out, id, "candidates");
+      const fixture = fixtureOf(task);
+      const changes = Object.entries(candidates.get(id) ?? {});
+      const plans = new Map<string, FixturePlan>();
+      for (const [name, change] of changes) {
+        if (change) {
+          plans.set(name, await planOf(fixture, { withheld: task.execution.withheld, contextChange: change }));
+        }
       }
-      const plans = {
-        baseline: await plan(fixture, { ...fixed, contextChange: null }),
-        candidate: await plan(fixture, fixed),
-      };
-      const steps = trialSteps(run, { execution: fixed, fixture, judgment: task.judgment }, configuration, dir, (trial) => plans[trial.variant]);
-      const result = await runExperiment(id, task, steps);
-      await writeFile(join(dir, "assignment.json"), JSON.stringify({ order: result.order, blindIds: result.assignment }, null, 2));
-      await writeFile(join(dir, "result.json"), JSON.stringify(result.result, null, 2));
-      const { decision, baseline, candidate } = result.result;
-      log.info({ taskId: id, decision, baselinePassRate: baseline.passRate, candidatePassRate: candidate.passRate, spentUSD }, "comparison decided");
-      results.set(id, result.result);
-      print(JSON.stringify(result.result));
+      const phases = [baselines.get(id)].filter((phase) => phase !== undefined);
+      if (plans.size > 0) {
+        await mkdir(dir);
+        const steps = trialSteps(run, { execution: task.execution, fixture, judgment: task.judgment }, configuration, dir, (trial) => {
+          const plan = plans.get(trial.variant);
+          if (!plan) {
+            throw new Error(`no plan for ${trial.variant}`);
+          }
+          return plan;
+        });
+        const phase = await runPhase(id, [...plans.keys()], task.experiment.trialsPerVariant, steps);
+        await writeFile(join(dir, "assignment.json"), JSON.stringify({ order: phase.order, blindIds: phase.assignment }, null, 2));
+        phases.push(phase);
+      }
+      const result = summarize(id, task.judgment, task.experiment.target, phases, changes.map(([name]) => name));
+      await writeFile(join(out, id, "result.json"), JSON.stringify(result, null, 2));
+      log.info({ taskId: id, baselinePassRate: result.baseline.passRate, candidates: result.candidates, spentUSD }, "comparison decided");
+      results.set(id, result);
+      print(JSON.stringify(result));
     }
     const { holdout } = configuration.experiment;
     if (holdout) {
       const pooled = poolHoldout(holdout, results);
       await writeFile(join(out, "holdout.json"), JSON.stringify(pooled, null, 2));
-      log.info({ taskIds: holdout, decision: pooled.decision, baselinePasses: pooled.baseline.passes, candidatePasses: pooled.candidate.passes, spentUSD }, "holdout decided");
+      log.info({ taskIds: holdout, baselinePasses: pooled.baseline.passes, candidates: pooled.candidates, spentUSD }, "holdout decided");
       print(JSON.stringify({ holdout: pooled }));
     }
   } finally {
@@ -473,7 +553,7 @@ async function main(print: (line: string) => void): Promise<void> {
         {
           ...configuration,
           run: { ...configuration.run, finished: new Date().toISOString() },
-          totals: { spentUSD, stopped: stop.signal.aborted, overBudget: spentUSD > budgetUSD, ...(Object.keys(searches).length > 0 && { searches }) },
+          totals: { spentUSD, stopped: stop.signal.aborted, overBudget: spentUSD > budgetUSD, ...(baselineStop !== undefined && { baselineStop }), ...(Object.keys(searches).length > 0 && { searches }) },
         },
         null,
         2,

@@ -161,10 +161,32 @@ function report(messages: ReadonlyArray<Message>, workspace: string, stats: Stat
     models: [...new Map(assistant.map((message) => [JSON.stringify(message.model), message.model])).values()].map(
       (model) => ({ providerID: model.providerID, id: model.id, variant: model.variant ?? "default" }),
     ),
+    agents: [...new Set(assistant.map((message) => message.agent))],
     filesRead: [...new Set(filesRead)],
     costUSD: stats.cost,
     tokens: { input: stats.tokens.input, output: stats.tokens.output, reasoning: stats.tokens.reasoning },
   };
+}
+
+/** Waits up to 60 seconds for `check` to hold; a check that throws has not held yet. */
+async function within(what: string, check: () => Promise<boolean>): Promise<void> {
+  if ((await until(async () => ((await check().catch(() => false)) ? true : null), AbortSignal.timeout(60_000))) === null) {
+    throw new Error(`${what} within 60 seconds`);
+  }
+}
+
+/**
+ * Connects an integration in the fresh database and waits until it offers the session's model. The integration
+ * registers after OpenCode starts, and its model list arrives once the provider has started its program, which the
+ * Claude Agent provider gives 60 seconds; each wait is bounded by that.
+ */
+async function connect(opencode: OpenCode.Interface, directory: string, integration: { integrationID: string; methodID: string }, model: SessionRequest["model"]): Promise<void> {
+  const location = { directory };
+  await within(`the ${integration.integrationID} integration did not register`, async () => Boolean(await opencode.integration.get({ integrationID: integration.integrationID, location })));
+  await opencode.integration.connect.external({ ...integration, location });
+  await within(`${model.providerID}/${model.id} was not offered`, async () =>
+    (await opencode.model.list({ location })).data.some((offered) => offered.providerID === model.providerID && offered.id === model.id),
+  );
 }
 
 /** Runs the request's prompt until its stop condition and writes `report.json` into its state directory. */
@@ -172,6 +194,12 @@ export async function runSession(request: SessionRequest): Promise<void> {
   // SRT points TMPDIR at a directory every sandboxed process shares; tools started by the agent inherit this one.
   process.env.TMPDIR = join(request.state, "tmp");
   await mkdir(process.env.TMPDIR);
+  // Programs the provider starts, such as Claude Code, fail in a working directory the sandbox denies reading.
+  process.chdir(request.workspace);
+  // SRT exempts loopback from its proxy, but the sandbox blocks direct loopback connections, so a program the session
+  // starts, such as Claude Code, must reach the relay through the proxy too.
+  delete process.env.NO_PROXY;
+  delete process.env.no_proxy;
   if (request.bin !== undefined) {
     // The agent's shell inherits this process's environment, so the task's tools come first.
     process.env.PATH = `${join(request.workspace, request.bin)}:${z.string().parse(process.env.PATH)}`;
@@ -188,6 +216,9 @@ export async function runSession(request: SessionRequest): Promise<void> {
     fs: { filewatcher: false },
     fetch: (input, init) => undiciFetch(input, { ...init, dispatcher }),
   });
+  if (request.connect) {
+    await connect(opencode, request.workspace, request.connect, request.model);
+  }
   const session = await opencode.sessions.create({
     location: { directory: request.workspace },
     agent: request.agent,

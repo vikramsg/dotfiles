@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { Definition, FixturePath, TaskExecution, UpstreamRepository } from "../src/models.ts";
+import { Definition, FixturePath, Replay, TaskExecution, UpstreamRepository } from "../src/models.ts";
 
 describe("FixturePath", () => {
   test("accepts nested relative paths", () => {
@@ -70,6 +70,45 @@ describe("Definition with a search and a holdout", () => {
       { ...base, search: search(["a", "missing"]), tasks: { a: shared() } },
     ]) {
       expect(Definition.safeParse(definition).success).toBe(false);
+    }
+  });
+
+  test("accepts a task whose candidates are a given change and the search's, which the search may run on", () => {
+    const manual = { description: "guidance", edits: [{ kind: "add", path: "GUIDE.md", content: "Ask once." }] };
+    const both = { ...shared(), execution: { ...shared().execution, candidates: { manual: { contextChange: manual }, gepa: { search: "definition" } } } };
+    expect(Definition.safeParse({ ...base, search: search(["a", "b"]), tasks: { a: both, b: both } }).success).toBe(true);
+    expect(Definition.safeParse({ ...base, tasks: { a: both } }).success).toBe(false);
+  });
+
+  test("refuses a replay without a Claude Agent session model", () => {
+    const replaying = { ...shared(), execution: { ...shared().execution, contextChange: { description: "d", edits: [] }, replay: { messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] } } };
+    expect(Definition.safeParse({ ...base, tasks: { a: replaying } }).success).toBe(false);
+  });
+});
+
+const user = (...content: Array<object>) => ({ role: "user", content });
+const assistant = (...content: Array<object>) => ({ role: "assistant", content });
+
+const accepts = (...messages: Array<object>) => Replay.safeParse({ messages }).success;
+
+describe("Replay", () => {
+  const call = { type: "tool_use", id: "toolu_1", name: "read", input: { path: "a" } };
+  const result = { type: "tool_result", tool_use_id: "toolu_1", content: [{ type: "text", text: [{ text: "1: " }, { file: "SKILL.md" }] }] };
+  const reminder = { role: "system", content: "<system-reminder>The user allowed it.</system-reminder>" };
+
+  test("accepts a conversation that ends mid-turn after its tool results, with system messages between turns", () => {
+    expect(accepts(user({ type: "text", text: "Go" }), reminder, assistant(call), user(result), reminder)).toBe(true);
+  });
+
+  test("refuses one that ends on the assistant, leaves a tool call unanswered or answered late, answers none, or holds thinking", () => {
+    for (const messages of [
+      [user({ type: "text", text: "Go" }), assistant(call)],
+      [user({ type: "text", text: "Go" }), assistant(call), user({ type: "text", text: "next" })],
+      [user({ type: "text", text: "Go" }), assistant(call), reminder, user(result)],
+      [user({ type: "text", text: "Go" }), assistant({ type: "text", text: "ok" }), user(result)],
+      [user({ type: "text", text: "Go" }), assistant({ type: "thinking", thinking: "t", signature: "s" }, call), user(result)],
+    ]) {
+      expect(accepts(...messages)).toBe(false);
     }
   });
 });

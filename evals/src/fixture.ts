@@ -171,6 +171,12 @@ export function planFixture(
   return { committed, uncommitted };
 }
 
+/** A file as the session's workspace starts with it: the plan's uncommitted change, else its commit; null when absent. */
+export function plannedFile(plan: FixturePlan, path: string): string | null {
+  const entry = plan.uncommitted.has(path) ? plan.uncommitted.get(path) : plan.committed.get(path);
+  return entry ? entry.content.toString() : null;
+}
+
 /** Reads a starting context file from a plan with the starting context. Fails when the file does not exist. */
 export function readContext(plan: FixturePlan, path: string): Context {
   const entry = plan.committed.get(path);

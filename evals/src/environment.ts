@@ -5,17 +5,24 @@
  */
 import { constants } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { messagesCostUSD } from "./messages.ts";
 import { SessionReport } from "./models.ts";
-import type { Model, PermissionRule, SandboxEnvironment, SessionRequest, StopCondition } from "./models.ts";
+import type { ClaudeAgentModel, Model, ModelRef, NativeMessage, PermissionRule, RelayRecord, SandboxEnvironment, SessionRequest, StopCondition } from "./models.ts";
+import type { MessagesRecord, Relay } from "./relay.ts";
 import { sessionPolicy } from "./sandbox.ts";
 import type { Runtime, Sandbox } from "./sandbox.ts";
 
+/**
+ * The model task sessions run on: the run's model through the relay's Responses route, or a Claude Agent model through
+ * its Messages route, driven by the Claude Code at `executable`, an absolute host path the sandbox can read.
+ */
+export type SessionModel = { kind: "responses"; model: Model } | { kind: "claude-agent"; model: ClaudeAgentModel; executable: string };
+
 export type SessionHost = {
-  /** The one model the relay serves; every session runs on it. */
-  model: Model;
+  session: SessionModel;
   sandbox: Sandbox;
-  relay: { url: string; issueToken(): string; revokeToken(token: string): void };
+  relay: Pick<Relay, "url" | "messagesURL" | "issueToken" | "issueMessagesToken" | "messagesRecord" | "revokeToken">;
   allowedHosts: ReadonlyArray<string>;
   runtime: Runtime;
   /** Directory that holds one fresh subdirectory per session, removed when the session ends. */
@@ -29,6 +36,13 @@ export type SessionJob = {
   stopCondition: StopCondition;
   /** Workspace-relative directory put first on the session's PATH. */
   bin?: string;
+  /**
+   * Earlier conversation the relay puts in place of the prompt in every agent step, as it reads in the session's
+   * workspace; only for a Claude Agent session.
+   */
+  replay?: (workspace: string) => Array<NativeMessage>;
+  /** Files written, by relative path, into the read-only directory `$EVALS_SCENARIO` names. */
+  scenario?: Readonly<Record<string, string>>;
   writableWorkspace: boolean;
   /** Fills the empty workspace before the session starts. */
   prepare(workspace: string): Promise<void>;
@@ -43,18 +57,80 @@ export type SessionJob = {
 };
 
 /** OpenCode config for one session: the model, served through the relay with a synthetic token in place of its upstream. */
-function openCodeConfig(model: Model, relayURL: string, token: string): SessionRequest["config"] {
-  const { providerID, id } = model;
-  return {
-    model: `${providerID}/${id}`,
-    share: "disabled",
-    providers: {
-      [providerID]: {
-        settings: { ...model.providerSettings, baseURL: relayURL, apiKey: token },
-        models: { [id]: { settings: model.modelSettings } },
-      },
-    },
-  };
+function openCodeConfig(session: SessionModel, relay: SessionHost["relay"], token: string): SessionRequest["config"] {
+  const { providerID, id } = session.model;
+  switch (session.kind) {
+    case "responses":
+      return {
+        model: `${providerID}/${id}`,
+        share: "disabled",
+        providers: {
+          [providerID]: {
+            settings: { ...session.model.providerSettings, baseURL: relay.url, apiKey: token },
+            models: { [id]: { settings: session.model.modelSettings } },
+          },
+        },
+      };
+    case "claude-agent":
+      return {
+        model: `${providerID}/${id}`,
+        share: "disabled",
+        // A replayed conversation is long; compacting it would replace the history the relay checks for, so the session
+        // keeps its whole context and fails at the model's limit instead.
+        compaction: { auto: false },
+        providers: { [providerID]: { settings: { baseURL: relay.messagesURL, apiKey: token } } },
+      };
+    default:
+      return session satisfies never;
+  }
+}
+
+const modelName = (model: ModelRef) => `${model.providerID}/${model.id}#${model.variant}`;
+
+/** The session's relay token: for a Claude Agent session, one whose grant holds the replay as it reads in `workspace`. */
+function issueToken(host: SessionHost, job: SessionJob, workspace: string): string {
+  const { session } = host;
+  switch (session.kind) {
+    case "responses":
+      if (job.replay) {
+        throw new Error("only a Claude Agent session can replay a conversation");
+      }
+      return host.relay.issueToken();
+    case "claude-agent": {
+      const { model } = session;
+      return host.relay.issueMessagesToken({
+        servedModel: model.servedModel,
+        effort: model.variant,
+        claudeCodeVersion: model.claudeCode.version,
+        auxiliaryModels: Object.keys(model.prices),
+        ...(job.replay && { replay: { trigger: job.prompt, history: job.replay(workspace) } }),
+      });
+    }
+    default:
+      return session satisfies never;
+  }
+}
+
+/**
+ * Why a Claude Agent session's result cannot be scored: anything the relay refused or flagged, no agent step at all,
+ * or an assistant message on another model reference or agent than expected. Empty when it can.
+ */
+export function sessionProblems(expected: { model: ModelRef; agent: string }, report: SessionReport, seen: MessagesRecord): Array<string> {
+  const problems = [...seen.violations];
+  if (seen.record.agentSteps.length === 0) {
+    problems.push("no agent step reached the relay");
+  }
+  for (const model of report.models) {
+    if (modelName(model) !== modelName(expected.model)) {
+      problems.push(`an assistant message ran on ${modelName(model)}, not ${modelName(expected.model)}`);
+    }
+  }
+  for (const agent of report.agents) {
+    if (agent !== expected.agent) {
+      problems.push(`an assistant message ran as agent ${agent}, not ${expected.agent}`);
+    }
+  }
+  return problems;
 }
 
 /**
@@ -65,7 +141,7 @@ function openCodeConfig(model: Model, relayURL: string, token: string): SessionR
 export async function runSession<T>(
   host: SessionHost,
   job: SessionJob,
-  capture: (workspace: string, report: SessionReport) => Promise<T>,
+  capture: (workspace: string, report: SessionReport, relay: RelayRecord | undefined, actions: string) => Promise<T>,
 ): Promise<T> {
   const root = await realpath(await mkdtemp(join(host.sessionsRoot, "session-")));
   const environment: SandboxEnvironment = {
@@ -74,10 +150,26 @@ export async function runSession<T>(
     home: join(root, "home"),
     state: join(root, "state"),
   };
-  const token = host.relay.issueToken();
+  const { session } = host;
+  let token: string;
+  try {
+    token = issueToken(host, job, environment.workspace);
+  } catch (error) {
+    await rm(root, { recursive: true, force: true });
+    throw error;
+  }
   try {
     for (const dir of [environment.workspace, environment.home, environment.state]) {
       await mkdir(dir);
+    }
+    // Outside the workspace, so they do not show in its git status: the scenario in the session root, which the session
+    // can read but not write, and the actions directory in its writable state.
+    const scenario = join(root, "scenario");
+    const actions = join(environment.state, "actions");
+    await mkdir(actions);
+    for (const [path, content] of Object.entries(job.scenario ?? {})) {
+      await mkdir(dirname(join(scenario, path)), { recursive: true });
+      await writeFile(join(scenario, path), content);
     }
     await job.prepare(environment.workspace);
     if (job.upstream) {
@@ -89,10 +181,11 @@ export async function runSession<T>(
     const request: SessionRequest = {
       workspace: environment.workspace,
       state: environment.state,
-      config: openCodeConfig(host.model, host.relay.url, token),
+      config: openCodeConfig(session, host.relay, token),
       agent: job.agent,
       // Only the reference: the upstream and settings reach the session through `config`, with the relay in place of the upstream.
-      model: { providerID: host.model.providerID, id: host.model.id, variant: host.model.variant },
+      model: { providerID: session.model.providerID, id: session.model.id, variant: session.model.variant },
+      ...(session.kind === "claude-agent" && { connect: { integrationID: "claude-agent", methodID: "claude-login" } }),
       permissions: job.permissions,
       prompt: job.prompt,
       stopCondition: job.stopCondition,
@@ -111,6 +204,10 @@ export async function runSession<T>(
         XDG_STATE_HOME: join(home, ".local", "state"),
         XDG_CACHE_HOME: join(home, ".cache"),
         LANG: "en_US.UTF-8",
+        EVALS_SCENARIO: scenario,
+        EVALS_ACTIONS: actions,
+        // Claude Code writes to /tmp/claude-<uid> unless told otherwise, which the sandbox denies; the runner creates this directory.
+        ...(session.kind === "claude-agent" && { OPENCODE_CLAUDE_PATH: session.executable, CLAUDE_CODE_TMPDIR: join(environment.state, "tmp") }),
       },
       AbortSignal.any([job.signal, AbortSignal.timeout(job.timeoutMs)]),
     );
@@ -123,11 +220,25 @@ export async function runSession<T>(
       throw new Error("the session wrote no report");
     }
     const report = SessionReport.parse(JSON.parse(reportText));
+    let relay: RelayRecord | undefined;
+    if (session.kind === "claude-agent") {
+      const seen = host.relay.messagesRecord(token);
+      if (!seen) {
+        throw new Error("the relay has no record of the session");
+      }
+      // Checked first, so a step the relay refused is reported as the reason the session failed.
+      const problems = sessionProblems({ model: request.model, agent: job.agent }, report, seen);
+      if (problems.length > 0) {
+        throw new Error(`the session cannot be scored: ${problems.join("; ")}`);
+      }
+      relay = seen.record;
+      report.costUSD = messagesCostUSD(seen.record.usage, session.model.prices);
+    }
     // A session the runner stopped for its stop file or a question form is a result; one that ended by itself must have succeeded.
     if (report.end.kind === "finished" && report.end.outcome !== "succeeded") {
       throw new Error(`session ended ${report.end.outcome}`);
     }
-    return await capture(environment.workspace, report);
+    return await capture(environment.workspace, report, relay, actions);
   } finally {
     host.relay.revokeToken(token);
     await rm(root, { recursive: true, force: true });

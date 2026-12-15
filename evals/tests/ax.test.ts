@@ -208,7 +208,7 @@ describe("optimizeContext", () => {
 
   test("optimizer model calls reach the model through the relay with the real key, a parsed answer and no sampling settings", async () => {
     await using upstream = await startFakeUpstream(model.id);
-    await using relay = await startRelay({ upstream: upstream.url, model: model.id, apiKey: "real-key", maxRequestsPerToken: 10 });
+    await using relay = await startRelay({ responses: { upstream: upstream.url, model: model.id, apiKey: "real-key" }, maxRequestsPerToken: 10 });
     upstream.setScript([{ text: JSON.stringify({ feedbackSummary: "Reviews miss the point." }) }, { text: JSON.stringify({ newValue: "- Coding\n- Name what to cut." }) }]);
     const { deps } = fakeDeps(fakeModel([]), () => false, { model: { url: relay.url, token: relay.issueToken(), fetch } });
     const result = await optimizeContext({ ...optimization, maxProposals: 1 }, search, contexts, deps);

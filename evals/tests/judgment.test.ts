@@ -34,7 +34,7 @@ describe("judge", () => {
       kind: "captured",
       trialId: "t",
       files: { "README.md": "Final docs" },
-      session: { response: "I wrote the docs.", end: { kind: "finished", outcome: "succeeded" }, models: [], filesRead: [], costUSD: 0, tokens: { input: 0, output: 0, reasoning: 0 } },
+      session: { response: "I wrote the docs.", end: { kind: "finished", outcome: "succeeded" }, models: [], agents: [], filesRead: [], costUSD: 0, tokens: { input: 0, output: 0, reasoning: 0 } },
     };
     const prompt = judgePrompt(rubric, submissionOf({ kind: "files", paths: ["README.md"] }, outcome));
     expect(prompt).toContain("Final docs");

@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { captureFiles, runSession } from "../src/environment.ts";
-import type { SessionHost, SessionJob } from "../src/environment.ts";
-import type { Model, SessionReport } from "../src/models.ts";
+import type { SessionHost, SessionJob, SessionModel } from "../src/environment.ts";
+import type { MessagesGrant } from "../src/messages.ts";
+import type { ClaudeAgentModel, Model, SessionReport } from "../src/models.ts";
+import type { MessagesRecord } from "../src/relay.ts";
 import type { Sandbox, SandboxRun } from "../src/sandbox.ts";
 import { SessionRequest } from "../src/models.ts";
 
@@ -41,14 +43,15 @@ const report: SessionReport = {
   response: "done",
   end: { kind: "finished", outcome: "succeeded" },
   models: [{ providerID: "azure", id: "model", variant: "high" }],
+  agents: ["build"],
   filesRead: [],
   costUSD: 0,
   tokens: { input: 1, output: 1, reasoning: 0 },
 };
 
 /** A sandbox that runs the session in-process: `behave` sees the request and returns the exit result. */
-function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>, hostModel: Model = model) {
-  const tokens = { issued: [] as Array<string>, revoked: [] as Array<string> };
+function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>, session: SessionModel = { kind: "responses", model }, seen?: MessagesRecord) {
+  const tokens = { issued: [] as Array<string>, revoked: [] as Array<string>, grants: [] as Array<MessagesGrant> };
   const sandbox: Sandbox = {
     async run(_policy, argv) {
       const { readFile } = await import("node:fs/promises");
@@ -57,11 +60,14 @@ function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>, host
     async [Symbol.asyncDispose]() {},
   };
   const host: SessionHost = {
-    model: hostModel,
+    session,
     sandbox,
     relay: {
       url: "http://127.0.0.1:1/v1",
+      messagesURL: "http://127.0.0.1:1",
       issueToken: () => (tokens.issued.push(`t${tokens.issued.length}`), tokens.issued.at(-1)!),
+      issueMessagesToken: (grant) => (tokens.grants.push(grant), tokens.issued.push(`m${tokens.issued.length}`), tokens.issued.at(-1)!),
+      messagesRecord: () => seen,
       revokeToken: (token) => void tokens.revoked.push(token),
     },
     allowedHosts: ["127.0.0.1:1"],
@@ -132,7 +138,7 @@ describe("runSession", () => {
         await writeFile(join(request.state, "report.json"), JSON.stringify(report));
         return { exitCode: 0, stderr: "" };
       },
-      { ...model, providerSettings: { baseURL: "https://elsewhere", apiKey: "k" } },
+      { kind: "responses", model: { ...model, providerSettings: { baseURL: "https://elsewhere", apiKey: "k" } } },
     );
     await runSession(host, job(), async () => null);
     expect(sent?.config.providers).toEqual({
@@ -151,5 +157,82 @@ describe("runSession", () => {
     await runSession(host, { ...job(), upstream: (directory) => writeFile(join(directory, "repo"), "") }, async () => null);
     await runSession(host, job(), async () => null);
     expect(seen).toEqual([["repo"], null]);
+  });
+});
+
+const record = (violations: Array<string> = []): MessagesRecord => ({
+  violations,
+  record: {
+    agentSteps: [{ thinking: { type: "adaptive" }, effort: "high", thinkingBlocks: 1 }],
+    auxiliaryRequests: 1,
+    usage: [
+      { model: "claude-opus-5-5", input: 1_000_000, output: 0, cacheWrite: 0, cacheRead: 1_000_000 },
+      { model: "claude-haiku-5-5", input: 0, output: 1_000_000, cacheWrite: 0, cacheRead: 0 },
+    ],
+  },
+});
+
+describe("runSession on a Claude Agent model", () => {
+  const claude: ClaudeAgentModel = {
+    providerID: "claude-agent",
+    id: "opus",
+    variant: "high",
+    servedModel: "claude-opus-5-5",
+    claudeCode: { executable: "node_modules/claude", version: "2.1.306" },
+    upstream: "https://api.anthropic.example",
+    prices: {
+      "claude-opus-5-5": { inputUSDPerMillion: 5, outputUSDPerMillion: 25, cacheWriteUSDPerMillion: 6, cacheReadUSDPerMillion: 1 },
+      "claude-haiku-5-5": { inputUSDPerMillion: 1, outputUSDPerMillion: 5, cacheWriteUSDPerMillion: 1, cacheReadUSDPerMillion: 0 },
+    },
+  };
+  const session: SessionModel = { kind: "claude-agent", model: claude, executable: "/evals/node_modules/claude" };
+  const onClaude: SessionReport = { ...report, models: [{ providerID: "claude-agent", id: "opus", variant: "high" }] };
+  const history = [{ role: "user" as const, content: [{ type: "text" as const, text: "Earlier." }] }];
+
+  test("starts Claude Code against the relay with the replay in the grant and prices the relay's usage", async () => {
+    let sent: { request: SessionRequest; env: Record<string, string> } | undefined;
+    const { host, tokens } = fakeHost(async (request) => {
+      await writeFile(join(request.state, "report.json"), JSON.stringify(onClaude));
+      return { exitCode: 0, stderr: "" };
+    }, session, record());
+    const run = host.sandbox.run.bind(host.sandbox);
+    host.sandbox.run = async (policy, argv, env, signal) => {
+      sent = { request: SessionRequest.parse(JSON.parse(await (await import("node:fs/promises")).readFile(argv.at(-1)!, "utf8"))), env };
+      return run(policy, argv, env, signal);
+    };
+    const captured = await runSession(host, { ...job(), replay: () => history }, async (_workspace, report, relay) => ({ costUSD: report.costUSD, relay }));
+
+    expect(captured).toEqual({ costUSD: 5 + 1 + 5, relay: record().record });
+    expect(tokens.grants).toEqual([
+      { servedModel: "claude-opus-5-5", effort: "high", claudeCodeVersion: "2.1.306", auxiliaryModels: ["claude-opus-5-5", "claude-haiku-5-5"], replay: { trigger: "Do it", history } },
+    ]);
+    expect(sent?.request).toMatchObject({
+      config: { compaction: { auto: false }, providers: { "claude-agent": { settings: { baseURL: "http://127.0.0.1:1", apiKey: tokens.issued[0] } } } },
+      model: { providerID: "claude-agent", id: "opus", variant: "high" },
+      connect: { integrationID: "claude-agent", methodID: "claude-login" },
+    });
+    expect(sent?.env).toMatchObject({ OPENCODE_CLAUDE_PATH: "/evals/node_modules/claude" });
+  });
+
+  test("does not score a session the relay refused or flagged, or one that ran on another model or agent", async () => {
+    const cases: Array<[SessionReport, MessagesRecord, RegExp]> = [
+      [onClaude, record(["the replay prefix is truncated"]), /prefix is truncated/],
+      [onClaude, { ...record(), record: { ...record().record, agentSteps: [] } }, /no agent step/],
+      [{ ...onClaude, models: [{ providerID: "claude-agent", id: "sonnet", variant: "high" }] }, record(), /claude-agent\/sonnet#high/],
+      [{ ...onClaude, agents: ["plan"] }, record(), /agent plan/],
+    ];
+    for (const [sessionReport, seen, reason] of cases) {
+      const { host } = fakeHost(async (request) => {
+        await writeFile(join(request.state, "report.json"), JSON.stringify(sessionReport));
+        return { exitCode: 0, stderr: "" };
+      }, session, seen);
+      await expect(runSession(host, job(), async () => null)).rejects.toThrow(reason);
+    }
+  });
+
+  test("refuses to replay on a Responses model", async () => {
+    const { host } = fakeHost(async () => ({ exitCode: 0, stderr: "" }));
+    await expect(runSession(host, { ...job(), replay: () => history }, async () => null)).rejects.toThrow(/only a Claude Agent session/);
+    expect(await readdir(dir)).toEqual([]);
   });
 });
