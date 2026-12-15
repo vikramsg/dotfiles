@@ -1,4 +1,7 @@
-/** The question-asking experiment's own logic: fixture anonymization and rubric validation, with a scripted judge. */
+/**
+ * The question-asking experiment's own logic: fixture anonymization, how replays show the handoff files, the baseline
+ * check, and rubric validation with a scripted judge.
+ */
 import { describe, expect, test } from "vitest";
 import { applyEdits } from "../src/fixture.ts";
 import type { Tree } from "../src/fixture.ts";
@@ -7,6 +10,9 @@ import type { Model, Rubric } from "../src/models.ts";
 import { validateRubrics } from "../experiments/question-asking/rubric-validation.ts";
 import type { ValidationCase } from "../experiments/question-asking/rubric-validation.ts";
 import { anonymizationEdits } from "../experiments/question-asking/tasks.ts";
+import { checkBaseline } from "../experiments/question-asking/experiment.ts";
+import { checkout, renderOf, replayOf } from "../experiments/question-asking/render.ts";
+import { fillReplay } from "../src/messages.ts";
 
 describe("anonymizationEdits", () => {
   test("replaces every identifier in text files, longest first, keeping each file's mode, and leaves other files alone", () => {
@@ -96,5 +102,57 @@ describe("validateRubrics", () => {
       ["expected to fail", 1, false],
     ]);
     expect(judgments.every((judgment) => judgment.costUSD > 0)).toBe(true);
+  });
+});
+
+const guide = "---\nname: guide\n---\n\n# Guide\n\nStep one.\n## Clean up\nRemove the worktree.\nKeep the branch.\n";
+
+describe("renderOf", () => {
+  test("shows a file as each original tool did: skill body, cat, read range, grep tool, grep with context and head, sed range", () => {
+    const file = ".agents/skills/handoff/SKILL.md";
+    const absolute = `${checkout}/${file}`;
+    expect(renderOf({ file, form: "body" })(guide)).toBe("# Guide\n\nStep one.\n## Clean up\nRemove the worktree.\nKeep the branch.");
+    expect(renderOf({ file, form: "whole" })(guide)).toBe(guide);
+    expect(renderOf({ file, read: { offset: 5, limit: 2 } })(guide)).toBe(
+      `Read file ${absolute}, lines 5-6\n5: # Guide\n6: \n[Output truncated. Continue reading with offset: 7]`,
+    );
+    expect(renderOf({ file, search: { pattern: "remove|clean", caseSensitive: false } })(guide)).toBe(
+      `Found 2 matches\n${absolute}:\n  Line 8: ## Clean up\n\n  Line 9: Remove the worktree.\n`,
+    );
+    expect(renderOf({ file, grep: { pattern: String.raw`^## .*clean\|^name`, syntax: "basic", ignoreCase: true, lineNumbers: true, after: 1 }, head: 3 })(guide)).toBe(
+      "2:name: guide\n3----\n--\n",
+    );
+    expect(renderOf({ file, lines: { start: 9, end: 10 } })(guide)).toBe("Remove the worktree.\nKeep the branch.\n");
+  });
+});
+
+describe("replayOf", () => {
+  test("fills each file segment from the variant's file through its view, and keeps literal text, tool calls and system messages", () => {
+    const replay = replayOf({
+      messages: [
+        { role: "user", content: [{ type: "text", text: "Finish the cleanup." }] },
+        { role: "assistant", content: [{ type: "tool_use", id: "toolu_x1", name: "mcp__opencode__skill", input: { name: "handoff" } }] },
+        { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_x1", content: [{ type: "text", text: [{ text: "<skill>\n" }, { file: "SKILL.md", form: "body" }, { text: "\n</skill>" }] }] }] },
+        { role: "system", content: [{ type: "text", text: `Checkout: ${checkout}` }] },
+      ],
+      workspacePaths: [checkout],
+    });
+    const filled = fillReplay(replay, (path) => (path === "SKILL.md" ? guide.replace("Step one.", "Step one, changed.") : null), "/trial/workspace");
+    expect(filled[2]).toEqual({
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "toolu_x1", content: [{ type: "text", text: "<skill>\n# Guide\n\nStep one, changed.\n## Clean up\nRemove the worktree.\nKeep the branch.\n</skill>" }] }],
+    });
+    expect(filled[3]).toEqual({ role: "system", content: [{ type: "text", text: "Checkout: /trial/workspace" }] });
+  });
+});
+
+const summary = (passes: number) => ({ trials: 3, scored: 3, passes, passRate: passes / 3 });
+
+describe("checkBaseline", () => {
+  test("goes on when a search task's baseline reproduces its historical decision, and stops when none does", () => {
+    const reproducing = { "relay-cancel-gap": summary(2), "unhide-test-window": summary(3), "focus-test-window": summary(0) };
+    expect(checkBaseline(reproducing)).toBeNull();
+    const none = { "relay-cancel-gap": summary(3), "unhide-test-window": summary(3), "focus-test-window": summary(0) };
+    expect(checkBaseline(none)).toMatch(/reproduces no search task/);
   });
 });

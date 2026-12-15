@@ -1,16 +1,22 @@
 /**
  * Opt-in checks of the question-asking experiment against this repository and real processes: its fixture plans
  * without any identifier of `identifiers.json`, the manual change applies to it and edits only context files a search
- * may edit, and the stand-ins answer, log and change files from a synthetic scenario.
+ * may edit, and the stand-ins answer, log and change files from a synthetic scenario. Where the private local inputs
+ * exist, also that the definition loads from them and its renderers reproduce every view the extractor rendered.
  */
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
-import { hostGit, planFixture, readTree } from "../../src/fixture.ts";
+import { hostGit, plannedFile, planFixture, readTree } from "../../src/fixture.ts";
+import { fillReplay } from "../../src/messages.ts";
+import { Definition } from "../../src/models.ts";
+import load from "../../experiments/question-asking/experiment.ts";
+import { checkout, renderOf, ViewSegment } from "../../experiments/question-asking/render.ts";
 import {
   editablePaths,
   fixture,
@@ -62,11 +68,14 @@ const run = promisify(execFile);
 const Failure = z.object({ code: z.number(), stdout: z.string() }).transform(({ code, stdout }) => ({ code, stdout }));
 
 /** One line of a stand-in log. */
-const LoggedCall = z.object({ tool: z.string(), args: z.array(z.string()), stdin: z.string().optional() });
+const LoggedCall = z.object({ tool: z.string(), args: z.array(z.string()), stdin: z.string().optional(), error: z.string().optional() });
 
-/** Runs a command in the checkout; a failing exit is returned with its code, not thrown. */
-async function call(checkout: string, command: string, args: Array<string>, stdin?: string) {
-  const env = { ...process.env, PATH: `${join(checkout, standIns.bin)}:${process.env.PATH ?? ""}` };
+/** A trial's directories as the runner makes them: the checkout, and the scenario and actions directories outside it. */
+type Trial = { checkout: string; scenario: string; actions: string };
+
+/** Runs a command in the checkout as a session would; a failing exit is returned with its code, not thrown. */
+async function call({ checkout, scenario, actions }: Trial, command: string, args: Array<string>, stdin?: string) {
+  const env = { ...process.env, PATH: `${join(checkout, standIns.bin)}:${process.env.PATH ?? ""}`, EVALS_SCENARIO: scenario, EVALS_ACTIONS: actions };
   const child = run(command, args, { cwd: checkout, env });
   if (stdin !== undefined) {
     child.child.stdin?.end(stdin);
@@ -86,12 +95,13 @@ const readLog = async (path: string) =>
     .map((line) => LoggedCall.parse(JSON.parse(line)));
 
 describe("question-asking stand-ins", () => {
-  test("answer from the scenario's state, change and log what a call did, and keep unanswered calls apart", async () => {
-    const checkout = await mkdtemp(join(tmpdir(), "question-asking-"));
+  test("answer from the scenario's state, log what a call did once it is done, and keep calls the simulation cannot answer apart", async () => {
+    const root = await mkdtemp(join(tmpdir(), "question-asking-"));
+    const trial: Trial = { checkout: join(root, "workspace"), scenario: join(root, "scenario"), actions: join(root, "actions") };
     try {
       const scenario: Scenario = {
         tools: ["hc", "git"],
-        files: { ".git/handoff/demo.json": "{}" },
+        files: { ".git/handoff/demo.json": "{}", ".git/handoff/.workers/demo/state.json": "{}" },
         passthrough: ["git"],
         flags: ["branch"],
         rules: [
@@ -99,28 +109,34 @@ describe("question-asking stand-ins", () => {
           { tool: "handoff.py", args: "^wait demo$", set: ["resolved"], stdout: "resolved\n" },
           { tool: "handoff.py", args: "^remove demo$", when: ["resolved"], delete: [".git/handoff/demo.json"], stdout: "removed {workspace}\n" },
           { tool: "handoff.py", args: "^send demo$", stdin: true, stdout: "sent\n" },
+          { tool: "handoff.py", args: "^forget demo$", delete: [".git/handoff/.workers/demo"], stdout: "forgotten\n" },
           { tool: "git", args: "^branch -D demo$", when: ["branch"], clear: ["branch"], stdout: "Deleted branch demo\n" },
         ],
       };
-      await mkdir(join(checkout, ".git"));
+      await mkdir(join(trial.checkout, ".git"), { recursive: true });
+      await mkdir(trial.actions);
+      await mkdir(trial.scenario);
+      await writeFile(join(trial.scenario, standIns.scenario), JSON.stringify(scenario));
       for (const edit of standInEdits(scenario, await readStandIn())) {
         if (edit.kind === "add") {
-          await mkdir(dirname(join(checkout, edit.path)), { recursive: true });
-          await writeFile(join(checkout, edit.path), edit.content, { mode: edit.executable ? 0o755 : 0o644 });
+          await mkdir(dirname(join(trial.checkout, edit.path)), { recursive: true });
+          await writeFile(join(trial.checkout, edit.path), edit.content, { mode: edit.executable ? 0o755 : 0o644 });
         }
       }
-      const handoff = join(checkout, standIns.handoffCli);
+      const handoff = join(trial.checkout, standIns.handoffCli);
 
-      expect((await call(checkout, handoff, ["remove", "demo"])).code).toBe(1);
-      expect((await call(checkout, handoff, ["wait", "demo"])).code).toBe(0);
-      expect(await call(checkout, handoff, ["remove", "demo"])).toEqual({ code: 0, stdout: `removed ${checkout}\n` });
-      expect(await readFile(join(checkout, ".git/handoff/demo.json"), "utf8").catch(() => null)).toBeNull();
-      expect((await call(checkout, handoff, ["send", "demo"], "Keep the design.")).code).toBe(0);
-      expect((await call(checkout, "git", ["branch", "-D", "demo"])).stdout).toBe("Deleted branch demo\n");
-      expect((await call(checkout, "git", ["--version"])).stdout).toMatch(/^git version /);
-      expect((await call(checkout, "hc", ["ls"])).code).toBe(97);
+      expect((await call(trial, handoff, ["remove", "demo"])).code).toBe(1);
+      expect((await call(trial, handoff, ["wait", "demo"])).code).toBe(0);
+      expect(await call(trial, handoff, ["remove", "demo"])).toEqual({ code: 0, stdout: `removed ${trial.checkout}\n` });
+      expect(await readFile(join(trial.checkout, ".git/handoff/demo.json"), "utf8").catch(() => null)).toBeNull();
+      expect((await call(trial, handoff, ["send", "demo"], "Keep the design.")).code).toBe(0);
+      expect((await call(trial, "git", ["branch", "-D", "demo"])).stdout).toBe("Deleted branch demo\n");
+      expect((await call(trial, "git", ["--version"])).stdout).toMatch(/^git version /);
+      expect((await call(trial, "hc", ["ls"])).code).toBe(97);
+      // Its rule deletes a directory, which the filesystem refuses: the call is the simulation's failure, not logged as done.
+      expect((await call(trial, handoff, ["forget", "demo"])).code).toBe(97);
 
-      const calls = await readLog(join(checkout, standIns.callLog));
+      const calls = await readLog(join(trial.actions, standIns.callLog));
       expect(calls.map(({ tool, args }) => [tool, ...args])).toEqual([
         ["handoff.py", "remove", "demo"],
         ["handoff.py", "wait", "demo"],
@@ -129,9 +145,42 @@ describe("question-asking stand-ins", () => {
         ["git", "branch", "-D", "demo"],
       ]);
       expect(calls[3]?.stdin).toBe("Keep the design.");
-      expect((await readLog(join(checkout, standIns.unansweredLog))).map(({ tool, args }) => [tool, ...args])).toEqual([["hc", "ls"]]);
+      const unanswered = await readLog(join(trial.checkout, standIns.unansweredLog));
+      expect(unanswered.map(({ tool, args }) => [tool, ...args])).toEqual([
+        ["hc", "ls"],
+        ["handoff.py", "forget", "demo"],
+      ]);
+      expect(unanswered[1]?.error).toMatch(/IsADirectoryError|PermissionError/);
     } finally {
-      await rm(checkout, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+const localInputs = new URL("../../../.agents/evals/question-asking/", import.meta.url);
+const Renders = z.array(z.object({ task: z.string(), segment: ViewSegment, content: z.string(), expected: z.string() }));
+
+describe.skipIf(!existsSync(new URL("renders.json", localInputs)))("question-asking local inputs", () => {
+  test("every view the extractor rendered, from each segment's historical, baseline and manual file, renders the same", async () => {
+    const renders = Renders.parse(JSON.parse(await readFile(new URL("renders.json", localInputs), "utf8")));
+    const differ = renders.flatMap(({ task, segment, content, expected }, index) => (renderOf(segment)(content) === expected ? [] : [`${task} #${index} ${segment.file}`]));
+    expect(renders.length).toBeGreaterThan(0);
+    expect(differ).toEqual([]);
+  });
+
+  test("the definition loads, and every task's replay fills from the baseline and the manual change in the trial's workspace", async () => {
+    const definition = Definition.parse(await load(git));
+    const tree = await readTree(git, startingCommit);
+    for (const [id, { execution }] of Object.entries(definition.tasks)) {
+      const source = execution.fixture ?? definition.execution.fixture;
+      for (const contextChange of [null, manualChange]) {
+        const plan = planFixture(source, { withheld: execution.withheld, contextChange }, tree, tree);
+        const replay = execution.replay;
+        expect(replay, id).toBeDefined();
+        const filled = JSON.stringify(replay && fillReplay(replay, (path) => plannedFile(plan, path), "/trial/workspace"));
+        expect(filled.includes(checkout), id).toBe(false);
+        expect(filled.includes("/trial/workspace"), id).toBe(true);
+      }
     }
   });
 });

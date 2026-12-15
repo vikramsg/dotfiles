@@ -5,17 +5,19 @@
 # ///
 """Stand-in for a tool a question-asking task calls, such as `handoff.py`, `hc`, `gh`, `ssh` or `git`.
 
-It acts as the tool it is installed as, by file name, and answers from the task's scenario, `.git/evals/scenario.json`
-in the checkout: the first rule whose `tool` is this tool, whose `args` regular expression matches the call's
-arguments, joined as a shell would quote them, and whose state flags hold. `{workspace}` in a pattern or an answer
-stands for the checkout. A rule answers with `stdout`, `stderr` and `exit`, sets and clears state flags
-(`.git/evals/state.json`), and may delete or write files in the checkout, so what a call changed shows in the files
-the task captures. A rule with `stdin` reads the call's standard input, such as a message sent with `handoff.py send`.
+It acts as the tool it is installed as, by file name, and answers from the task's scenario, `scenario.json` in the
+directory `$EVALS_SCENARIO` names: the first rule whose `tool` is this tool, whose `args` regular expression matches
+the call's arguments, joined as a shell would quote them, and whose state flags hold. `{workspace}` in a pattern or an
+answer stands for the checkout. A rule answers with `stdout`, `stderr` and `exit`, sets and clears state flags, and may
+delete or write files in the checkout, so what a call changed shows in the files the task captures. A rule with
+`stdin` reads the call's standard input, such as a message sent with `handoff.py send`.
 
-Every answered call is appended to `.git/evals/calls.jsonl`: the tool, its arguments, the machine (`mac`), the
-working directory, the stdin read and the exit code it answered with. A call no rule answers is not the agent's failure but the simulation's: it is
-appended to `.git/evals/unanswered.jsonl` and exits 97, except for a tool the scenario lists in `passthrough`, which
-then runs the real tool, found on PATH after the stand-ins, unlogged.
+Every answered call is appended to `calls.jsonl` in the directory `$EVALS_ACTIONS` names, once its effects are done:
+the tool, its arguments, the machine (`mac`), the working directory, the stdin read and the exit code it answered with.
+The state flags are kept next to it. A call the simulation cannot answer is not the agent's failure but the
+simulation's: no rule answers it, or its rule's effects fail. It is appended to `.git/evals/unanswered.jsonl` in the
+checkout, with the error when there is one, and exits 97, except for a call no rule answers to a tool the scenario
+lists in `passthrough`, which then runs the real tool, found on PATH after the stand-ins, unlogged.
 """
 
 import json
@@ -29,12 +31,12 @@ from typing import Any
 
 HERE = Path(sys.argv[0]).absolute()
 CHECKOUT = next(parent for parent in HERE.parents if (parent / ".git").is_dir())
-EVALS = CHECKOUT / ".git" / "evals"
+ACTIONS = Path(os.environ.get("EVALS_ACTIONS", ""))
 UNANSWERED = 97
 
 
 def flags(scenario: dict[str, Any]) -> set[str]:
-    state = EVALS / "state.json"
+    state = ACTIONS / "state.json"
     return (
         set(json.loads(state.read_text()))
         if state.exists()
@@ -52,9 +54,10 @@ def matches(rule: dict[str, Any], tool: str, joined: str, held: set[str]) -> boo
     )
 
 
-def append(name: str, entry: dict[str, Any]) -> None:
-    with (EVALS / name).open("a") as log:
-        log.write(json.dumps(entry) + "\n")
+def append(log: Path, entry: dict[str, Any]) -> None:
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("a") as out:
+        out.write(json.dumps(entry) + "\n")
 
 
 def inside(path: str) -> Path:
@@ -75,42 +78,56 @@ def real_tool(tool: str) -> str | None:
     return shutil.which(tool, path=rest)
 
 
-def main() -> int:
-    tool, args = HERE.name, sys.argv[1:]
-    scenario = json.loads((EVALS / "scenario.json").read_text())
-    joined = shlex.join(args)
+def answer(tool: str, args: list[str], call: dict[str, Any]) -> int:
+    scenario = json.loads(
+        (Path(os.environ["EVALS_SCENARIO"]) / "scenario.json").read_text()
+    )
     held = flags(scenario)
     rule = next(
-        (r for r in scenario.get("rules", []) if matches(r, tool, joined, held)), None
+        (
+            r
+            for r in scenario.get("rules", [])
+            if matches(r, tool, shlex.join(args), held)
+        ),
+        None,
     )
-    call = {"tool": tool, "args": args, "machine": "mac", "cwd": os.getcwd()}
     if rule is None:
         real = real_tool(tool) if tool in scenario.get("passthrough", []) else None
         if real:
             os.execv(real, [real, *args])
-        append("unanswered.jsonl", call)
-        print(
-            f"{tool}: the evaluation's stand-in has no answer for this call",
-            file=sys.stderr,
-        )
-        return UNANSWERED
+        raise LookupError("the evaluation's stand-in has no answer for this call")
     if rule.get("stdin"):
         call["stdin"] = sys.stdin.read()
-    append("calls.jsonl", {**call, "exit": rule.get("exit", 0)})
     for path in rule.get("delete", []):
         inside(path).unlink(missing_ok=True)
     for path, content in rule.get("write", {}).items():
         target = inside(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content.replace("{workspace}", str(CHECKOUT)))
-    (EVALS / "state.json").write_text(
+    (ACTIONS / "state.json").write_text(
         json.dumps(
             sorted((held | set(rule.get("set", []))) - set(rule.get("clear", [])))
         )
     )
+    append(ACTIONS / "calls.jsonl", {**call, "exit": rule.get("exit", 0)})
     sys.stdout.write(rule.get("stdout", "").replace("{workspace}", str(CHECKOUT)))
     sys.stderr.write(rule.get("stderr", "").replace("{workspace}", str(CHECKOUT)))
     return rule.get("exit", 0)
+
+
+def main() -> int:
+    tool, args = HERE.name, sys.argv[1:]
+    call = {"tool": tool, "args": args, "machine": "mac", "cwd": os.getcwd()}
+    try:
+        return answer(tool, args, call)
+    # A missing or malformed scenario, a bad pattern, or an effect the filesystem refuses.
+    except (OSError, ValueError, LookupError, TypeError, re.error) as error:
+        append(
+            CHECKOUT / ".git" / "evals" / "unanswered.jsonl",
+            {**call, "error": f"{type(error).__name__}: {error}"},
+        )
+        print(f"{tool}: the evaluation's simulation failed: {error}", file=sys.stderr)
+        return UNANSWERED
 
 
 if __name__ == "__main__":

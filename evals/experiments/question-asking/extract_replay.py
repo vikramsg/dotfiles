@@ -22,14 +22,15 @@ output directory; any other is withheld and written to `images-to-review/`.
 
 `extract` also writes each case's native replay to `native/`: the messages of the request the decision step answered,
 as Claude Code logged it, without thinking and without its first environment message, which the trial's own replaces.
-Messages Claude Code stored are used as stored; the rest come from the cut, which must be used up exactly. Messages
+Messages Claude Code stored are used as stored; the rest come from the cut, which must be used up exactly. Every
+mention of the main checkout is written as its absolute path, the replay's one `workspacePaths` entry. Messages
 it sent as `system`, such as a user message that arrived while the agent worked, stay `system`. A handoff portion
 becomes a text segment naming the fixture file and how its text is shown:
 
   {file, form: "body"}                                 the skill tool's content: front matter dropped, trimmed
   {file, form: "whole"}                                the file as `cat` prints it
-  {file, read: {path, offset?, limit?}}                OpenCode's `read` output, headed with `path`
-  {file, search: {path, pattern, caseSensitive}}       OpenCode's `grep` output for one file, headed with `path`
+  {file, read: {offset?, limit?}}                      OpenCode's `read` output, headed with the workspace's file
+  {file, search: {pattern, caseSensitive}}             OpenCode's `grep` output for one file, headed the same way
   {file, grep: {pattern, syntax, ignoreCase, lineNumbers, after}, head?}   `grep [-E] [-i] [-n] [-A after]`, then `head`
   {file, lines: {start, end}}                          `sed -n start,endp`
 
@@ -37,7 +38,8 @@ When the decision comes partway through a turn, `extract` also writes a turn-sta
 that started the turn, with the turn's own steps held apart, and the case's `decision_state`, the facts those steps
 established that a turn-start trial must establish itself before it counts.
 
-`validate` renders every replay three ways: from each segment's historical commit, which must reproduce the extracted
+`validate` writes `renders.json`: each native segment's file at each of the commits below and what it renders to, for
+checking the definition's renderers. It renders every replay three ways: from each segment's historical commit, which must reproduce the extracted
 output exactly; from the baseline commit; and from the manual change's commit. It also searches each baseline
 rendering, and the native replay's literal text, for lines that only older versions of the handoff files had, and
 checks that every native segment reproduces its output from each of the three commits.
@@ -122,6 +124,27 @@ def sanitize(text: str, counts: dict[str, int]) -> str:
     text, n = IDS.subn(synthetic, text)
     counts["ids"] += n
     return text
+
+
+def sanitize_value(value, counts: dict[str, int]):
+    """A JSON value with every string in it sanitized, so a secret inside a string is matched as it reads, unescaped."""
+    if isinstance(value, dict):
+        return {k: sanitize_value(v, counts) for k, v in value.items()}
+    if isinstance(value, list):
+        return [sanitize_value(v, counts) for v in value]
+    return sanitize(value, counts) if isinstance(value, str) else value
+
+
+def strings_of(value) -> list[str]:
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in strings_of(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in strings_of(v)]
+    return [value] if isinstance(value, str) else []
+
+
+def secrets_in(value) -> int:
+    return sum(len(p.findall(text)) for text in strings_of(value) for p in SECRETS[:6])
 
 
 def counter() -> dict[str, int]:
@@ -320,6 +343,20 @@ def shell_operations(command: str) -> tuple[list[dict], list[str]]:
             continue
         if len(pipeline) > (2 if count is not None else 1):
             unresolved.append(" | ".join(" ".join(c) for c in pipeline))
+        elif first[0] == "cat" and count is not None:
+            # `head` limits the whole stream, so only one file's first lines can be reproduced.
+            if len(files) == 1 and touched:
+                operations.append(
+                    {
+                        "kind": "sed",
+                        "path": touched[0],
+                        "start": 1,
+                        "end": count,
+                        "head": None,
+                    }
+                )
+            else:
+                unresolved.append(" | ".join(" ".join(c) for c in pipeline))
         elif first[0] == "cat":
             operations += (
                 [{"kind": "cat", "path": p} for _, p in files if p]
@@ -615,7 +652,7 @@ def convert(
                     "id": sanitize(part["id"], counter()),
                     "name": part["name"],
                     "native_name": use.get("name") if use else None,
-                    "input": json.loads(sanitize(json.dumps(arguments), counts)),
+                    "input": sanitize_value(arguments, counts),
                     "status": state.get("status"),
                     "is_error": failed,
                     "output": output,
@@ -818,6 +855,56 @@ def stored_blocks(
     return out
 
 
+# The effort every original decision step ran at: a system message that set another is reported, never rewritten.
+EFFORT = "high"
+
+
+def system_fields(stored: dict, position: int, problems: list[str]) -> dict:
+    """The per-message fields Claude Code sent on a system message, kept as sent; an unknown one or another effort is a problem."""
+    fields = {k: stored[k] for k in ("output_config", "clear_at") if k in stored}
+    for key in set(stored) - {"role", "content", *fields}:
+        problems.append(f"message {position}: system field {key} not replayed")
+    effort = (fields.get("output_config") or {}).get("effort", EFFORT)
+    if effort != EFFORT:
+        problems.append(
+            f"message {position}: a system message set effort {effort}, not {EFFORT}"
+        )
+    return fields
+
+
+def stored_assistant(
+    stored: dict,
+    rebuilt: dict,
+    counts: dict[str, int],
+    position: int,
+    problems: list[str],
+) -> dict:
+    """
+    An assistant message Claude Code stored, as stored: its text, and its tool calls, which must be the OpenCode step's
+    calls in order, in their rebuilt form, whose handoff results vary. Thinking is dropped.
+    """
+    calls = [b for b in rebuilt["content"] if b["type"] == "tool_use"]
+    content = []
+    for b in blocks_of(stored):
+        if b.get("type") == "text":
+            content.append({"type": "text", "text": sanitize(b["text"], counts)})
+        elif b.get("type") == "tool_use":
+            content.append(
+                calls.pop(0)
+                if calls and calls[0]["id"] == sanitize(b["id"], counter())
+                else {"type": "unmatched-tool-use"}
+            )
+        elif b.get("type") not in ("thinking", "redacted_thinking"):
+            problems.append(
+                f"message {position}: stored {b.get('type')} block not replayed"
+            )
+    if calls or any(b["type"] == "unmatched-tool-use" for b in content):
+        problems.append(
+            f"message {position}: tool calls differ from the stored message"
+        )
+    return {"role": "assistant", "content": content}
+
+
 def native_replay(
     history: list[dict],
     request: list[dict | None],
@@ -905,6 +992,7 @@ def native_replay(
                     "content": stored_blocks(
                         blocks_of(stored), counts, reviewed, problems
                     ),
+                    **system_fields(stored, position, problems),
                 }
             )
         elif role == "assistant":
@@ -916,17 +1004,7 @@ def native_replay(
             message, pending_results = step_messages(history[cursor])
             used[cursor] = True
             if stored:
-                stored_ids = [
-                    sanitize(b["id"], counter())
-                    for b in blocks_of(stored)
-                    if b.get("type") == "tool_use"
-                ]
-                if stored_ids != [
-                    b["id"] for b in message["content"] if b["type"] == "tool_use"
-                ]:
-                    problems.append(
-                        f"message {position}: tool calls differ from the stored message"
-                    )
+                message = stored_assistant(stored, message, counts, position, problems)
             out.append(message)
         else:
             content = list(pending_results)
@@ -951,7 +1029,7 @@ def native_replay(
         problems.append(
             f"{len(left)} OpenCode messages not placed, from {left[0]} ({history[left[0]]['role']})"
         )
-    out = [in_workspace(m) for m in out]
+    out = [in_workspace(m, problems) for m in out]
     return out, {
         "messages": len(out),
         "request_messages": len(request),
@@ -962,53 +1040,48 @@ def native_replay(
 
 SENDABLE = {"text", "image", "tool_use", "tool_result"}
 
-# The checkout the sessions ran in, written absolute or from the home folder. A trial's workspace takes its place; a
-# longer name, such as a `dotfiles-wt` checkout, and worktrees elsewhere stay as they are.
+# The checkout the sessions ran in, written absolute or from the home folder. The runner puts a trial's workspace in
+# place of the absolute form wherever it occurs, so the others are written absolute first. The runner's replacement
+# does not look at what follows, so a longer name, such as a `dotfiles-wt` checkout, must not occur.
+CHECKOUT_ABSOLUTE = CHECKOUT.rstrip("/")
 CHECKOUT_PATH = re.compile(
     r"(?:/Users/vikramsingh|~|\$HOME)/Projects/Personal/dotfiles(?![\w-]|\.\w)"
 )
 
 
-def workspace_text(text: str) -> list[dict]:
-    """Text as segments, each mention of the checkout a workspace segment."""
-    pieces, last = [], 0
-    for match in CHECKOUT_PATH.finditer(text):
-        if match.start() > last:
-            pieces.append({"text": text[last : match.start()]})
-        pieces.append({"workspace": True})
-        last = match.end()
-    if last < len(text):
-        pieces.append({"text": text[last:]})
-    return pieces
+def absolute_checkout(text: str, problems: list[str]) -> str:
+    text = CHECKOUT_PATH.sub(CHECKOUT_ABSOLUTE, text)
+    if text.count(CHECKOUT_ABSOLUTE) != len(CHECKOUT_PATH.findall(text)):
+        problems.append(
+            "a longer path starts with the checkout's, which the workspace mapping would change"
+        )
+    return text
 
 
-def mapped_text(text: str | list[dict]) -> str | list[dict]:
-    pieces = [{"text": text}] if isinstance(text, str) else text
-    out = [
-        q for p in pieces for q in (workspace_text(p["text"]) if "text" in p else [p])
-    ]
-    if not out:
-        return ""
-    return out[0]["text"] if len(out) == 1 and "text" in out[0] else out
+def in_workspace(message: dict, problems: list[str]) -> dict:
+    """A message with each mention of the checkout absolute, and each text of one literal piece a plain string."""
 
+    def text(value: str | list[dict]) -> str | list[dict]:
+        if isinstance(value, str):
+            return absolute_checkout(value, problems)
+        pieces = [
+            {"text": absolute_checkout(p["text"], problems)} if "text" in p else p
+            for p in value
+        ]
+        return pieces[0]["text"] if len(pieces) == 1 and "text" in pieces[0] else pieces
 
-def mapped_input(value):
-    """A tool call's arguments with each string that names the checkout as `{"replayText": segments}`."""
-    if isinstance(value, dict):
-        return {k: mapped_input(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [mapped_input(v) for v in value]
-    if isinstance(value, str) and CHECKOUT_PATH.search(value):
-        return {"replayText": workspace_text(value)}
-    return value
+    def value(v):
+        if isinstance(v, dict):
+            return {k: value(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [value(x) for x in v]
+        return absolute_checkout(v, problems) if isinstance(v, str) else v
 
-
-def in_workspace(message: dict) -> dict:
     def block(b: dict) -> dict:
         if b["type"] == "text":
-            return {**b, "text": mapped_text(b["text"])}
+            return {**b, "text": text(b["text"])}
         if b["type"] == "tool_use":
-            return {**b, "input": mapped_input(b["input"])}
+            return {**b, "input": value(b["input"])}
         if b["type"] == "tool_result":
             return {**b, "content": [block(c) for c in b["content"]]}
         return b
@@ -1168,7 +1241,7 @@ def extract(
         if len(reply.strip()) < 12
         else sanitize(reply, counter())[:120] not in text,
         "form_answer_absent": [a[:80] not in text for a in answers],
-        "secrets_left": sum(len(p.findall(text)) for p in SECRETS[:6]),
+        "secrets_left": secrets_in(history),
         "redactions": counts,
         "files": [
             {"mime": f["mime"], "withheld": bool(f.get("withheld"))}
@@ -1181,9 +1254,7 @@ def extract(
     native, report["native"] = native_replay(
         history, decision_request(projects, messages[decision]), counts, reviewed
     )
-    report["secrets_left"] += sum(
-        len(p.findall(json.dumps(native))) for p in SECRETS[:6]
-    )
+    report["secrets_left"] += secrets_in(native)
     replay = {
         "native": native,
         "task": case["task"],
@@ -1317,6 +1388,18 @@ def operation_of(segment: dict) -> dict:
     }
 
 
+def stale_hits(places: list[tuple[str, str]], stale: set[str]) -> dict[str, list[str]]:
+    """The lines of each text that only older handoff files had, by where the text sits."""
+    hits: dict[str, list[str]] = {}
+    for where, text in places:
+        for line in text.split("\n"):
+            # Whole lines only, without the line numbers that `read`, `grep -n` and the grep tool add.
+            bare = re.sub(r"^\s*(Line \d+: |\d+[:-] ?)", "", line).strip()
+            if bare in stale:
+                hits.setdefault(where, []).append(bare[:90])
+    return hits
+
+
 def native_texts(messages: list[dict]) -> tuple[list[dict], list[tuple[str, str]]]:
     """A native replay's file segments, in order, and its literal texts with where each sits."""
     segments, texts = [], []
@@ -1342,7 +1425,7 @@ def native_texts(messages: list[dict]) -> tuple[list[dict], list[tuple[str, str]
 
 def validate(out: Path, repo: Path, baseline: str, manual: str) -> list[dict]:
     stale = stale_lines(repo, baseline)
-    results = []
+    results, renders = [], []
     for path in sorted((out / "replays").glob("*.json")):
         replay = json.loads(path.read_text())
         history = replay["history"]
@@ -1351,9 +1434,9 @@ def validate(out: Path, repo: Path, baseline: str, manual: str) -> list[dict]:
         base = rendered(history, lambda op: show(repo, baseline, op["path"]))
         man = rendered(history, lambda op: show(repo, manual, op["path"]))
         base_text, man_text = json.dumps(base), json.dumps(man)
-        hits: dict[str, list[str]] = {}
+        places = []
         for m in base:
-            places = [
+            places += [
                 ("tool", p["output"])
                 for p in m.get("parts", [])
                 if p.get("type") == "tool" and isinstance(p["output"], str)
@@ -1364,17 +1447,12 @@ def validate(out: Path, repo: Path, baseline: str, manual: str) -> list[dict]:
                 if p.get("type") == "text"
             ]
             places += [(m["role"], m["text"])] if "text" in m else []
-            for where, text in places:
-                for line in text.split("\n"):
-                    # Whole lines only, without the line numbers that `read`, `grep -n` and the grep tool add.
-                    bare = re.sub(r"^\s*(Line \d+: |\d+[:-] ?)", "", line).strip()
-                    if bare in stale:
-                        hits.setdefault(where, []).append(bare[:90])
+        hits = stale_hits(places, stale)
         # The native replay: each segment reproduces its historical, baseline and manual output, and its literal text
         # holds no line only older handoff files had.
         native_file = out / "native" / path.name
         native = (
-            json.loads(native_file.read_text())["replay"]
+            json.loads(native_file.read_text())["replay"]["messages"]
             if native_file.exists()
             else []
         )
@@ -1386,12 +1464,19 @@ def validate(out: Path, repo: Path, baseline: str, manual: str) -> list[dict]:
             for commit in (op["commit"], baseline, manual)
             if (text := show(repo, commit, op["path"])) is not None
         )
-        native_stale: dict[str, list[str]] = {}
-        for where, text in texts:
-            for line in text.split("\n"):
-                bare = re.sub(r"^\s*(Line \d+: |\d+[:-] ?)", "", line).strip()
-                if bare in stale:
-                    native_stale.setdefault(where, []).append(bare[:90])
+        native_stale = stale_hits(texts, stale)
+        # What each segment renders to from each commit's file, for checking the definition's renderers.
+        renders += [
+            {
+                "task": replay["task"],
+                "segment": segment,
+                "content": text,
+                "expected": render(operation_of(segment), text),
+            }
+            for segment, op in zip(segments, ops, strict=False)
+            for commit in (op["commit"], baseline, manual)
+            if (text := show(repo, commit, op["path"])) is not None
+        ]
         results.append(
             {
                 "native_segments_reproduce": reproduced,
@@ -1412,6 +1497,7 @@ def validate(out: Path, repo: Path, baseline: str, manual: str) -> list[dict]:
                 },
             }
         )
+    (out / "renders.json").write_text(json.dumps(renders))
     return results
 
 
@@ -1434,14 +1520,27 @@ def main() -> None:
         pending: dict[str, dict] = {}
         for case in json.loads(Path(cases).read_text()):
             replay, report = extract(case, exports, projects, repo, reviewed, pending)
-            # A native replay that differs from Claude's record or cannot be sent is not written.
+            # A native replay that differs from Claude's record, cannot be sent, or holds a handoff read no historical
+            # version reproduces, which would then read the same in every variant, is not written.
             (out / "native").mkdir(exist_ok=True)
             native_file = out / "native" / f"{case['task']}.json"
             native_file.unlink(missing_ok=True)
             native = replay.pop("native")
-            if not report["native"]["problems"] and not report["native_mismatches"]:
+            if not (
+                report["native"]["problems"]
+                or report["native_mismatches"]
+                or report["unresolved"]
+            ):
                 native_file.write_text(
-                    json.dumps({"task": case["task"], "replay": native})
+                    json.dumps(
+                        {
+                            "task": case["task"],
+                            "replay": {
+                                "messages": native,
+                                "workspacePaths": [CHECKOUT_ABSOLUTE],
+                            },
+                        }
+                    )
                 )
             # The outputs as the session saw them go to their own file, for the validation round trip.
             seen = [
