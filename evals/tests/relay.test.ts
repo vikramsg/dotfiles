@@ -119,7 +119,7 @@ describe("relay Messages route", () => {
     }
     messagesRelay = await startRelay({
       responses: { upstream: new URL("http://127.0.0.1:1/v1"), model: "m", apiKey: "real-key" },
-      messages: { upstream: new URL(`http://127.0.0.1:${address.port}`), apiKey: "real-anthropic-key" },
+      messages: { upstream: new URL(`http://127.0.0.1:${address.port}/gateway`), apiKey: "real-anthropic-key" },
       maxRequestsPerToken: 20,
     });
   });
@@ -157,7 +157,7 @@ describe("relay Messages route", () => {
     await second.text();
 
     const [one, two] = received.slice(-2);
-    expect(one?.path).toBe("/v1/messages?beta=true");
+    expect(one?.path).toBe("/gateway/v1/messages?beta=true");
     expect(one?.headers).toMatchObject({ "x-api-key": "real-anthropic-key", "anthropic-version": "2023-06-01", "anthropic-beta": "b1" });
     expect(JSON.stringify(one?.headers)).not.toContain(token);
     expect(one?.body.messages).toEqual([opening, environmentBlocks, history[1], history[2]]);
@@ -172,12 +172,13 @@ describe("relay Messages route", () => {
     });
   });
 
-  test("forwards no agent step on another model, effort or Claude Code, or with a missing, duplicated or truncated prefix", async () => {
+  test("forwards no agent step on another model, effort or per-turn effort or Claude Code, or with a missing, duplicated or truncated prefix", async () => {
     const before = received.length;
     const refused: Array<[object, string | undefined, RegExp]> = [
       [step([trigger], { model: "claude-sonnet-5-5" }), undefined, /requested claude-sonnet-5-5/],
       [step([trigger], { output_config: { effort: "low" } }), undefined, /effort low/],
       [step([trigger]), "claude-cli/2.1.300 (external)", /Claude Code 2.1.300/],
+      [step([trigger, { role: "system", content: [], output_config: { effort: "low" } }]), undefined, /system message set effort low/],
       [step([{ role: "user", content: "something else" }]), undefined, /prefix is missing/],
       [step([trigger, { role: "assistant", content: "x" }, trigger]), undefined, /prefix is duplicated/],
     ];

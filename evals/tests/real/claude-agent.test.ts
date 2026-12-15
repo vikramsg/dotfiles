@@ -132,8 +132,18 @@ describe.skipIf(!installed)("a Claude Agent session", () => {
     const steps = real!.messages.requests.filter((request) => (request.body.tools ?? []).length > 0);
     expect(steps.length).toBe(2);
     expect(outcome.relay.agentSteps).toEqual(steps.map((step) => ({ thinking: step.body.thinking, effort: "high", thinkingBlocks: 0 })));
+    // Session titles get the prompt as Claude Code sent it, never the replay.
+    const titles = real!.messages.requests.filter((request) => (request.body.tools ?? []).length === 0);
+    expect(titles.length).toBeGreaterThan(0);
+    expect(titles.some((title) => JSON.stringify(title.body).includes(trigger))).toBe(true);
+    for (const title of titles) {
+      expect(JSON.stringify(title.body)).not.toMatch(/Fix the notes|Reading the guide|toolu_h1/);
+    }
     for (const step of steps) {
       expect(step.headers["x-api-key"]).toBe(fakeRealKey);
+      // The relay passes Claude Code's API version and betas through, including the per-turn control its system messages need.
+      expect(step.headers["anthropic-version"]).toBe("2023-06-01");
+      expect(String(step.headers["anthropic-beta"]).split(",")).toContain("per-turn-control-2026-07-01");
       expect(JSON.stringify(step.body.messages)).not.toContain(trigger);
       const [opening, environment, ...rest] = step.body.messages;
       // Claude Code's git status reminder of the trial's workspace stays before the first replayed message's content.
