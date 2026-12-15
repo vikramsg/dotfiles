@@ -1,0 +1,5 @@
+# Newest entry at the bottom. A sort flag such as `-S` replaces the column but keeps the reverse,
+# so `ls -S` puts the largest at the bottom; lsd has no flag to undo the reverse, so `-r` cannot.
+sorting:
+  column: time
+  reverse: true

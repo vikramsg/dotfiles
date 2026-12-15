@@ -99,6 +99,23 @@ reviewr: mise
         fi; \
         echo "reviewr config symlinked at $TARGET -> $SOURCE"
 
+# Link lsd's config, which sorts `ls` by time; mise installs lsd
+lsd:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    SOURCE="{{justfile_directory()}}/lsd/config.yaml"
+    TARGET="${XDG_CONFIG_HOME:-$HOME/.config}/lsd/config.yaml"
+    mkdir -p "$(dirname "$TARGET")"
+    if [ -L "$TARGET" ] && [ "$(readlink "$TARGET")" = "$SOURCE" ]; then
+        :
+    elif [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
+        echo "ERROR: $TARGET exists and is not the managed symlink. Move or migrate it manually first."
+        exit 1
+    else
+        ln -s "$SOURCE" "$TARGET"
+    fi
+    echo "lsd config symlinked at $TARGET -> $SOURCE"
+
 # Link herdr-core's settings; the core runs the Herdr app's terminals on every machine
 herdr-core:
     @SOURCE="{{justfile_directory()}}/herdr-core/config.toml"; \
@@ -329,8 +346,8 @@ macflow: link-macflow-config
     just --justfile "{{justfile_directory()}}/bin/macflow/justfile" link-skill "$HOME/.config/opencode/skills/macflow"
     just --justfile "{{justfile_directory()}}/bin/macflow/justfile" install
 
-# Set up zsh and prompt configuration symlinks
-zsh:
+# Set up zsh and prompt configuration symlinks, and lsd's config for the `ls` alias
+zsh: lsd
     @echo "Setting up zsh and prompt configuration symlinks..."
     mkdir -p ~/.config
     @SOURCE="{{justfile_directory()}}/zsh/.zshenv"; TARGET="$HOME/.zshenv"; \

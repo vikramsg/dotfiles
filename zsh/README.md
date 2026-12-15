@@ -1,6 +1,6 @@
 # Zsh
 
-Run `just zsh` to link the shell and prompt configuration. If `~/.zshenv` already exists outside this repository, migrate its settings before linking it.
+Run `just zsh` to link the shell and prompt configuration, and the lsd config that sorts `ls` by time. If `~/.zshenv` already exists outside this repository, migrate its settings before linking it.
 
 `.zshenv` exports `EDITOR=nvim` and `VISUAL=nvim` for interactive and non-interactive Zsh processes. Keep it POSIX-compatible and free of terminal output and interactive setup: the OS Login VM also sources it from Bash.
 
