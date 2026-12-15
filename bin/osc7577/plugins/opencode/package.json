@@ -1,8 +1,0 @@
-{
-  "name": "osc7577-opencode",
-  "private": true,
-  "type": "module",
-  "exports": {
-    "./tui": "./tui.js"
-  }
-}

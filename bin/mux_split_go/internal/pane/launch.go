@@ -13,7 +13,7 @@ type Fork struct {
 }
 
 // Launch is what a new pane runs. Programs are named, not resolved, so the pane's login
-// shell finds them on its PATH, including the OSC 7577 wrappers. An empty Argv starts the
+// shell finds them on its PATH, including the osc7577 agy wrapper. An empty Argv starts the
 // machine's shell; an empty Cwd leaves the directory to the multiplexer (Herdr: the
 // source pane's).
 type Launch struct {
