@@ -74,16 +74,17 @@ export const OPEN_WAITING = 2;
 // Run by a headless nvim with the socket, OPEN_LUA, path, line and column as `arg`, line and
 // column "" when absent. An nvim waiting for more keys handles no request but nvim_get_mode
 // until a key comes. In normal, operator-pending or visual mode (`g`, a count, Ctrl+W, `di`)
-// the half-typed command is cancelled first. In insert, replace or command-line mode the keys
-// it waits for (after Ctrl+V, Ctrl+K, or a pending `r`, which reports replace mode) would be
-// typed into the buffer, so the client exits OPEN_WAITING instead; `r` then Ctrl+V reports
-// normal mode and still gets the cancel keys as its character. A failed connect or request
-// raises, so the client exits 1 with the error on stderr.
+// the half-typed command is cancelled first, and so is a hit-enter prompt (mode `r`). In
+// insert, replace or command-line mode the keys it waits for (after Ctrl+V, Ctrl+K, or a
+// pending `r`, which reports replace mode) would be typed into the buffer, and a `-- More --`
+// prompt (`rm`) ignores the cancel keys, so the client exits OPEN_WAITING instead; `r` then
+// Ctrl+V reports normal mode and still gets the cancel keys as its character. A failed connect
+// or request raises, so the client exits 1 with the error on stderr.
 const OPEN_CLIENT_LUA = `
 local ch = vim.fn.sockconnect("pipe", arg[1], { rpc = true })
 local m = vim.rpcrequest(ch, "nvim_get_mode")
 if m.blocking then
-  if not m.mode:match("^[nvV\\22]") then
+  if not (m.mode:match("^[nvV\\22]") or m.mode == "r") then
     io.stderr:write("nvim is waiting for more keys: finish or cancel them, then open the file again.")
     os.exit(${OPEN_WAITING})
   end

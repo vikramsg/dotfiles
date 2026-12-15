@@ -15,16 +15,16 @@
 // `app-sidebar.open:...` (file-tree's and git-changes' double-click and Enter)
 // opens a file in the tab's sidebar nvim, through the socket each app is given
 // as $APP_SIDEBAR_SOCK, on the tab's machine (apps.js's openCommand).
-// `app-sidebar.preview:<path>`
-// (file-tree's click and arrows) shows the file in a leaf the tab runs only
-// while it previews, and `app-sidebar.diff:[<base>:]<path>`
-// and `app-sidebar.commit:<sha>:<path>` (git-changes') show its changes, or a
-// commit's, in `leaf diff` in that same leaf; all leave the keyboard
-// where it is. `app-sidebar.hide` (zone-nav's Cmd+W in the sidebar) hides the
-// sidebar, and `app-sidebar.hide:preview` (files-panel, changes-panel) hides only a preview;
-// either ends a preview's leaf. Moving the keyboard in and out of the sidebar
-// is zone-nav's. `app-sidebar.show:<request>` (worktree-new) shows an app in a
-// tab without moving the keyboard and answers in shared state (show.js).
+// `app-sidebar.preview:<path>` (file-tree's click and arrows) shows the file in
+// a leaf the tab runs only while it previews, and
+// `app-sidebar.diff:[<base>:]<path>` and `app-sidebar.commit:<sha>:<path>`
+// (git-changes') show its changes, or a commit's, in `leaf diff` in that same
+// leaf; all leave the keyboard where it is. `app-sidebar.hide` (zone-nav's
+// Cmd+W in the sidebar) hides the sidebar, and `app-sidebar.hide:preview`
+// (files-panel, changes-panel) hides only a preview; either ends a preview's
+// leaf. Moving the keyboard in and out of the sidebar is zone-nav's.
+// `app-sidebar.show:<request>` (worktree-new) shows an app in a tab without
+// moving the keyboard and answers in shared state (show.js).
 
 import { View, div } from "gpui-kit";
 import { checking, exec, focused, hc, layout, nextCommand, notify, props, run, setShared, shared, spaces, terminals } from "herdr";
