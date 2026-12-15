@@ -142,9 +142,9 @@ export function poolHoldout(tasks: ReadonlyArray<string>, results: ReadonlyMap<s
     // Σ targetᵢ · trialsᵢ: the passes the pooled target asks for.
     const targetPasses = ran.reduce((sum, result) => sum + (result?.target ?? 0) * (result?.candidates[name]?.trials ?? 0), 0);
     const target = candidate.trials === 0 ? null : targetPasses / candidate.trials;
-    // Cross-multiplied, so the rates compare exactly; the small tolerance keeps a rate equal to the target from failing on rounding.
+    // Cross-multiplied, so the rates compare exactly; the target compares as a task's own decision does, rate against target.
     const higher = candidate.passes * baseline.trials > baseline.passes * candidate.trials;
-    const meetsTarget = candidate.passes >= targetPasses - 1e-9;
+    const meetsTarget = target !== null && candidate.passes / candidate.trials >= target;
     const decision = !complete ? "incomplete" : candidate.trials > 0 && higher && meetsTarget ? "accepted" : "not-accepted";
     return [name, { ...candidate, target, decision }] as const;
   });

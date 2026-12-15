@@ -145,12 +145,14 @@ function verdictLabel(rubric: Rubric, judgment: Judgment): "passed" | "failed" |
 }
 
 /**
- * Why the run stops after its baselines, or null to go on: a baseline without a complete set of scored trials, which no
- * search may start from, or else the definition's `checkBaseline` verdict. The check never sees an incomplete baseline.
+ * Why the run stops after its baselines, or null to go on: an incomplete baseline, without a complete set of scored
+ * trials, in a run that searches or checks its baselines, since no search may start from one and the check never sees
+ * one; or else the definition's `checkBaseline` verdict. A run that does neither goes on, and each task with an
+ * incomplete baseline reports an incomplete comparison.
  */
-export function baselineStopReason(baselines: Record<string, BaselineSummary>, check: Definition["checkBaseline"]): string | null {
+export function baselineStopReason(baselines: Record<string, BaselineSummary>, check: Definition["checkBaseline"], searches: boolean): string | null {
   const incomplete = Object.entries(baselines).filter(([, baseline]) => baseline.passRate === null);
-  if (incomplete.length > 0) {
+  if (incomplete.length > 0 && (searches || check !== undefined)) {
     return `incomplete baseline: ${incomplete.map(([id, baseline]) => `${id} has ${baseline.scored} of ${baseline.trials} trials scored`).join("; ")}`;
   }
   return check?.(baselines) ?? null;
@@ -471,7 +473,8 @@ async function main(print: (line: string) => void): Promise<void> {
       baselines.set(id, phase);
       baselineSummaries[id] = baseline;
     }
-    const stopReason = baselineStopReason(baselineSummaries, definition.checkBaseline);
+    const optimizes = configuration.experiment.search !== undefined || Object.values(tasks).some((task) => "optimization" in task.execution);
+    const stopReason = baselineStopReason(baselineSummaries, definition.checkBaseline, optimizes);
     if (stopReason !== null) {
       baselineStop = stopReason;
       log.info({ reason: stopReason }, "baseline check stopped the run");

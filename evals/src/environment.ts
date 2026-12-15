@@ -246,19 +246,8 @@ export async function runSession<T>(
       report.costUSD = messagesCostUSD(seen.record.usage, session.model.prices);
     }
     const failed = Object.entries(await captureFiles(environment.workspace, job.simulationErrorPaths ?? [])).filter(([, content]) => content !== null);
-    if (failed.length > 0 && job.diagnostics !== undefined) {
-      // Read without following links above; kept owner-only, since the files can hold the scenario's private values.
-      await mkdir(dirname(job.diagnostics), { recursive: true, mode: 0o700 });
-      // Not recursive, so a trial never writes into another's diagnostics.
-      await mkdir(job.diagnostics, { mode: 0o700 });
-      for (const [path, content] of failed) {
-        await mkdir(dirname(join(job.diagnostics, path)), { recursive: true, mode: 0o700 });
-        await writeFile(join(job.diagnostics, path), content ?? "", { flag: "wx", mode: 0o600 });
-      }
-    }
     if (failed.length > 0) {
-      const kept = job.diagnostics === undefined ? "" : "; kept in the trial's diagnostics directory";
-      throw new Error(`the simulation failed: the session left ${failed.map(([path]) => path).join(", ")}${kept}`);
+      throw new Error(`the simulation failed: the session left ${failed.map(([path]) => path).join(", ")}`);
     }
     // A session the runner stopped for its stop file or a question form is a result; one that ended by itself must have succeeded.
     if (report.end.kind === "finished" && report.end.outcome !== "succeeded") {
@@ -267,7 +256,30 @@ export async function runSession<T>(
     return await capture(environment.workspace, report, relay, environment.state);
   } finally {
     host.relay.revokeToken(token);
+    // Whatever ended the session, including a runner failure or timeout, its simulation error files are kept before
+    // its directories go; a failure to keep them leaves the session's own error as the one reported.
+    if (job.diagnostics !== undefined) {
+      await keepDiagnostics(environment.workspace, job.simulationErrorPaths ?? [], job.diagnostics).catch(() => undefined);
+    }
     await rm(root, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Copies the files at `paths` under `workspace` that exist into `diagnostics`, which must not exist yet, so a trial never
+ * writes into another's. They are read without following links and kept owner-only, since they can hold the
+ * scenario's private values.
+ */
+async function keepDiagnostics(workspace: string, paths: ReadonlyArray<string>, diagnostics: string): Promise<void> {
+  const failed = Object.entries(await captureFiles(workspace, paths)).filter(([, content]) => content !== null);
+  if (failed.length === 0) {
+    return;
+  }
+  await mkdir(dirname(diagnostics), { recursive: true, mode: 0o700 });
+  await mkdir(diagnostics, { mode: 0o700 });
+  for (const [path, content] of failed) {
+    await mkdir(dirname(join(diagnostics, path)), { recursive: true, mode: 0o700 });
+    await writeFile(join(diagnostics, path), content ?? "", { flag: "wx", mode: 0o600 });
   }
 }
 

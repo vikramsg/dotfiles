@@ -246,9 +246,23 @@ describe("runSession on a Claude Agent model", () => {
     const diagnostics = join(await mkdtemp(join(tmpdir(), "evals-diagnostics-")), "trial-0");
     const failure = runSession(host, { ...job(), simulationErrorPaths: [".git/evals/unanswered.jsonl"], diagnostics }, async () => "captured");
 
-    await expect(failure).rejects.toThrow(/simulation failed: .*unanswered\.jsonl; kept/);
+    await expect(failure).rejects.toThrow(/simulation failed: .*unanswered\.jsonl/);
     await expect(failure).rejects.not.toThrow(/private-value/);
     expect(await readFile(join(diagnostics, ".git", "evals", "unanswered.jsonl"), "utf8")).toBe(secret);
+    expect(await readdir(dir)).toEqual([]);
+    await rm(dirname(diagnostics), { recursive: true });
+  });
+
+  test("keeps a simulation error file when the session runner fails, and still reports the runner's failure", async () => {
+    const { host } = fakeHost(async (request) => {
+      await mkdir(join(request.workspace, ".git", "evals"), { recursive: true });
+      await writeFile(join(request.workspace, ".git", "evals", "unanswered.jsonl"), "{}\n");
+      return { exitCode: null, stderr: "timed out" };
+    }, session, record());
+    const diagnostics = join(await mkdtemp(join(tmpdir(), "evals-diagnostics-")), "trial-0");
+
+    await expect(runSession(host, { ...job(), simulationErrorPaths: [".git/evals/unanswered.jsonl"], diagnostics }, async () => "captured")).rejects.toThrow(/runner exited/);
+    expect(await readFile(join(diagnostics, ".git", "evals", "unanswered.jsonl"), "utf8")).toBe("{}\n");
     expect(await readdir(dir)).toEqual([]);
     await rm(dirname(diagnostics), { recursive: true });
   });

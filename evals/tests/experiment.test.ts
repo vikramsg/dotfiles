@@ -191,6 +191,9 @@ describe("poolHoldout", () => {
     expect(poolHoldout(["a", "b", "c"], below).candidates.candidate?.decision).toBe("not-accepted");
     const equal = new Map([["a", resultOf("a", 3, 3)], ["b", resultOf("b", 3, 3)]]);
     expect(poolHoldout(["a", "b"], equal).candidates.candidate?.decision).toBe("not-accepted");
+    // 2/3 just misses a target of 0.6666666667, as the task's own decision says.
+    const boundary = new Map([["a", { ...resultOf("a", 1, 2), target: 0.6666666667 }]]);
+    expect(poolHoldout(["a"], boundary).candidates.candidate?.decision).toBe("not-accepted");
   });
 
   test("is incomplete when a holdout task's comparison is incomplete or the task never ran", () => {
