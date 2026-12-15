@@ -40,12 +40,13 @@ export function parseCommand(raw) {
   return { verb, direction, fromPanel: claim === "panel" };
 }
 
-// The zone that has the keyboard, or null (an overlay's terminal, no tab).
+// The zone that has the keyboard, or null (an overlay's terminal, no tab, or a panel's key that
+// arrives after the panel went, which must not act on the pane behind it).
 //   fromPanel: the command's. panel: PanelState.
 //   sidebarTerminal: the address the shown sidebar block holds, else null.
 //   focused: herdr's focused().
 export function zoneOf({ fromPanel, panel, sidebarTerminal, focused }) {
-  if (fromPanel && panel.mod !== null) return "panel";
+  if (fromPanel) return panel.mod !== null ? "panel" : null;
   if (focused?.pane) return "panes";
   if (focused?.terminal && focused.terminal === sidebarTerminal) return "sidebar";
   return null;
@@ -80,25 +81,31 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 //   | { kind: "layout", sizes: [{ id, size: { px } | { weight } }] } (layout.resize each).
 //
 // The sidebar and the panel each move their left border: Left widens them, Right narrows them,
-// and up and down move nothing. The sidebar's width is the share of the row the panes leave it,
-// so its new width rescales both weights as a drag of that border does, and the panel keeps its
-// width. The panel's width is px.
+// and up and down move nothing. Each step starts from the width on screen, within its min and
+// max, and stops where the panes would get narrower than the drag floor or the sidebar than its
+// min. The sidebar's width is the share of the row the panes leave it, so its new width rescales
+// both weights as a drag of that border does, and the panel keeps its width. The panel's is px.
 export function resizeStep({ zone, direction, body }) {
   if (zone === "panes") return { kind: "pane" };
   if (direction !== "left" && direction !== "right") return { kind: "none" };
   const by = direction === "left" ? RESIZE_PX : -RESIZE_PX;
-  if (zone === "panel" && body.panel) {
-    const { px, min, max } = body.panel;
-    const next = clamp(px + by, min ?? DRAG_FLOOR, max ?? Infinity);
-    return next === px ? { kind: "none" } : { kind: "layout", sizes: [{ id: "panel", size: { px: next } }] };
-  }
-  if (zone !== "sidebar" || !body.sidebar) return { kind: "none" };
   const { main, sidebar, panel } = body;
-  const total = body.width - 2 * body.padding - body.gap * (panel ? 2 : 1) - (panel ? clamp(panel.px, panel.min ?? 0, panel.max ?? Infinity) : 0);
-  if (total <= 2 * DRAG_FLOOR) return { kind: "none" };
+  const sidebarMin = sidebar ? Math.max(DRAG_FLOOR, sidebar.min ?? 0) : 0;
+  // The px the panes and the sidebar share, less the gaps between the row's shown children.
+  const row = body.width - 2 * body.padding - body.gap * ((sidebar ? 1 : 0) + (panel ? 1 : 0));
+  if (zone === "panel" && panel) {
+    const now = clamp(panel.px, panel.min ?? DRAG_FLOOR, panel.max ?? Infinity);
+    const room = row - DRAG_FLOOR - sidebarMin;
+    const next = by > 0 ? Math.min(now + by, panel.max ?? Infinity, Math.max(now, room)) : Math.max(now + by, panel.min ?? DRAG_FLOOR);
+    return next === now ? { kind: "none" } : { kind: "layout", sizes: [{ id: "panel", size: { px: next } }] };
+  }
+  if (zone !== "sidebar" || !sidebar) return { kind: "none" };
+  const total = row - (panel ? clamp(panel.px, panel.min ?? DRAG_FLOOR, panel.max ?? Infinity) : 0);
+  const hi = Math.min(sidebar.max ?? Infinity, total - DRAG_FLOOR);
+  if (hi < sidebarMin) return { kind: "none" };
   const sum = main.weight + sidebar.weight;
-  const now = (total * sidebar.weight) / sum;
-  const next = clamp(now + by, Math.max(DRAG_FLOOR, sidebar.min ?? 0), Math.min(sidebar.max ?? Infinity, total - DRAG_FLOOR));
+  const now = clamp((total * sidebar.weight) / sum, sidebarMin, hi);
+  const next = clamp(now + by, sidebarMin, hi);
   if (Math.abs(next - now) < 0.5) return { kind: "none" };
   return { kind: "layout", sizes: [{ id: main.id, size: { weight: (sum * (total - next)) / total } }, { id: "app-sidebar", size: { weight: (sum * next) / total } }] };
 }

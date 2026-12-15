@@ -24,9 +24,9 @@ const sidebar = { pane: null, terminal: "t9" };
 const files = { mod: "file-tree" };
 const hidden = { mod: null };
 
-test("a key from a panel mod counts as the panel's only while the panel shows", () => {
+test("a key from a panel mod counts as the panel's while it shows, and as no zone after it went", () => {
   assert.equal(zoneOf({ fromPanel: true, panel: files, sidebarTerminal: null, focused: pane }), "panel");
-  assert.equal(zoneOf({ fromPanel: true, panel: hidden, sidebarTerminal: null, focused: pane }), "panes");
+  assert.equal(zoneOf({ fromPanel: true, panel: hidden, sidebarTerminal: null, focused: pane }), null);
 });
 
 test("without a claim, the sidebar's terminal is the sidebar and a focused pane the panes", () => {
@@ -97,9 +97,28 @@ test("the sidebar's left border moves: Left widens it and Right narrows it by 40
 test("the sidebar stops at its min and the panes at the drag floor", () => {
   const atMin = { ...body(), sidebar: { weight: 320 / 560, min: 320, max: null } };
   assert.deepEqual(resizeStep({ zone: "sidebar", direction: "right", body: atMin }), { kind: "none" });
-  const wide = { ...body(), sidebar: { weight: 100, min: 320, max: null } };
+  const wide = { ...body(), sidebar: { weight: 21, min: 320, max: null } }; // 840 of 880 px
   const step = resizeStep({ zone: "sidebar", direction: "left", body: wide });
   assert.ok(Math.abs(sidebarPx(step, 880) - (880 - 24)) < 0.01);
+  const widest = { ...body(), sidebar: { weight: 100, min: 320, max: null } };
+  assert.deepEqual(resizeStep({ zone: "sidebar", direction: "left", body: widest }), { kind: "none" });
+});
+
+test("a sidebar drawn at its min, narrower by weight, widens by a full step from what is shown", () => {
+  // 600 px shared at 40%: 240 by weight, 320 on screen.
+  const narrow = { ...body(), width: 600 + 368 + 16 + 16, sidebar: { weight: 0.4, min: 320, max: null }, main: { id: "main", weight: 0.6 } };
+  assert.ok(Math.abs(sidebarPx(resizeStep({ zone: "sidebar", direction: "left", body: narrow }), 600) - 360) < 0.01);
+});
+
+test("the panel widens only while the panes keep the drag floor and the sidebar its min", () => {
+  // 840 px for the panel, the sidebar and the panes: 280 + 320 + 24 = 624 leaves the panel 496 at most.
+  const tight = (px, sidebar = { weight: 1, min: 320, max: null }) => ({ ...body({ px, min: 280, max: 900 }), width: 840 + 16 + 16, sidebar });
+  assert.deepEqual(resizeStep({ zone: "panel", direction: "left", body: tight(480) }), { kind: "layout", sizes: [{ id: "panel", size: { px: 496 } }] });
+  assert.deepEqual(resizeStep({ zone: "panel", direction: "left", body: tight(496) }), { kind: "none" });
+  assert.deepEqual(resizeStep({ zone: "panel", direction: "right", body: tight(496) }), { kind: "layout", sizes: [{ id: "panel", size: { px: 456 } }] });
+  // Without the sidebar the panes alone keep the floor: 848 - 24.
+  const alone = { ...body({ px: 800, min: 280, max: 900 }), width: 848 + 16 + 8, sidebar: null };
+  assert.deepEqual(resizeStep({ zone: "panel", direction: "left", body: alone }), { kind: "layout", sizes: [{ id: "panel", size: { px: 824 } }] });
 });
 
 test("the panel's left border moves within its min and max; up and down move nothing", () => {

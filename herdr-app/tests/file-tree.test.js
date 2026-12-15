@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { GitStatus, Tree } from "../mods/file-tree/tree.js";
 import { FileIndex, parseQuery, resultStep } from "../mods/file-tree/search.js";
 import { IconTheme } from "../mods/file-tree/icons.js";
-import { CREATE, DELETE, RENAME, ROOT, addFolder, menuItems, parseAdd, parseRename } from "../mods/file-tree/actions.js";
+import { CREATE, DELETE, RENAME, ROOT, addFolder, deleteMode, menuItems, parseAdd, parseRename } from "../mods/file-tree/actions.js";
 import { confirmKey, focusOf, menuKey, treeKey } from "../mods/file-tree/panel.js";
 
 // src/ (open, holding lib/ and main.js), docs/ (closed), README.md.
@@ -312,11 +312,28 @@ test("the scripts create, rename and delete without replacing anything, a link a
     assert.ok(run(RENAME, join(dir, "a/other.ts"), join(dir, "a/renamed.ts")));
     assert.equal(readFileSync(join(dir, "a/renamed.ts"), "utf8"), "other");
     symlinkSync("b", join(dir, "a/to-b"));
-    assert.ok(run(DELETE, join(dir, "a/to-b")));
+    assert.ok(run(DELETE, "entry", join(dir, "a/to-b")));
     assert.ok(existsSync(join(dir, "a/b/c.ts")));
     assert.throws(() => lstatSync(join(dir, "a/to-b")));
-    assert.ok(run(DELETE, join(dir, "a/b")));
+    assert.ok(run(DELETE, "tree", join(dir, "a/b")));
     assert.ok(!existsSync(join(dir, "a/b")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a delete confirmed for a file or link never removes a folder that took its place", () => {
+  assert.equal(deleteMode({ kind: "row", path: "l", dir: true, link: true }), "entry");
+  assert.equal(deleteMode({ kind: "row", path: "d", dir: true, link: false }), "tree");
+  const dir = mkdtempSync(join(tmpdir(), "file-tree-del-"));
+  try {
+    mkdirSync(join(dir, "was-link"));
+    writeFileSync(join(dir, "was-link/kept.ts"), "");
+    assert.ok(!run(DELETE, "entry", join(dir, "was-link")));
+    assert.ok(existsSync(join(dir, "was-link/kept.ts")));
+    writeFileSync(join(dir, "was-folder"), "");
+    assert.ok(!run(DELETE, "tree", join(dir, "was-folder")));
+    assert.ok(existsSync(join(dir, "was-folder")));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -147,7 +147,8 @@ export default class ZoneNav extends View {
       return;
     }
     if (zone !== "sidebar") {
-      run("pane.close");
+      // A panel's Cmd+W that arrives after the panel went closes nothing.
+      if (!fromPanel) run("pane.close");
       return;
     }
     const pane = this.pane();

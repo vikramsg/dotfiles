@@ -261,10 +261,7 @@ Herdr's `workspace-status` draws both ends in one block and cannot leave one out
 - Between panes, and up and down, they move as Herdr's own pane keys do.
 - Right from the rightmost pane goes to the sidebar, and right again to the panel. Left goes back the same way, to the pane you left.
 - From the panel, left goes to the sidebar, or to the pane when the sidebar is hidden.
-- In `main-copy`, `Cmd+W` and `Cmd+Alt+H/J/K/L` go to zone-nav too (`keys.json`'s `layout:main-copy` section; other layouts have no zone-nav and keep `pane.close` and `pane.resize`). Herdr's pane commands do nothing while the sidebar has the keyboard, and act on the pane behind a panel, as Herdr still counts that pane as focused. So zone-nav acts on the area with the keyboard:
-  - `Cmd+W` hides the sidebar through [app-sidebar](#app-sidebar), hides the panel and any preview, or closes the focused pane. The keyboard goes to an area that stays.
-  - `Cmd+Alt+H/J/K/L` move the sidebar's or the panel's left border as the [UX contract](UX-CONTRACT.md#moving-and-resizing) describes, or resize the pane with Herdr's `pane.resize`.
-- `keys.json` binds the same keys, ending in `:panel`, in `mod:file-tree` and `mod:git-changes`, which is how zone-nav knows that the panel has the keyboard. `Cmd+Shift+W` and `prefix+x` there hide the panel as `Cmd+W` does. zone-nav names no panel mod: it gives the keyboard to the mod the layout shows in the panel.
+- In `main-copy`, `Cmd+W` and `Cmd+Alt+H/J/K/L` act on the area with the keyboard, as the [UX contract](UX-CONTRACT.md#moving-and-resizing) describes. `Cmd+W` hides the sidebar through [app-sidebar](#app-sidebar), hides the panel with any preview, or closes the focused pane; the keyboard goes to an area that stays. `Cmd+Alt+H/J/K/L` move the sidebar's or the panel's left border, or resize the pane. Other layouts keep Herdr's own pane keys.
 - `just herdr-app` adds it to `main-copy` as a floating block that draws nothing, so it hears its keys.
 
 ### worktree-new

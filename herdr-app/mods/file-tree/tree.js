@@ -9,7 +9,9 @@
 //   { kind: "open", path }     Enter or l on a file
 //   { kind: "load", path }     a folder opened whose entries are not listed yet
 
-const parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+// A path's folder ("" for one at the top) and last name; the same for an absolute path.
+export const parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+export const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
 
 export class Tree {
   // The most entries a folder shows.

@@ -24,10 +24,10 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popup, ScrollHandle } from "gpui-base";
 import { appHome, checking, exec, focused, nextCommand, panes, readTextFile, run, spaces, theme, watchFolder, window } from "herdr";
-import { GitStatus, Tree } from "./tree.js";
+import { GitStatus, Tree, nameOf, parentOf } from "./tree.js";
 import { FileIndex, parseQuery, resultStep } from "./search.js";
 import { IconTheme } from "./icons.js";
-import { CREATE, DELETE, RENAME, ROOT, addFolder, menuItems, nameOf, parseAdd, parseRename, targetOf } from "./actions.js";
+import { CREATE, DELETE, RENAME, ROOT, addFolder, deleteMode, menuItems, parseAdd, parseRename, targetOf } from "./actions.js";
 import { SHORTCUTS, confirmKey, focusOf, helpKey, helpRow, menuKey, moveMenu, promptKey, treeKey } from "./panel.js";
 
 // Where the tree is: the focused pane's folder and its space's machine; for the sidebar's
@@ -45,7 +45,6 @@ const join = (folder, path) => (folder ? `${folder}/${path}` : path);
 // `content` over the whole tree's area. A scroll area wraps itself for its scrollbar, so the
 // absolute box around it is a plain div.
 const over = (t, content) => div().absolute().inset_0().bg(t.background).child(content);
-const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
 
 export default class FileTree extends View {
   // How long the selection must rest before an arrow previews it, so holding an arrow starts one
@@ -79,6 +78,7 @@ export default class FileTree extends View {
     this.help = null; // { row } while the shortcuts show
     this.helpScroll = ScrollHandle.new();
     this.note = null; // a line about the last action: what was copied, or why one failed
+    this.lastMenu = null; // the menu a press outside it closed last, which help from the footer keeps
     this.revealing = null; // a path to scroll to once the refresh that lists it ends
     this.previewTurn = 0;
     this.icons = null;
@@ -112,6 +112,7 @@ export default class FileTree extends View {
     cx.timer.every(FileTree.FOCUS_CHECK, (cx) => {
       const here = this.focusedHere();
       if (!here && this.layer?.kind === "menu") this.layer = null;
+      if (!here) this.lastMenu = null;
       if (here !== this.drawnFocused) cx.notify();
     });
     this.visit(location(), cx);
@@ -119,17 +120,20 @@ export default class FileTree extends View {
 
   // Place, what the panel shows for one location: { key, cwd, on, tree, status: GitStatus | null,
   // error, loading, dirty: the watch saw a change, watchAt: a change refreshes from then,
-  // pollAt: a refresh is due then anyway, watch: the pending watchFolder }.
+  // pollAt: a refresh is due then anyway, watch: the pending watchFolder, turn: counts refreshes,
+  // so a listing started before a newer refresh, which a file action starts, is dropped }.
   visit(where, cx) {
     this.place?.watch?.cancel();
     this.cancelPreview();
     this.exitSearch(false);
     // A menu, prompt or confirmation acts on the place it was opened in only.
     this.layer = null;
+    this.lastMenu = null;
     this.note = null;
+    this.revealing = null;
     let tree = this.trees.get(where.key);
     if (!tree) this.trees.set(where.key, (tree = new Tree()));
-    this.place = { ...where, tree, status: null, error: null, loading: false, dirty: false, watchAt: 0, pollAt: 0, watch: null };
+    this.place = { ...where, tree, status: null, error: null, loading: false, dirty: false, watchAt: 0, pollAt: 0, watch: null, turn: 0 };
     if (!where.cwd) return;
     this.watch(this.place, cx);
     this.refresh(cx);
@@ -162,7 +166,8 @@ export default class FileTree extends View {
   // 10 s, or after a change once five times as long as it took has passed (the shipped panel's
   // timing, so a slow repository is not asked all the time).
   refresh(cx) {
-    const place = this.place;
+    const place = this.place, turn = ++place.turn;
+    const current = () => this.place === place && place.turn === turn;
     place.loading = true;
     place.dirty = false;
     cx.spawn(async (cx) => {
@@ -171,7 +176,7 @@ export default class FileTree extends View {
           // Closed since the refresh began: its parent's listing no longer has it.
           if (folder && !place.tree.open.has(folder)) continue;
           const list = await this.listFolder(place, folder);
-          if (this.place !== place) return;
+          if (!current()) return;
           if (!folder || place.tree.open.has(folder)) place.tree.setEntries(folder, list);
         }
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: place.cwd, on: place.on });
@@ -181,17 +186,20 @@ export default class FileTree extends View {
           const r = await exec("git", GitStatus.ARGS, { cwd: top.stdout.trim(), on: place.on });
           const took = Date.now() - started;
           delay = took < 500 ? 0 : Math.min(60000, 5 * took);
-          if (r.code === 0) place.status = GitStatus.parse(r.stdout, top.stdout.trim());
-        } else place.status = null;
+          if (r.code === 0 && current()) place.status = GitStatus.parse(r.stdout, top.stdout.trim());
+        } else if (current()) place.status = null;
+        if (!current()) return;
         place.watchAt = Date.now() + delay;
         place.pollAt = Date.now() + Math.max(10000, delay);
         place.error = null;
       } catch (e) {
+        if (!current()) return;
         place.error = String(e?.message ?? e);
         place.pollAt = Date.now() + 10000;
       } finally {
+        if (!current()) return;
         place.loading = false;
-        if (this.revealing && this.place === place) {
+        if (this.revealing) {
           const at = place.tree.rows().findIndex((r) => r.path === this.revealing);
           if (at >= 0) this.scroll.scroll_to_item(at);
           this.revealing = null;
@@ -209,11 +217,11 @@ export default class FileTree extends View {
 
   // Lists a folder that just opened.
   load(path, cx) {
-    const place = this.place;
+    const place = this.place, turn = place.turn;
     cx.spawn(async (cx) => {
       try {
         const list = await this.listFolder(place, path);
-        if (this.place === place && place.tree.open.has(path)) place.tree.setEntries(path, list);
+        if (this.place === place && place.turn === turn && place.tree.open.has(path)) place.tree.setEntries(path, list);
       } catch (e) {
         if (this.place === place) place.error = String(e?.message ?? e);
       } finally {
@@ -293,6 +301,7 @@ export default class FileTree extends View {
 
   // `point`: where a right-click on blank space was, in the tree's area; null: the target's row.
   openMenu(target, point) {
+    if (!this.place?.cwd) return;
     this.cancelPreview();
     this.help = null;
     this.note = null;
@@ -305,7 +314,7 @@ export default class FileTree extends View {
   startAction(action, target, cx) {
     this.cancelPreview();
     this.note = null;
-    if ((action === "rename" || action === "delete") && target.kind === "root") return;
+    if (!this.place?.cwd || ((action === "rename" || action === "delete") && target.kind === "root")) return;
     const place = this.place;
     if (action === "copy") {
       const path = under(place.cwd, target.kind === "root" ? "" : target.path);
@@ -335,7 +344,7 @@ export default class FileTree extends View {
   // scrolled to; on failure the prompt stays with the reason.
   submitPrompt(cx) {
     const layer = this.layer;
-    if (layer?.kind !== "prompt" || layer.place !== this.place) return;
+    if (layer?.kind !== "prompt" || layer.place !== this.place || layer.busy) return;
     const { place, target } = layer;
     let rel, args, script;
     if (layer.action === "rename") {
@@ -344,7 +353,7 @@ export default class FileTree extends View {
         layer.error = r.error;
         return;
       }
-      rel = join(target.path.slice(0, Math.max(0, target.path.lastIndexOf("/"))), r.name);
+      rel = join(parentOf(target.path), r.name);
       [script, args] = [RENAME, [under(place.cwd, target.path), under(place.cwd, rel)]];
     } else {
       const r = parseAdd(this.name.value(), layer.action === "folder");
@@ -355,15 +364,16 @@ export default class FileTree extends View {
       rel = join(addFolder(target), r.path);
       [script, args] = [CREATE, [r.dir ? "d" : "f", under(place.cwd, rel)]];
     }
+    layer.busy = true;
     cx.spawn(async (cx) => {
       const error = await this.script(place, script, args);
-      // Another folder since, or the prompt closed: the tree it named is gone.
-      if (this.place !== place || this.layer !== layer) return;
+      layer.busy = false;
+      // Another folder since: the tree it named is gone.
+      if (this.place !== place) return;
       if (error) layer.error = error;
       else {
         if (layer.action === "rename") place.tree.rename(target.path, rel);
-        place.tree.reveal(rel);
-        this.finish(cx, rel);
+        this.finish(layer, rel, cx);
       }
       cx.notify();
     });
@@ -372,25 +382,32 @@ export default class FileTree extends View {
   // `y` or Delete in the confirmation.
   confirmDelete(cx) {
     const layer = this.layer;
-    if (layer?.kind !== "confirm" || layer.place !== this.place) return;
+    if (layer?.kind !== "confirm" || layer.place !== this.place || layer.busy) return;
     const { place, target } = layer;
+    layer.busy = true;
     cx.spawn(async (cx) => {
-      const error = await this.script(place, DELETE, [under(place.cwd, target.path)]);
-      if (this.place !== place || this.layer !== layer) return;
+      const error = await this.script(place, DELETE, [deleteMode(target), under(place.cwd, target.path)]);
+      layer.busy = false;
+      if (this.place !== place) return;
       if (error) layer.error = error;
       else {
         place.tree.remove(target.path);
-        this.finish(cx, place.tree.selected);
+        this.finish(layer, null, cx);
       }
       cx.notify();
     });
   }
 
-  // After an action changed the files: the tree takes the keyboard and lists them again.
-  finish(cx, reveal) {
-    this.layer = null;
-    this.revealing = reveal;
-    this.refocus();
+  // After `layer`'s action changed the files, the tree lists them again. While the layer still
+  // shows, it closes and `reveal` (else the selection) is selected and scrolled to; the tree
+  // takes the keyboard only if the panel still has it.
+  finish(layer, reveal, cx) {
+    if (this.layer === layer) {
+      this.layer = null;
+      if (reveal) this.place.tree.reveal(reveal);
+      this.revealing = this.place.tree.selected;
+      if (this.focusedHere()) this.refocus();
+    }
     this.refresh(cx);
   }
 
@@ -479,6 +496,7 @@ export default class FileTree extends View {
 
   // Search lists the project's files once, on its machine, each time it opens.
   enterSearch(cx) {
+    this.note = null;
     if (this.mode.kind === "search" || !this.place?.cwd) return;
     this.cancelPreview();
     const mode = (this.mode = { kind: "search", index: null, error: null, rows: [], total: 0, at: 0 });
@@ -556,7 +574,7 @@ export default class FileTree extends View {
     const abs = under(cwd, row.path);
     const mark = row.dir ? null : status?.marks.get(abs);
     const changed = row.dir && status?.changed.has(abs);
-    const parent = baseName(row.path.includes("/") ? row.path.slice(0, row.path.lastIndexOf("/")) : cwd.replace(/\/+$/, ""));
+    const parent = nameOf(row.path.includes("/") ? parentOf(row.path) : cwd.replace(/\/+$/, ""));
     const selected = tree.selected === row.path;
     const menu = this.layer?.kind === "menu" && this.layer.target.kind === "row" && this.layer.target.path === row.path;
     const el = h_flex().id(`ft-${row.path}`).h(24).flex_none().pl(6 + row.depth * 14).pr(8).gap(6).items_center().rounded(6).cursor_pointer()
@@ -572,7 +590,7 @@ export default class FileTree extends View {
       .child(div().flex_1().min_w(0).truncate().child(row.name))
       .when(Boolean(changed), (el) => el.child(div().flex_none().text_size(10).text_color(t.blocked).child("●")))
       .when(Boolean(mark), (el) => el.child(div().flex_none().text_size(11).text_color(mark === "A" ? t.ansi2 : mark === "M" ? t.blocked : t.ansi1).child(mark)));
-    return menu ? Popup.new("ft-menu", el).anchor("top_left").content(this.menuView(t)) : el;
+    return menu && !this.help ? Popup.new("ft-menu", el).anchor("top_left").content(this.menuView(t)) : el;
   }
 
   // The context menu's items for its target, its highlighted one marked. A press on an item stops
@@ -580,7 +598,10 @@ export default class FileTree extends View {
   menuView(t) {
     const menu = this.layer;
     return v_flex().w(200).p(4).rounded(7).border_1().border_color(t.border).bg(t.popover).shadow_md().text_size(12.5)
-      .on_mouse_down_out((_e, cx) => { if (this.layer === menu) this.layer = null; cx.notify(); })
+      .on_mouse_down_out((_e, cx) => {
+        if (this.layer === menu) [this.layer, this.lastMenu] = [null, menu];
+        cx.notify();
+      })
       .children(menuItems(menu.target).map((item, i) => h_flex().id(`ft-menu-${item.id}`).h(26).px(8).gap(8).items_center().rounded(5).cursor_pointer()
         .when(i === menu.at, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
@@ -590,12 +611,12 @@ export default class FileTree extends View {
   }
 
   resultRow(path, i, t) {
-    const name = baseName(path), folder = path.slice(0, Math.max(0, path.length - name.length - 1));
+    const name = nameOf(path), folder = parentOf(path);
     return h_flex().id(`fs-${i}`).h(26).flex_none().px(8).gap(6).items_center().rounded(6).cursor_pointer()
       .when(i === this.mode.at, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click((e, cx) => { this.clickResult(i, e.click_count); cx.notify(); })
-      .child(this.icon(name, baseName(folder), false, false, t))
+      .child(this.icon(name, nameOf(folder), false, false, t))
       .child(div().flex_none().max_w(220).truncate().child(name))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(folder));
   }
@@ -654,7 +675,15 @@ export default class FileTree extends View {
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(this.mode.error && !this.note ? t.blocked : t.dim).child(text))
       .child(div().id("ft-help-toggle").flex_none().px(6).rounded(5).border_1().text_size(11).cursor_pointer()
         .border_color(this.help ? t.accent : t.border).text_color(this.help ? t.foreground : t.dim).hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => { this.toggleHelp(); cx.notify(); })
+        // On the press, before the panel's own forgets the menu that press closed: help shows
+        // over it, and Esc brings it back.
+        .on_mouse_down("left", (_e, cx) => {
+          cx.stop_propagation();
+          if (!this.help && !this.layer && this.lastMenu?.place === this.place) this.layer = this.lastMenu;
+          this.lastMenu = null;
+          this.toggleHelp();
+          cx.notify();
+        })
         .child("?"));
   }
 
@@ -696,8 +725,11 @@ export default class FileTree extends View {
     return v_flex().id("file-tree").track_focus(this.handle).size_full().min_h(0).overflow_hidden().rounded(6).border_1()
       .border_color(focusedHere ? t.accent : t.border).text_color(t.foreground).text_size(13)
       .on_key_down((e, cx) => this.keyDown(e, cx))
+      // Any other press in the panel than the footer's ? forgets the menu it closed.
+      .on_mouse_down("left", () => { this.lastMenu = null; })
       .child(search)
-      .when(layer?.kind === "prompt" || layer?.kind === "confirm", (el) => el.child(this.layerBar(t)))
+      // Under the shortcuts the bar keeps its field's text but takes no clicks.
+      .when(layer?.kind === "prompt" || layer?.kind === "confirm", (el) => el.child(this.layerBar(t).when(Boolean(this.help), (el) => el.invisible())))
       .child(body)
       .child(this.footer(t));
   }

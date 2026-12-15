@@ -5,12 +5,11 @@
 // Target, what an action acts on: { kind: "row", path, dir, link } (path relative to the tree's
 // root, link: a symbolic link, dir: it opens as a folder) | { kind: "root" } (blank space).
 
+import { parentOf } from "./tree.js";
+
 export const ROOT = { kind: "root" };
 
 export const targetOf = (row) => (row ? { kind: "row", path: row.path, dir: row.dir, link: row.link } : ROOT);
-
-const parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
-export const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
 
 // The folder, relative to the root, that a new entry goes in: inside a folder, beside a file,
 // or the root.
@@ -74,6 +73,13 @@ export const RENAME = `if [ -e "$2" ] || [ -L "$2" ]; then echo "\${2##*/} alrea
 mv -n -- "$1" "$2" || exit 1
 if [ -e "$1" ] || [ -L "$1" ]; then echo "\${2##*/} already exists" >&2; exit 17; fi`;
 
-// DELETE <path>: a symbolic link goes as itself, never what it points to; only a real folder
-// is removed with everything in it.
-export const DELETE = `if [ -d "$1" ] && [ ! -L "$1" ]; then rm -rf -- "$1"; else rm -f -- "$1"; fi`;
+// DELETE <tree|entry> <path>: "tree" removes a real folder with everything in it, "entry" a
+// file or a symbolic link as itself, never what it points to. Each refuses with exit 17 when the
+// path is no longer what was confirmed, so a confirmed link never becomes a recursive delete.
+export const DELETE = `if [ -d "$2" ] && [ ! -L "$2" ]; then folder=1; else folder=; fi
+if [ "$1" = tree ] && [ -n "$folder" ]; then rm -rf -- "$2"
+elif [ "$1" = entry ] && [ -z "$folder" ]; then rm -f -- "$2"
+else echo "\${2##*/} changed since you chose to delete it" >&2; exit 17; fi`;
+
+// How DELETE removes a target: a real folder with everything in it, else the entry itself.
+export const deleteMode = (target) => (target.dir && !target.link ? "tree" : "entry");
