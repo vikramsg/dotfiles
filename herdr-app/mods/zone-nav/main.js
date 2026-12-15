@@ -4,11 +4,17 @@
 // but not the sidebar's terminal block, and does nothing while that block has the keyboard.
 //
 // Shown in main-copy as a floating block that draws nothing, so it always hears its keys
-// (`zone-nav.go:<direction>[:panel]`, `zone-nav.find-file`, `zone-nav.close`). It
-// also records each tab's last focused pane, for leaving the sidebar.
+// (`zone-nav.go:<direction>[:panel]`, `zone-nav.resize:<direction>[:panel]`,
+// `zone-nav.find-file`, `zone-nav.close[:panel]`). It also records each tab's last focused
+// pane, for leaving the sidebar.
 //
 // `close` (Cmd+W) closes the focused pane, as Herdr's pane.close does, but while the sidebar has
 // the keyboard it hides the sidebar instead: pane.close does nothing in a layout terminal block.
+// From the panel it hides the panel, as Herdr still has the pane behind it focused.
+//
+// `resize` (Cmd+Alt+H/J/K/L) runs Herdr's pane.resize while the panes have the keyboard. In the
+// sidebar pane.resize fails, and from the panel it would resize the pane behind it, so there it
+// moves the sidebar's or the panel's left border instead.
 //
 // The panel gets the keyboard through its mod's "focus" command, as a pane.go landing gives it,
 // and Herdr's own focus stays on the pane (or the sidebar): the panel's Files tab follows that
@@ -16,8 +22,8 @@
 // after run("pane.go") shows where the focus went.
 
 import { View, div } from "gpui-kit";
-import { checking, focused, layout, nextCommand, notify, panes, run } from "herdr";
-import { parseCommand, plan, zoneOf } from "./zones.js";
+import { checking, focused, layout, nextCommand, notify, panes, run, settings, terminals } from "herdr";
+import { RESIZE_PX, afterPanel, parseCommand, plan, resizeStep, zoneOf } from "./zones.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -40,6 +46,27 @@ function shown() {
   };
 }
 
+// main-copy's work-body row as zones.js's WorkBody. The row's width is the window's less the
+// Spaces sidebar left of it and the divider between them, which are all the root row holds.
+function workBody() {
+  const root = layout(), body = find(root, "work-body"), spaces = find(root, "sidebar");
+  if (!body) throw new Error("This layout has no work-body row to resize in.");
+  const zoom = Number(settings().zoom) || 1;
+  const left = spaces && !spaces.hidden ? (spaces.size?.px ?? 0) + (root.divider?.width ?? 0) : 0;
+  const child = (id) => body.children.find((c) => c.id === id && !c.hidden) ?? null;
+  const main = body.children.find((c) => c.content?.tab === "active");
+  const sidebar = child("app-sidebar"), panel = child("panel");
+  const padding = Array.isArray(body.padding) ? body.padding[1] : (body.padding ?? 0);
+  return {
+    width: globalThis.window.viewport_size().width / zoom - left,
+    padding,
+    gap: body.gap ?? 0,
+    main: { id: main.id, weight: main.size?.weight ?? 1 },
+    sidebar: sidebar && { weight: sidebar.size?.weight ?? 1, min: sidebar.min ?? null, max: sidebar.max ?? null },
+    panel: panel && { px: panel.size?.px ?? 0, min: panel.min ?? null, max: panel.max ?? null },
+  };
+}
+
 export default class ZoneNav extends View {
   init(_props, cx) {
     if (checking()) return;
@@ -50,7 +77,8 @@ export default class ZoneNav extends View {
         try {
           const command = parseCommand(raw);
           if (command.verb === "go") await this.go(command, cx);
-          else if (command.verb === "close") this.close();
+          else if (command.verb === "resize") this.resize(command);
+          else if (command.verb === "close") this.close(command);
           else this.findFile();
         } catch (e) {
           notify({ title: "Zone navigation", body: String(e?.message ?? e), level: "error" });
@@ -97,19 +125,44 @@ export default class ZoneNav extends View {
     }
   }
 
-  // Cmd+W: hides the sidebar while it has the keyboard, giving the keyboard back to the tab's
-  // pane, and closes the focused pane otherwise. app-sidebar ends a preview's leaf and leaves
-  // an app running.
-  close() {
+  // Cmd+W: hides the panel or the sidebar while it has the keyboard, giving the keyboard to an
+  // area that stays, and closes the focused pane otherwise. app-sidebar ends a preview's leaf and
+  // leaves an app running. The panel's mod hears `hide` to drop what it has open, previews
+  // waiting for the selection to rest included, so none shows after the panel went.
+  close({ fromPanel }) {
     this.record();
-    const zone = zoneOf({ fromPanel: false, ...shown(), focused: focused() });
+    const f = focused(), { sidebarTerminal, panel } = shown();
+    const zone = zoneOf({ fromPanel, panel, sidebarTerminal, focused: f });
+    if (zone === "panel") {
+      run(`${panel.mod}.hide`);
+      // app-sidebar labels a preview's leaf `app-sidebar.app=leaf`; hiding the panel ends it.
+      const preview = terminals().some((t) => t.address === sidebarTerminal && t.labels?.["app-sidebar.app"] === "leaf");
+      if (afterPanel({ focused: f, sidebarTerminal, preview }).kind === "sidebar") run("pane.focus", { terminal: sidebarTerminal });
+      else {
+        const pane = this.pane();
+        if (pane) run("pane.focus", { pane });
+      }
+      run("layout.hide", { id: "panel" });
+      run("app-sidebar.hide:preview");
+      return;
+    }
     if (zone !== "sidebar") {
-      run("pane.close");
+      // A panel's Cmd+W that arrives after the panel went closes nothing.
+      if (!fromPanel) run("pane.close");
       return;
     }
     const pane = this.pane();
     if (pane) run("pane.focus", { pane });
     run("app-sidebar.hide");
+  }
+
+  resize({ direction, fromPanel }) {
+    const { sidebarTerminal, panel } = shown();
+    const zone = zoneOf({ fromPanel, panel, sidebarTerminal, focused: focused() });
+    if (!zone) return;
+    const step = resizeStep({ zone, direction, body: workBody() });
+    if (step.kind === "pane") run("pane.resize", { direction, px: RESIZE_PX });
+    else if (step.kind === "layout") for (const { id, size } of step.sizes) run("layout.resize", { id, ...size });
   }
 
   // Cmd+O: shows the panel's Files tab and opens the search of the mod it holds. A Files copy

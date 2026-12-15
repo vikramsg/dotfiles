@@ -6,27 +6,30 @@
 // TreeAction, what a key asks main.js to do (the selection has moved already):
 //   { kind: "none" }
 //   { kind: "preview", path }  the selection landed on a file
-//   { kind: "open", path }     Enter on a file
+//   { kind: "open", path }     Enter or l on a file
 //   { kind: "load", path }     a folder opened whose entries are not listed yet
 
-const parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+// A path's folder ("" for one at the top) and last name; the same for an absolute path.
+export const parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+export const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
 
 export class Tree {
   // The most entries a folder shows.
   static PER_FOLDER = 500;
   // Lists one folder, `sh -c LIST file-tree <folder>`, as Herdr's shipped Files panel does: up to
-  // PER_FOLDER + 1 entries, dotfiles too but not .git, each as "d" or "f" and its name, each
-  // field ended by a NUL. Exits nonzero when the folder is gone.
-  static LIST = 'n=0; for p in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then kind=d; else kind=f; fi; printf "%s\\0%s\\0" "$kind" "$name"; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$1"';
+  // PER_FOLDER + 1 entries, dotfiles too but not .git, each as its kind and its name, each field
+  // ended by a NUL. The kind is "d" (a folder, or a link to one, which opens as a folder) or "f",
+  // and "l" after it for a symbolic link. Exits nonzero when the folder is gone.
+  static LIST = 'n=0; for p in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then kind=d; else kind=f; fi; [ -L "$p" ] && kind=${kind}l; printf "%s\\0%s\\0" "$kind" "$name"; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$1"';
 
-  // LIST's output as [{ name, dir }].
+  // LIST's output as [{ name, dir, link }].
   static parseListing(stdout) {
     const fields = stdout.split("\0"), out = [];
-    for (let i = 0; i + 1 < fields.length; i += 2) out.push({ name: fields[i + 1], dir: fields[i] === "d" });
+    for (let i = 0; i + 1 < fields.length; i += 2) out.push({ name: fields[i + 1], dir: fields[i][0] === "d", link: fields[i][1] === "l" });
     return out;
   }
 
-  entries = new Map(); // folder path -> [{ name, dir }], folders first, then by name
+  entries = new Map(); // folder path -> [{ name, dir, link }], folders first, then by name
   open = new Set(); // folder paths shown open
   cut = new Set(); // folders with more than PER_FOLDER entries, shown cut short
   selected = null; // path of the selected row, or null
@@ -44,14 +47,14 @@ export class Tree {
     }
   }
 
-  // The rows shown: [{ path, name, dir, depth, open }], each open folder's entries under it.
+  // The rows shown: [{ path, name, dir, link, depth, open }], each open folder's entries under it.
   rows() {
     const out = [];
     const walk = (folder, depth) => {
-      for (const { name, dir } of this.entries.get(folder) ?? []) {
+      for (const { name, dir, link } of this.entries.get(folder) ?? []) {
         const path = folder ? `${folder}/${name}` : name;
         const open = dir && this.open.has(path);
-        out.push({ path, name, dir, depth, open });
+        out.push({ path, name, dir, link: Boolean(link), depth, open });
         if (open) walk(path, depth + 1);
       }
     };
@@ -76,13 +79,15 @@ export class Tree {
     return this.entries.has(path) ? { kind: "none" } : { kind: "load", path };
   }
 
-  // What a key does to the selection: "up", "down", "left", "right" or "enter".
+  // What a key does to the selection: "up", "down", "left", "right", "enter" or "l" (right on
+  // a folder, enter on a file).
   key(name) {
     const rows = this.rows();
     if (!rows.length) return { kind: "none" };
     const at = rows.findIndex((r) => r.path === this.selected);
     if (at < 0) return this.land(rows[0]);
     const row = rows[at];
+    if (name === "l") name = row.dir ? "right" : "enter";
     if (name === "down" || name === "up") {
       const next = rows[Math.max(0, Math.min(rows.length - 1, at + (name === "down" ? 1 : -1)))];
       return next === row ? { kind: "none" } : this.land(next);
@@ -100,6 +105,38 @@ export class Tree {
       return parent ? this.land(rows.find((r) => r.path === parent)) : { kind: "none" };
     }
     return { kind: "none" };
+  }
+
+  // Opens every folder above `path`, which refresh then lists, and selects it.
+  reveal(path) {
+    for (let at = path.indexOf("/"); at >= 0; at = path.indexOf("/", at + 1)) this.open.add(path.slice(0, at));
+    this.selected = path;
+  }
+
+  // `from` is now `to`, in the same folder: what was open or selected under it follows.
+  rename(from, to) {
+    const moved = (p) => (p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p);
+    for (const set of [this.open, this.cut]) {
+      const all = [...set];
+      set.clear();
+      for (const p of all) set.add(moved(p));
+    }
+    this.entries = new Map([...this.entries].map(([p, list]) => [moved(p), list]));
+    if (this.selected !== null) this.selected = moved(this.selected);
+  }
+
+  // `path` is gone: what was open under it closes, and a selection in it moves to the row
+  // before it, else the one after it.
+  remove(path) {
+    const inside = (p) => p === path || p.startsWith(`${path}/`);
+    if (this.selected !== null && inside(this.selected)) {
+      const rows = this.rows(), at = Math.max(0, rows.findIndex((r) => r.path === path));
+      const before = rows.slice(0, at).reverse().find((r) => !inside(r.path));
+      this.selected = (before ?? rows.slice(at).find((r) => !inside(r.path)))?.path ?? null;
+    }
+    for (const p of [...this.open]) if (inside(p)) this.open.delete(p);
+    for (const p of [...this.entries.keys()]) if (inside(p)) this.entries.delete(p);
+    for (const p of [...this.cut]) if (inside(p)) this.cut.delete(p);
   }
 
   land(row) {

@@ -4,10 +4,17 @@
 //
 // PickerRow: { value, label, current }, value what Enter picks, current the one shown now.
 
+// A key in the picker's field, which leaves Up, Down, Ctrl+P, Ctrl+N and Esc to the panel:
+// { kind: "move", delta } | { kind: "close" } | null (the field's, or the app's).
+export function pickerKey(e) {
+  const m = e.modifiers ?? {};
+  if (m.alt || m.platform || m.function || m.shift) return null;
+  if (m.control) return e.key === "p" ? { kind: "move", delta: -1 } : e.key === "n" ? { kind: "move", delta: 1 } : null;
+  if (e.key === "up" || e.key === "down") return { kind: "move", delta: e.key === "up" ? -1 : 1 };
+  return e.key === "escape" ? { kind: "close" } : null;
+}
+
 export class Picker {
-  // The keys the search field takes from main.js's bindings, by keystroke. A text field keeps
-  // Up, Down and Escape to itself, so they only reach the mod through bindings as deep as it.
-  static KEYS = { up: "up", down: "down", "ctrl-p": "up", "ctrl-n": "down", escape: "escape" };
 
   // The current row starts selected, else the first.
   constructor(all) {
