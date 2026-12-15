@@ -149,10 +149,13 @@ describe("replayOf", () => {
 const summary = (passes: number) => ({ trials: 3, scored: 3, passes, passRate: passes / 3 });
 
 describe("checkBaseline", () => {
-  test("goes on when a search task's baseline reproduces its historical decision, and stops when none does", () => {
+  test("goes on when a search task's baseline reproduces its historical decision, and stops when none does, whatever the holdout did", () => {
     const reproducing = { "relay-cancel-gap": summary(2), "unhide-test-window": summary(3), "focus-test-window": summary(0) };
     expect(checkBaseline(reproducing)).toBeNull();
-    const none = { "relay-cancel-gap": summary(3), "unhide-test-window": summary(3), "focus-test-window": summary(0) };
-    expect(checkBaseline(none)).toMatch(/reproduces no search task/);
+    // Holdout results neither change the decision nor show in its reason.
+    const none = { "relay-cancel-gap": summary(3), "unhide-test-window": summary(3), "focus-test-window": summary(0), "agent-test-cleanup": summary(0) };
+    const reason = checkBaseline(none);
+    expect(reason).toMatch(/reproduces no search task/);
+    expect(reason).not.toMatch(/agent-test-cleanup/);
   });
 });

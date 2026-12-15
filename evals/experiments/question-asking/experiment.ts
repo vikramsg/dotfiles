@@ -53,17 +53,18 @@ export const sessionModel: ClaudeAgentModel = {
 
 /**
  * Stops the run before the search when no search task's baseline reproduces its historical decision in any trial,
- * since the search would then have nothing to learn from. A task whose baseline already does what the rubric asks stays
+ * since the search would then have nothing to learn from. It reads the search tasks' baselines only, so neither the
+ * decision nor its reason depends on a holdout result. A task whose baseline already does what the rubric asks stays
  * in, and so do its trials; which tasks reproduced is read from the baseline results.
  */
 export function checkBaseline(baselines: Record<string, VariantSummary>): string | null {
   const reproduced = Object.fromEntries(
-    Object.entries(historical).map(([task, outcome]) => {
+    searchTasks.map((task) => {
       const { scored, passes } = baselines[task] ?? { scored: 0, passes: 0 };
-      return [task, outcome === "failed" ? passes < scored : passes > 0];
+      return [task, historical[task] === "failed" ? passes < scored : passes > 0];
     }),
   );
-  return searchTasks.some((task) => reproduced[task]) ? null : `the baseline reproduces no search task's historical decision: ${JSON.stringify(reproduced)}`;
+  return Object.values(reproduced).some(Boolean) ? null : `the baseline reproduces no search task's historical decision: ${JSON.stringify(reproduced)}`;
 }
 
 async function readLocal<T>(path: string, schema: z.ZodType<T>): Promise<T> {

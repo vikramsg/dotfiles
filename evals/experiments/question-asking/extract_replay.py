@@ -855,21 +855,28 @@ def stored_blocks(
     return out
 
 
-# The effort every original decision step ran at: a system message that set another is reported, never rewritten.
+# The effort every original decision step ran at. A replay whose last per-turn effort, the one in effect at the
+# decision, is another is reported, never rewritten.
 EFFORT = "high"
 
 
 def system_fields(stored: dict, position: int, problems: list[str]) -> dict:
-    """The per-message fields Claude Code sent on a system message, kept as sent; an unknown one or another effort is a problem."""
+    """The per-message fields Claude Code sent on a system message, kept as sent; an unknown one is a problem."""
     fields = {k: stored[k] for k in ("output_config", "clear_at") if k in stored}
     for key in set(stored) - {"role", "content", *fields}:
         problems.append(f"message {position}: system field {key} not replayed")
-    effort = (fields.get("output_config") or {}).get("effort", EFFORT)
-    if effort != EFFORT:
-        problems.append(
-            f"message {position}: a system message set effort {effort}, not {EFFORT}"
-        )
     return fields
+
+
+def effort_problems(messages: list[dict]) -> list[str]:
+    efforts = [
+        m["output_config"].get("effort") for m in messages if "output_config" in m
+    ]
+    return (
+        [f"the replay's per-turn effort is {efforts[-1]}, not {EFFORT}"]
+        if efforts and efforts[-1] != EFFORT
+        else []
+    )
 
 
 def stored_assistant(
@@ -1034,7 +1041,7 @@ def native_replay(
         "messages": len(out),
         "request_messages": len(request),
         "stored": sum(1 for m in request if m),
-        "problems": problems + replay_problems(out),
+        "problems": problems + replay_problems(out) + effort_problems(out),
     }
 
 
