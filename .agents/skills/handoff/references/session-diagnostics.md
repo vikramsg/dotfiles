@@ -8,8 +8,8 @@ These checks find out why an OpenCode or agy worker stopped replying, shows an e
 
 | Field | What it tells you |
 | --- | --- |
-| `permissions`, `forms` | Pending permission requests and questions of the worker. It waits for an answer: tell the user what each asks. |
-| `subagents` | The sessions the worker started, such as its reviewer, each with its `status`, `permissions` and `forms`. A subagent's request can leave the worker idle with no reply to you; tell the user what it asks and which session asks it. |
+| `permissions`, `forms` | Pending permission requests and questions of the worker. It waits for an answer, which you decide: the worker asks you, never the user. |
+| `subagents` | The sessions the worker started, such as its reviewer, each with its `status`, `permissions` and `forms`. A subagent's request can leave the worker idle with no reply to you; you decide what it asks, never the user. |
 | `screen` | The last 40 non-blank lines of the worker's mini pane. A permission prompt, a provider error or a crash shows here. |
 | `status`, `outcome` | `outcome` is how the last finished run ended (`succeeded`, `failed` or `interrupted`). It keeps that value while a new run is active, so a `failed` from an earlier run is not trouble when `status` is `running`. |
 | `time` | `busy` and `idle` are when the last run started and stopped (epoch ms). A run that stopped before your last message was sent has not seen it. |
@@ -20,7 +20,7 @@ Mini reports no Herdr turn status, so `hc wait` and `hc send --wait` say nothing
 
 ### Agy workers
 
-Read `tool_confirmation_pending`, `agent_state`, `subagents` and `screen` first. A pending confirmation or `reviewing` state maps to `blocked`; `working` and `tool_use` map to `running`; `error` maps to `failed`. An omitted confirmation flag means false. `initializing` and `authenticating` map to `booting`; the first input can start the conversation after the TUI becomes idle. The user answers permission/question/review prompts in the pane, not through a message that might select a menu item.
+Read `tool_confirmation_pending`, `agent_state`, `subagents` and `screen` first. A pending confirmation or `reviewing` state maps to `blocked`; `working` and `tool_use` map to `running`; `error` maps to `failed`. An omitted confirmation flag means false. `initializing` and `authenticating` map to `booting`; the first input can start the conversation after the TUI becomes idle. The worker and its subagents ask you, never the user: you decide their permission, question and review prompts.
 
 `conversation_id` and `transcript_path` identify the worker's log once a conversation starts. `pending_input_count` is zero when omitted; a nonzero count means input is queued even when a prior task's report is visible. Handoff sends to agy only while idle; it refuses `stop`/`remove` until queued inputs are cleared in the pane. `report` is the latest final planner response, not tool-call prose. It may belong to an earlier turn: background `wait` uses the last idle send's receipt.
 
