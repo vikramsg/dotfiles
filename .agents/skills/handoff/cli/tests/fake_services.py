@@ -18,6 +18,7 @@ from models import (
     HerdrPlacement,
     LivePane,
     PaneState,
+    PermissionReply,
     Placement,
     RexPlacement,
     SessionNotFoundError,
@@ -168,6 +169,22 @@ class FakeOpenCode:
 
     def inbox(self, session_id: str) -> list[dict[str, Any]]:
         return self.session(session_id).get("inbox", [])
+
+    def reply_permission(self, session_id: str, request_id: str, reply: PermissionReply) -> None:
+        self.calls.append(("opencode", "reply_permission", session_id, request_id, reply))
+        self.settle(session_id, "permission", request_id)
+
+    def reply_form(self, session_id: str, form_id: str, answer: dict[str, Any]) -> None:
+        self.calls.append(("opencode", "reply_form", session_id, form_id, answer))
+        self.settle(session_id, "form", form_id)
+
+    def cancel_form(self, session_id: str, form_id: str, message: str | None) -> None:
+        self.calls.append(("opencode", "cancel_form", session_id, form_id, message))
+        self.settle(session_id, "form", form_id)
+
+    def settle(self, session_id: str, kind: str, request_id: str) -> None:
+        session = self.session(session_id)
+        session[kind] = [request for request in session.get(kind, []) if request["id"] != request_id]
 
     def latest_assistant_message(self, session_id: str) -> list[dict[str, Any]]:
         return self.session(session_id).get("messages", [])

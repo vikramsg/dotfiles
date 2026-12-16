@@ -26,6 +26,7 @@ from models import (
     ExitedWait,
     ExternalWorker,
     FailedWait,
+    FormSubmit,
     Handle,
     HandoffError,
     HandoffFiles,
@@ -521,3 +522,9 @@ def test_a_workers_own_files_never_take_another_branchs_handle_path(other: str) 
     owned.append(files.receipt_path.with_suffix(".results"))
 
     assert all(env.handle_path(other) != path and not env.handle_path(other).is_relative_to(path) for path in owned)
+
+
+@pytest.mark.parametrize("text", ["", "not json", '["a"]', '"a"'])
+def test_a_form_answer_must_be_a_json_object(text: str) -> None:
+    with pytest.raises(HandoffError, match="form answer on stdin"):
+        FormSubmit.from_text(text)

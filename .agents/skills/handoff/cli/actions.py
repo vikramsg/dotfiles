@@ -10,6 +10,7 @@ import git_ops
 import workers
 from models import (
     AgyCoordinator,
+    AgyWorkerRef,
     Backend,
     Coordinator,
     Environment,
@@ -23,6 +24,7 @@ from models import (
     OpenCodeCoordinator,
     OpenCodeSnapshot,
     OpenCodeWorkerRef,
+    RequestReply,
     SessionNotFoundError,
     TrackerBoard,
     TrackerDisabled,
@@ -149,6 +151,18 @@ def send(env: Environment, services: Services, timing: WaitTiming, branch: str, 
         else None
     )
     return worker.send(text, receipt_path)
+
+
+def answer(
+    env: Environment, services: Services, timing: WaitTiming, branch: str, request_id: str, reply: RequestReply
+) -> dict[str, Any]:
+    handle = git_ops.load_handle(env, branch)
+    match handle.worker:
+        case AgyWorkerRef():
+            raise HandoffError("answer replies to OpenCode workers; answer an agy worker's prompts in its pane")
+        case OpenCodeWorkerRef() as ref:
+            worker = workers.OpenCodeWorker(opencode=services.opencode, ref=ref, timing=timing)
+    return {"branch": branch, **worker.answer(request_id, reply)}
 
 
 def watch(env: Environment, services: Services, branch: str) -> dict[str, Any]:

@@ -3,7 +3,7 @@
 # requires-python = ">=3.14"
 # dependencies = []
 # ///
-"""Fake `opencode api` for the calls of open, send and remove, using `opencode.json` in `$FAKE_STATE`.
+"""Fake `opencode api` for the calls of open, send, answer and remove, using `opencode.json` in `$FAKE_STATE`.
 
 Like the real CLI, a failed request prints the error body on stdout and the HTTP status on stderr, and exits 1.
 """
@@ -47,6 +47,12 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
     wait = re.fullmatch(r"/api/experimental/session/([^/]+)/wait", route)
     if method == "post" and wait is not None:
         return None
+    reply = re.fullmatch(r"/api/session/([^/]+)/form/([^/]+)/reply", route)
+    if method == "post" and reply is not None:
+        session = sessions[reply.group(1)]
+        session["form"] = [form for form in session.get("form", []) if form["id"] != reply.group(2)]
+        state.setdefault("form_replies", []).append({"form": reply.group(2), **body})
+        return None
     match = re.fullmatch(r"/api/session/([^/]+)(/\w+)?", route)
     if match is None or match.group(1) not in sessions:
         print(json.dumps({"_tag": "SessionNotFoundError"}))
@@ -64,7 +70,7 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
         case "post", "/interrupt":
             return {"interrupted": False}
         case "get", "/permission" | "/form" | "/inbox":
-            return {"data": []}
+            return {"data": sessions[session_id].get(action[1:], [])}
     fake_state.fail(f"fake opencode has no {method} {path}")
 
 

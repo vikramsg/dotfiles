@@ -1,4 +1,4 @@
-"""`handoff.py` as a process: its uv entrypoint, and one open, send and remove through fake `hc`, `opencode` and `gh`.
+"""`handoff.py` as a process: its uv entrypoint, open, send, answer and remove through fake `hc`, `opencode` and `gh`.
 
 The fakes in `fakes/` come first on `PATH` and keep their state as JSON in `$FAKE_STATE`; git is real.
 """
@@ -90,3 +90,52 @@ def test_open_send_and_remove_a_worker(repo: Repo, cli_env: dict[str, str]) -> N
     assert hc["terminals"] == {}
     assert hc["document"]["value"]["spaces"] == []
     assert not Path(worker["worktree"]).exists()
+
+
+def test_answer_submits_a_form_answer_from_stdin(repo: Repo, cli_env: dict[str, str]) -> None:
+    script = str(Path(__file__).parents[1] / "handoff.py")
+    state = Path(cli_env["FAKE_STATE"])
+    opened = subprocess.run(
+        [sys.executable, script, "open", "--recipe", "new-change", "task"],
+        cwd=repo.checkout,
+        env=cli_env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    worker = json.loads(opened.stdout)["worker_session_id"]
+    opencode = json.loads((state / "opencode.json").read_text())
+    opencode["sessions"][worker]["form"] = [{"id": "frm_1", "title": "Which?"}]
+    (state / "opencode.json").write_text(json.dumps(opencode))
+
+    answered = subprocess.run(
+        [sys.executable, script, "answer", "task", "frm_1", "submit"],
+        cwd=repo.checkout,
+        env=cli_env,
+        input='{"choice": "a"}',
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert json.loads(answered.stdout)["session_id"] == worker
+    opencode = json.loads((state / "opencode.json").read_text())
+    assert opencode["form_replies"] == [{"form": "frm_1", "answer": {"choice": "a"}}]
+    assert opencode["sessions"][worker]["form"] == []
+
+
+@pytest.mark.parametrize("reply", ["once", "submit"])
+def test_answer_refuses_a_message_that_opencode_would_drop(repo: Repo, cli_env: dict[str, str], reply: str) -> None:
+    script = str(Path(__file__).parents[1] / "handoff.py")
+
+    refused = subprocess.run(
+        [sys.executable, script, "answer", "task", "frm_1", reply, "--message", "why"],
+        cwd=repo.checkout,
+        env=cli_env,
+        input="{}",
+        capture_output=True,
+        text=True,
+    )
+
+    assert refused.returncode == 1
+    assert "--message" in json.loads(refused.stderr)["error"]
