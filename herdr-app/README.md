@@ -22,7 +22,7 @@ Everything else in `~/.config/herdr-app/` is written by the app (its `AGENTS.md`
 
 Edits apply live. An invalid file leaves the last good version running and writes the reason to `settings.error` or `keys.error`.
 
-Where the next key goes across `main-copy`'s panes, app sidebar and explorer, and the known limitations, are in the [UX contract](UX-CONTRACT.md).
+Where the next key goes across `main-modded`'s panes, app sidebar and explorer, and the known limitations, are in the [UX contract](UX-CONTRACT.md).
 
 ## Settings
 
@@ -206,11 +206,11 @@ When a pane is added to a row or column of panes, or removed from it, the panes 
 - A split that makes a new row or column of two leaves it as Herdr made it, which is half and half. A mod can then resize it, as worktree-new does.
 - Opening the window or connecting a machine changes nothing: ratios you set by hand stay until a pane is added to or removed from that row or column.
 - Moving a pane by dragging it, swapping panes and resizing them change nothing.
-- `just herdr-app` adds it to `main-copy` as a floating block that draws nothing, because Herdr runs a mod only while it is shown. To turn it off, remove the `pane-equalize` block from `main-copy`'s `floating` list.
+- `just herdr-app` adds it to `main-modded` as a floating block that draws nothing, because Herdr runs a mod only while it is shown. To turn it off, remove the `pane-equalize` block from `main-modded`'s `floating` list.
 
 ### quiet-toast
 
-Shows `main-copy`'s notifications in place of Herdr's `toast`, without the banners for an agent that needs you or finished.
+Shows `main-modded`'s notifications in place of Herdr's `toast`, without the banners for an agent that needs you or finished.
 
 - Every other notification, such as a mod's error or a machine that needs a login, shows as Herdr's does.
 - The agent's tab and the agents list still mark it as needing you or done.
@@ -238,12 +238,19 @@ Typing filters sessions by space, tab or agent name, and Spaces by space or tab 
 
 Records when you open each space, for session-picker's Recent spaces and the order of its Spaces, in the app's shared state under `space-history.opened`.
 
-- Herdr keeps no such history, and runs a mod only while it is shown, so `just herdr-app` adds this mod to `main-copy` as a floating block that draws nothing.
+- Herdr keeps no such history, and runs a mod only while it is shown, so `just herdr-app` adds this mod to `main-modded` as a floating block that draws nothing.
 - Each window (profile) keeps its own record, from when the block was added.
 
 ### spacer
 
 Draws nothing. A layout block that only takes up room uses it, because the app requires every block to hold content.
+
+### date-time
+
+The local date and 24-hour time, such as `Wed 16 Dec · 11:53`, in the status bar beside the palette key. It changes at the start of each minute, and has no hover or click.
+
+- `just herdr-app` puts it in `main-modded`'s status bar.
+- In the top bar, give its block `{"bar": "top"}` in `props`, so it draws the bar's bottom border, and about 140 px: the text is up to about 105 px wide, plus 28 px padding. In a narrower block the text is cut short with `…`.
 
 ### status-side
 
@@ -261,8 +268,8 @@ Herdr's `workspace-status` draws both ends in one block and cannot leave one out
 - Between panes, and up and down, they move as Herdr's own pane keys do.
 - Right from the rightmost pane goes to the sidebar, and right again to the panel. Left goes back the same way, to the pane you left.
 - From the panel, left goes to the sidebar, or to the pane when the sidebar is hidden.
-- In `main-copy`, `Cmd+W` and `Cmd+Alt+H/J/K/L` act on the area with the keyboard, as the [UX contract](UX-CONTRACT.md#moving-and-resizing) describes. Other layouts keep Herdr's own pane keys.
-- `just herdr-app` adds it to `main-copy` as a floating block that draws nothing, so it hears its keys.
+- In `main-modded`, `Cmd+W` and `Cmd+Alt+H/J/K/L` act on the area with the keyboard, as the [UX contract](UX-CONTRACT.md#moving-and-resizing) describes. Other layouts keep Herdr's own pane keys.
+- `just herdr-app` adds it to `main-modded` as a floating block that draws nothing, so it hears its keys.
 
 ### worktree-new
 
@@ -295,11 +302,11 @@ Herdr's Open worktree dialog on `prefix+w`, for the focused space, as its space 
 
 - The header has Herdr's program, folder, status and buttons, with the terminal's address beside the folder: `t51`, or `vm-us/t51` for a VM terminal.
 - Clicking the address copies it and shows `Address copied`.
-- The header follows Herdr 0.1.13's and always draws its border at the bottom, so it suits `main-copy`'s header at the top, not a header moved to the bottom.
+- The header follows Herdr 0.1.13's and always draws its border at the bottom, so it suits `main-modded`'s header at the top, not a header moved to the bottom.
 
 ### usage-limits
 
-[usage-limits](https://github.com/nozikov/herdr-usage-limits): Claude Code's and Codex's 5-hour and weekly limits, centered in the status bar. `just herdr-app` splits the bar into thirds: Herdr's machine, branch and agents, the limits, and the palette key, with both ends drawn by [status-side](#status-side).
+[usage-limits](https://github.com/nozikov/herdr-usage-limits): Claude Code's and Codex's 5-hour and weekly limits, centered in the status bar. `just herdr-app` splits the bar into thirds: Herdr's machine, branch and agents; the limits; and the [date and time](#date-time) beside the palette key, with Back and Forward's arrows at the end. The ends are drawn by [status-side](#status-side).
 
 - Hover for every limit, the focused agent's session, OpenCode's tokens today and over 7 days, and links to [Claude Usage](https://claude.ai/settings/usage) and [Codex Usage](https://chatgpt.com/settings/usage?tab=overview). The links open in the Mac's browser, also from a `vm-us` space.
 - ⚙ in the hover panel picks what the bar shows.
@@ -354,20 +361,20 @@ To upgrade a pinned mod, change its pin in `herdr-app/justfile` (`space_ports_co
 
 Installed pinned mods stay in `~/.config/herdr-app/mods/`, outside this repository. Space Ports, usage-limits, codex-resets, Terminal IDs, the Power Tools mods and `file-icons` are copied, not linked: Herdr loads a linked mod's code but not its icons, and draws a linked usage-limits blank.
 
-The installers all change `main-copy`, in this order:
+The installers all change `main-modded`, in this order:
 
-1. `install` clones Herdr's `main` layout as `main-copy` where the home has none (`herdr-app do layout.clone`), since Herdr's own layouts are read-only.
+1. `install` clones Herdr's `main` layout as `main-modded` where the home has none (`herdr-app do layout.clone`), since Herdr's own layouts are read-only.
 2. git-changes' step puts it in the Changes tab and removes gitview's mods, which it replaced.
-3. Space Ports' step puts it in place of `main-copy`'s spaces list.
+3. Space Ports' step puts it in place of `main-modded`'s spaces list.
 4. The app sidebar's step adds its block, hidden, and the floating copy of the mod that takes its keys.
 5. space-history's step adds its floating block.
 6. zone-nav's step adds its floating block.
 7. pane-equalize's step adds its floating block.
 8. quiet-toast's step makes it the mod that shows notifications.
-9. usage-limits' step makes the status bar's three blocks. It checks every mod before it changes `main-copy`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
+9. usage-limits' step makes the status bar's three thirds, the last with date-time and the palette key. It checks every mod before it changes `main-modded`, keeps a status bar it already made as it is, sizes and props included, and leaves a status bar it doesn't recognize untouched.
 10. Terminal IDs' step puts its header on the panes.
 11. file-tree's step copies `file-icons` and puts file-tree in the Files tab.
-12. Power Tools' step adds Back and Forward's `back-forward` block at the status bar's right end as upstream's layout has them. It removes Project Search's `search` panel tab and `search-keys` block, and `editor-links` from the link handlers. usage-limits' step keeps the status bar it made with that block after it.
+12. Power Tools' step adds Back and Forward's `back-forward` block at the end of the status bar's right third, after the palette key, so the limits stay centered. It removes Project Search's `search` panel tab and `search-keys` block, and `editor-links` from the link handlers. usage-limits' step keeps the status bar it made with that block in it.
 
 ## Profiles
 
@@ -399,11 +406,11 @@ The profile's home gets the main home's setup:
 | --- | --- |
 | `settings.json`, `keys.json`, `themes/`, the mods in `herdr-app/mods/` | linked to this repository, so edits reach every window; `setup` and `refresh` remove the links to themes and mods deleted from it |
 | Space Ports, usage-limits, codex-resets, Terminal IDs, the Power Tools mods and `file-icons` | copied from `~/.config/herdr-app/mods/`, as linked mods lose their icons; `setup` and `refresh` remove any other folder in the profile's `mods/` that is neither a link nor a mod Herdr ships, such as a mod gone from the main home or a test-only mod |
-| `layouts/main-copy.json` | copied from the main home with the sidebar block hidden and empty, since the sidebar records which terminal it shows in the layout |
-| `shared.json` (mod state and the window's layout), `view.json`, `window.json`, `data/` | the window's own; a new profile starts on `main-copy`, without Herdr's first-run welcome |
+| `layouts/main-modded.json` | copied from the main home with the sidebar block hidden and empty, since the sidebar records which terminal it shows in the layout |
+| `shared.json` (mod state and the window's layout), `view.json`, `window.json`, `data/` | the window's own; a new profile starts on `main-modded`, without Herdr's first-run welcome |
 | Machines (`hc machine ls` in the profile's session) | the main session's machines, each reached in a session of the profile's name there, so the profile's VM spaces are apart from the main window's |
 
-`just herdr-app` sets up only the main app; run `herdr-profile refresh` after it to update the profiles. A refresh copies `main-copy` again.
+`just herdr-app` sets up only the main app; run `herdr-profile refresh` after it to update the profiles. A refresh copies `main-modded` again.
 
 ## Not carried over
 

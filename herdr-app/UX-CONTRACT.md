@@ -1,6 +1,6 @@
 # Herdr workspace UX contract
 
-The expected behaviour of the keyboard and focus across `main-copy`'s working areas: the tab's panes, the app sidebar (nvim, reviewr and file previews) and the panel on the right (Files, Changes and any panel added later). The Spaces/Agents sidebar on the left is not one of them.
+The expected behaviour of the keyboard and focus across `main-modded`'s working areas: the tab's panes, the app sidebar (nvim, reviewr and file previews) and the panel on the right (Files, Changes and any panel added later). The Spaces/Agents sidebar on the left is not one of them.
 
 - **One edge.** Exactly one working area shows the accent edge: the one that receives the next key.
 - **Shared shortcuts.** The panes, the app sidebar and both panels share the workspace shortcuts below, from lists, search fields, pickers, menus and help alike. A dialog keeps the keyboard until it closes.
