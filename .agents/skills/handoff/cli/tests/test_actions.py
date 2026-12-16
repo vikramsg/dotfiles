@@ -17,6 +17,8 @@ from models import (
     AgyCoordinator,
     AgyWorkerRef,
     Environment,
+    FormCancel,
+    FormSubmit,
     Handle,
     HandoffError,
     HandoffFiles,
@@ -24,6 +26,9 @@ from models import (
     NativeWorker,
     OpenCodeCoordinator,
     OpenCodeWorkerRef,
+    PermissionOnce,
+    PermissionReject,
+    RequestReply,
     TrackerBoard,
     TrackerEntry,
 )
@@ -472,6 +477,117 @@ def test_diagnose_shows_a_subagents_pending_question(
     [subagent] = diagnosed["subagents"]
     assert subagent["session_id"] == "ses_reviewer"
     assert subagent["forms"] == [{"id": "frm_1", "title": "Which?"}]
+
+
+def test_answer_replies_to_a_permission_of_the_worker(
+    env: Environment, services: Services, timing: WaitTiming, opencode: FakeOpenCode, handle: Handle
+) -> None:
+    opencode.sessions["ses_worker"]["permission"] = [{"id": "per_1", "action": "bash"}]
+
+    answered = actions.answer(env, services, timing, "task", "per_1", PermissionReject(message="use the test server"))
+
+    assert answered == {
+        "branch": "task",
+        "session_id": "ses_worker",
+        "request_id": "per_1",
+        "kind": "permission",
+        "reply": "reject",
+    }
+    reply = PermissionReject(message="use the test server")
+    assert ("opencode", "reply_permission", "ses_worker", "per_1", reply) in opencode.calls
+    assert opencode.permissions("ses_worker") == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "call"),
+    [
+        (FormSubmit(answer={"choice": "a"}), ("opencode", "reply_form", "ses_reviewer", "frm_1", {"choice": "a"})),
+        (FormCancel(message="not needed"), ("opencode", "cancel_form", "ses_reviewer", "frm_1", "not needed")),
+    ],
+)
+def test_answer_replies_to_a_form_of_a_nested_subagent(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    handle: Handle,
+    reply: FormSubmit | FormCancel,
+    call: tuple[Any, ...],
+) -> None:
+    opencode.sessions["ses_sub"] = {"id": "ses_sub", "parentID": "ses_worker", "time": {}}
+    opencode.sessions["ses_reviewer"] = {
+        "id": "ses_reviewer",
+        "parentID": "ses_sub",
+        "time": {},
+        "form": [{"id": "frm_1", "title": "Which?"}],
+    }
+
+    answered = actions.answer(env, services, timing, "task", "frm_1", reply)
+
+    assert (answered["session_id"], answered["kind"]) == ("ses_reviewer", "form")
+    assert call in opencode.calls
+    assert opencode.forms("ses_reviewer") == []
+
+
+def test_answer_skips_a_subagent_deleted_between_list_and_read(
+    env: Environment, services: Services, timing: WaitTiming, opencode: FakeOpenCode, handle: Handle
+) -> None:
+    opencode.sessions["ses_gone"] = {"id": "ses_gone", "parentID": "ses_worker", "time": {}, "vanished": True}
+    opencode.sessions["ses_reviewer"] = {
+        "id": "ses_reviewer",
+        "parentID": "ses_worker",
+        "time": {},
+        "permission": [{"id": "per_1"}],
+    }
+
+    answered = actions.answer(env, services, timing, "task", "per_1", PermissionOnce())
+
+    assert answered["session_id"] == "ses_reviewer"
+    assert opencode.permissions("ses_reviewer") == []
+
+
+def test_answer_refuses_a_request_of_a_session_outside_the_handoff(
+    env: Environment, services: Services, timing: WaitTiming, opencode: FakeOpenCode, handle: Handle
+) -> None:
+    opencode.sessions["ses_coordinator"]["permission"] = [{"id": "per_user", "action": "bash"}]
+
+    with pytest.raises(HandoffError, match="no pending request per_user"):
+        actions.answer(env, services, timing, "task", "per_user", PermissionOnce())
+
+    assert opencode.permissions("ses_coordinator") == [{"id": "per_user", "action": "bash"}]
+    assert not [call for call in opencode.calls if call[1] == "reply_permission"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "request_id", "reply"),
+    [
+        ("permission", "per_1", FormSubmit(answer={})),
+        ("form", "frm_1", PermissionOnce()),
+    ],
+)
+def test_answer_refuses_a_reply_that_does_not_fit_the_request(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    handle: Handle,
+    kind: str,
+    request_id: str,
+    reply: RequestReply,
+) -> None:
+    opencode.sessions["ses_worker"][kind] = [{"id": request_id}]
+
+    with pytest.raises(HandoffError, match=f"{request_id} is a"):
+        actions.answer(env, services, timing, "task", request_id, reply)
+
+    assert opencode.sessions["ses_worker"][kind] == [{"id": request_id}]
+
+
+def test_answer_refuses_an_agy_worker(agy_env: Environment, services: Services, timing: WaitTiming) -> None:
+    actions.open_worker(agy_env, services, None, "task", "", "agy", None, "new-change", None, date(2026, 12, 11))
+
+    with pytest.raises(HandoffError, match="OpenCode workers"):
+        actions.answer(agy_env, services, timing, "task", "per_1", PermissionOnce())
 
 
 def test_watch_reports_only_blocked_changes_and_queued_that_held(

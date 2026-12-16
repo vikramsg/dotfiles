@@ -29,7 +29,17 @@ from pathlib import Path
 from typing import Any, get_args
 
 import actions
-from models import Environment, HandoffError, HandoffRecipe, HandoffStage
+from models import (
+    Environment,
+    FormCancel,
+    FormSubmit,
+    HandoffError,
+    HandoffRecipe,
+    HandoffStage,
+    PermissionOnce,
+    PermissionReject,
+    RequestReply,
+)
 from processes import Commands
 from services import Services
 from workers import WaitTiming
@@ -71,6 +81,17 @@ def main() -> None:
         ),
     ):
         commands_parser.add_parser(name, help=help_text).add_argument("branch")
+    answer_parser = commands_parser.add_parser(
+        "answer", help="OpenCode: reply to a pending permission request or form of the worker or a subagent"
+    )
+    answer_parser.add_argument("branch")
+    answer_parser.add_argument("request_id", help="the request's id, as diagnose prints it")
+    answer_parser.add_argument(
+        "reply",
+        choices=["once", "reject", "submit", "cancel"],
+        help="once or reject a permission; submit a form with its JSON answer on stdin, or cancel it",
+    )
+    answer_parser.add_argument("--message", help="with reject or cancel: a note passed on to the asker")
     args = parser.parse_args()
     try:
         variables = dict(os.environ)
@@ -105,6 +126,10 @@ def main() -> None:
                 result = actions.track(env, services, today, args.branch, args.recipe, args.pr, args.issue, args.stage)
             case "send":
                 result = actions.send(env, services, timing, args.branch, sys.stdin.read())
+            case "answer":
+                result = actions.answer(
+                    env, services, timing, args.branch, args.request_id, request_reply(args.reply, args.message)
+                )
             case "watch":
                 result = actions.watch(env, services, args.branch)
             case "unwatch":
@@ -125,6 +150,22 @@ def main() -> None:
         print(json.dumps({"error": str(error)}), file=sys.stderr)
         sys.exit(1)
     print(json.dumps(result, indent=2))
+
+
+def request_reply(reply: str, message: str | None) -> RequestReply:
+    match reply:
+        case "reject":
+            return PermissionReject(message=message)
+        case "cancel":
+            return FormCancel(message=message)
+        case "once" | "submit" if message is not None:
+            raise HandoffError(f"--message goes with reject or cancel; OpenCode passes on no message with {reply}")
+        case "once":
+            return PermissionOnce()
+        case "submit":
+            return FormSubmit.from_text(sys.stdin.read())
+        case _:
+            raise argparse.ArgumentTypeError(f"unknown reply {reply}")
 
 
 if __name__ == "__main__":

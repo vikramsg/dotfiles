@@ -33,6 +33,8 @@ from models import (
     ExitedPane,
     ExitedWait,
     FailedWait,
+    FormCancel,
+    FormSubmit,
     FrozenModel,
     HandoffError,
     OpenCodeModel,
@@ -42,6 +44,9 @@ from models import (
     OpenCodeSnapshot,
     OpenCodeTerminalResult,
     OpenCodeWorkerRef,
+    PermissionOnce,
+    PermissionReject,
+    RequestReply,
     SessionNotFoundError,
     SessionState,
     WaitReceipt,
@@ -257,6 +262,35 @@ class OpenCodeWorker(FrozenModel):
             level = [str(child["id"]) for parent in level for child in self.opencode.children(parent)]
             found = level + found
         return found
+
+    def answer(self, request_id: str, reply: RequestReply) -> dict[str, Any]:
+        """Reply to a pending request of the worker or a subagent at any depth.
+
+        Only these sessions are searched, so a request of any other session is refused, never answered.
+        """
+        for session_id in [self.ref.session_id, *self.descendants()]:
+            found = {"session_id": session_id, "request_id": request_id}
+            try:
+                permissions, forms = self.opencode.permissions(session_id), self.opencode.forms(session_id)
+            except SessionNotFoundError:
+                # Deleted between the descendant list and its read.
+                continue
+            if any(request["id"] == request_id for request in permissions):
+                if not isinstance(reply, PermissionOnce | PermissionReject):
+                    raise HandoffError(f"{request_id} is a permission request; reply once or reject")
+                self.opencode.reply_permission(session_id, request_id, reply)
+                return {**found, "kind": "permission", "reply": reply.decision}
+            if any(request["id"] == request_id for request in forms):
+                match reply:
+                    case PermissionOnce() | PermissionReject():
+                        raise HandoffError(f"{request_id} is a form; reply submit or cancel")
+                    case FormSubmit(answer=answer):
+                        self.opencode.reply_form(session_id, request_id, answer)
+                        return {**found, "kind": "form", "reply": "submit"}
+                    case FormCancel(message=message):
+                        self.opencode.cancel_form(session_id, request_id, message)
+                        return {**found, "kind": "form", "reply": "cancel"}
+        raise HandoffError(f"no pending request {request_id} in the worker or its subagents")
 
     def interrupt(self, receipt_path: Path | None = None) -> list[str]:
         """Stop subagents at every depth before their cancellation reports can wake the stopped worker.
