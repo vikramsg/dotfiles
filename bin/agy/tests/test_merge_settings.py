@@ -197,8 +197,6 @@ def test_expands_managed_paths_in_each_permission_category(category: str) -> Non
         "read_file(path/~/file)",
         "read_file($HOME/.config)",
         "command(~/bin/git)",
-        "unsandboxed(*)",
-        "unsandboxed(~/bin/git)",
         "read_url(~/host)",
         "execute_url(~/host)",
         "mcp(~/tool)",
@@ -380,15 +378,8 @@ def test_repository_permissions_install_and_repeat_without_clobbering_local_stat
             f"write_file({home}/.herdr/worktrees)",
             f"read_file({home}/.local)",
             "command(*)",
-            "unsandboxed(*)",
         ],
-        "deny": [
-            "command(local-denied)",
-            "command(rm -rf)",
-            "command(sudo)",
-            "unsandboxed(rm -rf)",
-            "unsandboxed(sudo)",
-        ],
+        "deny": ["command(local-denied)", "command(rm -rf)", "command(sudo)"],
         "ask": current["permissions"]["ask"],
     }
     assert result["trustedWorkspaces"] == current["trustedWorkspaces"]
