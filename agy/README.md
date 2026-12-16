@@ -30,7 +30,7 @@ When the installed Antigravity CLI reports OSC 7577 natively, `just osc7577-reti
 
 The allow rules in [settings.json](settings.json) grant recursive read-write access to `~/.herdr/worktrees` and recursive read-only access to `~/.config` and `~/.local`, for both the terminal sandbox and file tools. Write access implies read access.
 
-The global command rules allow all commands without prompting, except the `rm -rf` and `sudo` prefixes. `command(*)` covers commands inside the sandbox on every account, and commands outside it on personal accounts. Business and Google Workspace accounts allow commands outside the sandbox through `unsandboxed(*)` instead (see [business accounts](#business-and-google-workspace-accounts)). The deny list blocks `rm -rf` and `sudo` with both `command(...)` and matching `unsandboxed(...)` rules. Antigravity's [precedence](https://antigravity.google/docs/permissions#cli-fine-grained-permissions) is `deny > ask > allow`, so these denials override the wildcard allows and host-local `deny` and `ask` rules remain effective.
+The global command rules allow every command without prompting, inside and outside the terminal sandbox, except the `rm -rf` and `sudo` prefixes: `command(*)` allows, and `command(rm -rf)` and `command(sudo)` deny. Antigravity's [precedence](https://antigravity.google/docs/permissions#cli-fine-grained-permissions) is `deny > ask > allow`, so these denials override the wildcard allow and host-local `deny` and `ask` rules remain effective.
 
 Keep managed path rules home-relative (`~/...`). The merger expands these targets to the installing machine's `$HOME` on macOS and Linux (`vm-us`), because the [terminal sandbox](https://antigravity.google/docs/sandbox#cli-permissions-integration) requires absolute paths. It does not expand command rules, statusline commands or host-local rules.
 
@@ -44,15 +44,13 @@ Removing a managed rule does not revoke its installed entry, because the merger 
 
 ### Business and Google Workspace accounts
 
-On business and organization-managed Google Workspace accounts, `auto` mode is not offered, and an admin policy can force sandbox mode on. `cli.log` then shows `Enforcing SandboxMode = true (admin policy: true)`.
+On organization-managed Google Workspace accounts, `auto` mode is not offered, and an admin policy can enforce sandbox mode. `~/.gemini/antigravity-cli/cli.log` then shows `Enforcing SandboxMode = true (admin policy: true)`, and the `command(...)` rules in [Global permissions](#global-permissions) govern commands both inside and outside the sandbox.
 
-On these accounts `command(*)` does not allow a command to run outside the sandbox. That needs an `unsandboxed(...)` allow rule, and approving "always allow" on a sandbox-bypass prompt records one. Commands that need network or host access run outside the sandbox, and so does every command when the sandbox fails to start (see [Linux terminal sandbox](#linux-terminal-sandbox)). This is why [settings.json](settings.json) has the `unsandboxed` rules described in [Global permissions](#global-permissions). Because of `unsandboxed(*)`, a command that asks to leave the sandbox runs without a prompt and gets the user's full [host filesystem and network access](https://antigravity.google/docs/sandbox#cli-permissions-integration), even when an admin policy forces sandbox mode on. Only the deny and ask rules stop it.
-
-[Personal accounts](https://antigravity.google/docs/permissions#supported-cli-actions-and-matching-rules) ignore `unsandboxed` rules, and `agy` prints a startup warning listing them. On those accounts the warning is expected and `command(*)` and the `command(...)` denies apply.
+If the sandbox fails to start under that policy (see [Linux terminal sandbox](#linux-terminal-sandbox)), `cli.log` shows `Not enforcing SandboxMode = true (admin policy: true): terminal sandbox unavailable on this host`, and commands run outside the sandbox and prompt for approval even though `command(*)` allows them. Fix the sandbox and restart `agy` to stop the prompts.
 
 ### Linux terminal sandbox
 
-On Linux the sandbox uses unprivileged user namespaces. Where `kernel.apparmor_restrict_unprivileged_userns = 1`, the default on Ubuntu 24.04 and later (including `vm-us`), the sandbox fails to start, `~/.gemini/antigravity-cli/cli.log` reports `Terminal sandbox unavailable: AppArmor restricts unprivileged user namespaces`, and commands run outside the sandbox.
+On Linux the sandbox uses unprivileged user namespaces. Where `kernel.apparmor_restrict_unprivileged_userns = 1`, the default on Ubuntu 24.04 and later (including `vm-us`), the sandbox fails to start, `cli.log` reports `Terminal sandbox unavailable: AppArmor restricts unprivileged user namespaces`, and commands run outside the sandbox.
 
 To fix it, lift the restriction and persist it across reboots. This lifts it for every process on the host, not only `agy`:
 
