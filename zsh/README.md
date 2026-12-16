@@ -48,4 +48,6 @@ Bash therefore stays the VM account shell. `just zsh` adds this hook to the top 
 
 Bash reads `.bashrc` for SSH remote commands. The hook makes remote herdr-core startup inherit the same `PATH` (including mise shims) and editor exports without loading interactive Zsh plugins. The rest of `.bashrc` stays host-local; the recipe leaves the file alone when the hook line is already present anywhere in it, so check that an existing hook sits before the early return.
 
+On vm-us, `just zsh` also adds a hook to the top of an existing `~/.profile` that hands interactive Bash logins to Zsh, so Rex terminals and `ssh vm-us` open Zsh. Commands run with `bash -c`, including Rex commands and `ssh vm-us <command>`, stay in Bash, and so does a non-login `bash`. On every other host the recipe skips the hook. To get a Bash shell on vm-us, for example when Zsh startup is broken, run `ssh -t vm-us bash`.
+
 Processes launched directly by a service manager do not read `.zshenv`; set their editor environment in the service configuration if they need an editor.
