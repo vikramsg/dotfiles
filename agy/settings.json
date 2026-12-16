@@ -6,11 +6,14 @@
       "write_file(~/.herdr/worktrees)",
       "read_file(~/.config)",
       "read_file(~/.local)",
-      "command(*)"
+      "command(*)",
+      "unsandboxed(*)"
     ],
     "deny": [
       "command(rm -rf)",
-      "command(sudo)"
+      "command(sudo)",
+      "unsandboxed(rm -rf)",
+      "unsandboxed(sudo)"
     ]
   },
   "statusLine": {
