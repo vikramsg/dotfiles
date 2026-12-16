@@ -2,12 +2,15 @@
 
 import json
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs
 
 import pytest
 from fake_services import ScriptedCommands
 
-from models import HandoffError, SessionNotFoundError
+from models import HandoffError, PermissionOnce, PermissionReject, SessionNotFoundError
 from processes import Commands
 from services import AgyCli, GitHubCli, OpenCodeCli
 
@@ -39,6 +42,57 @@ def test_opencode_maps_a_missing_session_and_keeps_the_error_body(stdout: str, e
 
     assert type(raised.value) is error
     assert stdout in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("reply", "method", "route", "query", "body"),
+    [
+        (
+            lambda cli: cli.reply_permission("ses_1", "per_1", PermissionReject(message="no")),
+            "post",
+            "/api/session/ses_1/permission/per_1/reply",
+            {},
+            {"decision": "reject", "message": "no"},
+        ),
+        (
+            lambda cli: cli.reply_permission("ses_1", "per_1", PermissionOnce()),
+            "post",
+            "/api/session/ses_1/permission/per_1/reply",
+            {},
+            {"decision": "once"},
+        ),
+        (
+            lambda cli: cli.reply_form("ses_1", "frm_1", {"pick": ["a"]}),
+            "post",
+            "/api/session/ses_1/form/frm_1/reply",
+            {},
+            {"answer": {"pick": ["a"]}},
+        ),
+        (
+            lambda cli: cli.cancel_form("ses_1", "frm_a#b", "not now & later"),
+            "delete",
+            "/api/session/ses_1/form/frm_a%23b",
+            {"message": ["not now & later"]},
+            None,
+        ),
+    ],
+)
+def test_opencode_replies_to_pending_requests(
+    reply: Callable[[OpenCodeCli], None],
+    method: str,
+    route: str,
+    query: dict[str, list[str]],
+    body: dict[str, Any] | None,
+) -> None:
+    commands = ScriptedCommands(environment={}, reply=lambda argv, _: subprocess.CompletedProcess(argv, 0, "", ""))
+
+    reply(OpenCodeCli(commands=commands))
+
+    [(argv, _, _)] = commands.calls
+    sent_route, _, sent_query = argv[3].partition("?")
+    assert argv[:3] == ["opencode", "api", method]
+    assert (sent_route, parse_qs(sent_query)) == (route, query)
+    assert (json.loads(argv[argv.index("--data") + 1]) if "--data" in argv else None) == body
 
 
 def test_github_edits_the_issue_body_from_stdin_in_the_checkout() -> None:

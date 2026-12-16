@@ -4,9 +4,19 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
+from urllib.parse import quote, urlencode
 
 from apps import App, AppRuntime, HerdrApp, RexApp
-from models import Backend, Environment, FrozenModel, HandoffError, HerdrPlacement, RexPlacement, SessionNotFoundError
+from models import (
+    Backend,
+    Environment,
+    FrozenModel,
+    HandoffError,
+    HerdrPlacement,
+    PermissionReply,
+    RexPlacement,
+    SessionNotFoundError,
+)
 from processes import Commands
 
 
@@ -24,6 +34,9 @@ class OpenCode(Protocol):
     def permissions(self, session_id: str) -> list[dict[str, Any]]: ...
     def forms(self, session_id: str) -> list[dict[str, Any]]: ...
     def inbox(self, session_id: str) -> list[dict[str, Any]]: ...
+    def reply_permission(self, session_id: str, request_id: str, reply: PermissionReply) -> None: ...
+    def reply_form(self, session_id: str, form_id: str, answer: dict[str, Any]) -> None: ...
+    def cancel_form(self, session_id: str, form_id: str, message: str | None) -> None: ...
     def latest_assistant_message(self, session_id: str) -> list[dict[str, Any]]: ...
     def steer(self, session_id: str, text: str) -> str: ...
     def cancel_input(self, session_id: str, message_id: str) -> None: ...
@@ -97,6 +110,18 @@ class OpenCodeCli(FrozenModel):
 
     def inbox(self, session_id: str) -> list[dict[str, Any]]:
         return self.call("get", f"/api/session/{session_id}/inbox")["data"]
+
+    # Request IDs come from the coordinator's command line, so they are encoded: a `#` or `/` would change the route.
+    def reply_permission(self, session_id: str, request_id: str, reply: PermissionReply) -> None:
+        body = reply.model_dump(exclude_none=True)
+        self.call("post", f"/api/session/{session_id}/permission/{quote(request_id, safe='')}/reply", body)
+
+    def reply_form(self, session_id: str, form_id: str, answer: dict[str, Any]) -> None:
+        self.call("post", f"/api/session/{session_id}/form/{quote(form_id, safe='')}/reply", {"answer": answer})
+
+    def cancel_form(self, session_id: str, form_id: str, message: str | None) -> None:
+        query = f"?{urlencode({'message': message})}" if message is not None else ""
+        self.call("delete", f"/api/session/{session_id}/form/{quote(form_id, safe='')}{query}")
 
     def latest_assistant_message(self, session_id: str) -> list[dict[str, Any]]:
         return self.call("get", f"/api/session/{session_id}/message?type=assistant&order=desc&limit=1")["data"]

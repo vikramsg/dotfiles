@@ -667,6 +667,47 @@ class SessionState(FrozenModel):
         }
 
 
+class PermissionOnce(FrozenModel):
+    """Allow a pending permission request this time.
+
+    OpenCode's `always` is left out: it saves a rule that outlives the handoff. OpenCode passes a message on only with a
+    rejection, so this reply has none.
+    """
+
+    decision: Literal["once"] = "once"
+
+
+class PermissionReject(FrozenModel):
+    message: str | None
+    decision: Literal["reject"] = "reject"
+
+
+type PermissionReply = PermissionOnce | PermissionReject
+
+
+class FormSubmit(FrozenModel):
+    """Field values by key for a pending form; OpenCode validates them against the form's fields."""
+
+    answer: dict[str, Any]
+
+    @classmethod
+    def from_text(cls, text: str) -> FormSubmit:
+        try:
+            answer = json.loads(text)
+        except ValueError as error:
+            raise HandoffError(f"form answer on stdin is not JSON: {error}") from error
+        if not isinstance(answer, dict):
+            raise HandoffError("form answer on stdin must be a JSON object of field values by key")
+        return cls(answer=answer)
+
+
+class FormCancel(FrozenModel):
+    message: str | None
+
+
+type RequestReply = PermissionReply | FormSubmit | FormCancel
+
+
 class WatchStep(FrozenModel):
     keep: str
     message: str | None

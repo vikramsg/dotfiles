@@ -58,6 +58,35 @@ The issue number comes from `HANDOFF_TRACKER_ISSUE`, or else from `.agents/skill
 
 Concurrent writers are not coordinated: the last `gh issue edit` wins.
 
+## Answer
+
+`answer` replies to a pending permission request or form of an OpenCode worker or one of its subagents:
+
+```sh
+./handoff.py answer task per_… once
+./handoff.py answer task per_… reject [--message <text>]
+./handoff.py answer task frm_… submit <<'EOF'
+{"<field key>": <value>}
+EOF
+./handoff.py answer task frm_… cancel [--message <text>]
+```
+
+The request ID is the `id` of an entry in `diagnose`'s `permissions` or `forms`, for the worker or a subagent. The CLI looks it up among the pending requests of the worker session and its subagents at every depth, and replies in the session that holds it; no other session is read or answered. Output names that `session_id`, the `kind` (`permission` or `form`) and the `reply`.
+
+| Reply | Request | OpenCode call |
+| --- | --- | --- |
+| `once`, `reject` | Permission | `POST /api/session/<id>/permission/<request>/reply` with `{"decision": …}`, and `"message"` for `reject` |
+| `submit` | Form | `POST /api/session/<id>/form/<request>/reply` with `{"answer": <stdin>}` |
+| `cancel` | Form | `DELETE /api/session/<id>/form/<request>?message=…` |
+
+`submit` reads a JSON object of field values by field key from stdin; OpenCode checks them against the form's fields and its error is printed unchanged. `--message` goes with `reject` and `cancel` and is passed on to the asker; OpenCode passes on no message with `once` or a submitted form, so it is refused there. There is no `always`: it would save a permission rule that outlives the handoff and applies to the user's other sessions.
+
+These are refused with exit 1 and nothing sent:
+
+- An ID that is not pending in the worker or its subagents, including one that was answered or cancelled meanwhile.
+- A permission reply to a form, or a form reply to a permission request.
+- An agy worker: answer its prompts in its pane.
+
 ## Remove
 
 `remove <branch>`, run from the coordinator's checkout, in order:
