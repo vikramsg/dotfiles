@@ -358,6 +358,7 @@ zsh: lsd
         fi; \
         ln -sfn "$SOURCE" "$TARGET"
     just --justfile "{{justfile_directory()}}/zsh/justfile" link-bash-env
+    just --justfile "{{justfile_directory()}}/zsh/justfile" link-login-zsh
     ln -sfn {{justfile_directory()}}/zsh/.zshrc ~/.zshrc
     ln -sfn {{justfile_directory()}}/zsh/.zsh_script ~/.zsh_script
     ln -sfn {{justfile_directory()}}/zsh/starship.toml ~/.config/starship.toml

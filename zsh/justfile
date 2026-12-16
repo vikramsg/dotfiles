@@ -31,3 +31,42 @@ link-bash-env:
     # Write in place so the file keeps its permissions and any symlink.
     cat "$UPDATED" > "$BASHRC"
     echo "Bash environment hook added to the top of $BASHRC"
+
+# Hand interactive Bash logins on vm-us to Zsh, since OS Login keeps Bash as the account shell.
+# The host check limits it to vm-us: other Linux hosts and Google VMs share the same account.
+# Bash reads ~/.profile only for login shells, and the hook checks login_shell for a manual
+# `. ~/.profile`, so a non-login Bash, such as `bash` typed in Zsh, stays in Bash. The hook
+# goes at the top, before ~/.profile sources ~/.bashrc and edits PATH; Zsh builds both from ~/.zshenv.
+# `bash -l -c` and `bash -l -i -c`, which Rex uses for commands, set BASH_EXECUTION_STRING and stay
+# in Bash; `$-` contains `i` for the latter, so the interactive check alone would catch it.
+# SHELL points programs that spawn a shell, such as nvim's :terminal, at Zsh.
+# ~/.profile stays host-local; only the hook line is managed.
+link-login-zsh:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    VM_US_HOST="dev-vm-usc1-vikram"
+    if [ "$(hostname -s)" != "$VM_US_HOST" ]; then
+        echo "Not vm-us ($VM_US_HOST); skipping the Zsh login hook."
+        exit 0
+    fi
+    PROFILE="$HOME/.profile"
+    HOOK='case $- in *i*) [ -n "${BASH_VERSION-}" ] && shopt -q login_shell && [ -z "${BASH_EXECUTION_STRING-}" ] && command -v zsh >/dev/null 2>&1 && SHELL=$(command -v zsh) exec zsh -l ;; esac'
+    if [ ! -f "$PROFILE" ]; then
+        echo "No $PROFILE; skipping the Zsh login hook."
+        exit 0
+    fi
+    if grep -qxF "$HOOK" "$PROFILE"; then
+        echo "Zsh login hook already present in $PROFILE"
+        exit 0
+    fi
+    UPDATED="$(mktemp)"
+    trap 'rm -f "$UPDATED"' EXIT
+    {
+        echo '# vm-us: interactive Bash logins continue in Zsh; `bash -c` commands stay in Bash.'
+        echo "$HOOK"
+        echo
+        cat "$PROFILE"
+    } > "$UPDATED"
+    # Write in place so the file keeps its permissions and any symlink.
+    cat "$UPDATED" > "$PROFILE"
+    echo "Zsh login hook added to the top of $PROFILE"
