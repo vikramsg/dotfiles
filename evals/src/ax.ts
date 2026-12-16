@@ -23,8 +23,8 @@ export type SearchDeps = {
    * them blind. A scored result lists its feedback in the order of `examples`.
    */
   evaluate(proposal: Proposal | null, examples: ReadonlyArray<Example>): Promise<ContextScore>;
-  /** The optimizer model's Responses API root, a token it accepts, and the fetch to call it with. */
-  model: { url: string; token: string; fetch: typeof fetch };
+  /** The optimizer model's Responses API root, its Azure API key, and the fetch to call it with. */
+  model: { url: string; apiKey: string; fetch: typeof fetch };
   /** False once no more paid work may start: the run was stopped or its budget is spent. */
   admit(): boolean;
   /** Records the cost of one optimizer model call. */
@@ -164,7 +164,11 @@ export async function optimizeContext(
     let response: Response;
     let body: unknown;
     try {
-      response = await deps.model.fetch(input, init);
+      // Azure takes its key in `api-key`; Ax sends it as a bearer token.
+      const headers = new Headers(init?.headers);
+      headers.delete("authorization");
+      headers.set("api-key", deps.model.apiKey);
+      response = await deps.model.fetch(input, { ...init, headers });
       body = response.ok ? await response.clone().json() : undefined;
     } catch (error) {
       halt = { kind: "failed", error: new Error(`the optimizer model call failed: ${error instanceof Error ? error.message : String(error)}`) };
@@ -205,7 +209,7 @@ export async function optimizeContext(
   };
   // The base class, because Ax's ready-made Responses client accepts only the OpenAI model names Ax knows.
   const model = new AxAIOpenAIResponsesBase<string, string, string, AxAIOpenAIResponsesRequest<string>>({
-    apiKey: deps.model.token,
+    apiKey: deps.model.apiKey,
     apiURL: deps.model.url,
     config: { ...axAIOpenAIResponsesDefaultConfig(), model: search.model.id, reasoningEffort: search.model.variant, stream: false },
     options: { fetch: meteredFetch },

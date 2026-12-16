@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import type { StopCondition } from "../src/models.ts";
+import type { AskedQuestion, StopCondition } from "../src/models.ts";
 import { runToStop } from "../src/session-runner.ts";
 import type { DrivenSession } from "../src/session-runner.ts";
 
@@ -17,11 +17,14 @@ afterEach(async () => {
 
 const stop: StopCondition = { kind: "file-created", path: "sent.md" };
 
+const question: AskedQuestion = { header: "Target", question: "Which deployment?", options: [{ label: "staging" }], multiple: false, custom: true };
+
 /**
- * A session whose prompt optionally writes the stop file and whose run lasts until it is interrupted, or ends at once
- * when `endsAlone`. `interrupt` reports whether a run was still going.
+ * A session whose prompt optionally writes the stop file or raises a question, and whose run lasts until it is
+ * interrupted, or ends at once when `endsAlone`. `interrupt` reports whether a run was still going.
  */
-function fakeSession(options: { writes: boolean; endsAlone: boolean; interruptFinds: boolean }) {
+function fakeSession(options: { writes: boolean; endsAlone: boolean; interruptFinds: boolean; asks?: boolean }) {
+  let asked = false;
   const calls: Array<string> = [];
   const { promise: ended, resolve: end } = Promise.withResolvers<void>();
   const session: DrivenSession = {
@@ -30,6 +33,7 @@ function fakeSession(options: { writes: boolean; endsAlone: boolean; interruptFi
       if (options.writes) {
         await writeFile(join(dir, "sent.md"), "note");
       }
+      asked = options.asks ?? false;
     },
     idle: () => (options.endsAlone ? Promise.resolve() : ended),
     async interrupt() {
@@ -37,6 +41,7 @@ function fakeSession(options: { writes: boolean; endsAlone: boolean; interruptFi
       end();
       return options.interruptFinds;
     },
+    questions: async () => (asked ? [question] : null),
   };
   return { session, calls };
 }
@@ -45,7 +50,7 @@ describe("runToStop", () => {
   test("interrupts the run once its stop file appears, and reports it stopped only if the interrupt ended the run", async () => {
     for (const interruptFinds of [true, false]) {
       const { session, calls } = fakeSession({ writes: true, endsAlone: false, interruptFinds });
-      expect(await runToStop(stop, dir, session)).toBe(interruptFinds ? "sent.md" : null);
+      expect(await runToStop(stop, dir, session)).toEqual(interruptFinds ? { kind: "stopped", path: "sent.md" } : null);
       expect(calls).toEqual(["prompt", "interrupt"]);
       await rm(join(dir, "sent.md"));
     }
@@ -64,6 +69,7 @@ describe("runToStop", () => {
       // Ends by itself after several checks for the file, so only a wrongly matched directory would interrupt it.
       idle: () => sleep(600),
       interrupt: async () => (calls.push("interrupt"), true),
+      questions: async () => null,
     };
     expect(await runToStop(stop, dir, session)).toBeNull();
     expect(calls).toEqual([]);
@@ -74,5 +80,11 @@ describe("runToStop", () => {
     const { session, calls } = fakeSession({ writes: false, endsAlone: true, interruptFinds: true });
     await expect(runToStop(stop, dir, session)).rejects.toThrow(/exists before the session started/);
     expect(calls).toEqual([]);
+  });
+
+  test("interrupts the run at the agent's first question and returns its questions", async () => {
+    const { session, calls } = fakeSession({ writes: false, endsAlone: false, interruptFinds: true, asks: true });
+    expect(await runToStop({ kind: "question" }, dir, session)).toEqual({ kind: "asked", questions: [question] });
+    expect(calls).toEqual(["prompt", "interrupt"]);
   });
 });

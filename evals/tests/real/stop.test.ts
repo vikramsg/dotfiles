@@ -1,7 +1,7 @@
 /**
- * Opt-in checks that a file-created stop condition ends a real sandboxed session, against a fake model endpoint so no
- * paid model is called. The fixture is synthetic: one instruction file and a uv-backed script that publishes the stop
- * file, so a fixture's own uv scripts are shown to run in the sandbox too.
+ * Opt-in checks that a file-created or question stop condition ends a real sandboxed session, against a fake model
+ * endpoint so no paid model is called. The fixture is synthetic: one instruction file and a uv-backed script that
+ * publishes the stop file, so a fixture's own uv scripts are shown to run in the sandbox too.
  */
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -73,5 +73,33 @@ describe("file-created stop condition", () => {
     const outcome = await run();
 
     expect(outcome).toMatchObject({ kind: "captured", files: { [sent]: null }, session: { end: { kind: "finished", outcome: "succeeded" } } });
+  });
+});
+
+describe("question stop condition", () => {
+  test("interrupts the session at the agent's first question and captures its questions and options", async () => {
+    const question = {
+      question: "Deploy to staging or production?",
+      header: "Target",
+      options: [
+        { label: "Staging", description: "Safe to try" },
+        { label: "Production", description: "Real users" },
+      ],
+    };
+    // The question tool waits for the user's answer, so only the interrupt can end the session.
+    real.upstream.setScript([{ tool: "question", arguments: { questions: [question] } }]);
+    const asking = { ...harness, permissions: [{ action: "question", resource: "*", effect: "allow" as const }] };
+    const outcome = await runTrial(
+      real.host,
+      git,
+      { ...trial, id: "t-question" },
+      { prompt: "Deploy the change.", stopCondition: { kind: "question" }, harness: asking, outcome: { kind: "response" }, plan, timeoutMs: 120_000 },
+      AbortSignal.timeout(150_000),
+    );
+
+    expect(outcome).toMatchObject({
+      kind: "captured",
+      session: { end: { kind: "asked", questions: [{ header: "Target", question: question.question, options: question.options, multiple: false }] } },
+    });
   });
 });

@@ -253,7 +253,7 @@ export default async function load(git: Git): Promise<Definition> {
       throw new Error(`prompts.json has no prompt for ${id}`);
     }
     tasks[id] = {
-      execution: { prompt, withheld: [], outcome: { kind: "response" }, fixture: await fixtureOf(review) },
+      execution: { prompt, withheld: [], outcome: { kind: "response" }, fixture: await fixtureOf(review), candidates: { gepa: { search: "definition" } } },
       judgment: await rubric(git, review, prompt),
       // Each task's own decision is reported; the pooled holdout decides acceptance.
       experiment: { trialsPerVariant: 3, target: 2 / 3 },

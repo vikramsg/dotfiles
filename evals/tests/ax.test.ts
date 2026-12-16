@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 import { optimizeContext } from "../src/ax.ts";
-import { startRelay } from "../src/relay.ts";
 import { startFakeUpstream } from "./real/fake-upstream.ts";
 import type { SearchDeps } from "../src/ax.ts";
 import type { ContextOptimization, ContextScore, Model, Proposal } from "../src/models.ts";
@@ -35,7 +34,7 @@ function fakeModel(proposals: Array<string>, status: (call: number) => number = 
 function fakeDeps(model: ReturnType<typeof fakeModel>, passes: (proposal: Proposal | null, slot: number) => boolean, overrides: Partial<SearchDeps> = {}) {
   const seen = { evaluated: [] as Array<{ id: string; slots: Array<number>; tasks: Array<string> }>, spent: [] as Array<number> };
   const deps: SearchDeps = {
-    model: { url: "http://relay.invalid/v1", token: "token", fetch: model.fetch },
+    model: { url: "http://azure.invalid/v1", apiKey: "azure-key", fetch: model.fetch },
     admit: () => true,
     spend: (costUSD) => seen.spent.push(costUSD),
     taskPaths: ["bin/tool"],
@@ -177,8 +176,8 @@ describe("optimizeContext", () => {
     let calls = 0;
     const throwing = fakeDeps(fakeModel([]), () => false, {
       model: {
-        url: "http://relay.invalid/v1",
-        token: "token",
+        url: "http://azure.invalid/v1",
+        apiKey: "azure-key",
         fetch: async () => {
           calls += 1;
           throw new Error("connection reset");
@@ -206,11 +205,10 @@ describe("optimizeContext", () => {
     expect(overBudget.seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
   });
 
-  test("optimizer model calls reach the model through the relay with the real key, a parsed answer and no sampling settings", async () => {
+  test("optimizer model calls reach the model with its key in `api-key`, a parsed answer and no sampling settings", async () => {
     await using upstream = await startFakeUpstream(model.id);
-    await using relay = await startRelay({ upstream: upstream.url, model: model.id, apiKey: "real-key", maxRequestsPerToken: 10 });
     upstream.setScript([{ text: JSON.stringify({ feedbackSummary: "Reviews miss the point." }) }, { text: JSON.stringify({ newValue: "- Coding\n- Name what to cut." }) }]);
-    const { deps } = fakeDeps(fakeModel([]), () => false, { model: { url: relay.url, token: relay.issueToken(), fetch } });
+    const { deps } = fakeDeps(fakeModel([]), () => false, { model: { url: upstream.url.href, apiKey: "real-key", fetch } });
     const result = await optimizeContext({ ...optimization, maxProposals: 1 }, search, contexts, deps);
 
     expect(result.proposals.map(({ proposal }) => textOf(proposal))).toEqual(["- Coding\n- Name what to cut."]);

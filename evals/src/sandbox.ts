@@ -1,7 +1,7 @@
 /**
  * Runs the session runner inside Anthropic's sandbox runtime (SRT). Every session gets the same policy shape: it reads
  * only its own directories and the runtime it needs, writes only its own directories, and reaches the network only
- * through SRT's proxy to the allowed hosts.
+ * through SRT's proxy to the allowed hosts: those of the model its sessions run on.
  */
 import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import { spawn } from "node:child_process";
@@ -48,10 +48,11 @@ export type SandboxRun = { exitCode: number | null; stderr: string };
 
 export type Sandbox = {
   /**
-   * Runs `argv` under `policy` with exactly `env` plus SRT's proxy settings. `argv` must hold trusted paths: SRT runs
-   * it through its own shell, so each entry is single-quoted. The abort signal kills the whole process group.
+   * Runs `argv` under `policy` with exactly `env` plus SRT's proxy settings and a `PATH` of the system tool directories
+   * after `pathPrefix`. `argv` must hold trusted paths: SRT runs it through its own shell, so each entry is
+   * single-quoted. The abort signal kills the whole process group.
    */
-  run(policy: SandboxPolicy, argv: ReadonlyArray<string>, env: Record<string, string>, signal: AbortSignal): Promise<SandboxRun>;
+  run(policy: SandboxPolicy, argv: ReadonlyArray<string>, env: Record<string, string>, signal: AbortSignal, pathPrefix?: ReadonlyArray<string>): Promise<SandboxRun>;
   [Symbol.asyncDispose](): Promise<void>;
 };
 
@@ -70,7 +71,7 @@ export async function openSandbox(allowedHosts: ReadonlyArray<string>): Promise<
     filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
   });
   return {
-    async run(policy, argv, env, signal) {
+    async run(policy, argv, env, signal, pathPrefix = []) {
       if (policy.allowedHosts.join() !== allowedHosts.join()) {
         throw new Error("policy hosts differ from the sandbox's");
       }
@@ -87,7 +88,7 @@ export async function openSandbox(allowedHosts: ReadonlyArray<string>): Promise<
       const child = spawn(command, args, {
         // The system and Homebrew tool directories, with the Command Line Tools first so git runs without the xcrun shim,
         // which writes to the user's temp dir.
-        env: { ...env, PATH: "/Library/Developer/CommandLineTools/usr/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin" },
+        env: { ...env, PATH: [...pathPrefix, "/Library/Developer/CommandLineTools/usr/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"].join(":") },
         stdio: ["ignore", "ignore", "pipe"],
         detached: true,
       });

@@ -70,11 +70,15 @@ export default async function load(git: Git): Promise<Definition> {
       "rex-review": {
         execution: {
           ...reviewExecution,
-          optimization: {
-            editablePaths: ["REVIEW.md", "docs/anti-patterns.md"],
-            // A small bounded search: at most 3 proposals, each run on 2 fresh trials.
-            maxProposals: 3,
-            trialsPerProposal: 2,
+          candidates: {
+            gepa: {
+              optimization: {
+                editablePaths: ["REVIEW.md", "docs/anti-patterns.md"],
+                // A small bounded search: at most 3 proposals, each run on 2 fresh trials.
+                maxProposals: 3,
+                trialsPerProposal: 2,
+              },
+            },
           },
         },
         judgment: await defectRubric(git),

@@ -1,27 +1,42 @@
 /**
- * Blind judging of one outcome, and whether a judgment passes. The judge is one Responses API call through the host
- * relay, with no tools, whose answer must match a strict JSON schema of the rubric's checks. Its prompt holds the
+ * Blind judging of one outcome, and whether a judgment passes. The judge is one Responses API call from the host to the
+ * Azure model, with no tools, whose answer must match a strict JSON schema of the rubric's checks. Its prompt holds the
  * rubric, the task materials, the judge-only example and the outcome, and nothing about the variant, the context or the
  * session that produced the outcome.
  */
 import { z } from "zod";
-import type { InvalidReply, Judgment, Model, ModelReport, Outcome, Rubric } from "./models.ts";
+import type { AskedQuestion, InvalidReply, Judgment, Model, ModelReport, Outcome, OutcomeSpec, Rubric } from "./models.ts";
 
-/** What the judge sees of an outcome: no trial ID, variant or session details. */
-export type Submission = { files: Extract<Outcome, { kind: "captured" }>["files"]; response: string };
+/**
+ * What the judge sees of an outcome: no trial ID, variant or session details. `response` is present for a response
+ * outcome, `questions` when the session stopped at a question to the user.
+ */
+export type Submission = { files: Extract<Outcome, { kind: "captured" }>["files"]; response?: string; questions?: Array<AskedQuestion> };
 
-/** The judge model's Responses API root, a token the relay accepts, the fetch to call it with, and the model and its price. */
-export type JudgeModel = { url: string; token: string; fetch: typeof fetch; model: Model };
+/** What the judge is shown of a captured outcome, for a task whose outcome is `spec`. */
+export function submissionOf(spec: OutcomeSpec, outcome: Pick<Extract<Outcome, { kind: "captured" }>, "files" | "session">): Submission {
+  const { end, response } = outcome.session;
+  return { files: outcome.files, ...(spec.kind === "response" && { response }), ...(end.kind === "asked" && { questions: end.questions }) };
+}
 
-/** The outcome as the judge sees it: final file contents for a writing task, the final response otherwise. */
+/** The judge model's Responses API root, its API key, the fetch to call it with, and the model and its price. */
+export type JudgeModel = { url: string; apiKey: string; fetch: typeof fetch; model: Model };
+
+const renderQuestion = (question: AskedQuestion) =>
+  [
+    `### ${question.header || "Question"}`,
+    question.question,
+    ...question.options.map((option) => `- ${option.label}${option.description ? `: ${option.description}` : ""}`),
+    `${question.multiple ? "Several options may be chosen." : "One option may be chosen."}${question.custom ? " The user may also type their own answer." : ""}`,
+  ].join("\n\n");
+
+/** The outcome as the judge sees it: the question the session stopped at, the final response and the captured files. */
 function renderSubmission(submission: Submission): string {
-  const files = Object.entries(submission.files);
-  if (files.length === 0) {
-    return `## Submitted response\n\n${submission.response}`;
-  }
-  return files
-    .map(([path, content]) => `## Submitted \`${path}\`\n\n${content === null ? "(the file does not exist)" : "````markdown\n" + content + "\n````"}`)
-    .join("\n\n");
+  return [
+    ...(submission.questions ? [`## Question raised to the user\n\nThe session stopped here, waiting for the user's answer.\n\n${submission.questions.map(renderQuestion).join("\n\n")}`] : []),
+    ...(submission.response === undefined ? [] : [`## Submitted response\n\n${submission.response}`]),
+    ...Object.entries(submission.files).map(([path, content]) => `## Submitted \`${path}\`\n\n${content === null ? "(the file does not exist)" : "````markdown\n" + content + "\n````"}`),
+  ].join("\n\n");
 }
 
 export function judgePrompt(rubric: Rubric, submission: Submission): string {
@@ -109,7 +124,7 @@ async function callJudge(judgeModel: JudgeModel, rubric: Rubric, prompt: string,
   const { model } = judgeModel;
   const response = await judgeModel.fetch(`${judgeModel.url}/responses`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${judgeModel.token}` },
+    headers: { "content-type": "application/json", "api-key": judgeModel.apiKey },
     body: JSON.stringify({
       model: model.id,
       reasoning: { effort: model.variant },

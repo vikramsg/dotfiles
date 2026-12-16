@@ -1,22 +1,42 @@
 /**
  * The environment every task session shares, and running one session in it on the host side: a fresh
- * directory tree per session, a synthetic relay token, the session runner inside the sandbox, and a plain-file capture
- * afterwards. The host never runs git or any other program in a directory a session has written to.
+ * directory tree per session, the session runner inside the sandbox with its provider's credential, and a plain-file
+ * capture afterwards. The host never runs git or any other program in a directory a session has written to.
  */
 import { constants } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionReport } from "./models.ts";
-import type { Model, PermissionRule, SandboxEnvironment, SessionRequest, StopCondition } from "./models.ts";
+import type { PermissionRule, SandboxEnvironment, SeedTurn, SessionModel, SessionRequest, StopCondition } from "./models.ts";
 import { sessionPolicy } from "./sandbox.ts";
 import type { Runtime, Sandbox } from "./sandbox.ts";
 
+/**
+ * The model every task session runs on, with what its provider signs in with inside the sandbox: the API key for Azure,
+ * or for `claude-agent` a Claude subscription token and the Claude Code executable OpenCode starts.
+ */
+export type SessionProvider =
+  | { model: Extract<SessionModel, { providerID: "azure" }>; apiKey: string }
+  | { model: Extract<SessionModel, { providerID: "claude-agent" }>; oauthToken: string; executable: string };
+
+/** The hosts a session on `model` must reach: its provider's API, and nothing else. */
+export function sessionHosts(model: SessionModel): Array<string> {
+  switch (model.providerID) {
+    case "azure":
+      return [new URL(model.upstream).host];
+    case "claude-agent":
+      return ["api.anthropic.com"];
+    default:
+      return model satisfies never;
+  }
+}
+
 export type SessionHost = {
-  /** The one model the relay serves; every session runs on it. */
-  model: Model;
+  provider: SessionProvider;
+  /** Caps the harness agent's model steps per prompt, so a looping session cannot run up cost without bound. */
+  maxStepsPerSession: number;
+  /** A sandbox opened for {@link sessionHosts} of the provider's model. */
   sandbox: Sandbox;
-  relay: { url: string; issueToken(): string; revokeToken(token: string): void };
-  allowedHosts: ReadonlyArray<string>;
   runtime: Runtime;
   /** Directory that holds one fresh subdirectory per session, removed when the session ends. */
   sessionsRoot: string;
@@ -25,9 +45,13 @@ export type SessionHost = {
 export type SessionJob = {
   agent: string;
   permissions: Array<PermissionRule>;
+  /** Earlier turns the session continues, imported before `prompt`. */
+  seed: ReadonlyArray<SeedTurn>;
   prompt: string;
   stopCondition: StopCondition;
   writableWorkspace: boolean;
+  /** A workspace directory put first on the session's `PATH`. */
+  bin?: string;
   /** Fills the empty workspace before the session starts. */
   prepare(workspace: string): Promise<void>;
   /**
@@ -40,25 +64,27 @@ export type SessionJob = {
   signal: AbortSignal;
 };
 
-/** OpenCode config for one session: the model, served through the relay with a synthetic token in place of its upstream. */
-function openCodeConfig(model: Model, relayURL: string, token: string): SessionRequest["config"] {
-  const { providerID, id } = model;
+/**
+ * OpenCode config for one session: the model, its agent's step cap, and for Azure the provider's endpoint and key.
+ * `claude-agent` needs no provider settings: the runner signs Claude Code in.
+ */
+function openCodeConfig(provider: SessionProvider, agent: string, maxSteps: number): SessionRequest["config"] {
+  const { model } = provider;
+  const common = { model: `${model.providerID}/${model.id}`, share: "disabled", agents: { [agent]: { steps: maxSteps } } };
+  if (!("apiKey" in provider)) {
+    return common;
+  }
+  const { upstream, providerSettings, modelSettings, id } = provider.model;
   return {
-    model: `${providerID}/${id}`,
-    share: "disabled",
-    providers: {
-      [providerID]: {
-        settings: { ...model.providerSettings, baseURL: relayURL, apiKey: token },
-        models: { [id]: { settings: model.modelSettings } },
-      },
-    },
+    ...common,
+    providers: { azure: { settings: { ...providerSettings, baseURL: upstream, apiKey: provider.apiKey }, models: { [id]: { settings: modelSettings } } } },
   };
 }
 
 /**
  * Runs one session until its stop condition and passes its workspace and report to `capture` before the session's
  * directories are removed. Rejects when the sandboxed runner fails, writes no valid report, or the session ended by
- * itself without succeeding; the directories and token are released either way.
+ * itself without succeeding; the directories are removed either way.
  */
 export async function runSession<T>(
   host: SessionHost,
@@ -72,7 +98,6 @@ export async function runSession<T>(
     home: join(root, "home"),
     state: join(root, "state"),
   };
-  const token = host.relay.issueToken();
   try {
     for (const dir of [environment.workspace, environment.home, environment.state]) {
       await mkdir(dir);
@@ -84,14 +109,17 @@ export async function runSession<T>(
       await mkdir(upstream);
       await job.upstream(upstream);
     }
+    const { provider } = host;
     const request: SessionRequest = {
       workspace: environment.workspace,
       state: environment.state,
-      config: openCodeConfig(host.model, host.relay.url, token),
+      config: openCodeConfig(provider, job.agent, host.maxStepsPerSession),
       agent: job.agent,
-      // Only the reference: the upstream and settings reach the session through `config`, with the relay in place of the upstream.
-      model: { providerID: host.model.providerID, id: host.model.id, variant: host.model.variant },
+      // Only the reference: an Azure model's endpoint, key and settings reach the session through `config`.
+      model: { providerID: provider.model.providerID, id: provider.model.id, variant: provider.model.variant },
+      ...("oauthToken" in provider && { claudeCode: { oauthToken: provider.oauthToken, executable: provider.executable } }),
       permissions: job.permissions,
+      seed: [...job.seed],
       prompt: job.prompt,
       stopCondition: job.stopCondition,
     };
@@ -99,7 +127,7 @@ export async function runSession<T>(
     await writeFile(requestPath, JSON.stringify(request));
     const home = environment.home;
     const run = await host.sandbox.run(
-      sessionPolicy(environment, host.runtime, host.allowedHosts, job.writableWorkspace),
+      sessionPolicy(environment, host.runtime, sessionHosts(provider.model), job.writableWorkspace),
       [host.runtime.node, join(host.runtime.packageRoot, "src", "session-runner.ts"), requestPath],
       {
         HOME: home,
@@ -110,6 +138,7 @@ export async function runSession<T>(
         LANG: "en_US.UTF-8",
       },
       AbortSignal.any([job.signal, AbortSignal.timeout(job.timeoutMs)]),
+      job.bin === undefined ? [] : [join(environment.workspace, job.bin)],
     );
     if (run.exitCode !== 0) {
       throw new Error(`session runner exited with ${run.exitCode}: ${run.stderr.trim()}`);
@@ -120,13 +149,12 @@ export async function runSession<T>(
       throw new Error("the session wrote no report");
     }
     const report = SessionReport.parse(JSON.parse(reportText));
-    // A session the runner stopped for its stop file is a result; one that ended by itself must have succeeded.
+    // A session the runner stopped for its stop condition is a result; one that ended by itself must have succeeded.
     if (report.end.kind === "finished" && report.end.outcome !== "succeeded") {
       throw new Error(`session ended ${report.end.outcome}`);
     }
     return await capture(environment.workspace, report);
   } finally {
-    host.relay.revokeToken(token);
     await rm(root, { recursive: true, force: true });
   }
 }

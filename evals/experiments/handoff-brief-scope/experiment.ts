@@ -116,16 +116,20 @@ export default async function load(git: Git): Promise<Definition> {
   const brief: Task = {
     execution: {
       prompt,
-      contextChange: {
-        description: "Add a scope sentence to the handoff skill's brief section",
-        edits: [
-          {
-            kind: "modify",
-            path: ".agents/skills/handoff/SKILL.md",
-            find: "stated explicitly rather than sent as a link\n\n",
-            replace: "stated explicitly rather than sent as a link\n\nInclude only what the user asked for and what it directly requires.\n\n",
+      candidates: {
+        manual: {
+          contextChange: {
+            description: "Add a scope sentence to the handoff skill's brief section",
+            edits: [
+              {
+                kind: "modify",
+                path: ".agents/skills/handoff/SKILL.md",
+                find: "stated explicitly rather than sent as a link\n\n",
+                replace: "stated explicitly rather than sent as a link\n\nInclude only what the user asked for and what it directly requires.\n\n",
+              },
+            ],
           },
-        ],
+        },
       },
       withheld: [],
       outcome: { kind: "files", paths: [sentBrief] },

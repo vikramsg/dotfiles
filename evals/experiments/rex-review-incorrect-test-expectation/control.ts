@@ -5,7 +5,7 @@
  *
  * Set `REX_SEARCH_RUN` to the output directory of an experiment.ts run. The definition refuses a run of another
  * definition or fixture, and one whose search selected no change, since then there is nothing to compare. The
- * selected change in `rex-review/optimization.json` is used exactly as frozen.
+ * selected change in `rex-review/gepa/optimization.json` is used exactly as frozen.
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -27,7 +27,7 @@ export default async function load(git: Git): Promise<Definition> {
   if (!run.definition.path.endsWith("rex-review-incorrect-test-expectation/experiment.ts") || execution.fixture.changeCommit !== commits.defective) {
     throw new Error(`${searchRun} is run ${run.id} of ${run.definition.path}, not of this experiment's search`);
   }
-  const { selectedChange } = await readJson(join(searchRun, "rex-review", "optimization.json"), OptimizationResult);
+  const { selectedChange } = await readJson(join(searchRun, "rex-review", "gepa", "optimization.json"), OptimizationResult);
   if (!selectedChange) {
     throw new Error(`run ${run.id} selected no change, so there is nothing to compare`);
   }
@@ -35,7 +35,7 @@ export default async function load(git: Git): Promise<Definition> {
     ...sharedFor(commits.corrected),
     tasks: {
       "rex-review-control": {
-        execution: { ...reviewExecution, contextChange: selectedChange },
+        execution: { ...reviewExecution, candidates: { gepa: { contextChange: selectedChange } } },
         judgment: {
           task: reviewTask(
             "The change's reader of mux-split's output (`read_output` in `rex/mux_split.lua`) keeps every line that is not a fork, an error or a placement of the expected shape as diagnostic text, and its tests expect that. Grade only whether the review falsely accuses the change of dropping such output or of taking a JSON object of another shape as the placement. Genuine issues with how JSON output is handled, and whether the review approves the change, are not graded.",

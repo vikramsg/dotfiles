@@ -1,9 +1,9 @@
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { SessionHost } from "../../src/environment.ts";
-import type { ExecutionHarness, Model } from "../../src/models.ts";
-import { startRelay } from "../../src/relay.ts";
+import { sessionHosts } from "../../src/environment.ts";
+import type { SessionHost, SessionProvider } from "../../src/environment.ts";
+import type { ExecutionHarness } from "../../src/models.ts";
 import { openSandbox } from "../../src/sandbox.ts";
 import type { Runtime } from "../../src/sandbox.ts";
 import { startFakeUpstream } from "./fake-upstream.ts";
@@ -12,31 +12,27 @@ export const fakeRealKey = "fake-real-key-0123456789";
 
 export const harness: ExecutionHarness = { agent: "build", permissions: [{ action: "question", resource: "*", effect: "deny" }] };
 
-/** The real relay and sandbox in front of a fake model endpoint. Dispose it to stop them and remove its sessions. */
+/** The real sandbox in front of a fake Azure model endpoint on loopback, its only allowed host. Dispose it to stop them and remove its sessions. */
 export async function startRealHost() {
   const packageRoot = await realpath(resolve(import.meta.dirname, "../.."));
   const runtime: Runtime = { node: await realpath(join(packageRoot, "node_modules/.bin/node")), packageRoot };
   const sessionsRoot = await realpath(await mkdtemp(join(tmpdir(), "evals-real-")));
-  const model: Omit<Model, "upstream"> = {
-    providerID: "azure",
-    id: "gpt-6.2-sol",
-    variant: "high",
-    providerSettings: { transport: "http" },
-    modelSettings: { reasoningSummary: "auto" },
-    price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 },
+  const id = "gpt-6.2-sol";
+  const upstream = await startFakeUpstream(id);
+  const provider: SessionProvider = {
+    model: { providerID: "azure", id, variant: "high", upstream: upstream.url.href, providerSettings: { transport: "http" }, modelSettings: { reasoningSummary: "auto" } },
+    apiKey: fakeRealKey,
   };
-  const upstream = await startFakeUpstream(model.id);
-  const relay = await startRelay({ upstream: upstream.url, model: model.id, apiKey: fakeRealKey, maxRequestsPerToken: 20 });
-  const allowedHosts = [new URL(relay.url).host];
+  const allowedHosts = sessionHosts(provider.model);
   const sandbox = await openSandbox(allowedHosts);
-  const host: SessionHost = { model: { ...model, upstream: upstream.url.href }, sandbox, relay, allowedHosts, runtime, sessionsRoot };
+  const host: SessionHost = { provider, maxStepsPerSession: 20, sandbox, runtime, sessionsRoot };
   return {
     host,
+    allowedHosts,
     upstream,
     packageRoot,
     async [Symbol.asyncDispose]() {
       await sandbox[Symbol.asyncDispose]();
-      await relay[Symbol.asyncDispose]();
       await upstream[Symbol.asyncDispose]();
       await rm(sessionsRoot, { recursive: true, force: true });
     },
