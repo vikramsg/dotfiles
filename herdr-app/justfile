@@ -16,30 +16,30 @@ terminal_ids_commit := "1b7eaff0fb9af82793a6a20ca0b96d907f580003"
 powertools_commit := "c2f56b4b7f3f50f8c847cc31ec705238d22fda75"
 app_home := env("HERDR_APP_HOME", env("HOME") / ".config/herdr-app")
 
-# Make main-copy where the app has none, then install or upgrade the pinned mods into the running
-# app and put this repository's mods in main-copy. main-copy is Herdr's `main` layout cloned by
+# Make main-modded where the app has none, then install or upgrade the pinned mods into the running
+# app and put this repository's mods in main-modded. main-modded is Herdr's `main` layout cloned by
 # the app itself (`layout.clone`), since Herdr's own layouts are read-only; the clone also shows
 # it in the window. HERDR_APP_HOME names the window, so a profile's install clones in its own.
 install: && git-changes space-ports app-sidebar space-history zone-nav pane-equalize quiet-toast usage-limits terminal-ids file-tree powertools
     #!/usr/bin/env bash
     set -euo pipefail
-    [ -f "{{app_home}}/layouts/main-copy.json" ] || HERDR_APP_HOME="{{app_home}}" herdr-app do layout.clone '{"name":"main","as":"main-copy"}'
+    [ -f "{{app_home}}/layouts/main-modded.json" ] || HERDR_APP_HOME="{{app_home}}" herdr-app do layout.clone '{"name":"main","as":"main-modded"}'
 
-# Show git-changes in main-copy's Changes tab, and remove gitview, which it replaces, from the
+# Show git-changes in main-modded's Changes tab, and remove gitview, which it replaces, from the
 # app's mods.
 git-changes:
     #!/usr/bin/env bash
     set -euo pipefail
     rm -rf "{{app_home}}"/mods/gitview "{{app_home}}"/mods/gitview-*
-    layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "git-changes: no main-copy layout yet; run install first"; exit 0; }
+    layout="{{app_home}}/layouts/main-modded.json"
+    [ -f "$layout" ] || { echo "git-changes: no main-modded layout yet; run install first"; exit 0; }
     jq '(.. | objects | select(.id? == "changes") | .content) = {mod: "git-changes"}' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "git-changes: in main-copy's Changes tab"
+    echo "git-changes: in main-modded's Changes tab"
 
 # Copy Space Ports (Herdr's spaces list, with worktrees and branches, plus each space's
 # listening ports; a VM port is forwarded over ssh when clicked) into the app, and show
-# it in place of the spaces list in main-copy, the layout the installers own.
+# it in place of the spaces list in main-modded, the layout the installers own.
 space-ports:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -50,20 +50,20 @@ space-ports:
     git -C "$src" checkout -q FETCH_HEAD
     rsync -a --delete "$src/mods/spaces-ports/" "{{app_home}}/mods/spaces-ports/"
     herdr-app check "{{app_home}}/mods/spaces-ports"
-    layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "space-ports: no main-copy layout yet; run install first"; exit 0; }
+    layout="{{app_home}}/layouts/main-modded.json"
+    [ -f "$layout" ] || { echo "space-ports: no main-modded layout yet; run install first"; exit 0; }
     jq '(.. | objects | select(.id? == "spaces") | .content.mod) = "spaces-ports"' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "space-ports: shown in place of the spaces list in main-copy"
+    echo "space-ports: shown in place of the spaces list in main-modded"
 
-# Add the app sidebar's block, hidden, between main-copy's panes and its panel,
+# Add the app sidebar's block, hidden, between main-modded's panes and its panel,
 # and the floating copy of the mod that takes Cmd+E and follows tab switches.
 # A block already there gets the accent edge a focused pane has.
 app-sidebar:
     #!/usr/bin/env bash
     set -euo pipefail
-    layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "app-sidebar: no main-copy layout yet; run install first"; exit 0; }
+    layout="{{app_home}}/layouts/main-modded.json"
+    [ -f "$layout" ] || { echo "app-sidebar: no main-modded layout yet; run install first"; exit 0; }
     jq '
       def focus: {border: {width: 1, color: "accent"}};
       def block: {id: "app-sidebar", type: "block", hidden: true, size: {weight: 0.6667}, min: 320,
@@ -78,58 +78,62 @@ app-sidebar:
       | (if any(.floating[]?; .id == "app-sidebar-sync") then . else .floating = ((.floating // []) + [sync]) end)
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "app-sidebar: block and sync in main-copy"
+    echo "app-sidebar: block and sync in main-modded"
 
-# Show space-history in main-copy as a floating block that draws nothing, so it runs while the
+# Show space-history in main-modded as a floating block that draws nothing, so it runs while the
 # window is open and records the spaces you open for session-picker's Recent spaces.
 space-history:
     #!/usr/bin/env bash
     set -euo pipefail
-    layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "space-history: no main-copy layout yet; run install first"; exit 0; }
+    layout="{{app_home}}/layouts/main-modded.json"
+    [ -f "$layout" ] || { echo "space-history: no main-modded layout yet; run install first"; exit 0; }
     jq '
       def block: {id: "space-history", content: {mod: "space-history"}, edge: "bottom", align: "start"};
       if any(.floating[]?; .id == "space-history") then . else .floating = ((.floating // []) + [block]) end
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "space-history: floating in main-copy"
+    echo "space-history: floating in main-modded"
 
-# Show main-copy's notifications with quiet-toast, which drops the banners for agents that
+# Show main-modded's notifications with quiet-toast, which drops the banners for agents that
 # need you or finished.
 quiet-toast:
     #!/usr/bin/env bash
     set -euo pipefail
-    layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "quiet-toast: no main-copy layout yet; run install first"; exit 0; }
+    layout="{{app_home}}/layouts/main-modded.json"
+    [ -f "$layout" ] || { echo "quiet-toast: no main-modded layout yet; run install first"; exit 0; }
     jq '.toast = "quiet-toast"' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "quiet-toast: shows main-copy's notifications"
+    echo "quiet-toast: shows main-modded's notifications"
 
 # Install usage-limits (Claude Code's and Codex's 5-hour and weekly limits) and Codex's resets
-# dialog, and make main-copy's status bar Herdr's status, the limits centered, and the palette
-# hint on the right. Both mods are checked before either is installed, and the layout changes
-# last; a status bar these installers didn't make is left alone, and nothing is installed.
+# dialog, and make main-modded's status bar Herdr's status, the limits centered, and the date
+# and palette hint on the right. Both mods, and the status bar's own, are checked before either
+# is installed, and the layout changes last; a status bar these installers didn't make is left
+# alone, and nothing is installed.
 usage-limits:
     #!/usr/bin/env bash
     set -euo pipefail
-    layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "usage-limits: no main-copy layout yet; run install first"; exit 0; }
+    layout="{{app_home}}/layouts/main-modded.json"
+    [ -f "$layout" ] || { echo "usage-limits: no main-modded layout yet; run install first"; exit 0; }
     [ -f "{{app_home}}/mods/status-side/main.js" ] || { echo "usage-limits: status-side is not in {{app_home}}/mods; run just herdr-app" >&2; exit 1; }
+    [ -f "{{app_home}}/mods/date-time/main.js" ] || { echo "usage-limits: date-time is not in {{app_home}}/mods; run just herdr-app" >&2; exit 1; }
     stage="$(mktemp -d)"
     trap 'rm -rf "$stage"' EXIT
-    jq -f "{{justfile_directory()}}/status-row.jq" "$layout" > "$stage/main-copy.json"
+    jq -f "{{justfile_directory()}}/status-row.jq" "$layout" > "$stage/main-modded.json"
     just --justfile "{{justfile()}}" stage "$stage/home"
     # A check runs each mod's init: usage-limits reads the limits, codex-resets lists the resets.
     for mod in usage-limits codex-resets; do
         HERDR_APP_HOME="$stage/home" herdr-app check "$stage/home/mods/$mod"
     done
-    herdr-app check "{{app_home}}/mods/status-side"
+    for mod in status-side date-time; do
+        herdr-app check "{{app_home}}/mods/$mod"
+    done
     for mod in usage-limits codex-resets; do
         rsync -a --delete "$stage/home/mods/$mod/" "{{app_home}}/mods/$mod/"
     done
-    cp "$stage/main-copy.json" "$layout.tmp"
+    cp "$stage/main-modded.json" "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "usage-limits: in main-copy's status bar, with Codex resets in its panel"
+    echo "usage-limits: in main-modded's status bar, with Codex resets in its panel"
 
 # Fetch usage-limits and carlosYoko's Codex resets dialog at their pins into the empty or new
 # folder `dir` (`src/`), apply this repository's patches, and lay both mods out in `mods/` as
@@ -172,7 +176,7 @@ test:
     USAGE_LIMITS="$stage/src/usage-limits/mods/usage-limits" CODEX_RESETS="$stage/mods/codex-resets" \
         node --test "{{justfile_directory()}}/tests/"*.test.js
 
-# Copy Terminal IDs into the app and use its pane header in main-copy: Herdr's header with
+# Copy Terminal IDs into the app and use its pane header in main-modded: Herdr's header with
 # the terminal's address beside the program and folder, copied on a click. The sidebar keeps
 # Herdr's own agents list.
 terminal-ids:
@@ -190,16 +194,16 @@ terminal-ids:
     # Copied: Herdr loads a linked mod's code but not its icons.
     rsync -a --delete "$src/mods/terminal-ids/" "$mod/"
     herdr-app check "$mod"
-    layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "terminal-ids: no main-copy layout yet; run install first"; exit 0; }
-    # Only the header's content: its height, position and reveal stay main-copy's.
+    layout="{{app_home}}/layouts/main-modded.json"
+    [ -f "$layout" ] || { echo "terminal-ids: no main-modded layout yet; run install first"; exit 0; }
+    # Only the header's content: its height, position and reveal stay main-modded's.
     jq '(.. | objects | select(.content.tab? == "active") | .content.pane.header.content) = {mod: "terminal-ids", props: {role: "pane"}}' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "terminal-ids: pane headers in main-copy"
+    echo "terminal-ids: pane headers in main-modded"
 
 # Copy Material Icon Theme's icons, as Herdr Power Tools' File Explorer ships them at its pin, into
 # the app as `file-icons`, with their tables as map.json for file-tree, and show file-tree in
-# main-copy's Files tab. The icons are copied, not linked: Herdr loads a linked mod's code but
+# main-modded's Files tab. The icons are copied, not linked: Herdr loads a linked mod's code but
 # not its icons. The folder has no main.js, so `herdr-app check` refuses it; file-tree's rows
 # show whether the icons load.
 file-tree:
@@ -219,16 +223,17 @@ file-tree:
     # A mod imports only from its own folder, so file-tree reads the tables as JSON.
     node --input-type=module -e 'const m = await import(process.argv[1]); process.stdout.write(JSON.stringify(m));' "$icons/map.js" > "$mod/map.json.tmp"
     mv "$mod/map.json.tmp" "$mod/map.json"
-    layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "file-tree: no main-copy layout yet; run install first"; exit 0; }
+    layout="{{app_home}}/layouts/main-modded.json"
+    [ -f "$layout" ] || { echo "file-tree: no main-modded layout yet; run install first"; exit 0; }
     jq '(.. | objects | select(.id? == "files") | .content) = {mod: "file-tree"}' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "file-tree: in main-copy's Files tab, with file-icons"
+    echo "file-tree: in main-modded's Files tab, with file-icons"
 
 # Copy Herdr Power Tools' Git Diff and Back and Forward into the app, and put Back and Forward's
-# arrows at the status bar's right end as upstream's layout has them. Power Tools' other mods are
-# not used: where a home has File Explorer, Go to File (file-tree replaces both), File Editor,
-# editor-links or Project Search, they are removed from its mods and from main-copy.
+# arrows at the status bar's right end, after the palette hint, in the bar's right third, so
+# usage-limits stays centered. Power Tools' other mods are not used: where a home has File
+# Explorer, Go to File (file-tree replaces both), File Editor, editor-links or Project Search,
+# they are removed from its mods and from main-modded.
 powertools:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -246,8 +251,8 @@ powertools:
         herdr-app check "$mod"
     done
     rm -rf "{{app_home}}"/mods/{file-explorer,go-to-file,file-editor,editor-links,project-search}
-    layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "powertools: no main-copy layout yet; run install first"; exit 0; }
+    layout="{{app_home}}/layouts/main-modded.json"
+    [ -f "$layout" ] || { echo "powertools: no main-modded layout yet; run install first"; exit 0; }
     jq --slurpfile upstream "$src/layouts/herdr-powertools.json" '
       def block($id): first($upstream[0] | .. | objects | select(.id? == $id));
       def add($parent; $id):
@@ -256,37 +261,37 @@ powertools:
       walk(if type == "object" and (.children | type) == "array"
            then .children |= map(select(.id? != "search" and .id? != "search-keys")) else . end)
       | (.. | objects | select(.id? == "panel-body" and .active? == "search") | .active) = "files"
-      | add("status-row"; "back-forward")
+      | add("status-right"; "back-forward")
       | .link_handlers = ((.link_handlers // []) - ["editor-links"])
       | if .link_handlers == [] then del(.link_handlers) else . end
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
     echo "powertools: Back and Forward in the status bar"
 
-# Show zone-nav in main-copy as a floating block that draws nothing, so it hears the keys that
+# Show zone-nav in main-modded as a floating block that draws nothing, so it hears the keys that
 # move the keyboard across the panes, the app sidebar and the panel.
 zone-nav:
     #!/usr/bin/env bash
     set -euo pipefail
-    layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "zone-nav: no main-copy layout yet; run install first"; exit 0; }
+    layout="{{app_home}}/layouts/main-modded.json"
+    [ -f "$layout" ] || { echo "zone-nav: no main-modded layout yet; run install first"; exit 0; }
     jq '
       def block: {id: "zone-nav", content: {mod: "zone-nav"}, edge: "bottom", align: "start"};
       if any(.floating[]?; .id == "zone-nav") then . else .floating = ((.floating // []) + [block]) end
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "zone-nav: floating in main-copy"
+    echo "zone-nav: floating in main-modded"
 
-# Show pane-equalize in main-copy as a floating block that draws nothing, so it runs while the
+# Show pane-equalize in main-modded as a floating block that draws nothing, so it runs while the
 # window is open and equalizes a row or column when a pane is added to it or removed from it.
 pane-equalize:
     #!/usr/bin/env bash
     set -euo pipefail
-    layout="{{app_home}}/layouts/main-copy.json"
-    [ -f "$layout" ] || { echo "pane-equalize: no main-copy layout yet; run install first"; exit 0; }
+    layout="{{app_home}}/layouts/main-modded.json"
+    [ -f "$layout" ] || { echo "pane-equalize: no main-modded layout yet; run install first"; exit 0; }
     jq '
       def block: {id: "pane-equalize", content: {mod: "pane-equalize"}, edge: "bottom", align: "start"};
       if any(.floating[]?; .id == "pane-equalize") then . else .floating = ((.floating // []) + [block]) end
     ' "$layout" > "$layout.tmp"
     mv "$layout.tmp" "$layout"
-    echo "pane-equalize: floating in main-copy"
+    echo "pane-equalize: floating in main-modded"
