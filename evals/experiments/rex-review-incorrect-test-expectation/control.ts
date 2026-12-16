@@ -35,7 +35,7 @@ export default async function load(git: Git): Promise<Definition> {
     ...sharedFor(commits.corrected),
     tasks: {
       "rex-review-control": {
-        execution: { ...reviewExecution, contextChange: selectedChange },
+        execution: { ...reviewExecution, candidates: { gepa: { contextChange: selectedChange } } },
         judgment: {
           task: reviewTask(
             "The change's reader of mux-split's output (`read_output` in `rex/mux_split.lua`) keeps every line that is not a fork, an error or a placement of the expected shape as diagnostic text, and its tests expect that. Grade only whether the review falsely accuses the change of dropping such output or of taking a JSON object of another shape as the placement. Genuine issues with how JSON output is handled, and whether the review approves the change, are not graded.",

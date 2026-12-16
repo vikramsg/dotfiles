@@ -109,7 +109,7 @@ export function applyEdits(tree: Tree, edits: ReadonlyArray<FileEdit>): Tree {
       if (current) {
         throw new Error(`cannot add ${edit.path}: it exists`);
       }
-      next.set(edit.path, { content: Buffer.from(edit.content), executable: false });
+      next.set(edit.path, { content: Buffer.from(edit.content), executable: edit.executable ?? false });
       continue;
     }
     if (!current) {

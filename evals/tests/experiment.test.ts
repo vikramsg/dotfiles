@@ -1,8 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { evaluateProposal, notCompared, poolHoldout, runExperiment } from "../src/experiment.ts";
-import type { ExperimentSteps } from "../src/experiment.ts";
-import type { Submission } from "../src/judgment.ts";
-import type { ExperimentResult, Judgment, ModelReport, Outcome, SessionReport, Task, Trial } from "../src/models.ts";
+import type { BlindOutcome, ExperimentSteps } from "../src/experiment.ts";
+import type { CandidateResult, ExperimentResult, Judgment, ModelReport, Outcome, SessionReport, Task, Trial } from "../src/models.ts";
 
 const task: Pick<Task, "judgment" | "experiment"> = {
   judgment: {
@@ -27,11 +26,11 @@ const session: SessionReport = {
 const report: ModelReport = { response: "{}", model: { providerID: "p", id: "m", variant: "high" }, costUSD: 0, tokens: { input: 0, output: 0, reasoning: 0 } };
 
 /**
- * Fake steps: each trial "writes" a README naming its own trial, and the judge passes a submission when `passes`
- * holds for that trial. The judge sees only the submission, so it recovers the trial from the README text.
+ * Fake steps: each trial "writes" a README naming its own trial, and the judge passes an outcome when `passes` holds
+ * for that trial. The judge gets no trial ID, so it recovers the trial from the README text.
  */
 function fakeSteps(passes: (trial: Trial) => boolean, failTrial?: string) {
-  const seen = { judged: [] as Array<{ blindId: string; submission: Submission }>, frozen: [] as Array<Array<Judgment>> };
+  const seen = { judged: [] as Array<{ blindId: string; outcome: BlindOutcome }>, frozen: [] as Array<Array<Judgment>> };
   const trials = new Map<string, Trial>();
   let ids = 0;
   const steps: ExperimentSteps = {
@@ -45,9 +44,9 @@ function fakeSteps(passes: (trial: Trial) => boolean, failTrial?: string) {
       }
       return { kind: "captured", trialId: trial.id, files: { "README.md": `docs ${trial.id}` }, session };
     },
-    async judge(blindId, submission) {
-      seen.judged.push({ blindId, submission });
-      const trial = trials.get(submission.files["README.md"]!.slice("docs ".length))!;
+    async judge(blindId, outcome) {
+      seen.judged.push({ blindId, outcome });
+      const trial = trials.get(outcome.files["README.md"]!.slice("docs ".length))!;
       return { kind: "scored", blindId, checks: { good: { passed: passes(trial), reason: "" }, short: { passed: false, reason: "" } }, report };
     },
     async freeze(judgments) {
@@ -66,29 +65,44 @@ const verdicts = (trialId: string) => ({
 
 describe("runExperiment", () => {
   test("accepts a candidate whose pass rate is strictly higher and meets the target", async () => {
-    const { steps, seen } = fakeSteps((trial) => trial.variant === "candidate" || trial.index === 0);
-    const run = await runExperiment("demo", task, steps);
-    expect(run.result).toMatchObject({ baseline: { passes: 1, passRate: 1 / 3 }, candidate: { passes: 3, passRate: 1 }, decision: "accepted" });
+    const { steps, seen } = fakeSteps((trial) => trial.variant === "manual" || trial.index === 0);
+    const run = await runExperiment("demo", task, ["manual"], steps);
+    expect(run.result).toMatchObject({ baseline: { passes: 1, passRate: 1 / 3 }, candidates: { manual: { passes: 3, passRate: 1, decision: "accepted" } } });
     expect(seen.frozen).toEqual([run.judgments]);
   });
 
   test("does not accept equal pass rates, and scores an outcome with no useful edit as a failure", async () => {
     const { steps } = fakeSteps((trial) => trial.index === 0);
-    const run = await runExperiment("demo", task, steps);
-    expect(run.result).toMatchObject({ baseline: { scored: 3, passes: 1 }, candidate: { scored: 3, passes: 1 }, decision: "not-accepted" });
+    const run = await runExperiment("demo", task, ["manual"], steps);
+    expect(run.result).toMatchObject({ baseline: { scored: 3, passes: 1 }, candidates: { manual: { scored: 3, passes: 1, decision: "not-accepted" } } });
   });
 
-  test("reports an incomplete comparison when a trial has no outcome", async () => {
-    const { steps } = fakeSteps(() => true, "demo-candidate-1");
-    const run = await runExperiment("demo", task, steps);
-    expect(run.result).toMatchObject({ candidate: { trials: 3, scored: 2, passRate: null }, decision: "incomplete" });
+  test("compares every candidate with one shared set of baseline trials, each with its own decision", async () => {
+    const { steps } = fakeSteps((trial) => trial.variant === "manual" || (trial.variant === "baseline" && trial.index === 0));
+    const run = await runExperiment("demo", task, ["manual", "gepa"], steps);
+    expect(run.trials.filter((trial) => trial.variant === "baseline")).toHaveLength(3);
+    expect(run.result.candidates).toMatchObject({ manual: { decision: "accepted" }, gepa: { passes: 0, decision: "not-accepted" } });
   });
 
-  test("gives the judge a blind ID and the submission only", async () => {
+  test("runs the baseline alone when there is no candidate, and decides nothing", async () => {
+    const { steps } = fakeSteps(() => true);
+    const run = await runExperiment("demo", task, [], steps);
+    expect(run.trials.every((trial) => trial.variant === "baseline")).toBe(true);
+    expect(run.result).toMatchObject({ baseline: { trials: 3, passes: 3, passRate: 1 }, candidates: {} });
+  });
+
+  test("reports an incomplete comparison for a candidate with a trial without an outcome, and for every candidate when the baseline has one", async () => {
+    const candidateFails = await runExperiment("demo", task, ["manual", "gepa"], fakeSteps(() => true, "demo-manual-1").steps);
+    expect(candidateFails.result.candidates).toMatchObject({ manual: { trials: 3, scored: 2, passRate: null, decision: "incomplete" }, gepa: { decision: "not-accepted" } });
+    const baselineFails = await runExperiment("demo", task, ["manual", "gepa"], fakeSteps(() => true, "demo-baseline-1").steps);
+    expect(Object.values(baselineFails.result.candidates).map((candidate) => candidate.decision)).toEqual(["incomplete", "incomplete"]);
+  });
+
+  test("gives the judge a blind ID and no trial ID", async () => {
     const { steps, seen } = fakeSteps(() => true);
-    await runExperiment("demo", task, steps);
+    await runExperiment("demo", task, ["manual"], steps);
     for (const judged of seen.judged) {
-      expect(Object.keys(judged.submission).sort()).toEqual(["files", "response"]);
+      expect("trialId" in judged.outcome).toBe(false);
       expect(judged.blindId).toMatch(/^blind-\d+$/);
     }
   });
@@ -107,7 +121,7 @@ describe("evaluateProposal", () => {
       ],
     };
     const { steps, seen } = fakeSteps(() => true);
-    steps.judge = async (blindId, submission) => ({ kind: "scored", blindId, checks: verdicts(submission.files["README.md"]!.slice("docs ".length)), report });
+    steps.judge = async (blindId, outcome) => ({ kind: "scored", blindId, checks: verdicts(outcome.files["README.md"]!.slice("docs ".length)), report });
     const { judged, score } = await evaluateProposal(rubric, trials, steps);
     expect(seen.frozen).toEqual([judged.judgments]);
     expect(judged.judgments).toHaveLength(2);
@@ -132,12 +146,12 @@ describe("evaluateProposal", () => {
   });
 });
 
-const resultOf = (experimentId: string, baseline: number, candidate: number, decision: ExperimentResult["decision"] = "not-accepted"): ExperimentResult => ({
+const summary = (passes: number) => ({ trials: 3, scored: 3, passes, passRate: passes / 3 });
+const resultOf = (experimentId: string, baseline: number, candidate: number | CandidateResult, decision: CandidateResult["decision"] = "not-accepted"): ExperimentResult => ({
   experimentId,
   target: 2 / 3,
-  baseline: { trials: 3, scored: 3, passes: baseline, passRate: baseline / 3 },
-  candidate: { trials: 3, scored: 3, passes: candidate, passRate: candidate / 3 },
-  decision,
+  baseline: summary(baseline),
+  candidates: { gepa: typeof candidate === "number" ? { ...summary(candidate), decision } : candidate },
 });
 
 describe("poolHoldout", () => {
@@ -148,19 +162,19 @@ describe("poolHoldout", () => {
       ["c", resultOf("c", 1, 1)],
       ["d", resultOf("d", 3, 0)],
     ]);
-    expect(poolHoldout(["a", "b", "c"], results)).toEqual({ tasks: ["a", "b", "c"], baseline: { trials: 9, passes: 3 }, candidate: { trials: 9, passes: 4 }, decision: "accepted" });
-    expect(poolHoldout(["a", "d"], results).decision).toBe("not-accepted");
+    expect(poolHoldout(["a", "b", "c"], results)).toEqual({ tasks: ["a", "b", "c"], baseline: { trials: 9, passes: 3 }, candidates: { gepa: { trials: 9, passes: 4, decision: "accepted" } } });
+    expect(poolHoldout(["a", "d"], results).candidates.gepa?.decision).toBe("not-accepted");
   });
 
   test("is incomplete when a holdout task's comparison is incomplete or the task never ran", () => {
     const results = new Map([["a", resultOf("a", 0, 3)], ["b", resultOf("b", 0, 3, "incomplete")]]);
-    expect(poolHoldout(["a", "b"], results).decision).toBe("incomplete");
-    expect(poolHoldout(["a", "missing"], results).decision).toBe("incomplete");
+    expect(poolHoldout(["a", "b"], results).candidates.gepa?.decision).toBe("incomplete");
+    expect(poolHoldout(["a", "missing"], results).candidates.gepa?.decision).toBe("incomplete");
   });
 
   test("does not accept holdout tasks whose search selected no change, and is incomplete when only some were compared", () => {
-    const results = new Map([["a", notCompared("a", 0.5)], ["b", notCompared("b", 0.5)], ["c", resultOf("c", 0, 3, "accepted")]]);
-    expect(poolHoldout(["a", "b"], results).decision).toBe("not-accepted");
-    expect(poolHoldout(["a", "c"], results).decision).toBe("incomplete");
+    const results = new Map([["a", resultOf("a", 0, notCompared)], ["b", resultOf("b", 0, notCompared)], ["c", resultOf("c", 0, 3, "accepted")]]);
+    expect(poolHoldout(["a", "b"], results).candidates.gepa?.decision).toBe("not-accepted");
+    expect(poolHoldout(["a", "c"], results).candidates.gepa?.decision).toBe("incomplete");
   });
 });

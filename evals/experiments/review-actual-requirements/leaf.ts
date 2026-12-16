@@ -96,7 +96,7 @@ export default async function load(git: Git): Promise<Definition> {
     judgment: {},
     tasks: {
       "leaf-review": {
-        execution: { prompt, withheld: [], outcome: { kind: "response" }, contextChange: selectedChange },
+        execution: { prompt, withheld: [], outcome: { kind: "response" }, candidates: { gepa: { contextChange: selectedChange } } },
         judgment: await leafRubric(git),
         experiment: comparison,
       },

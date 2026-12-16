@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { captureFiles, runSession } from "../src/environment.ts";
-import type { SessionHost, SessionJob } from "../src/environment.ts";
-import type { Model, SessionReport } from "../src/models.ts";
+import type { SessionHost, SessionJob, SessionProvider } from "../src/environment.ts";
+import { runTrial } from "../src/execution.ts";
+import type { SandboxPolicy, SessionReport } from "../src/models.ts";
 import type { Sandbox, SandboxRun } from "../src/sandbox.ts";
 import { SessionRequest } from "../src/models.ts";
 
@@ -28,14 +29,9 @@ describe("captureFiles", () => {
   });
 });
 
-const model: Model = {
-  upstream: "https://elsewhere.example/openai/v1",
-  providerID: "azure",
-  id: "model",
-  variant: "high",
-  providerSettings: {},
-  modelSettings: {},
-  price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 },
+const azure: SessionProvider = {
+  model: { upstream: "https://azure.example/openai/v1", providerID: "azure", id: "model", variant: "high", providerSettings: { transport: "http" }, modelSettings: { reasoningSummary: "auto" } },
+  apiKey: "azure-key",
 };
 const report: SessionReport = {
   response: "done",
@@ -46,34 +42,33 @@ const report: SessionReport = {
   tokens: { input: 1, output: 1, reasoning: 0 },
 };
 
-/** A sandbox that runs the session in-process: `behave` sees the request and returns the exit result. */
-function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>, hostModel: Model = model) {
-  const tokens = { issued: [] as Array<string>, revoked: [] as Array<string> };
+/**
+ * A sandbox that runs the session in-process: `behave` sees the request and returns the exit result. Every policy and
+ * `PATH` prefix the sandbox is given is recorded.
+ */
+function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>, provider: SessionProvider = azure) {
+  const runs: Array<{ policy: SandboxPolicy; pathPrefix: ReadonlyArray<string> }> = [];
   const sandbox: Sandbox = {
-    async run(_policy, argv) {
+    async run(policy, argv, _env, _signal, pathPrefix = []) {
+      runs.push({ policy, pathPrefix });
       const { readFile } = await import("node:fs/promises");
       return behave(SessionRequest.parse(JSON.parse(await readFile(argv.at(-1)!, "utf8"))));
     },
     async [Symbol.asyncDispose]() {},
   };
-  const host: SessionHost = {
-    model: hostModel,
-    sandbox,
-    relay: {
-      url: "http://127.0.0.1:1/v1",
-      issueToken: () => (tokens.issued.push(`t${tokens.issued.length}`), tokens.issued.at(-1)!),
-      revokeToken: (token) => void tokens.revoked.push(token),
-    },
-    allowedHosts: ["127.0.0.1:1"],
-    runtime: { node: "/node", packageRoot: "/evals" },
-    sessionsRoot: dir,
-  };
-  return { host, tokens };
+  const host: SessionHost = { provider, maxStepsPerSession: 200, sandbox, runtime: { node: "/node", packageRoot: "/evals" }, sessionsRoot: dir };
+  return { host, runs };
 }
+
+const succeeds = async (request: SessionRequest) => {
+  await writeFile(join(request.state, "report.json"), JSON.stringify(report));
+  return { exitCode: 0, stderr: "" };
+};
 
 const job = (prepare: SessionJob["prepare"] = async () => {}): SessionJob => ({
   agent: "build",
   permissions: [],
+  seed: [],
   prompt: "Do it",
   stopCondition: { kind: "completion" },
   writableWorkspace: true,
@@ -83,8 +78,8 @@ const job = (prepare: SessionJob["prepare"] = async () => {}): SessionJob => ({
 });
 
 describe("runSession", () => {
-  test("gives the session only a synthetic token and captures before removing its directories", async () => {
-    const { host, tokens } = fakeHost(async (request) => {
+  test("captures before removing its directories", async () => {
+    const { host } = fakeHost(async (request) => {
       await writeFile(join(request.workspace, "out.md"), "written");
       await writeFile(join(request.state, "report.json"), JSON.stringify(report));
       return { exitCode: 0, stderr: "" };
@@ -96,7 +91,6 @@ describe("runSession", () => {
     });
     expect(captured).toEqual({ "out.md": "written" });
     expect(sentConfig).toEqual(report);
-    expect(tokens.revoked).toEqual(tokens.issued);
     expect(await readdir(dir)).toEqual([]);
   });
 
@@ -108,9 +102,8 @@ describe("runSession", () => {
         return { exitCode: 0, stderr: "" };
       },
     ]) {
-      const { host, tokens } = fakeHost(behave);
+      const { host } = fakeHost(behave);
       await expect(runSession(host, job(), async () => "captured")).rejects.toThrow();
-      expect(tokens.revoked).toEqual(tokens.issued);
       expect(await readdir(dir)).toEqual([]);
     }
   });
@@ -124,21 +117,36 @@ describe("runSession", () => {
     expect(await runSession(host, { ...job(), stopCondition: { kind: "file-created", path: "sent.md" } }, async (_workspace, session) => session.end)).toEqual(stopped.end);
   });
 
-  test("sends the relay URL and token to the session in place of any provider endpoint or key", async () => {
+  test("an Azure session gets the model's endpoint and key in its config, the agent's step cap, and reaches only the model's host", async () => {
     let sent: SessionRequest | undefined;
-    const { host, tokens } = fakeHost(
-      async (request) => {
-        sent = request;
-        await writeFile(join(request.state, "report.json"), JSON.stringify(report));
-        return { exitCode: 0, stderr: "" };
-      },
-      { ...model, providerSettings: { baseURL: "https://elsewhere", apiKey: "k" } },
-    );
+    const { host, runs } = fakeHost(async (request) => ((sent = request), succeeds(request)));
     await runSession(host, job(), async () => null);
-    expect(sent?.config.providers).toEqual({
-      azure: { settings: { baseURL: "http://127.0.0.1:1/v1", apiKey: tokens.issued[0] }, models: { model: { settings: {} } } },
+    expect(sent?.config).toEqual({
+      model: "azure/model",
+      share: "disabled",
+      agents: { build: { steps: 200 } },
+      providers: { azure: { settings: { transport: "http", baseURL: "https://azure.example/openai/v1", apiKey: "azure-key" }, models: { model: { settings: { reasoningSummary: "auto" } } } } },
     });
-    expect(JSON.stringify(sent)).not.toContain("elsewhere");
+    expect(sent?.claudeCode).toBeUndefined();
+    expect(runs.map((run) => run.policy.allowedHosts)).toEqual([["azure.example"]]);
+  });
+
+  test("a claude-agent session gets its subscription token and Claude Code, no provider settings, and reaches only Anthropic's API", async () => {
+    let sent: SessionRequest | undefined;
+    const claude: SessionProvider = { model: { providerID: "claude-agent", id: "opus", variant: "low" }, oauthToken: "oauth-token", executable: "/evals/node_modules/claude" };
+    const { host, runs } = fakeHost(async (request) => ((sent = request), succeeds(request)), claude);
+    await runSession(host, job(), async () => null);
+    expect(sent?.config).toEqual({ model: "claude-agent/opus", share: "disabled", agents: { build: { steps: 200 } } });
+    expect(sent?.model).toEqual({ providerID: "claude-agent", id: "opus", variant: "low" });
+    expect(sent?.claudeCode).toEqual({ oauthToken: "oauth-token", executable: "/evals/node_modules/claude" });
+    expect(runs.map((run) => run.policy.allowedHosts)).toEqual([["api.anthropic.com"]]);
+  });
+
+  test("puts a job's bin directory first on the session's PATH", async () => {
+    const { host, runs } = fakeHost(succeeds);
+    await runSession(host, { ...job(), bin: "tools/bin" }, async () => null);
+    await runSession(host, job(), async () => null);
+    expect(runs.map((run) => run.pathPrefix.map((path) => path.endsWith("/workspace/tools/bin")))).toEqual([[true], []]);
   });
 
   test("fills an upstream directory beside the workspace before the session starts, only for a job that has one", async () => {
@@ -151,5 +159,40 @@ describe("runSession", () => {
     await runSession(host, { ...job(), upstream: (directory) => writeFile(join(directory, "repo"), "") }, async () => null);
     await runSession(host, job(), async () => null);
     expect(seen).toEqual([["repo"], null]);
+  });
+});
+
+const git = async () => Buffer.from("");
+
+/** A host whose session writes `files` into its workspace and succeeds. */
+const writing = (files: Record<string, string>) =>
+  fakeHost(async (request) => {
+    for (const [path, content] of Object.entries(files)) {
+      await mkdir(join(request.workspace, path, ".."), { recursive: true });
+      await writeFile(join(request.workspace, path), content);
+    }
+    return succeeds(request);
+  }).host;
+
+describe("runTrial", () => {
+  const plan = { committed: new Map(), uncommitted: new Map() };
+  const task = {
+    prompt: "Deploy it.",
+    stopCondition: { kind: "completion" as const },
+    harness: { agent: "build", permissions: [] },
+    plan,
+    timeoutMs: 10_000,
+  };
+  const trial = { id: "t", experimentId: "demo", variant: "baseline", index: 0 };
+
+  test("captures a response outcome's files with the session", async () => {
+    const outcome = await runTrial(writing({ "calls.log": "deploy --dry-run\n" }), git, trial, { ...task, outcome: { kind: "response", paths: ["calls.log"] }, simulationErrorPaths: ["unsimulated.log"] }, new AbortController().signal);
+    expect(outcome).toMatchObject({ kind: "captured", files: { "calls.log": "deploy --dry-run\n" }, session: { response: "done" } });
+  });
+
+  test("a stand-in's simulation error makes the trial an error, not a captured outcome", async () => {
+    const outcome = await runTrial(writing({ "unsimulated.log": "kubectl delete pod\n" }), git, trial, { ...task, outcome: { kind: "response" }, simulationErrorPaths: ["unsimulated.log"] }, new AbortController().signal);
+    expect(outcome.kind).toBe("error");
+    expect(outcome.kind === "error" && outcome.error.includes("kubectl delete pod")).toBe(true);
   });
 });

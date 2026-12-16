@@ -5,13 +5,13 @@ When an agent session fails at a task, can changing only its context make fresh 
 ## What is held fixed and what varies
 
 - The fixture's filesystem is S = (B, s). B is everything except the context; s is the context.
-- The baseline runs s. The candidate runs s′ = s + Δ, where Δ adds, modifies or deletes context files.
-- Δ is part of the fixture's first commit, so both variants see the same uncommitted task change.
-- The prompt P, the harness X with its agent model and settings, and the sandbox policy are the same in every trial.
+- The baseline runs s. Each candidate runs s′ = s + Δ, where Δ adds, modifies or deletes context files. A task can compare several candidates, each with its own Δ, with one set of baseline trials.
+- Δ is part of the fixture's first commit, so every variant sees the same uncommitted task change.
+- The prompt P, any earlier conversation it continues, the harness X with its session model and settings, and the sandbox policy are the same in every trial.
 
 ## Target
 
-Let p(s) be the probability that a fresh trial with context s passes. Δ helps when:
+Let p(s) be the probability that a fresh trial with context s passes. A candidate's Δ helps when:
 
 - p(s′) > p(s), and
 - p(s′) ≥ p_target, where p_target is an experiment input.
@@ -21,13 +21,13 @@ An experiment estimates each p as the observed pass rate of its N trials. With s
 ## Steps
 
 1. Build a fresh fixture for each trial of each variant, in a shuffled order.
-2. Run the harness with P in a fresh sandbox environment that holds only that fixture. The run leaves a final filesystem T and a final response R.
-3. Extract the outcome O from T and R: the files or the response the task is about. A session that changed nothing useful still has an outcome to score.
+2. Run the harness with P in a fresh sandbox environment that holds only that fixture. The run leaves a final filesystem T, a final response R and, when the task stops at the agent's first question, that question.
+3. Extract the outcome O from T, R and the question: the files, the response or the question the task is about. A session that changed nothing useful still has an outcome to score.
 4. Give each outcome a blind ID. A fresh judge model call scores O against the desired outcome D, stated as rubric checks. It sees no session, variant or context.
 5. Store every judgment before any is matched to its variant.
-6. Compare: a trial passes when every required check passes, so its loss L(O, D), the number of failed required checks, is below δ = 1. The candidate is accepted when its pass rate is strictly higher than the baseline's and at least p_target.
+6. Compare: a trial passes when every required check passes, so its loss L(O, D), the number of failed required checks, is below δ = 1. Each candidate is accepted when its pass rate is strictly higher than the baseline's and at least p_target.
 
-A trial with no outcome, or an outcome with no judgment, is not a failure of the agent. It makes the comparison incomplete, and an incomplete comparison is never accepted.
+A trial with no outcome, or an outcome with no judgment, is not a failure of the agent. It makes the comparison incomplete, and an incomplete comparison is never accepted. A trial whose simulated commands met a call they do not simulate has no outcome: the agent worked in a world other than the task's.
 
 ## Searching for Δ
 
@@ -37,10 +37,10 @@ An optimization may generate Δ instead of a person writing it. Its search trial
 
 ```text
 host: fixture (commits → files) ─► sandbox: OpenCode session ─► host: outcome (plain file reads)
-                                         │ model calls
-                                         ▼
-                      host relay (synthetic token → real key) ─► model provider
-host: blind ID ─► host relay: judge model call ─► host: frozen judgments ─► unblind ─► metrics and decision
+                                         │ model calls with the session's credential,
+                                         ▼ only to the session model's host
+                                   session model provider
+host: blind ID ─► host: judge model call ─► Azure model ─► host: frozen judgments ─► unblind ─► metrics and decision
 ```
 
 ## Out of scope

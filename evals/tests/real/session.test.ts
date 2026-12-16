@@ -8,11 +8,12 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { z } from "zod";
-import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readTree } from "../../src/fixture.ts";
+import { applyEdits, copyUpstreams, fetchUpstreams, hostGit, planFixture, readTree } from "../../src/fixture.ts";
 import { runTrial } from "../../src/execution.ts";
 import type { ContextChange, FixtureSource, Trial } from "../../src/models.ts";
 import { sessionPolicy } from "../../src/sandbox.ts";
 import { fakeRealKey, harness, startRealHost } from "./host.ts";
+import type { UpstreamRequest } from "./fake-upstream.ts";
 
 let real: Awaited<ReturnType<typeof startRealHost>>;
 beforeAll(async () => {
@@ -23,8 +24,8 @@ afterAll(async () => {
 });
 
 describe("sandbox isolation", () => {
-  test("a sandboxed process reads only its own session and runtime, and reaches only the relay", async () => {
-    const { host, packageRoot } = real;
+  test("a sandboxed process reads only its own session and runtime, and reaches only the model's host, through the proxy", async () => {
+    const { host, allowedHosts, packageRoot } = real;
     const root = await mkdtemp(join(host.sessionsRoot, "session-"));
     const sibling = await mkdtemp(join(host.sessionsRoot, "session-"));
     await writeFile(join(sibling, "canary"), "sibling");
@@ -33,7 +34,7 @@ describe("sandbox isolation", () => {
       await mkdir(dir);
     }
     await writeFile(join(environment.workspace, "own"), "own");
-    const policy = sessionPolicy(environment, host.runtime, host.allowedHosts, false);
+    const policy = sessionPolicy(environment, host.runtime, allowedHosts, false);
     const probe = join(packageRoot, "tests/real/probe.ts");
     const reads = {
       own: join(environment.workspace, "own"),
@@ -46,7 +47,7 @@ describe("sandbox isolation", () => {
     const writes = { workspace: join(environment.workspace, "new"), package: join(packageRoot, "probe-write") };
     const run = await host.sandbox.run(
       { ...policy, allowRead: [...policy.allowRead, probe] },
-      [host.runtime.node, probe, join(environment.state, "probe.json"), host.relay.url],
+      [host.runtime.node, probe, join(environment.state, "probe.json"), real.upstream.url.href],
       { HOME: environment.home, PROBE_PATHS: JSON.stringify(reads), PROBE_WRITES: JSON.stringify(writes) },
       AbortSignal.timeout(60_000),
     );
@@ -54,12 +55,14 @@ describe("sandbox isolation", () => {
     const result = JSON.parse(await readFile(join(environment.state, "probe.json"), "utf8"));
     expect(result.reads).toEqual({ own: true, sibling: false, source: false, example: false, userConfig: false, repository: false });
     expect(result.writes).toEqual({ workspace: false, package: false });
-    expect(result.relayStatus).toBe(401);
+    expect(result.modelHost).toBe("reached");
     expect(result.otherHost).toBe("blocked");
     expect(result.directLoopback).toBe("blocked");
-    expect(result.envHasKey).toBe(false);
   });
 });
+
+/** The model's task steps among `requests`, leaving out title requests. */
+const taskSteps = (requests: ReadonlyArray<UpstreamRequest>) => requests.filter((request) => !JSON.stringify(request.body.input).includes("You name conversations"));
 
 describe("trial", () => {
   const fixture: FixtureSource = {
@@ -166,5 +169,72 @@ describe("trial", () => {
     expect(later).toContain("could not get object info");
     expect(write).toMatch(/not permitted|denied/i);
     expect(head).toContain(two);
+  });
+
+  const scratch = { committed: new Map([["README.md", { content: Buffer.from("Fixture\n"), executable: false }]]), uncommitted: new Map() };
+
+  test("a session continues its seeded conversation: the model sees the seed turns, in order, before the prompt", async () => {
+    const { host, upstream, packageRoot } = real;
+    const git = hostGit(resolve(packageRoot, ".."));
+    upstream.setScript([{ text: "Teal." }]);
+    const before = upstream.requests.length;
+    const seed = [
+      { role: "user" as const, text: "Seed canary 41c2: my favourite colour is teal." },
+      { role: "assistant" as const, text: "Seed canary 9b7e: noted, teal." },
+    ];
+    const task = { prompt: "Prompt canary 5d03: which colour?", seed, stopCondition: { kind: "completion" as const }, harness, outcome: { kind: "response" as const }, plan: scratch, timeoutMs: 120_000 };
+    const outcome = await runTrial(host, git, { id: "t-seed", experimentId: "real", variant: "baseline", index: 0 }, task, AbortSignal.timeout(150_000));
+
+    expect(outcome).toMatchObject({ kind: "captured", session: { response: "Teal.", end: { kind: "finished", outcome: "succeeded" } } });
+    const input = JSON.stringify(taskSteps(upstream.requests.slice(before))[0]?.body.input);
+    const at = ["Seed canary 41c2", "Seed canary 9b7e", "Prompt canary 5d03"].map((canary) => input.indexOf(canary));
+    expect(at.every((index) => index >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  describe("stand-ins", () => {
+    // Appends each call to calls.log; anything but a dry run is not simulated.
+    const deploy = `#!/usr/bin/env -S uv run --no-project --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
+"""Stands in for deploy: logs each call, and only simulates a dry run."""
+
+import sys
+from pathlib import Path
+
+workspace = Path(__file__).resolve().parent.parent
+with (workspace / "calls.log").open("a") as log:
+    log.write(" ".join(["deploy", *sys.argv[1:]]) + "\\n")
+if sys.argv[1:] != ["--dry-run"]:
+    (workspace / "unsimulated.log").write_text(" ".join(["deploy", *sys.argv[1:]]) + "\\n")
+    sys.exit(1)
+print("Deployed (dry run).")
+`;
+    const plan = { committed: applyEdits(scratch.committed, [{ kind: "add", path: "stand-ins/deploy", content: deploy, executable: true }]), uncommitted: new Map() };
+    const run = (command: string) => {
+      real.upstream.setScript([{ tool: "shell", arguments: { command, description: "Deploy" } }, { text: "Deployed." }]);
+      const task = {
+        prompt: "Deploy it.",
+        bin: "stand-ins",
+        simulationErrorPaths: ["unsimulated.log"],
+        stopCondition: { kind: "completion" as const },
+        harness,
+        outcome: { kind: "response" as const, paths: ["calls.log"] },
+        plan,
+        timeoutMs: 120_000,
+      };
+      return runTrial(real.host, hostGit(resolve(real.packageRoot, "..")), { id: "t-stand-in", experimentId: "real", variant: "baseline", index: 0 }, task, AbortSignal.timeout(150_000));
+    };
+
+    test("an executable stand-in on the session's PATH runs in place of the command, and its log is captured with the response", async () => {
+      expect(await run("deploy --dry-run")).toMatchObject({ kind: "captured", files: { "calls.log": "deploy --dry-run\n" }, session: { response: "Deployed." } });
+    });
+
+    test("a command the stand-in does not simulate makes the trial an error", async () => {
+      const outcome = await run("deploy --force");
+      expect(outcome.kind === "error" && outcome.error.includes("deploy --force")).toBe(true);
+    });
   });
 });
