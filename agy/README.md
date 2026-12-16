@@ -30,7 +30,7 @@ When the installed Antigravity CLI reports OSC 7577 natively, `just osc7577-reti
 
 The allow rules in [settings.json](settings.json) grant recursive read-write access to `~/.herdr/worktrees` and recursive read-only access to `~/.config` and `~/.local`, for both the terminal sandbox and file tools. Write access implies read access.
 
-The global command rules allow every command without prompting, inside and outside the terminal sandbox, except the `rm -rf` and `sudo` prefixes: `command(*)` allows, and `command(rm -rf)` and `command(sudo)` deny. Antigravity's [precedence](https://antigravity.google/docs/permissions#cli-fine-grained-permissions) is `deny > ask > allow`, so these denials override the wildcard allow and host-local `deny` and `ask` rules remain effective.
+[settings.json](settings.json) sets `toolPermission` to `always-proceed` alongside `command(*)` in `allow`, and denies the `rm -rf` and `sudo` prefixes with `command(rm -rf)` and `command(sudo)`. `always-proceed` runs commands, web requests and MCP tools without prompting—including unsandboxed commands that `auto` mode's safety evaluator or exact-match fallback would otherwise pause on—while honoring `deny` and `ask` rules. Antigravity's [precedence](https://antigravity.google/docs/permissions#cli-fine-grained-permissions) is `deny > ask > allow`, so these denials override `always-proceed` and `command(*)`, and host-local `deny` and `ask` rules remain effective.
 
 Keep managed path rules home-relative (`~/...`). The merger expands these targets to the installing machine's `$HOME` on macOS and Linux (`vm-us`), because the [terminal sandbox](https://antigravity.google/docs/sandbox#cli-permissions-integration) requires absolute paths. It does not expand command rules, statusline commands or host-local rules.
 
@@ -44,9 +44,9 @@ Removing a managed rule does not revoke its installed entry, because the merger 
 
 ### Business and Google Workspace accounts
 
-On organization-managed Google Workspace accounts, `auto` mode is not offered, and an admin policy can enforce sandbox mode. `~/.gemini/antigravity-cli/cli.log` then shows `Enforcing SandboxMode = true (admin policy: true)`, and the `command(...)` rules in [Global permissions](#global-permissions) govern commands both inside and outside the sandbox.
+On organization-managed Google Workspace accounts, an admin policy can enforce sandbox mode (`Enforcing SandboxMode = true (admin policy: true)` in `~/.gemini/antigravity-cli/cli.log`), and `auto` mode is enabled when the organization's policy and host sandbox allow it.
 
-If the sandbox fails to start under that policy (see [Linux terminal sandbox](#linux-terminal-sandbox)), `cli.log` shows `Not enforcing SandboxMode = true (admin policy: true): terminal sandbox unavailable on this host`, and commands run outside the sandbox and prompt for approval even though `command(*)` allows them. Fix the sandbox and restart `agy` to stop the prompts.
+If the sandbox fails to start under that policy (see [Linux terminal sandbox](#linux-terminal-sandbox)), `cli.log` shows `Not enforcing SandboxMode = true (admin policy: true): terminal sandbox unavailable on this host`, and `agy` falls back to prompting on commands under default `request-review` settings. Fix the sandbox and restart `agy` so commands run sandboxed and `auto` mode is available.
 
 ### Linux terminal sandbox
 

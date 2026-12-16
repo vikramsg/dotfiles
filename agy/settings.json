@@ -19,6 +19,7 @@
     "enabled": true,
     "stack_with_default": false
   },
+  "toolPermission": "always-proceed",
   "usageIndicators": [
     "context"
   ]
