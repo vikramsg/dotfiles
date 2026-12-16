@@ -231,10 +231,5 @@ print("Deployed (dry run).")
     test("an executable stand-in on the session's PATH runs in place of the command, and its log is captured with the response", async () => {
       expect(await run("deploy --dry-run")).toMatchObject({ kind: "captured", files: { "calls.log": "deploy --dry-run\n" }, session: { response: "Deployed." } });
     });
-
-    test("a command the stand-in does not simulate makes the trial an error", async () => {
-      const outcome = await run("deploy --force");
-      expect(outcome.kind === "error" && outcome.error.includes("deploy --force")).toBe(true);
-    });
   });
 });

@@ -7,7 +7,7 @@
  *
  * Set `REVIEW_SEARCH_RUN` to the output directory of an experiment.ts run. The definition refuses a run of another
  * definition or fixture, and one whose search selected no change. The selected change in
- * `rex-review/optimization.json` is used exactly as frozen.
+ * `rex-review/gepa/optimization.json` is used exactly as frozen.
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -71,7 +71,7 @@ export default async function load(git: Git): Promise<Definition> {
   if (!run.definition.path.endsWith("review-actual-requirements/experiment.ts") || execution.fixture.changeCommit !== rexCommits.defective) {
     throw new Error(`${searchRun} is run ${run.id} of ${run.definition.path}, not of this experiment's search`);
   }
-  const { selectedChange } = await readJson(join(searchRun, "rex-review", "optimization.json"), OptimizationResult);
+  const { selectedChange } = await readJson(join(searchRun, "rex-review", "gepa", "optimization.json"), OptimizationResult);
   if (!selectedChange) {
     throw new Error(`run ${run.id} selected no change, so there is nothing to compare`);
   }

@@ -83,21 +83,3 @@ describe("Definition with a search and a holdout", () => {
     }
   });
 });
-
-describe("Definition with a question stop", () => {
-  test("refuses a task that stops at a question when the harness denies the question tool", () => {
-    const task = {
-      execution: { prompt: "Deploy.", withheld: [], outcome: { kind: "response" }, stopCondition: { kind: "question" }, candidates: { manual: { contextChange: { description: "d", edits: [{ kind: "add", path: "A.md", content: "a" }] } } } },
-      judgment: { task: "Grade it.", materials: "", checks: [{ id: "good", question: "Is it good?", required: true }], example: "" },
-      experiment: { trialsPerVariant: 3, target: 2 / 3 },
-    };
-    const definition = (effect: string) => ({
-      environment: { model: { upstream: "https://example.invalid/v1", providerID: "azure", id: "m", variant: "high", providerSettings: {}, modelSettings: {}, price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 } } },
-      execution: { harness: { agent: "build", permissions: [{ action: "question", resource: "*", effect }] }, fixture: { baseCommit: "a".repeat(40), changeCommit: "b".repeat(40), exclude: [], baseEdits: [] } },
-      judgment: {},
-      tasks: { deploy: task },
-    });
-    expect(Definition.safeParse(definition("allow")).success).toBe(true);
-    expect(Definition.safeParse(definition("deny")).success).toBe(false);
-  });
-});

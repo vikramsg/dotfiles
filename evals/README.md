@@ -77,7 +77,7 @@ A task's `seed` holds earlier turns, `{"role": "user" | "assistant", "text": …
 
 A task's `bin` names a fixture directory, such as `stand-ins`, that is put first on the session's `PATH`, so a stand-in script there runs in place of a real command. Add a stand-in with a base edit `{"kind": "add", "path": …, "content": …, "executable": true}`.
 
-A stand-in can log each call to a fixture file, and a response outcome can capture that file with `{"kind": "response", "paths": […]}`, so the judge sees what the agent ran beside what it said. When a stand-in meets a call it does not simulate, it writes one of the task's `simulationErrorPaths`; a trial after which such a file exists has no outcome, because the agent worked in a world other than the one the task describes. The comparison is then incomplete, rather than the agent failing.
+A stand-in can log each call to a fixture file, and a response outcome can capture that file with `{"kind": "response", "paths": […]}`, so the judge sees what the agent ran beside what it said. When a stand-in meets a call it does not simulate, it writes one of the task's `simulationErrorPaths`; a trial after which such a file exists has no outcome, because the agent worked in a world other than the one the task describes, though its cost still counts toward the budget. The comparison is then incomplete, rather than the agent failing.
 
 The output directory gets one directory per task:
 
@@ -122,7 +122,7 @@ A definition's `search` writes the same files to `shared-search/` at the top, an
 - **Reads:** its own fresh directories, the package-local Node, `node_modules`, which holds the Claude Code binary `claude-agent` sessions run, and the two source files the session runner imports. The rest of `/Users`, `/Volumes` and the temporary directories is denied. System paths such as `/usr`, `/etc` and `/Applications` stay readable, because SRT's reads are deny-list based.
 - **Writes:** its own home and state directories, and its workspace. A task session's upstream repositories are read-only.
 - **Network:** only the session model's API host, through SRT's proxy: the Azure endpoint's host, or `api.anthropic.com` for `claude-agent`. Every other host is refused.
-- **Credentials:** the session model's own: the Azure API key in the session's OpenCode config, or the Claude subscription token in the runner's environment. The agent's tools can read them; the network rule keeps them from reaching any other host. They are removed with the session's directories and are never written to an outcome or `run.json`.
+- **Credentials:** the session model's own: the Azure API key in the session's OpenCode config, or the Claude subscription token in the runner's environment. The agent's tools can read them; the network rule keeps them from reaching any other host. They are removed with the session's directories and are never written to `run.json`. A trial whose outcome holds the credential has no outcome, so the credential never reaches the judge or the run's files.
 - **System services:** the Mach services SRT allows, plus `com.apple.SystemConfiguration.configd`, so uv can read the system proxy settings when it starts; without it, uv-backed scripts in a fixture cannot run.
 - **Starting state:** no OpenCode config, sessions, Claude Code settings or history from the host. A task session gets the fixture's own `AGENTS.md`, skills and `.opencode/` config.
 

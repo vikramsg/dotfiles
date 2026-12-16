@@ -310,10 +310,6 @@ export const Definition = z
       if (Object.keys(task.execution.candidates).length === 0) {
         issue(`task ${id} needs at least one candidate`);
       }
-      // A question the harness refuses never reaches the user, so the session could not stop for it.
-      if (task.execution.stopCondition?.kind === "question" && execution.harness.permissions.some((rule) => rule.action === "question" && rule.effect === "deny")) {
-        issue(`task ${id} stops at a question, but the harness denies the question tool`);
-      }
     }
     const shared = Object.entries(tasks).filter(([, task]) => runsDefinitionSearch(task));
     if (shared.length > 0 && !search) {
@@ -492,7 +488,8 @@ export const Outcome = z.discriminatedUnion("kind", [
     files: z.record(FixturePath, z.string().nullable()),
     session: SessionReport,
   }),
-  z.object({ kind: z.literal("error"), trialId: z.string(), error: z.string() }),
+  /** `costUSD` is the session's cost when it ran to a report but its outcome cannot be judged. */
+  z.object({ kind: z.literal("error"), trialId: z.string(), error: z.string(), costUSD: z.number().optional() }),
 ]);
 export type Outcome = z.infer<typeof Outcome>;
 

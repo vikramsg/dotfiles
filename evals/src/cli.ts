@@ -228,7 +228,8 @@ function trialSteps(
           run.log.info({ trialId: trial.id, costUSD: outcome.session.costUSD, end: outcome.session.end.kind }, "trial finished");
           break;
         case "error":
-          run.log.info({ trialId: trial.id, error: outcome.error }, "trial errored");
+          run.spend(outcome.costUSD ?? 0);
+          run.log.info({ trialId: trial.id, error: outcome.error, costUSD: outcome.costUSD }, "trial errored");
           break;
         default:
           outcome satisfies never;

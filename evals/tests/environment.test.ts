@@ -38,7 +38,7 @@ const report: SessionReport = {
   end: { kind: "finished", outcome: "succeeded" },
   models: [{ providerID: "azure", id: "model", variant: "high" }],
   filesRead: [],
-  costUSD: 0,
+  costUSD: 0.25,
   tokens: { input: 1, output: 1, reasoning: 0 },
 };
 
@@ -190,9 +190,15 @@ describe("runTrial", () => {
     expect(outcome).toMatchObject({ kind: "captured", files: { "calls.log": "deploy --dry-run\n" }, session: { response: "done" } });
   });
 
-  test("a stand-in's simulation error makes the trial an error, not a captured outcome", async () => {
+  test("a stand-in's simulation error makes the trial an error, not a captured outcome, that keeps the session's cost", async () => {
     const outcome = await runTrial(writing({ "unsimulated.log": "kubectl delete pod\n" }), git, trial, { ...task, outcome: { kind: "response" }, simulationErrorPaths: ["unsimulated.log"] }, new AbortController().signal);
-    expect(outcome.kind).toBe("error");
+    expect(outcome).toMatchObject({ kind: "error", costUSD: 0.25 });
     expect(outcome.kind === "error" && outcome.error.includes("kubectl delete pod")).toBe(true);
+  });
+
+  test("an outcome that holds the session's credential is an error that does not quote it", async () => {
+    const outcome = await runTrial(writing({ "env.txt": "AZURE_KEY=azure-key\n" }), git, trial, { ...task, outcome: { kind: "files", paths: ["env.txt"] } }, new AbortController().signal);
+    expect(outcome).toMatchObject({ kind: "error", costUSD: 0.25 });
+    expect(JSON.stringify(outcome)).not.toContain("azure-key");
   });
 });
