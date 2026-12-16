@@ -1,15 +1,19 @@
 /**
- * Runs one task's experiment: every trial of both variants in a shuffled order, then a blind judgment of each captured
- * outcome, then the comparison and the acceptance decision. Also runs one context's search trials for an optimization,
- * judged the same way. Judgments are handed to `freeze` before any judgment is matched to its trial.
+ * Runs one task's experiment: every trial of the baseline and of each candidate in one shuffled order, then a blind
+ * judgment of each captured outcome, then each candidate's comparison with the shared baseline and its acceptance
+ * decision. Also runs one context's search trials for an optimization, judged the same way. Judgments are handed to
+ * `freeze` before any judgment is matched to its trial.
  */
 import { judgmentCostUSD, passes } from "./judgment.ts";
-import type { Submission } from "./judgment.ts";
-import type { ContextScore, ExperimentResult, HoldoutResult, Judgment, Outcome, Rubric, Task, Trial, Variant } from "./models.ts";
+import type { CandidateResult, ContextScore, ExperimentResult, HoldoutResult, Judgment, Outcome, Rubric, Task, Trial, Variant, VariantSummary } from "./models.ts";
+
+/** A captured outcome without its trial ID, as the judge gets it. */
+export type BlindOutcome = Omit<Extract<Outcome, { kind: "captured" }>, "trialId">;
 
 export type ExperimentSteps = {
   runTrial: (trial: Trial) => Promise<Outcome>;
-  judge: (blindId: string, submission: Submission) => Promise<Judgment>;
+  /** Judges one captured outcome under a blind ID. */
+  judge: (blindId: string, outcome: BlindOutcome) => Promise<Judgment>;
   /** Persists the judgments; called once, before they are matched to variants. */
   freeze: (judgments: ReadonlyArray<Judgment>) => Promise<void>;
   /** A fresh blind ID, unrelated to the trial or its variant. */
@@ -71,9 +75,9 @@ async function mapConcurrently<T, R>(items: ReadonlyArray<T>, concurrency: numbe
 }
 
 /**
- * Compares the variants. A trial passes when its judgment passes. Any trial without a captured outcome or a scored
- * judgment makes the comparison `incomplete`; otherwise the candidate is `accepted` when its pass rate is strictly
- * higher than the baseline's and at least the target.
+ * Compares each candidate with the shared baseline. A trial passes when its judgment passes. Any trial of the candidate
+ * or the baseline without a captured outcome or a scored judgment makes that candidate's comparison `incomplete`;
+ * otherwise it is `accepted` when its pass rate is strictly higher than the baseline's and at least the target.
  */
 export function summarize(
   experimentId: string,
@@ -84,7 +88,7 @@ export function summarize(
   judgments: ReadonlyArray<Judgment>,
 ): ExperimentResult {
   const variantOf = new Map(trials.map((trial) => [trial.id, trial.variant]));
-  const summary = (variant: Variant) => {
+  const summary = (variant: Variant): VariantSummary => {
     const scored = judgments.filter(
       (judgment): judgment is Extract<Judgment, { kind: "scored" }> =>
         judgment.kind === "scored" && variantOf.get(assignment[judgment.blindId] ?? "") === variant,
@@ -94,37 +98,50 @@ export function summarize(
     return { trials: count, scored: scored.length, passes: passed, passRate: scored.length === count ? passed / count : null };
   };
   const baseline = summary("baseline");
-  const candidate = summary("candidate");
-  const decision =
-    baseline.passRate === null || candidate.passRate === null
-      ? "incomplete"
-      : candidate.passRate > baseline.passRate && candidate.passRate >= target
-        ? "accepted"
-        : "not-accepted";
-  return { experimentId, target, baseline, candidate, decision };
+  const names = [...new Set(trials.flatMap((trial) => (trial.variant === "baseline" ? [] : [trial.variant])))];
+  const candidates = Object.fromEntries(
+    names.map((name): [string, CandidateResult] => {
+      const candidate = summary(name);
+      const decision =
+        baseline.passRate === null || candidate.passRate === null
+          ? "incomplete"
+          : candidate.passRate > baseline.passRate && candidate.passRate >= target
+            ? "accepted"
+            : "not-accepted";
+      return [name, { ...candidate, decision }];
+    }),
+  );
+  return { experimentId, target, baseline, candidates };
 }
 
-/** The result of a task whose search selected no change: nothing ran, and the change is not accepted. */
-export function notCompared(experimentId: string, target: number): ExperimentResult {
-  const none = { trials: 0, scored: 0, passes: 0, passRate: null };
-  return { experimentId, target, baseline: none, candidate: none, decision: "not-accepted" };
-}
+/** The trials and passes of `summaries` together; a missing summary adds none. */
+const pool = (summaries: ReadonlyArray<VariantSummary | undefined>) =>
+  summaries.reduce((sum, summary) => ({ trials: sum.trials + (summary?.trials ?? 0), passes: sum.passes + (summary?.passes ?? 0) }), { trials: 0, passes: 0 });
+
+/** The result of a candidate whose search selected no change: nothing ran for it, and it is not accepted. */
+export const notCompared: CandidateResult = { trials: 0, scored: 0, passes: 0, passRate: null, decision: "not-accepted" };
 
 /**
- * Pools the holdout tasks' results: the candidate is accepted when it passes strictly more holdout trials than the
- * baseline. A holdout task without a complete comparison, or without any result, makes the decision `incomplete`, and
- * so does a mix of compared tasks and tasks whose search selected no change; when none was compared it is `not-accepted`.
+ * Pools the holdout tasks' results per candidate: a candidate is accepted when it passes strictly more holdout trials
+ * than the baseline. A holdout task without a complete comparison for the candidate, or without any result for it,
+ * makes its decision `incomplete`, and so does a mix of compared tasks and tasks whose search selected no change; when
+ * none was compared it is `not-accepted`.
  */
 export function poolHoldout(tasks: ReadonlyArray<string>, results: ReadonlyMap<string, ExperimentResult>): HoldoutResult {
   const ran = tasks.map((id) => results.get(id));
-  const pooled = (variant: Variant) =>
-    ran.reduce((sum, result) => ({ trials: sum.trials + (result?.[variant].trials ?? 0), passes: sum.passes + (result?.[variant].passes ?? 0) }), { trials: 0, passes: 0 });
-  const baseline = pooled("baseline");
-  const candidate = pooled("candidate");
-  // Only a result from `notCompared` has no trials: every experiment runs at least one per variant.
-  const compared = ran.filter((result) => result?.candidate.trials !== 0).length;
-  const complete = ran.every((result) => result !== undefined && result.decision !== "incomplete") && (compared === 0 || compared === ran.length);
-  return { tasks: [...tasks], baseline, candidate, decision: !complete ? "incomplete" : candidate.passes > baseline.passes ? "accepted" : "not-accepted" };
+  const baseline = pool(ran.map((result) => result?.baseline));
+  const names = [...new Set(ran.flatMap((result) => Object.keys(result?.candidates ?? {})))];
+  const candidates = Object.fromEntries(
+    names.map((name) => {
+      const entries = ran.map((result) => result?.candidates[name]);
+      const pooled = pool(entries);
+      // Only `notCompared` has no trials: every experiment runs at least one per variant.
+      const compared = entries.filter((entry) => entry?.trials !== 0).length;
+      const complete = entries.every((entry) => entry !== undefined && entry.decision !== "incomplete") && (compared === 0 || compared === entries.length);
+      return [name, { ...pooled, decision: !complete ? "incomplete" : pooled.passes > baseline.passes ? "accepted" : "not-accepted" }] as const;
+    }),
+  );
+  return { tasks: [...tasks], baseline, candidates };
 }
 
 type Judged = { assignment: Record<string, string>; judgments: Array<Judgment> };
@@ -135,18 +152,22 @@ async function judgeBlind(outcomes: ReadonlyArray<Outcome>, steps: ExperimentSte
     outcomes.flatMap((outcome) => (outcome.kind === "captured" ? [{ blindId: steps.blindId(), outcome }] : [])),
     steps.random,
   );
-  const judgments = await mapConcurrently(blinded, steps.concurrency, ({ blindId, outcome }) => steps.judge(blindId, { files: outcome.files, response: outcome.session.response }));
+  const judgments = await mapConcurrently(blinded, steps.concurrency, ({ blindId, outcome: { trialId: _, ...outcome } }) => steps.judge(blindId, outcome));
   await steps.freeze(judgments);
   return { assignment: Object.fromEntries(blinded.map(({ blindId, outcome }) => [blindId, outcome.trialId])), judgments };
 }
 
-/** Runs the experiment of the task with ID `experimentId`; how its trials run is up to `steps`. */
+/**
+ * Runs the experiment of the task with ID `experimentId`: the baseline and each of `candidates`, or the baseline alone
+ * when there are none. How its trials run is up to `steps`.
+ */
 export async function runExperiment(
   experimentId: string,
   task: Pick<Task, "judgment" | "experiment">,
+  candidates: ReadonlyArray<string>,
   steps: ExperimentSteps,
 ): Promise<ExperimentRun> {
-  const trials = (["baseline", "candidate"] as const).flatMap((variant) =>
+  const trials = ["baseline", ...candidates].flatMap((variant) =>
     Array.from({ length: task.experiment.trialsPerVariant }, (_, index): Trial => ({
       id: `${experimentId}-${variant}-${index}`,
       experimentId,

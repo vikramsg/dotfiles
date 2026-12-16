@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
-import { judgeOutcome, judgePrompt, judgmentCostUSD, parseVerdict, verdictSchema } from "../src/judgment.ts";
+import { judgeOutcome, judgePrompt, judgmentCostUSD, parseVerdict, submissionOf, verdictSchema } from "../src/judgment.ts";
 import type { JudgeModel } from "../src/judgment.ts";
-import type { Model, Rubric } from "../src/models.ts";
+import type { Model, Outcome, Rubric, SessionReport } from "../src/models.ts";
 
 const rubric: Rubric = {
   task: "Grade the README.",
@@ -20,6 +20,30 @@ describe("judge", () => {
     expect(prompt).toContain("Final docs");
     expect(rubric.checks.every((check) => prompt.includes(check.question))).toBe(true);
     expect(prompt).not.toContain("Write for readers.");
+  });
+});
+
+describe("submissionOf", () => {
+  const session: SessionReport = {
+    response: "Asked which deployment to use.",
+    end: { kind: "asked", questions: [{ header: "Target", question: "Which deployment?", options: [{ label: "staging", description: "safe" }, { label: "production" }], multiple: false, custom: true }] },
+    models: [],
+    filesRead: [],
+    costUSD: 0,
+    tokens: { input: 0, output: 0, reasoning: 0 },
+  };
+  const outcome: Extract<Outcome, { kind: "captured" }> = { kind: "captured", trialId: "t", files: { "calls.log": "deploy --dry-run" }, session };
+
+  test("shows the judge the question a session stopped at, the response and the captured files of a response outcome", () => {
+    const prompt = judgePrompt(rubric, submissionOf({ kind: "response", paths: ["calls.log"] }, outcome));
+    for (const shown of ["Which deployment?", "staging", "safe", "production", "Asked which deployment to use.", "deploy --dry-run"]) {
+      expect(prompt).toContain(shown);
+    }
+  });
+
+  test("shows no response for a files outcome", () => {
+    const submission = submissionOf({ kind: "files", paths: ["calls.log"] }, { ...outcome, session: { ...session, end: { kind: "finished", outcome: "succeeded" } } });
+    expect(submission).toEqual({ files: { "calls.log": "deploy --dry-run" } });
   });
 });
 
@@ -101,7 +125,7 @@ function scriptedJudge(replies: Array<Reply>) {
     }
     return Response.json(replyBody(reply));
   };
-  const judgeModel: JudgeModel = { url: "http://127.0.0.1:1/v1", token: "synthetic", fetch, model };
+  const judgeModel: JudgeModel = { url: "http://127.0.0.1:1/v1", apiKey: "azure-key", fetch, model };
   const judge = (limits = { timeoutMs: 10_000, signal: new AbortController().signal }) =>
     judgeOutcome(judgeModel, rubric, "blind-1", { files: { "README.md": "Docs" }, response: "done" }, limits);
   return { judge, judgeModel, requests };
@@ -116,7 +140,7 @@ const RequestBody = z.object({
 });
 
 describe("judgeOutcome", () => {
-  test("posts the prompt to the relay with the verdict's strict JSON schema and bills the call at the model's price", async () => {
+  test("posts the prompt to the model with its key and the verdict's strict JSON schema, and bills the call at the model's price", async () => {
     const { judge, requests } = scriptedJudge([{ text: valid }]);
     const judgment = await judge();
     expect(judgment).toMatchObject({
@@ -130,7 +154,8 @@ describe("judgeOutcome", () => {
     expect(requests).toHaveLength(1);
     const [request] = requests;
     expect(request?.url).toBe("http://127.0.0.1:1/v1/responses");
-    expect(request?.headers.get("authorization")).toBe("Bearer synthetic");
+    expect(request?.headers.get("api-key")).toBe("azure-key");
+    expect(request?.headers.get("authorization")).toBeNull();
     const body = RequestBody.parse(request?.body);
     expect(body.model).toBe("model");
     expect(body.reasoning.effort).toBe("high");

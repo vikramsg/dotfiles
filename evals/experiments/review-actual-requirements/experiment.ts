@@ -74,7 +74,7 @@ export default async function load(git: Git): Promise<Definition> {
     execution: { ...shared.execution, fixture: { ...shared.execution.fixture, baseEdits: await startingEdits(git, commits.base) } },
     tasks: {
       "rex-review": {
-        execution: { ...reviewExecution, optimization },
+        execution: { ...reviewExecution, candidates: { gepa: { optimization } } },
         judgment: await rexRubric(git),
         experiment: comparison,
       },

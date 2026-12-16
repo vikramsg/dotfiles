@@ -4,7 +4,7 @@
  * https://github.com/vikramsg/dotfiles/pull/614? All inputs are public commits of this repository.
  */
 import type { Git } from "../../src/fixture.ts";
-import type { Definition, FixedExecution, Rubric, Task } from "../../src/models.ts";
+import type { Definition, Rubric, Task, TrialExecution } from "../../src/models.ts";
 
 const fence = (text: string) => "````\n" + text + "\n````";
 
@@ -55,7 +55,7 @@ export const shared: Omit<Definition, "tasks"> = {
 };
 
 /** The review task's execution without its context change: review the whole change, README edits included. */
-export const reviewExecution = { prompt: "Review this change against REVIEW.md.", withheld: [], outcome: { kind: "response" } } satisfies Omit<FixedExecution, "contextChange">;
+export const reviewExecution = { prompt: "Review this change against REVIEW.md.", withheld: [], outcome: { kind: "response" } } satisfies TrialExecution;
 
 /** The review task's rubric, with the change under review and the accepted edit read from the historical commits. */
 export async function reviewRubric(git: Git): Promise<Rubric> {
@@ -81,17 +81,21 @@ export default async function load(git: Git): Promise<Definition> {
   const writing: Task = {
     execution: {
       prompt: "Update the documentation for these changes.",
-      contextChange: {
-        description: "Add the reader-first paragraph to AGENTS.md",
-        edits: [
-          {
-            kind: "modify",
-            path: "AGENTS.md",
-            find: "When the user's correction of agent work",
-            replace:
-              "Write documentation, docstrings and comments from the reader’s perspective, not the implementer’s. Start with what the reader needs to understand or do, not what you implemented.\n\nWhen the user's correction of agent work",
+      candidates: {
+        manual: {
+          contextChange: {
+            description: "Add the reader-first paragraph to AGENTS.md",
+            edits: [
+              {
+                kind: "modify",
+                path: "AGENTS.md",
+                find: "When the user's correction of agent work",
+                replace:
+                  "Write documentation, docstrings and comments from the reader’s perspective, not the implementer’s. Start with what the reader needs to understand or do, not what you implemented.\n\nWhen the user's correction of agent work",
+              },
+            ],
           },
-        ],
+        },
       },
       withheld: readmes,
       outcome: { kind: "files", paths: readmes },
@@ -115,17 +119,21 @@ export default async function load(git: Git): Promise<Definition> {
   const review: Task = {
     execution: {
       ...reviewExecution,
-      contextChange: {
-        description: "Add the reader-usefulness bullet to REVIEW.md",
-        edits: [
-          {
-            kind: "modify",
-            path: "REVIEW.md",
-            find: "Check changed text against [docs/writing.md](docs/writing.md).\n",
-            replace:
-              "Check changed text against [docs/writing.md](docs/writing.md).\n- Reader usefulness: Judge documentation, docstrings and comments by their usefulness to the intended reader, not their coverage of the implementation. Flag implementation notes disguised as documentation, even when technically accurate.\n",
+      candidates: {
+        manual: {
+          contextChange: {
+            description: "Add the reader-usefulness bullet to REVIEW.md",
+            edits: [
+              {
+                kind: "modify",
+                path: "REVIEW.md",
+                find: "Check changed text against [docs/writing.md](docs/writing.md).\n",
+                replace:
+                  "Check changed text against [docs/writing.md](docs/writing.md).\n- Reader usefulness: Judge documentation, docstrings and comments by their usefulness to the intended reader, not their coverage of the implementation. Flag implementation notes disguised as documentation, even when technically accurate.\n",
+              },
+            ],
           },
-        ],
+        },
       },
     },
     judgment: await reviewRubric(git),
