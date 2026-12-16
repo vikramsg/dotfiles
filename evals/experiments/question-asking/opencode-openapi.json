@@ -1,0 +1,232 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "opencode HttpApi",
+    "version": "0.0.1",
+    "description": "Experimental HttpApi surface for selected instance routes."
+  },
+  "paths": {
+    "/api/session/{sessionID}/form": {
+      "get": {
+        "operationId": "session.form.list",
+        "summary": "List session forms",
+        "description": "Retrieve pending forms for a session.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/session/{sessionID}/form/{formID}": {
+      "get": {
+        "operationId": "session.form.get",
+        "summary": "Get session form",
+        "description": "Retrieve a form and its current state for a session.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "formID",
+            "in": "path",
+            "required": true
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "session.form.cancel",
+        "summary": "Cancel form",
+        "description": "Cancel a pending form, optionally telling the asker why it was not answered.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "formID",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "message",
+            "in": "query",
+            "required": false
+          }
+        ]
+      }
+    },
+    "/api/session/{sessionID}/form/{formID}/reply": {
+      "post": {
+        "operationId": "session.form.reply",
+        "summary": "Reply to form",
+        "description": "Submit an answer to a pending form.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "formID",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Form.Reply"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/session/{sessionID}/permission": {
+      "get": {
+        "operationId": "session.permission.list",
+        "summary": "List session permission requests",
+        "description": "Retrieve pending permission requests owned by a session.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/session/{sessionID}/permission/{requestID}": {
+      "get": {
+        "operationId": "session.permission.get",
+        "summary": "Get permission request",
+        "description": "Retrieve a pending permission request owned by a session.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "requestID",
+            "in": "path",
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/session/{sessionID}/permission/{requestID}/reply": {
+      "post": {
+        "operationId": "session.permission.reply",
+        "summary": "Reply to pending permission request",
+        "description": "Respond to a pending permission request owned by a session.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "requestID",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "$ref": "#/components/schemas/Permission.Reply"
+                  },
+                  "message": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "decision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Permission.Reply": {
+        "type": "string",
+        "enum": [
+          "once",
+          "always",
+          "reject"
+        ]
+      },
+      "Form.Answer": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/components/schemas/Form.Value"
+        }
+      },
+      "Form.Value": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "string",
+            "enum": [
+              "Infinity",
+              "-Infinity",
+              "NaN"
+            ]
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "Form.Reply": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/Form.Answer"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}
