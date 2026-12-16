@@ -34,7 +34,8 @@ link-bash-env:
 
 # Hand interactive Bash logins on vm-us to Zsh, since OS Login keeps Bash as the account shell.
 # The host check limits it to vm-us: other Linux hosts and Google VMs share the same account.
-# Bash reads ~/.profile only for login shells, so typing `bash` in Zsh stays in Bash. The hook
+# Bash reads ~/.profile only for login shells, and the hook checks login_shell for a manual
+# `. ~/.profile`, so a non-login Bash, such as `bash` typed in Zsh, stays in Bash. The hook
 # goes at the top, before ~/.profile sources ~/.bashrc and edits PATH; Zsh builds both from ~/.zshenv.
 # `bash -l -c` and `bash -l -i -c`, which Rex uses for commands, set BASH_EXECUTION_STRING and stay
 # in Bash; `$-` contains `i` for the latter, so the interactive check alone would catch it.
@@ -49,7 +50,7 @@ link-login-zsh:
         exit 0
     fi
     PROFILE="$HOME/.profile"
-    HOOK='case $- in *i*) [ -n "${BASH_VERSION-}" ] && [ -z "${BASH_EXECUTION_STRING-}" ] && command -v zsh >/dev/null 2>&1 && SHELL=$(command -v zsh) exec zsh -l ;; esac'
+    HOOK='case $- in *i*) [ -n "${BASH_VERSION-}" ] && shopt -q login_shell && [ -z "${BASH_EXECUTION_STRING-}" ] && command -v zsh >/dev/null 2>&1 && SHELL=$(command -v zsh) exec zsh -l ;; esac'
     if [ ! -f "$PROFILE" ]; then
         echo "No $PROFILE; skipping the Zsh login hook."
         exit 0
