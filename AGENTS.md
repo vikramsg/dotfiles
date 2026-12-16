@@ -26,7 +26,9 @@ When editing `justfile` recipes in this repo:
 - `$$` expands to the shell PID and can corrupt values/paths (for example `721854CONFIG_FILE`).
 - Use `{{...}}` only for `just`-level interpolation (for example `{{justfile_directory()}}`).
 
-## Pull Request Titles
+## Pull Request
+
+### Titles
 
 Pull request titles use Conventional Commits: `type(scope): summary` or `type: summary`.
 
@@ -39,6 +41,10 @@ The summary must be non-empty and the title must not contain leading, trailing, 
 
 All changes, including releases, must go through a pull request. Never commit or push directly to
 `main`.
+
+### Stacking
+
+When stacking PR's **always** use `gh stack` to stack them.
 
 ## vm workflows
 
