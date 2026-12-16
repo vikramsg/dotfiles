@@ -1,7 +1,7 @@
 // Which zone of the window has the keyboard and where a move goes from it. No Herdr calls here:
 // main.js reads Herdr and runs the Step these give.
 //
-// The zones, left to right in main-copy's work-body: the tab's panes, the app-sidebar block (a
+// The zones, left to right in main-modded's work-body: the tab's panes, the app-sidebar block (a
 // terminal block) and the right panel (Files or Changes, each a focusable mod).
 //
 // ZoneCommand, from `zone-nav.<command>`:
@@ -73,7 +73,7 @@ export const RESIZE_PX = 40;
 const DRAG_FLOOR = 24;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-// WorkBody, main-copy's work-body row as it is on screen: { width: the row's px at zoom 1,
+// WorkBody, main-modded's work-body row as it is on screen: { width: the row's px at zoom 1,
 // padding, gap, main: { id, weight }, sidebar: { weight, min, max } | null while hidden,
 // panel: { px, min, max } | null while hidden }. min and max are null when unset.
 //

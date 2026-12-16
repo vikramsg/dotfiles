@@ -3,7 +3,7 @@
 // decides each move; this runs it. Herdr's pane.go alone reaches the panel's focusable mods
 // but not the sidebar's terminal block, and does nothing while that block has the keyboard.
 //
-// Shown in main-copy as a floating block that draws nothing, so it always hears its keys
+// Shown in main-modded as a floating block that draws nothing, so it always hears its keys
 // (`zone-nav.go:<direction>[:panel]`, `zone-nav.resize:<direction>[:panel]`,
 // `zone-nav.find-file`, `zone-nav.close[:panel]`). It also records each tab's last focused
 // pane, for leaving the sidebar.
@@ -46,7 +46,7 @@ function shown() {
   };
 }
 
-// main-copy's work-body row as zones.js's WorkBody. The row's width is the window's less the
+// main-modded's work-body row as zones.js's WorkBody. The row's width is the window's less the
 // Spaces sidebar left of it and the divider between them, which are all the root row holds.
 function workBody() {
   const root = layout(), body = find(root, "work-body"), spaces = find(root, "sidebar");

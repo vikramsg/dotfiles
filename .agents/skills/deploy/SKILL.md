@@ -19,7 +19,7 @@ When the user names a command to run, such as "do herdr profile refresh", run it
     - A new recipe in the root `justfile` that links config, such as `leaf`: run it on each machine.
     - `bin/<tool>/`: that tool's install recipe.
     - New or removed skill links: the matching `ln -sfn` or `rm` from the `opencode` recipe. Do not run all of `just opencode`; it reinstalls the OpenCode CLI.
-    - Any file under `herdr-app/`, on the Mac: `herdr-profile refresh`, once, after the steps below that apply. A refresh runs setup again for every profile: it relinks the repo's mods, themes, `keys.json` and settings, copies the third-party mods and `main-copy` again, and advances `keys.json`'s mtime once the mods are in place, so open profile windows reload their bindings.
+    - Any file under `herdr-app/`, on the Mac: `herdr-profile refresh`, once, after the steps below that apply. A refresh runs setup again for every profile: it relinks the repo's mods, themes, `keys.json` and settings, copies the third-party mods and `main-modded` again, and advances `keys.json`'s mtime once the mods are in place, so open profile windows reload their bindings.
         - A new or removed mod folder in `herdr-app/mods/` or theme in `herdr-app/themes/`: first the matching `ln -s` or `rm` in `~/.config/herdr-app/` from the `herdr-app` recipe. Do not run all of `just herdr-app`; it reinstalls every pinned mod and needs the app open.
         - `herdr-app/justfile` or `herdr-app/patches/`: first `just herdr-app` with the Herdr app open.
     - `rex/`: `just --justfile rex/justfile reload` on each machine that has Rex, which reloads only the main server; then `rex --autostart=false -S <endpoint> config reload` for each running profile server's endpoint in `rex-profile list`.

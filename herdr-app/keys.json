@@ -154,7 +154,7 @@
     "cmd-shift-left": "back-and-forward.back",
     "cmd-shift-right": "back-and-forward.forward"
   },
-  "layout:main-copy": {
+  "layout:main-modded": {
     "cmd-w": "zone-nav.close",
     "cmd-alt-h": "zone-nav.resize:left",
     "cmd-alt-j": "zone-nav.resize:down",

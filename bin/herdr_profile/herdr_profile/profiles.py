@@ -47,7 +47,7 @@ class Profile:
 class ProfileSources:
     # herdr-app/ in this repository: settings, keys, themes and our own mods, linked.
     repo_config: Path
-    # ~/.config/herdr-app: third-party mods and the main-copy layout, copied.
+    # ~/.config/herdr-app: third-party mods and the main-modded layout, copied.
     main_home: Path
 
 
@@ -58,7 +58,7 @@ def setup_profile(profile: Profile, sources: ProfileSources, *, local: bool = Fa
 
 
 def sync_profile_files(profile: Profile, sources: ProfileSources) -> None:
-    main_layout = sources.main_home / "layouts/main-copy.json"
+    main_layout = sources.main_home / "layouts/main-modded.json"
     if not main_layout.is_file():
         raise ProfileError(f"{main_layout} is missing; run `just herdr-app` first")
     home = profile.home
@@ -72,12 +72,12 @@ def sync_profile_files(profile: Profile, sources: ProfileSources) -> None:
     sync_profile_mods(home, sources)
     refresh_keys(sources.repo_config / "keys.json", home / "keys.json")
 
-    copy_profile_layout(main_layout, home / "layouts/main-copy.json")
-    # shared.json is the window's own mod state. A new profile starts on main-copy, with Herdr's
+    copy_profile_layout(main_layout, home / "layouts/main-modded.json")
+    # shared.json is the window's own mod state. A new profile starts on main-modded, with Herdr's
     # first-run welcome recorded as skipped so the window doesn't open on it.
     shared = home / "shared.json"
     if not shared.exists():
-        shared.write_text('{"layout": "main-copy", "frame.welcomed": "skipped"}\n')
+        shared.write_text('{"layout": "main-modded", "frame.welcomed": "skipped"}\n')
 
 
 def sync_profile_mods(home: Path, sources: ProfileSources) -> None:

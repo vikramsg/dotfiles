@@ -1,4 +1,4 @@
-// One end of Herdr's status bar, so main-copy can put usage-limits between them: "left"
+// One end of Herdr's status bar, so main-modded can put usage-limits between them: "left"
 // draws the machine, branch and agents, "right" the palette hint, which opens the palette
 // when clicked. Herdr's workspace-status draws both ends in one block and takes no props, so
 // it can't leave one out; this draws each end as it does. After a Herdr update, compare with

@@ -66,7 +66,7 @@ test("the panel goes left to the sidebar when it shows, else to the panes, and n
   for (const direction of ["right", "up", "down"]) assert.deepEqual(plan({ from: "panel", direction, sidebar: true, panel: files }), { kind: "none" });
 });
 
-// main-copy's work-body at a 1280 px window with no Spaces sidebar: 880 px for the panes and the
+// main-modded's work-body at a 1280 px window with no Spaces sidebar: 880 px for the panes and the
 // sidebar once the panel's 368 px, two 8 px gaps and 8 px padding each side are taken.
 const body = (panel = { px: 368, min: 280, max: 900 }, width = 1280) => ({
   width, padding: 8, gap: 8, main: { id: "main", weight: 1 }, sidebar: { weight: 0.6667, min: 320, max: null }, panel,

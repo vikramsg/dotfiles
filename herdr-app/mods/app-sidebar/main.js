@@ -56,7 +56,7 @@ function findPanes(node) {
 }
 
 // The block, right of the tab's panes, for a layout that lost it or never had
-// it (`just herdr-app` adds it to main-copy). Returns it, added to `tree`.
+// it (`just herdr-app` adds it to main-modded). Returns it, added to `tree`.
 function addBlock(tree) {
   const block = { id: ID, type: "block", size: { weight: SidebarState.DEFAULT_RATIO }, min: 320, radius: 6, border: { width: 1, color: "border" }, focus: { border: { width: 1, color: "accent" } } };
   const row = (function parentOf(node) {

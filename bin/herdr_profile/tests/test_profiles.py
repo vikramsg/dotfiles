@@ -37,7 +37,7 @@ def sources(tmp_path):
 
     main = tmp_path / "config/herdr-app"
     (main / "layouts").mkdir(parents=True)
-    (main / "layouts/main-copy.json").write_text(json.dumps(LAYOUT))
+    (main / "layouts/main-modded.json").write_text(json.dumps(LAYOUT))
     (main / "installed.json").write_text(json.dumps({"shipped": {}}))
     (main / "mods/shipped").mkdir(parents=True)
     (main / "mods/gitview/icons").mkdir(parents=True)
@@ -147,10 +147,10 @@ def test_setup_keeps_the_profiles_own_state(sources, work):
     assert (work.home / "window.json").read_text() == '{"x": 10}'
 
 
-def test_new_profile_starts_on_main_copy_without_the_welcome(sources, work):
+def test_new_profile_starts_on_main_modded_without_the_welcome(sources, work):
     setup_profile(work, sources, local=True)
 
-    assert json.loads((work.home / "shared.json").read_text()) == {"layout": "main-copy", "frame.welcomed": "skipped"}
+    assert json.loads((work.home / "shared.json").read_text()) == {"layout": "main-modded", "frame.welcomed": "skipped"}
 
 
 def test_setup_advances_the_keys_target_mtime_without_changing_it(sources, work):
@@ -201,7 +201,7 @@ def test_setup_refuses_to_replace_a_file_with_a_link(sources, work):
 
 
 def test_layout_copy_drops_the_sidebar_terminal_and_keeps_the_rest(tmp_path):
-    source = tmp_path / "main-copy.json"
+    source = tmp_path / "main-modded.json"
     source.write_text(json.dumps(LAYOUT))
     destination = tmp_path / "copy.json"
 
