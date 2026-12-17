@@ -57,7 +57,7 @@ In the Leaf or rexdiff float:
 
 - Hiding keeps Neovim running, with its unsaved buffers and its hidden floats. Rex picks the column's width.
 - Leaf and rexdiff run in Neovim's working directory, not in the directory of the pane you pressed the key in. After `:cd` in Neovim, the key starts a second instance for the new directory.
-- rexdiff has no agent attached, so its send-to-agent key has nowhere to send. It runs only on the Mac: mise installs it on macOS (see [`mise/config.toml`](../mise/config.toml)). In a session on another machine, `Cmd+R` shows Neovim and then fails with "rexdiff is not installed on this machine".
+- rexdiff has no agent attached, so its send-to-agent key has nowhere to send.
 - Neovim as a tab's only pane is not hidden, as that would close the tab; quit it instead.
 - A Neovim pane moved out of the column, into the left panes, a floating layer or another tab's left panes, is an ordinary pane from then on, and the next key starts a new sidebar Neovim. One moved into another tab's right column becomes that tab's sidebar Neovim.
 - A shown Neovim's pane header shows the app and path, as other panes do. A pane in the right column that runs `nvim` directly, such as one started with `rex run -- nvim`, also counts as the tab's sidebar Neovim.
