@@ -10,7 +10,8 @@ gh = { version = "latest", auto_update = true }
 # ls replacement behind the zsh `ls` alias.
 lsd = "1.2.0"
 "github:persiyanov/herdr-reviewr" = "0.52.2"
-"github:rednafi/rexdiff" = { version = "0.5.3", os = ["macos"] }
+# Upstream releases only macOS binaries, so mise builds rexdiff with the Go below on every machine.
+"go:github.com/rednafi/rexdiff/cmd/rexdiff" = "0.5.3"
 # Azure CLI (az) on the Linux VM; mise's registry installs it from PyPI.
 azure-cli = { version = "2.94.0", os = ["linux"] }
 "github:simoarpe/ziggity" = "0.73.0"
@@ -19,7 +20,7 @@ azure-cli = { version = "2.94.0", os = ["linux"] }
 # uv runs the repo's Python tools and installs them with `uv tool install`. mise's auto_update
 # fails for uv (it calls `uv __tool-update`), so `mise up uv` moves it to a newer release.
 uv = "latest"
-# Go toolchain that builds and tests bin/mux_split_go.
+# Go toolchain that builds and tests bin/mux_split_go and builds rexdiff.
 go = "1.27.5"
 # pnpm installs and runs the evals package (evals/), which pins its own Node runtime.
 pnpm = "12.29.0"
