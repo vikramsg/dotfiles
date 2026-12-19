@@ -22,7 +22,7 @@ Everything else in `~/.config/herdr-app/` is written by the app (its `AGENTS.md`
 
 Edits apply live. An invalid file leaves the last good version running and writes the reason to `settings.error` or `keys.error`.
 
-Where the next key goes across `main-modded`'s panes, app sidebar and explorer, and the known limitations, are in the [UX contract](UX-CONTRACT.md).
+The [UX contract](UX-CONTRACT.md) sets interaction principles for Herdr's working surfaces.
 
 ## Settings
 
@@ -43,7 +43,7 @@ The app saves choices made in its Settings window and zoom keys into this file, 
 
 `keys.json` is the app's default key map plus the `Ctrl+Space` prefix keys from `herdr/config.toml`, two launchers and the mods' keys. App upgrades don't add new default shortcuts to an edited file: after an update, compare it with `herdr-app commands` and add them by hand.
 
-Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` move the keyboard across panes, the app sidebar and the panel ([zone-nav](#zone-nav)), `Cmd+Alt+H/J/K/L` move the focused pane's, app sidebar's or panel's border left / down / up / right by 40 px ([UX contract](UX-CONTRACT.md#moving-and-resizing)), `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
+Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` move the keyboard across panes, the app sidebar and the panel ([zone-nav](#zone-nav)), `Cmd+Alt+H/J/K/L` move the focused pane's, app sidebar's or panel's border left / down / up / right by 40 px ([surface design principles](UX-CONTRACT.md#surfaces)), `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
 
 `Cmd+$` (`Cmd+Shift+4` on a US layout) renames the tab, in place of the default `F2` and `prefix+$`.
 
@@ -102,7 +102,7 @@ A full-height sidebar between the panes and the right panel, showing one termina
 - `Cmd+W` while the sidebar has the keyboard hides it and gives the keyboard back to the pane. A preview ends; nvim or reviewr keeps running, and its key shows it again as it was.
 - Hiding the sidebar leaves nvim or reviewr running. Switching tabs shows that tab's app or preview, or hides the sidebar if the tab has none open.
 - The apps are in `mods/app-sidebar/apps.js`. To add one, add it there and bind a key to `app-sidebar.toggle:<name>`.
-- worktree-new shows reviewr in a new tab without taking the keyboard ([UX contract](UX-CONTRACT.md#showing-an-app)).
+- worktree-new shows reviewr in a new tab without taking the keyboard ([focus design principles](UX-CONTRACT.md#focus)).
 - reviewr comes from mise. `just reviewr` links its settings, [`reviewr/config.toml`](../reviewr/config.toml), on each machine.
 - Quitting the app it shows (`:q` in nvim, `q` in leaf) hides the sidebar.
 - Its edge turns the accent colour while it has the keyboard, as a focused pane's does.
@@ -268,7 +268,7 @@ Herdr's `workspace-status` draws both ends in one block and cannot leave one out
 - Between panes, and up and down, they move as Herdr's own pane keys do.
 - Right from the rightmost pane goes to the sidebar, and right again to the panel. Left goes back the same way, to the pane you left.
 - From the panel, left goes to the sidebar, or to the pane when the sidebar is hidden.
-- In `main-modded`, `Cmd+W` and `Cmd+Alt+H/J/K/L` act on the area with the keyboard, as the [UX contract](UX-CONTRACT.md#moving-and-resizing) describes. Other layouts keep Herdr's own pane keys.
+- In `main-modded`, `Cmd+W` and `Cmd+Alt+H/J/K/L` act on the area with the keyboard ([surface design principles](UX-CONTRACT.md#surfaces)). Other layouts keep Herdr's own pane keys.
 - `just herdr-app` adds it to `main-modded` as a floating block that draws nothing, so it hears its keys.
 
 ### worktree-new
@@ -276,7 +276,7 @@ Herdr's `workspace-status` draws both ends in one block and cannot leave one out
 The New worktree dialog on `prefix+n`, for the focused space, in the focused pane's folder.
 
 - New branches start from `origin`'s default branch, fetched when the dialog opens, and the dialog shows that commit. Herdr's own dialog starts them from whatever the focused checkout has checked out.
-- The new space's tab opens with OpenCode (`opencode-native`) on top at 70% of the height, a shell below it, and reviewr in the app-sidebar, with the keyboard on OpenCode. Moving the keyboard elsewhere while reviewr starts keeps it there; going to another tab first leaves the new tab without reviewr ([UX contract](UX-CONTRACT.md#showing-an-app)).
+- The new space's tab opens with OpenCode (`opencode-native`) on top at 70% of the height, a shell below it, and reviewr in the app-sidebar, with the keyboard on OpenCode. Moving the keyboard elsewhere while reviewr starts keeps it there; going to another tab first leaves the new tab without reviewr ([focus design principles](UX-CONTRACT.md#focus)).
 - If that layout can't be made, the worktree and space are kept and a warning says why. Terminals only take their new sizes while the window is drawn.
 - The space menu's and the + menu's New worktree still open Herdr's dialog.
 
