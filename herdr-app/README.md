@@ -43,7 +43,7 @@ The app saves choices made in its Settings window and zoom keys into this file, 
 
 `keys.json` is the app's default key map plus the `Ctrl+Space` prefix keys from `herdr/config.toml`, two launchers and the mods' keys. App upgrades don't add new default shortcuts to an edited file: after an update, compare it with `herdr-app commands` and add them by hand.
 
-Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` move the keyboard across panes, the app sidebar and the panel ([zone-nav](#zone-nav)), `Cmd+Alt+H/J/K/L` move the focused pane's, app sidebar's or panel's border left / down / up / right by 40 px ([surface design principles](UX-CONTRACT.md#surfaces)), `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
+Default navigation: `Cmd+T` new tab, `Cmd+1..9` tabs, `Ctrl+1..9` spaces, `Cmd+D` / `Cmd+Shift+D` split right / down, `Cmd+Alt+Arrows` move the keyboard across panes, the app sidebar and the panel, `Cmd+Alt+H/J/K/L` resize the focused surface by 40 px where it has a border to move ([zone-nav](#zone-nav)), `Cmd+Alt+Shift+Arrows` swap pane, `Cmd+Shift+Enter` zoom, `Cmd+]` / `Cmd+[` next / previous agent, `Cmd+/` help.
 
 `Cmd+$` (`Cmd+Shift+4` on a US layout) renames the tab, in place of the default `F2` and `prefix+$`.
 
@@ -268,7 +268,7 @@ Herdr's `workspace-status` draws both ends in one block and cannot leave one out
 - Between panes, and up and down, they move as Herdr's own pane keys do.
 - Right from the rightmost pane goes to the sidebar, and right again to the panel. Left goes back the same way, to the pane you left.
 - From the panel, left goes to the sidebar, or to the pane when the sidebar is hidden.
-- In `main-modded`, `Cmd+W` and `Cmd+Alt+H/J/K/L` act on the area with the keyboard ([surface design principles](UX-CONTRACT.md#surfaces)). Other layouts keep Herdr's own pane keys.
+- In `main-modded`, `Cmd+W` closes or hides the focused surface, and `Cmd+Alt+H/J/K/L` moves its border left / down / up / right. The app sidebar and right panel have only a left border to resize, so `J` and `K` do nothing there ([surface design principles](UX-CONTRACT.md#surfaces)). Other layouts keep Herdr's own pane keys.
 - `just herdr-app` adds it to `main-modded` as a floating block that draws nothing, so it hears its keys.
 
 ### worktree-new
