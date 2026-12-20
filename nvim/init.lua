@@ -27,7 +27,6 @@
 --   ]c / [c    : Next/previous changed hunk (gitsigns)
 --   <leader>hp : Preview the hunk under the cursor in a popup (gitsigns)
 --   <leader>hi : Preview the hunk under the cursor inline (gitsigns)
---   <leader>lg : LazyGit (Floating terminal)
 --   <leader>lz : Ziggity (Floating terminal)
 --   <leader>rF : Rename current file with LSP updates
 --   In CodeDiff review: B toggles working-tree/branch, X discards a hunk, gf edits
@@ -75,7 +74,7 @@
 -- | Plugin                         | What it does                                              |
 -- |--------------------------------|-----------------------------------------------------------|
 -- | lazy.nvim                      | Plugin manager; installs and loads everything below       |
--- | snacks.nvim                    | Pickers, explorer, terminal, LazyGit, rename, notifier    |
+-- | snacks.nvim                    | Pickers, explorer, terminal, rename, notifier             |
 -- | codediff.nvim                  | Side-by-side Git diff review (:CodeDiff, <leader>gd/gD)   |
 -- | gitsigns.nvim                  | Git change signs against main, hunk navigation/preview    |
 -- | noice.nvim                     | Floating command line and messages                        |
@@ -435,7 +434,7 @@ end
 ---  https://git-scm.com/docs/git-status#_background_refresh
 ---  https://github.com/folke/snacks.nvim/issues/2773
 ---Snacks already runs background status with --no-optional-locks; this handles
----real Git writers like lazygit/gitui/CLI/Neogit that briefly hold .git/index.lock.
+---Git writers that briefly hold .git/index.lock.
 local function refresh_snacks_explorer_git_status_after_index_write()
 	local pickers = Snacks.picker.get({ source = "explorer", tab = false })
 	if #pickers == 0 then
@@ -630,13 +629,10 @@ require("lazy").setup({
 			},
 			rename = { enabled = true },
 			terminal = { enabled = true },
-			lazygit = { enabled = true },
 			notifier = { enabled = true },
 			styles = {
-				-- The LazyGit and Ziggity floats. Leaving one with <C-w> or the mouse would leave it
-				-- drawn over the window the cursor went to, so it hides instead; its program keeps
-				-- running and <leader>lg / <leader>lz shows it again.
-				lazygit = {
+				-- Hide tool floats when focus moves away so they don't obscure the focused window.
+				tool_float = {
 					on_win = function(win)
 						-- In the window's own augroup, which Snacks deletes when it hides the window.
 						vim.api.nvim_create_autocmd("WinLeave", {
@@ -818,17 +814,9 @@ require("lazy").setup({
 				desc = "Reveal Explorer",
 			},
 			{
-				"<leader>lg",
-				function()
-					Snacks.lazygit()
-				end,
-				desc = "LazyGit",
-			},
-			{
 				"<leader>lz",
 				function()
-					-- Same floating window as LazyGit. Ziggity reads ZIGGITY_CONFIG from ~/.zshenv.
-					Snacks.terminal("ziggity", { win = { style = "lazygit" } })
+					Snacks.terminal("ziggity", { win = { style = "tool_float" } })
 				end,
 				desc = "Ziggity",
 			},

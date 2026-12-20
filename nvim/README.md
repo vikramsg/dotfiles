@@ -59,20 +59,13 @@ Changes are shown relative to the local `main` branch, so lines already committe
 - `Space + hp`: Show the hunk under the cursor as a diff in a popup.
 - `Space + hi`: Show the hunk under the cursor inline, with the removed lines as virtual text.
 
-### Lazygit
-
-- `Space + lg`: To open lazygit view
-- `+` after `Enter` on a file to go to bigger diff view. 
-- `Space`: To stage
-- `c` to commit
-
 ### Ziggity
 
-- `Space + lz`: Open Ziggity in the same floating window as LazyGit.
+- `Space + lz`: Open Ziggity in a floating terminal.
 
 ### Rex right sidebar
 
-In Rex's right sidebar, Leaf and rexdiff open in the same floating window as LazyGit, and their `e` opens the file in this Neovim at the selected line. The keys are in [Rex's README](../rex/README.md#right-sidebar).
+In Rex's right sidebar, press `e` in Leaf or rexdiff to open the file in this Neovim at the selected line. The keys are in [Rex's README](../rex/README.md#right-sidebar).
 
 ### Mac issues
 
@@ -140,12 +133,6 @@ Go look at some of the settings [here](https://github.com/nvim-lua/kickstart.nvi
 
 - `:checkhealth` is useful
 - `:checkhealth vim.lsp` shows what is happening with LSP 
-
-## LazyGit
-
-1. LazyGit can open the GH PR page for a branch. Do the following
-    - Push the branch
-    - While focused on the branch view in LazyGit, press 'o' and it will open the PR page.
 
 ## ToDo
 

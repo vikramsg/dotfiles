@@ -288,18 +288,6 @@ bin:
     ln -sfn {{justfile_directory()}}/bin/xdg-open ~/.local/bin/xdg-open
     @echo "bin symlinks created at ~/.local/bin"
 
-# Set up lazygit symlink
-lazygit:
-    @echo "Setting up lazygit symlinks..."; \
-    mkdir -p ~/.config/lazygit; \
-    ln -sfn {{justfile_directory()}}/lazygit/config.yml ~/.config/lazygit/config.yml; \
-    echo "lazygit symlink created at ~/.config/lazygit/config.yml"; \
-    if [ "$(uname)" = "Darwin" ]; then \
-        mkdir -p "$HOME/Library/Application Support/lazygit"; \
-        ln -sfn {{justfile_directory()}}/lazygit/config.yml "$HOME/Library/Application Support/lazygit/config.yml"; \
-        echo "lazygit symlink created at ~/Library/Application Support/lazygit/config.yml"; \
-    fi
-
 # Install Pax with mise, turn off its Herdr integration and notifications, and set high effort
 pax: mise
     just --justfile "{{justfile_directory()}}/bin/pax/justfile" configure
@@ -449,7 +437,7 @@ git-doctor:
         echo "Git identity resolves without printing PII."
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh lazygit ziggity pax agy mux-split-go rex-sidebar
+all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh ziggity pax agy mux-split-go rex-sidebar
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests
