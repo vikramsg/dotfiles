@@ -20,7 +20,8 @@ Read every guide that applies before your first edit or command:
 ## Rules
 
 - **Config:** Edit settings in this repo. Check symlinked home-directory paths only to debug broken links.
-- **Layout:** Custom tools live in `bin/<tool>/` (code, build files, `justfile`, tests and implementation docs); user config and docs live in `<tool>/`. Declare persistent services in `lch/config.toml`. The root `justfile` only links config and delegates to `bin/<tool>/justfile`.
+- **Layout:** Custom tools live in `bin/<tool>/` (code, build files, `justfile`, tests and implementation docs); user config and docs live in `<tool>/`. The root `justfile` only links config and delegates to `bin/<tool>/justfile`.
+- **Persistent services:** For services and watchers that run inside Rex, prefer the owning Rex server's APIs and sessions. Declare other persistent services in `lch/config.toml`.
 - **Skills:** Global agent skills go in `skills/` without repo-specific paths, tools or workflows. Repo-only skills go in `.agents/skills/`.
 - **Python scripts:** Run via `uv` with `#!/usr/bin/env -S uv run --no-project --script` and inline `# /// script` metadata. Never use `#!/usr/bin/env python3`.
 - **Justfiles:** Use `$VAR` for shell variables, `$(...)` for command substitution and `{{...}}` for `just` interpolation. Never use `$$VAR`.

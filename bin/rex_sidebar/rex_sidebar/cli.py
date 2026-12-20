@@ -2,9 +2,8 @@
 
 Each Rex tab's sidebar is one Neovim that listens on a socket named after its Rex block.
 Leaf and rexdiff run in a Snacks terminal float inside that Neovim, and their editor is
-`rex-sidebar edit`, which opens files in the same Neovim through `$NVIM`. The reaper closes
-hidden Neovims whose tab has closed. main() alone reads the environment, the arguments and
-PATH, and runs or execs commands.
+`rex-sidebar edit`, which opens files in the same Neovim through `$NVIM`. The Rex watcher
+handles file links and closes hidden Neovims whose tab has closed.
 """
 
 import argparse
@@ -87,7 +86,7 @@ class Tool(StrEnum):
 
 @dataclass(frozen=True)
 class EditTarget:
-    """What `$EDITOR [+LINE] PATH` asks to open."""
+    """A file and optional cursor line to open in Neovim."""
 
     path: Path
     line: int | None
@@ -138,11 +137,11 @@ def resolve(run: Run, tool: Tool) -> Path:
 def wait_for(
     socket: Path,
     *,
-    timeout: float,
     now: Callable[[], float],
     sleep: Callable[[float], None],
 ) -> None:
-    deadline = now() + timeout
+    # The action may have just started Neovim. Fail before Rex's 10 s command limit.
+    deadline = now() + 5
     while not socket.exists():
         if now() >= deadline:
             raise SidebarError(
@@ -162,29 +161,39 @@ def show_tool(
     now: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Show tool's float in the block's Neovim, or with toggle hide it when it has the
-    cursor. Neovim makes its socket about 35 ms after it starts, and a press can start it,
-    so the socket gets 5 s; a Neovim that never listens fails here, with a message, before
-    Rex's 10 s limit on the command."""
+    """Show the tool's float, or with toggle hide it when it has the cursor."""
     binary = resolve(run, tool)
     socket = block.socket(state_home)
-    wait_for(socket, timeout=5, now=now, sleep=sleep)
+    wait_for(socket, now=now, sleep=sleep)
     payload = {"argv": tool.terminal_argv(binary, editor), "toggle": toggle}
     call_nvim(run, remote_argv(str(socket), "show", payload))
 
 
-def reap_argv(endpoint: str, session: str, script: Path) -> list[str]:
-    """The reaper on the session's own server; --autostart=false so a stopped server is
-    not replaced by an empty one."""
+def open_file(
+    run: Run,
+    *,
+    block: BlockId,
+    target: EditTarget,
+    state_home: Path,
+    now: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    socket = block.socket(state_home)
+    wait_for(socket, now=now, sleep=sleep)
+    call_nvim(run, remote_argv(str(socket), "edit", target.payload()))
+
+
+def watch_argv(endpoint: str) -> list[str]:
+    """Run from the package directory so Rex's resume rule can match a fixed script name."""
     return [
         "rex",
         "--autostart=false",
         "-S",
         endpoint,
         "do",
-        "-s",
-        session,
-        str(script),
+        "--all",
+        "./watch.lua",
+        "rex_sidebar_watch=true",
     ]
 
 
@@ -208,11 +217,16 @@ def parser() -> argparse.ArgumentParser:
         "edit", help="open [+LINE] PATH in the Neovim of $NVIM (an $EDITOR)"
     )
     edit.add_argument("args", nargs=argparse.REMAINDER)
-    reap = commands.add_parser(
-        "reap", help="close hidden sidebar Neovims of closed tabs in a session"
+    open_command = commands.add_parser(
+        "open", help="open a file in a sidebar Neovim by Rex block ID"
     )
-    reap.add_argument("-S", dest="endpoint", required=True, help="the Rex server")
-    reap.add_argument("-s", dest="session", required=True, help="the Rex session ID")
+    open_command.add_argument("block", metavar="BLOCK_ID")
+    open_command.add_argument("--line", type=int, help="the 1-based cursor line")
+    open_command.add_argument("path", metavar="PATH")
+    watch = commands.add_parser(
+        "watch", help="handle sidebar events for every session on a Rex server"
+    )
+    watch.add_argument("-S", dest="endpoint", required=True, help="the Rex server")
     return cli
 
 
@@ -249,9 +263,18 @@ def main() -> None:
                     raise SidebarError("$NVIM is not set; run it in Neovim's terminal")
                 target = EditTarget.parse(args.args, Path.cwd())
                 call_nvim(run_captured, remote_argv(server, "edit", target.payload()))
-            case "reap":
-                script = Path(str(files("rex_sidebar") / "reaper.lua"))
-                argv = reap_argv(args.endpoint, args.session, script)
+            case "open":
+                if args.line is not None and args.line < 1:
+                    raise SidebarError("--line must be positive")
+                open_file(
+                    run_captured,
+                    block=BlockId.parse(args.block),
+                    target=EditTarget(path=Path.cwd() / args.path, line=args.line),
+                    state_home=state_home,
+                )
+            case "watch":
+                os.chdir(Path(str(files("rex_sidebar"))))
+                argv = watch_argv(args.endpoint)
                 os.execvp(argv[0], argv)
     except (SidebarError, OSError) as error:
         sys.exit(f"rex-sidebar: {error}")
