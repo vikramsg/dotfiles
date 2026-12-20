@@ -33,8 +33,8 @@ app-settings:
     defaults write com.superlogical.rex Workspace.showsProgramActivityNotifications -bool false
     echo "Rex app preferences set: tab bar on top and always shown, New Quick Switcher on, activity sounds and notifications off. Relaunch running Rex apps to apply."
 
-# Check the config and reload it if a Rex server is running
-reload:
+# Check and reload the Rex config on a running server, then ensure its watcher
+reload endpoint="":
     #!/usr/bin/env bash
     set -euo pipefail
     if ! command -v rex >/dev/null; then
@@ -42,8 +42,14 @@ reload:
         exit 0
     fi
     rex config check
-    if rex --autostart=false whoami >/dev/null 2>&1; then
-        rex config reload
+    endpoint={{quote(endpoint)}}
+    args=(--autostart=false)
+    if [[ -n "$endpoint" ]]; then
+        args+=(-S "$endpoint")
+    fi
+    if rex "${args[@]}" whoami >/dev/null 2>&1; then
+        rex "${args[@]}" config reload
+        rex "${args[@]}" do sidebar_watch_ensure >/dev/null
     else
         echo "No Rex server is running; it reads the config when it starts."
     fi

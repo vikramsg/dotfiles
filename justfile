@@ -228,7 +228,7 @@ rex-profile:
 mux-split-go: mise
     just --justfile "{{justfile_directory()}}/bin/mux_split_go/justfile" install
 
-# Install rex-sidebar, which runs the Rex right sidebar's Neovim, Leaf and rexdiff floats and reaper on the pane's machine
+# Install rex-sidebar, which runs the Rex right sidebar's Neovim, tool floats and server watcher
 rex-sidebar:
     just --justfile "{{justfile_directory()}}/bin/rex_sidebar/justfile" install
 

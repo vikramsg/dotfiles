@@ -1,7 +1,7 @@
 [project]
 name = "rex-sidebar"
 version = "0.1.0"
-description = "Run the Rex right sidebar's Neovim, its Leaf and rexdiff floats, and the reaper of closed tabs' Neovims"
+description = "Run the Rex right sidebar's Neovim, tool floats and server watcher"
 requires-python = ">=3.14"
 dependencies = []
 

@@ -11,9 +11,11 @@ from rex_sidebar.cli import (
     EditTarget,
     SidebarError,
     Tool,
-    reap_argv,
+    open_file,
+    parser,
     remote_argv,
     show_tool,
+    watch_argv,
 )
 
 UUID = "01a26f7a-a666-74d2-b36a-44dd49b44282"
@@ -195,15 +197,60 @@ def test_a_neovim_error_is_reported(tmp_path):
         )
 
 
-def test_the_reaper_runs_on_the_given_server_without_starting_one():
-    argv = reap_argv("unix:///run/rex.sock", "session:1", Path("/pkg/reaper.lua"))
+def test_open_waits_for_the_named_blocks_socket_and_edits_the_file(tmp_path):
+    block = BlockId.parse(f"block:{UUID}")
+    socket = block.socket(tmp_path)
+    socket.parent.mkdir()
+    clock = FakeClock()
+
+    def sleep(seconds):
+        clock.sleep(seconds)
+        socket.touch()
+
+    commands = FakeCommands(mise=(0, "", ""))
+    args = parser().parse_args(
+        ["open", f"block:{UUID}", "--line", "7", "--", "-it's a file"]
+    )
+    open_file(
+        commands,
+        block=BlockId.parse(args.block),
+        target=EditTarget(path=Path("/repo") / args.path, line=args.line),
+        state_home=tmp_path,
+        now=clock.now,
+        sleep=sleep,
+    )
+    assert clock.time > 0
+    (argv,) = commands.calls
+    assert argv[:3] == ["nvim", "--server", str(socket)]
+    assert ".edit(_A)" in argv[-1]
+    assert payload_of(argv) == {"path": "/repo/-it's a file", "line": 7}
+
+
+def test_open_reports_a_neovim_error_and_omits_an_absent_line(tmp_path):
+    block = BlockId.parse(f"block:{UUID}")
+    socket = block.socket(tmp_path)
+    socket.parent.mkdir()
+    socket.touch()
+    commands = FakeCommands(mise=(0, "", ""), nvim=(1, "can't read /repo/file\n"))
+    with pytest.raises(SidebarError, match="can't read /repo/file"):
+        open_file(
+            commands,
+            block=block,
+            target=EditTarget(path=Path("/repo/file"), line=None),
+            state_home=tmp_path,
+        )
+    assert payload_of(commands.calls[0]) == {"path": "/repo/file"}
+
+
+def test_watch_listens_to_all_sessions_on_the_given_server_without_starting_one():
+    argv = watch_argv("unix:///run/rex.sock")
     assert argv == [
         "rex",
         "--autostart=false",
         "-S",
         "unix:///run/rex.sock",
         "do",
-        "-s",
-        "session:1",
-        "/pkg/reaper.lua",
+        "--all",
+        "./watch.lua",
+        "rex_sidebar_watch=true",
     ]

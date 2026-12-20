@@ -1,5 +1,5 @@
 -- Runs the right sidebar's actions against a fake Rex session that keeps a
--- layout tree. The fake follows `rex api describe` for new_split, new_block,
+-- layout tree. The fake follows `rex api describe` for new_split,
 -- move_block, detach_block, set_block_label and block.close, and assumes what the docs don't state: a
 -- removed block's sibling takes its parent split's place, keeping the
 -- sibling's own splits and ratios. It checks this config's decisions, not Rex.
@@ -7,8 +7,6 @@ local dir = assert(arg[1], "usage: luajit sidebar.lua REX_CONFIG_DIR")
 package.path = dir .. "/?.lua;" .. package.path
 
 local SESSION = "session:test"
-local ENDPOINT = "unix:///run/rex.sock"
-
 -- A session with one tab: OpenCode above a shell, both in /repo.
 local function new_session()
   local s = { blocks = {}, windows = {}, count = 0, fail = {}, execs = {}, actions = {}, starts = 0 }
@@ -113,9 +111,6 @@ local function new_session()
     action = function(a) s.actions[a.name] = a end,
     layout = { block = function(spec) return { block = spec } end },
     call = function(method, args)
-      if method == "server.status" then
-        return { listeners = { { primary = true, transport = "unix", endpoint = ENDPOINT } } }
-      end
       assert(method == "block.close" and args.session_id == SESSION)
       if not s.blocks[args.block_id] then return nil, "not_found" end
       s.unplace(args.block_id)
@@ -175,10 +170,6 @@ local function new_session()
         end
         return { blocks = blocks }
       end,
-      new_block = function(args)
-        assert(args.flavor == "com.superlogical.terminal.shell")
-        return { block_id = create(args), revision = 1 }
-      end,
       new_split = function(args)
         local err = failing("new_split")
         if err then return nil, err end
@@ -233,7 +224,6 @@ local function new_session()
     rex = s.rex
     s.actions = {}
     package.loaded.sidebar = nil
-    package.loaded.owning_endpoint = nil
     require("sidebar")
   end
 
@@ -244,8 +234,8 @@ local function new_session()
     return w
   end
 
-  function s.press(name, block_id)
-    return pcall(s.actions[name].run, { session_id = SESSION, block_id = block_id }, {})
+  function s.press(name, block_id, args)
+    return pcall(s.actions[name].run, { session_id = SESSION, block_id = block_id }, args or {})
   end
 
   local tab = s.add_tab("work")
@@ -288,14 +278,14 @@ local function labelled(s, label)
   return found
 end
 
-local function ok_press(s, name, block_id)
-  local ok, result = s.press(name, block_id)
+local function ok_press(s, name, block_id, args)
+  local ok, result = s.press(name, block_id, args)
   assert(ok, tostring(result))
   return result
 end
 
-local function failed_press(s, name, block_id, message)
-  local ok, err = s.press(name, block_id)
+local function failed_press(s, name, block_id, message, args)
+  local ok, err = s.press(name, block_id, args)
   assert(not ok, name .. " should have failed")
   assert(tostring(err):find(message, 1, true), tostring(err))
 end
@@ -308,7 +298,7 @@ local function last_exec(s)
   return table.concat(s.execs[#s.execs].argv, " ")
 end
 
--- Start, hide, show again: one Neovim, the same left tree, one reaper.
+-- Start, hide, show again: one Neovim and the same left tree.
 do
   local s = new_session()
   local left = shape(s.tab.root)
@@ -320,16 +310,9 @@ do
   assert(b.cwd == "/repo/sub")
   assert(b.command[1] == "/bin/zsh" and b.command[3] == "exec rex-sidebar nvim")
 
-  local reapers = labelled(s, "sidebar:reaper")
-  assert(#reapers == 1, "one reaper per session")
-  local reaper = s.blocks[reapers[1]]
-  assert(not reaper.window_id, "the reaper is detached")
-  assert(reaper.command[3]:find('PATH="${REX_BIN_DIR:+$REX_BIN_DIR:}$PATH" exec rex-sidebar reap', 1, true))
-  assert(reaper.command[5] == ENDPOINT and reaper.command[6] == SESSION)
-
   assert(ok_press(s, "nvim_toggle", nvim).hidden == nvim)
   assert(shape(s.tab.root) == left and s.blocks[nvim] and not s.blocks[nvim].window_id)
-  assert(s.blocks[nvim].label == hidden_label, "the reaper finds a hidden Neovim by its label")
+  assert(s.blocks[nvim].label == hidden_label)
 
   s.load() -- a config reload keeps nothing in Lua
   assert(ok_press(s, "nvim_toggle", s.opencode).block_id == nvim)
@@ -339,7 +322,7 @@ do
   s.load() -- shown, it is still found after a reload
   ok_press(s, "nvim_toggle", s.opencode) -- pressed in a left pane, it hides too
   assert(shape(s.tab.root) == left and s.blocks[nvim].label == hidden_label)
-  assert(s.starts == 1 and #labelled(s, "sidebar:reaper") == 1 and #s.execs == 0)
+  assert(s.starts == 1 and #s.execs == 0 and count_blocks(s) == 3)
 end
 
 -- The tool keys start, show or focus Neovim, then run rex-sidebar tool in it.
@@ -413,17 +396,34 @@ do
   assert(shape(s.tab.root) == left)
 end
 
--- An existing reaper is not started again; a session without one gets one.
+-- Opening from another tab focuses its Neovim in all three sidebar states.
 do
   local s = new_session()
-  local reaper = s.add_block("sidebar:reaper")
-  s.blocks[reaper].window_id = nil
-  ok_press(s, "nvim_toggle", s.opencode)
-  ok_press(s, "leaf_diff_toggle", s.opencode)
-  assert(#labelled(s, "sidebar:reaper") == 1)
-  s.rex.call("block.close", { session_id = SESSION, block_id = reaper })
-  ok_press(s, "nvim_toggle", s.opencode)
-  assert(#labelled(s, "sidebar:reaper") == 1)
+  local other = s.add_tab("other")
+  local pane = s.add_block("shell", other.window_id, "/other")
+  other.root = { block_id = pane }
+  local first = shape(s.tab.root)
+  s.focused = s.opencode
+  local path = "/other/it's a file.txt"
+  local nvim = ok_press(s, "nvim_open", pane, { path = path, line = 17 }).block_id
+  assert(shape(s.tab.root) == first and select(2, column(other)) == nvim and s.focused == nvim)
+  assert(s.blocks[nvim].cwd == "/other")
+  local argv = s.execs[1].argv
+  assert(argv[3] == nvim and argv[4] == "--line" and argv[5] == "17" and argv[7] == path)
+
+  ok_press(s, "nvim_toggle", nvim)
+  assert(other.root.block_id == pane)
+  assert(ok_press(s, "nvim_open", pane, { path = path }).block_id == nvim)
+  assert(select(2, column(other)) == nvim and s.focused == nvim)
+  argv = s.execs[2].argv
+  assert(argv[3] == nvim and argv[4] == "--" and argv[5] == path)
+
+  s.focused = pane
+  assert(ok_press(s, "nvim_open", pane, { path = path }).block_id == nvim)
+  assert(s.focused == nvim and s.starts == 1)
+  s.exec_result = { ok = false, output = "can't read file\r\n" }
+  failed_press(s, "nvim_open", pane, "can't read file", { path = path })
+  assert(select(2, column(other)) == nvim)
 end
 
 -- Tabs keep their own Neovim.
@@ -518,4 +518,4 @@ for _, method in ipairs({ "new_split", "set_block_label", "move_block" }) do
   assert(ok_press(s, "nvim_toggle", s.opencode).block_id == nvim and s.starts == 1)
 end
 
-print("passed: start/hide/show, reload, tool keys, toggle from Neovim, tool failure, legacy label, shell in slot, failed hide label, reaper, tabs, moves, only pane, floating tab, non-terminal, failed show")
+print("passed: start/hide/show, reload, tool keys, toggle from Neovim, tool failure, legacy label, shell in slot, failed hide label, file opening, tabs, moves, only pane, floating tab, non-terminal, failed show")

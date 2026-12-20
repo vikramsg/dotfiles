@@ -6,15 +6,13 @@
 -- Each press reads everything from Rex, so nothing is lost on a config reload. A shown
 -- Neovim keeps Rex's default label, so its pane header shows the app and path like any
 -- shell pane; it is the block in the tab's right slot whose terminal runs nvim directly.
--- A hidden Neovim is the detached block labelled sidebar:nvim:<window_id>, the label the
--- session's detached sidebar:reaper block reads to close the hidden Neovims of closed tabs.
+-- A hidden Neovim is the detached block labelled sidebar:nvim:<window_id>, which lets
+-- the server-wide watcher find it when its tab closes.
 -- A Neovim moved anywhere else is left to the user.
 
 local TERM = "com.superlogical.terminal"
 -- The label Rex gives a new terminal block; Rex.app shows such a pane's app and path.
 local SHOWN_LABEL = "shell"
-
-local owning_endpoint = require("owning_endpoint")
 
 local function must(res, err)
   if err ~= nil then error(err, 0) end
@@ -38,7 +36,7 @@ local function is_sidebar_nvim(block, hidden_label)
 end
 
 -- The tab around ctx's block: root (its tiled layout), root_id, hidden_label
--- (its Neovim's label while hidden), reaper (whether the session has one) and sidebar, one of
+-- (its Neovim's label while hidden) and sidebar, one of
 -- { kind = "absent" }, { kind = "hidden", block_id = … } and { kind = "shown", block_id = … }.
 local function read(ctx)
   local window
@@ -60,7 +58,6 @@ local function read(ctx)
   -- The block in the right slot wins, else the lowest detached ID: list_blocks sorts by ID.
   local slot, shown, hidden = right_slot(tab.root), nil, nil
   for _, block in ipairs(must(rex.session.list_blocks{}).blocks or {}) do
-    if block.label == "sidebar:reaper" then tab.reaper = true end
     if block.block_id == slot then
       if is_sidebar_nvim(block, tab.hidden_label) then shown = block.block_id end
     elseif block.label == tab.hidden_label and block.placement ~= "placed" and not hidden then
@@ -75,26 +72,6 @@ local function read(ctx)
     tab.sidebar = { kind = "absent" }
   end
   return tab
-end
-
-local function ensure_reaper(ctx, tab)
-  if tab.reaper then return end
-  must(rex.session.new_block{
-    flavor = TERM .. ".shell",
-    label = "sidebar:reaper",
-    options = {
-      -- The login shell puts rex-sidebar on PATH. Its files may replace PATH or set
-      -- REX_SERVER, so Rex's own bin directory goes first and the server is named.
-      command = {
-        "/bin/zsh", "-lc",
-        'PATH="${REX_BIN_DIR:+$REX_BIN_DIR:}$PATH" exec rex-sidebar reap -S "$1" -s "$2"',
-        "zsh", owning_endpoint(), ctx.session_id,
-      },
-      -- Rex keeps a terminal whose program fails quickly; a reaper that failed to start,
-      -- such as before rex-sidebar is installed, must go so the next press starts another.
-      exit = { quick_exit_threshold_ms = 0 },
-    },
-  })
 end
 
 -- Starts Neovim in the directory of ctx's terminal; Rex's default for any other block.
@@ -166,7 +143,6 @@ rex.action{
   category = "Sidebar",
   run = function(ctx)
     local tab = read(ctx)
-    ensure_reaper(ctx, tab)
     return TOGGLE[tab.sidebar.kind](ctx, tab)
   end,
 }
@@ -184,6 +160,31 @@ local ENSURE_SHOWN = {
   end,
 }
 
+local function run_sidebar(argv)
+  local result = must(rex.exec.session(argv))
+  if not result.ok then error((result.output:gsub("%s+$", "")), 0) end
+end
+
+rex.action{
+  name = "nvim_open",
+  title = "Open File in Sidebar Neovim",
+  category = "Sidebar",
+  args = { path = "string", line = "integer?" },
+  run = function(ctx, args)
+    local tab = read(ctx)
+    local block_id = ENSURE_SHOWN[tab.sidebar.kind](ctx, tab)
+    local argv = { "rex-sidebar", "open", block_id }
+    if args.line then
+      argv[#argv + 1] = "--line"
+      argv[#argv + 1] = tostring(args.line)
+    end
+    argv[#argv + 1] = "--"
+    argv[#argv + 1] = args.path
+    run_sidebar(argv)
+    return { block_id = block_id }
+  end,
+}
+
 -- Shows this tab's Neovim, focused, and the tool's float in it. Pressed in Neovim, the key
 -- hides a float that has the cursor instead.
 local function tool_action(name, title, description, tool)
@@ -194,14 +195,12 @@ local function tool_action(name, title, description, tool)
     category = "Sidebar",
     run = function(ctx)
       local tab = read(ctx)
-      ensure_reaper(ctx, tab)
       local argv = { "rex-sidebar", "tool" }
       if tab.sidebar.block_id == ctx.block_id then argv[#argv + 1] = "--toggle" end
       local block_id = ENSURE_SHOWN[tab.sidebar.kind](ctx, tab)
       argv[#argv + 1] = block_id
       argv[#argv + 1] = tool
-      local result = must(rex.exec.session(argv))
-      if not result.ok then error((result.output:gsub("%s+$", "")), 0) end
+      run_sidebar(argv)
       return { block_id = block_id }
     end,
   }

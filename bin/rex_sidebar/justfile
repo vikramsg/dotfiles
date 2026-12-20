@@ -9,7 +9,8 @@ install:
 
 test:
     uv run --directory "{{root}}" --package rex-sidebar --frozen pytest -c bin/rex_sidebar/pyproject.toml bin/rex_sidebar/tests
+    luajit "{{justfile_directory()}}/tests/watch.lua" "{{justfile_directory()}}/rex_sidebar/watch.lua"
 
-# Check the reaper against real events on an explicitly selected disposable server; creates and removes test sessions
+# Check the watcher and editor against real events on an explicitly selected disposable server
 test-native endpoint:
-    rex --autostart=false -S "{{endpoint}}" do "{{justfile_directory()}}/tests/reaper_native.lua" reaper="{{justfile_directory()}}/rex_sidebar/reaper.lua" endpoint="{{endpoint}}"
+    rex --autostart=false -S "{{endpoint}}" do "{{justfile_directory()}}/tests/watch_native.lua"
