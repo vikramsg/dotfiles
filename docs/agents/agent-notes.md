@@ -1,6 +1,6 @@
 # Agent notes
 
-Changes to agent instructions made because the user corrected an agent, one row per correction. Agent instructions are the `AGENTS.md` files, the skills in `skills/` and `.agents/skills/`, `REVIEW.md`, `.opencode/rules.md`, the commands in `opencode/commands/`, and the docs they send agents to, such as `docs/writing.md` and `docs/anti-patterns.md`. The PR that makes the change adds the row.
+Changes to agent instructions made because the user corrected an agent, one row per correction. Agent instructions are the `AGENTS.md` files, the skills in `skills/` and `.agents/skills/`, `REVIEW.md`, the commands in `opencode/commands/`, and the docs they send agents to, such as `docs/writing.md` and `docs/anti-patterns.md`. The PR that makes the change adds the row.
 
 | Date | Pushback | Context files changed | Change | PR |
 | --- | --- | --- | --- | --- |
