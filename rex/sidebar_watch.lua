@@ -30,12 +30,27 @@ local function layout()
   }
 end
 
+local function is_login_shell(process)
+  local shells = io.open("/etc/shells", "r")
+  if not shells then return false end
+  local found = false
+  for path in shells:lines() do
+    if path == process.invoked_path or path == process.path then
+      found = true
+      break
+    end
+  end
+  shells:close()
+  return found
+end
+
 local function restored_shell(session_id, block_id)
   local process = rex.block.call("com.superlogical.terminal", "process", {
     session_id = session_id, block_id = block_id,
   })
   local foreground = process and process.foreground
-  if not foreground or foreground.name == "rex" or not foreground.argv0 then return false end
+  if not foreground or not process.child or foreground.pid ~= process.child.pid
+    or not foreground.argv0 or not is_login_shell(foreground) then return false end
   -- Rex exposes argv[0] but not the remaining words. A restored shell has no
   -- arguments; the managed launcher has arguments even while its login files run.
   local command = must(rex.exec{ "/bin/ps", "-ww", "-p", tostring(foreground.pid), "-o", "args=" })

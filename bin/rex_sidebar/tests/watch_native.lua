@@ -204,6 +204,17 @@ local ok, err = pcall(function()
   assert(alive(watcher, launching), "ensure should not replace a shell still running the launch command")
   must(rex.call("block.close", { session_id = watcher, block_id = launching }))
 
+  local program = must(rex.session.new_window{
+    session_id = watcher, layout = terminal({ "/bin/cat" }, "sidebar:watch"),
+  }).block_ids[1]
+  eventually("the argumentless program fixture should be running", function()
+    local process = foreground(watcher, program)
+    return process and process.name == "cat"
+  end)
+  assert(action("sidebar_watch_ensure").session_id == watcher)
+  assert(alive(watcher, program), "ensure should leave a non-shell program alone")
+  must(rex.call("block.close", { session_id = watcher, block_id = program }))
+
   local shell = must(rex.session.new_window{
     session_id = watcher, layout = rex.layout.block{
       flavor = "com.superlogical.terminal.shell", label = "sidebar:watch", options = { login = false },
