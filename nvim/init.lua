@@ -27,7 +27,7 @@
 --   ]c / [c    : Next/previous changed hunk (gitsigns)
 --   <leader>hp : Preview the hunk under the cursor in a popup (gitsigns)
 --   <leader>hi : Preview the hunk under the cursor inline (gitsigns)
---   <leader>lz : Ziggity (Floating terminal)
+--   <leader>lg / <leader>lz : Ziggity (Floating terminal)
 --   <leader>rF : Rename current file with LSP updates
 --   In CodeDiff review: B toggles working-tree/branch, X discards a hunk, gf edits
 --   CodeDiff: [/] navigate hunks; Space jf/jF navigate files; t layout; gc compact
@@ -814,12 +814,13 @@ require("lazy").setup({
 				desc = "Reveal Explorer",
 			},
 			{
-				"<leader>lz",
+				"<leader>lg",
 				function()
 					Snacks.terminal("ziggity", { win = { style = "tool_float" } })
 				end,
 				desc = "Ziggity",
 			},
+			{ "<leader>lz", "<leader>lg", remap = true, desc = "Ziggity" },
 			{
 				"<C-t>",
 				-- Snacks terminal uses a double-escape handler in terminal mode.

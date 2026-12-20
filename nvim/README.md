@@ -61,7 +61,7 @@ Changes are shown relative to the local `main` branch, so lines already committe
 
 ### Ziggity
 
-- `Space + lz`: Open Ziggity in a floating terminal.
+- `Space + lg` or `Space + lz`: Open Ziggity in a floating terminal.
 
 ### Rex right sidebar
 
