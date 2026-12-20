@@ -1,72 +1,29 @@
-## Config
+## Before editing
 
-This repo contains the settings for the tools in [README.md](README.md#map).
+Read every guide that applies before your first edit or command:
 
-The settings are symlinked to their required config locations.
-Prefer interacting with the settings file directly in this repo
-rather than in the home directory.
-Only interact with their default locations to debug if the config is not correctly setup.
+| When | Read |
+| --- | --- |
+| Making any repo change (unless asked otherwise) | `handoff` skill |
+| Designing, writing, editing or reviewing code or tests | `coding` skill, [docs/anti-patterns.md](docs/anti-patterns.md) |
+| Touching Python code or pytest tests | [docs/python-anti-patterns.md](docs/python-anti-patterns.md) |
+| Writing or editing prose, comments, docstrings, PRs or agent guidance | `writing` skill, [docs/writing.md](docs/writing.md) |
+| Working on `herdr-app/` | `herdr-app` skill |
 
-## Custom Tool Layout
+## Rules
 
-- Keep each custom tool's implementation, package-local build definition and `justfile`, tests, and implementation docs in `bin/<tool>/`.
-- Keep user-editable configuration and user-facing configuration docs in `<tool>/` at the repository root.
-- Declare persistent service lifecycle in `lch/config.toml`.
-- Keep the root `justfile` limited to linking tool configuration and delegating build and installation to `bin/<tool>/justfile`.
-- `skills/` holds global OpenCode skills, linked into `~/.config/opencode/skills/` and used from any repository: keep them free of this repository's paths, tools and workflows. Skills for working on this repository go in `.agents/skills/`.
-- Run every Python script through uv: a standalone script starts with `#!/usr/bin/env -S uv run --no-project --script` and inline `# /// script` metadata; never `#!/usr/bin/env python3`.
+- **Config:** Edit settings in this repo. Check symlinked home-directory paths only to debug broken links.
+- **Layout:** Custom tools live in `bin/<tool>/` (code, build files, `justfile`, tests and implementation docs); user config and docs live in `<tool>/`. Declare persistent services in `lch/config.toml`. The root `justfile` only links config and delegates to `bin/<tool>/justfile`.
+- **Skills:** Global agent skills go in `skills/` without repo-specific paths, tools or workflows. Repo-only skills go in `.agents/skills/`.
+- **Python scripts:** Run via `uv` with `#!/usr/bin/env -S uv run --no-project --script` and inline `# /// script` metadata. Never use `#!/usr/bin/env python3`.
+- **Justfiles:** Use `$VAR` for shell variables, `$(...)` for command substitution and `{{...}}` for `just` interpolation. Never use `$$VAR`.
+- **PRs:** Never commit or push directly to `main`. PR titles use Conventional Commits (`type(scope): summary` or `type: summary`) without `!`. Use `gh stack` to stack PRs. Never open or suggest issues or PRs in other repos.
+- **Simplicity:** Keep only guards, flags, layers and abstractions that serve a stated requirement or observed failure. Rely on the existing check or tool owner. Narrow accepted inputs or add failure conditions only when required.
+- **No unasked compatibility:** Add backward compatibility, migrations or legacy fallbacks only when explicitly asked.
+- **No doc duplication:** Do not restate code, docstrings or CLI flags in READMEs or guides. Delete passages contradicted by code changes.
+- **Corrections are classes of defect:** When corrected, find and fix every instance of the defect class in the change. Log context-doc changes in [docs/agents/](docs/agents/).
 
-## Justfile Variable Guardrail
+## Workflow
 
-When editing `justfile` recipes in this repo:
-
-- Use `$VAR` for shell variable references.
-- Use `$(...)` for command substitution.
-- Do **not** use `$$VAR` for variable references.
-- `$$` expands to the shell PID and can corrupt values/paths (for example `721854CONFIG_FILE`).
-- Use `{{...}}` only for `just`-level interpolation (for example `{{justfile_directory()}}`).
-
-## Pull Request
-
-### Titles
-
-Pull request titles use Conventional Commits: `type(scope): summary` or `type: summary`.
-
-- Type (required): one of `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`.
-- Scope (optional): the tool, binary or config the change is about, in lowercase letters, digits, `-`, `_` or `.`,
-  for example `feat(rex): …`, `fix(opener_tunnel): …` or `chore(nvim): …`. Any such name is allowed, so new tools need no CI change.
-- The breaking-change marker `!` is not used.
-
-The summary must be non-empty and the title must not contain leading, trailing, or multiline whitespace.
-
-All changes, including releases, must go through a pull request. Never commit or push directly to
-`main`.
-
-### Stacking
-
-When stacking PR's **always** use `gh stack` to stack them.
-
-## vm workflows
-
-We use the repo local `lch` binary to launch `launchd` services on Mac and `systemd` services on Linux.
-The repo is used to manage configuration on the 2 machines, local dev on Mac and remote dev on remote VM which uses Linux.
-In addition we also have custom binaries managed through this repo for managing custom workflows.
-
-### Browser opener tunnel
-
-`lch-opener-tunnel` maintains the Mac-side SSH reverse socket tunnel so processes on `vm-us` can open URLs in the Mac browser. Its implementation is `bin/opener_tunnel/` and its configuration is `opener_tunnel/config.toml`.
-
-## Herdr
-
-- Agents usually run inside Herdr. 
-- Reproduce first: when a TUI, popup, shortcut or terminal command misbehaves, drive it in a sibling tab with the `herdr` skill and read the screen before asking the user anything a pane can show.
-- Investigating and reproducing (reading code, running read-only commands, driving a test pane) is part of that discussion, not implementation.
-- For Herdr lifecycle and cleanup, load the `herdr` skill.
-
-## Hygiene
-
-- **Do Not** offer, suggest or act upon creating an issues or PR in any other repo besides this one.
-- Load the `coding` skill before designing, writing, editing or reviewing code or tests in this repository.
-- Load the `writing` skill before planning or writing prose for this repository or its PRs, including when writing agent guidance. Follow [docs/writing.md](docs/writing.md) even when the surrounding text does not.
-- Do not add backwards compatibility, migration paths, legacy fallbacks, or old-format/old-config support unless the user explicitly asks for it in the current task. This repository is one person's configuration and carries no upgrade promise by default, even if an older doc or test describes the previous behaviour.
-- Do not restate code, docstrings, or CLI flags in a README or guide. When a code or CLI change contradicts an existing README passage that describes mechanics owned by the code, delete the passage.
+- **Default monitoring:** Monitor and triage CI checks for PRs you own without waiting for instructions.
+- **Pre-finish self-check:** Before finishing, inspect your diff against the request and every applicable guide. Check new or changed tests, error paths and public contracts, and fix any drift you introduced.
