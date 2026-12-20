@@ -94,14 +94,11 @@ class FakeApp:
     calls: Calls
     panes: list[FakePane] = field(default_factory=list)
     open_error: str | None = None
-    on_open: Callable[[], object] | None = None
 
     def open_pane(self, worktree: Path, title: str, argv: list[str]) -> FakePane:
         self.calls.append((self.backend, "open_pane", worktree, argv))
         if self.open_error is not None:
             raise HandoffError(self.open_error)
-        if self.on_open is not None:
-            self.on_open()
         number = len(self.panes) + 1
         placement = (
             HerdrPlacement(terminal=f"t{number}", space_id=f"sp{number}")

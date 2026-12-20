@@ -1014,12 +1014,6 @@ class AgyExitedSnapshot(FrozenModel):
         return {"status": self.status(), "exit": self.exit_evidence}
 
 
-type WorkerSnapshot = Annotated[
-    OpenCodeSnapshot | AgyLiveSnapshot | AgyStartupSnapshot | AgyBootingSnapshot | AgyExitedSnapshot,
-    Field(discriminator="kind"),
-]
-
-
 class OpenCodeReceipt(FrozenModel):
     message_id: str
     idle: int | float

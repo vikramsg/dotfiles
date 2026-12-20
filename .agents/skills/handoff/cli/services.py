@@ -6,8 +6,6 @@ from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 from urllib.parse import quote, urlencode
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
-
 from apps import App, AppRuntime, HerdrApp, RexApp
 from models import (
     Backend,
@@ -158,37 +156,27 @@ class OpenCodeCli(FrozenModel):
         result = self.commands.capture(argv, cwd=checkout, stdin="")
         if result.returncode != 0:
             raise HandoffError(f"opencode run --agent reviewer: {result.stdout.strip()} {result.stderr.strip()}")
-        return ReviewEvent.final_report(result.stdout)
+        return _review_report(result.stdout)
 
 
-class ReviewEventPart(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
-    message_id: str = Field(alias="messageID")
-    reason: str | None = None
-    text: str = ""
-
-
-class ReviewEvent(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
-    type: str
-    part: ReviewEventPart | None = None
-
-    @classmethod
-    def final_report(cls, stdout: str) -> str:
-        try:
-            events = [cls.model_validate_json(line) for line in stdout.split("\n") if line.strip()]
-        except ValidationError as error:
-            raise HandoffError.from_validation("reviewer run output", error) from None
-        parts = [(event.type, event.part) for event in events if event.part is not None]
-        final = next(
-            (part.message_id for kind, part in reversed(parts) if kind == "step_finish" and part.reason == "stop"), None
-        )
-        report = "\n".join(part.text for kind, part in parts if kind == "text" and part.message_id == final)
-        if not report.strip():
-            raise HandoffError(f"the reviewer run ended without a final text reply: {stdout.strip()[-2000:]}")
-        return report
+def _review_report(stdout: str) -> str:
+    chunks: dict[str, list[str]] = {}
+    final = None
+    try:
+        for line in stdout.split("\n"):
+            if not line.strip():
+                continue
+            match json.loads(line):
+                case {"type": "text", "part": {"messageID": str(message_id), "text": str(text)}}:
+                    chunks.setdefault(message_id, []).append(text)
+                case {"type": "step_finish", "part": {"messageID": str(message_id), "reason": "stop"}}:
+                    final = message_id
+    except json.JSONDecodeError as error:
+        raise HandoffError(f"invalid reviewer run output: {error}") from error
+    report = "\n".join(chunks.get(final, [])) if final is not None else ""
+    if not report.strip():
+        raise HandoffError(f"the reviewer run ended without a final text reply: {stdout.strip()[-2000:]}")
+    return report
 
 
 class GitHubCli(FrozenModel):

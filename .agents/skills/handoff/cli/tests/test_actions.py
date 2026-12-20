@@ -1637,35 +1637,6 @@ def test_open_refuses_to_adopt_a_worktree_prepared_for_a_different_pr(
     assert isinstance(saved, WorktreeHandle) and saved.origin == task_pr
 
 
-def test_open_refuses_a_prepared_pr_worktree_that_lacks_the_current_pr_head(
-    env: Environment,
-    services: Services,
-    git: Commands,
-    repo: Repo,
-    github: FakeGitHub,
-    task_pr: PullRequestTarget,
-    opencode: FakeOpenCode,
-) -> None:
-    today = date(2026, 12, 11)
-    prepared = actions.open_worktree(env, services, task_pr, today)
-    worktree = Path(prepared["worktree"])
-    (worktree / "README.md").write_text("local edit")
-    other = repo.root / "other"
-    git.run(["git", "clone", "--quiet", "--branch", "task", str(repo.origin), str(other)])
-    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "advance PR"], cwd=other)
-    git.run(["git", "push", "--quiet", "origin", "task"], cwd=other)
-    pr_head = git.run(["git", "rev-parse", "HEAD"], cwd=other)
-    github.prs[7]["headRefOid"] = pr_head
-
-    with pytest.raises(HandoffError, match=f"does not contain the current PR head {pr_head}"):
-        actions.open_worker(env, services, None, task_pr, "", "opencode", None, "continue-pr", None, today)
-
-    assert git.run(["git", "rev-parse", "HEAD"], cwd=worktree) == prepared["start_sha"]
-    assert (worktree / "README.md").read_text() == "local edit"
-    assert isinstance(git_ops.load_saved_handle(env, "task"), WorktreeHandle)
-    assert list(opencode.sessions) == ["ses_coordinator"]
-
-
 @pytest.mark.parametrize("switch", [["--detach"], ["-c", "another"]])
 def test_open_refuses_to_adopt_a_worktree_no_longer_on_its_branch(
     env: Environment,
@@ -1677,7 +1648,7 @@ def test_open_refuses_to_adopt_a_worktree_no_longer_on_its_branch(
 ) -> None:
     git.run(["git", "switch", "--quiet", *switch], cwd=bare.worktree)
 
-    with pytest.raises(HandoffError, match="no longer the registered worktree for task"):
+    with pytest.raises(HandoffError, match="is not on branch task"):
         actions.open_worker(
             env,
             services,
@@ -1718,30 +1689,6 @@ def test_open_does_not_adopt_a_worktree_with_an_active_worker(
 
     assert len(herdr.panes) == 1
     assert list(opencode.sessions) == ["ses_coordinator", opened["worker_session_id"]]
-
-
-def test_open_claims_the_bare_handoff_before_launching_the_pane(
-    env: Environment,
-    services: Services,
-    bare: WorktreeHandle,
-    opencode: FakeOpenCode,
-    herdr: FakeApp,
-) -> None:
-    today = date(2026, 12, 11)
-    target = BranchTarget(branch="task")
-
-    def overlapping_open() -> None:
-        herdr.on_open = None
-        with pytest.raises(HandoffError, match="another command is changing the handoff"):
-            actions.open_worker(env, services, None, target, "", "opencode", None, "new-change", None, today)
-        assert git_ops.load_saved_handle(env, "task") == bare
-
-    herdr.on_open = overlapping_open
-    opened = actions.open_worker(env, services, None, target, "", "opencode", None, "new-change", None, today)
-
-    assert len(herdr.panes) == 1
-    assert list(opencode.sessions) == ["ses_coordinator", opened["worker_session_id"]]
-    assert git_ops.load_handle(env, "task").worktree == bare.worktree
 
 
 def test_failed_adoption_keeps_the_bare_handle_and_edits(
@@ -1911,23 +1858,4 @@ def test_review_refuses_to_load_the_worker_checkouts_reviewer(
     with pytest.raises(HandoffError, match="from the coordinator's checkout"):
         actions.review(source, services, "task", request)
 
-    assert calls == []
-
-
-def test_review_names_the_missing_worktree_instead_of_the_git_executable(
-    env: Environment,
-    services: Services,
-    opened: dict[str, Any],
-    calls: Calls,
-) -> None:
-    worktree = Path(opened["worktree"])
-    worktree.rename(worktree.with_name("moved"))
-    request = ReviewRequest.from_cli(f"{'a' * 40}..{'b' * 40}", [])
-    calls.clear()
-
-    with pytest.raises(HandoffError) as error:
-        actions.review(env, services, "task", request)
-
-    assert str(worktree) in str(error.value)
-    assert "not on PATH" not in str(error.value)
     assert calls == []
