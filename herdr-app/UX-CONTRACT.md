@@ -1,40 +1,30 @@
-# Herdr workspace UX contract
+# Herdr UX contract
 
-The expected behaviour of the keyboard and focus across `main-modded`'s working areas: the tab's panes, the app sidebar (nvim, reviewr and file previews) and the panel on the right (Files, Changes and any panel added later). The Spaces/Agents sidebar on the left is not one of them.
+General interaction principles for every working surface, panel, list, picker, and overlay in Herdr. New surfaces and mods follow these rules so the workspace feels like one keyboard-first tool.
 
-- **One edge.** Exactly one working area shows the accent edge: the one that receives the next key.
-- **Shared shortcuts.** The panes, the app sidebar and both panels share the workspace shortcuts below, from lists, search fields, pickers, menus and help alike. A dialog keeps the keyboard until it closes.
-- **Nothing behind.** A shortcut pressed in a panel never acts on the pane behind it. Moving, resizing and closing act on the panel; pane-only shortcuts, such as split, zoom, swap and the mux splits, do nothing there.
+## Focus
 
-## Moving and resizing
+- **One visible focus.** Exactly one working surface shows the focus indicator at a time: the one that receives the next key.
+- **Focus is never stolen.** Background or automatic actions never take focus from where you put it or intrude into another tab. Browsing or previewing keeps focus where you are; only an explicit open, toggle, or move transfers it.
+- **Dialogs hold focus.** A dialog or confirmation keeps the keyboard until it closes.
 
-- `Cmd+Alt+Arrows`, or `Ctrl+Space` then an arrow, moves the keyboard and the edge to the next visible area that way. A hidden sidebar or panel is skipped, and left out of the sidebar goes back to the pane you came from.
-- `Cmd+Alt+H/J/K/L` moves the focused area's border left / down / up / right by 40 px, as dragging it does, and the keyboard stays. Where there is no border to move that way, nothing moves.
-  - Panes move their own borders.
-  - The app sidebar and the panel move their left border: `H` widens them, `L` narrows them, within their minimum and maximum widths. Moving the sidebar's border leaves the panel's width as it is.
-  - The sidebar's width is kept per tab, whether set by keyboard or by dragging.
+## Surfaces
 
-## In each area
+- **Same controls everywhere.** Every working surface—panes, sidebars, and panels—uses the same key combos to move between surfaces, resize borders, and close or hide. Hidden surfaces are skipped when moving.
+- **No bleed-through.** Keys pressed in a surface never act on a surface behind it. Shortcuts that do not apply to the focused surface do nothing there.
+- **Keyboard and pointer parity.** Resizing by keyboard moves the focused surface's border without moving focus, matching dragging.
 
-| Area | Keys |
-| --- | --- |
-| Terminal pane | Everything but the workspace shortcuts goes to the program in it. |
-| App sidebar | The app handles its own scrolling and ordinary keys; workspace shortcuts stay with Herdr. `Cmd+W` hides the sidebar. |
-| Panel | Every action has a key, shown beside it in menus and in the panel's help. `?`, or a click on `?` in the bottom bar, shows the help in any state; `Up` and `Down` scroll it, and `?` or `Esc` closes it. `Esc` closes one thing at a time, leaving what was under it as it was: focus, selection, scroll position, typed text. From the list, `Esc` gives the keyboard back to the pane or sidebar. `Cmd+W` hides the panel. |
-| Panel list | Plain arrows move the selection. Selecting a file previews it in the sidebar and leaves the keyboard in the list: a click at once, an arrow once it rests for 150 ms. Opening it, with `Enter` or a double-click, moves the keyboard to the editor. |
-| Panel search field or picker | Letters are text. Typing filters and selects the best match without previewing it. `Up` and `Down` move through the results while the field keeps the keyboard. `Enter` picks, and `Esc` goes back to the list. A literal `?` is pasted, as `?` shows the help. |
+## Keyboard and discoverability
 
-## Files
+- **Keyboard-first.** Every action has a keyboard path, not only a pointer path.
+- **Discoverable in place.** Keys are shown beside their actions in menus and in a surface's help, and help is reachable from any state of that surface.
 
-The Files panel's [keys and actions](README.md#file-tree):
+## Lists, pickers, and search
 
-- Search lists the project's files on the tree's machine. Typing never opens or previews a match; `Enter` or a double-click opens it in the editor.
-- New File, New Folder, Rename, Delete and Copy Path each have a key, and a menu on right-click or `Shift+F10` that shows those keys. The menu's keys act on the entry it was opened for.
-- Adding makes any missing folders on the way, then selects the new entry and scrolls to it.
-- An action runs on the machine the tree is on and never replaces an existing file or folder.
-- A menu, prompt or confirmation belongs to the folder it was opened in: moving to another folder closes it.
+- **Keyboard navigation.** Every list, picker, and scrollable overlay (including help) navigates with arrow keys as well as `PageUp` and `PageDown`, keeping the selection in view.
+- **Type to filter.** In any search field or picker, typing filters the results while the field keeps the keyboard. Arrow keys, `PageUp`, and `PageDown` move through matches without committing until you confirm (`Enter`).
 
-## Showing an app
+## Escape and safety
 
-- An app's own shortcut, such as `Cmd+E` for nvim or `Ctrl+Space r` for reviewr, shows the app and gives it the keyboard, or hides it when it is already showing.
-- When the workspace shows an app by itself, such as reviewr in a new worktree's tab, the keyboard stays where you last put it. If you moved to another tab first, the app does not appear there. If the app cannot be shown, everything else is kept and one warning says why.
+- **Layered `Esc`.** `Esc` closes one layer at a time (menu or prompt → search → surface) without discarding what was underneath (focus, selection, scroll position, typed text). From a panel's base state, `Esc` returns focus to the previous working surface.
+- **Scoped and non-destructive.** Menus, prompts, and confirmations belong to the context they were opened in and close when that context changes. Actions never silently overwrite existing work.

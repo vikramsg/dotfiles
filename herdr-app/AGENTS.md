@@ -2,6 +2,8 @@ Herdr drops `keys.json` bindings for mods missing from the home's `mods/` withou
 
 ## UX invariants
 
+Use the [UX contract](UX-CONTRACT.md) as a design and verification doc, not for implementation notes.
+
 Every mod and layout change in `herdr-app` keeps these. When a design or implementation cannot keep one, raise it before going on.
 
 - **One focus at a time:** never leave two panes, blocks or panels looking focused, and never let GPUI keyboard focus sit in one zone while Herdr's pane focus sits in another.
