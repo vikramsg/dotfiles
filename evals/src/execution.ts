@@ -10,9 +10,6 @@ import type { ExecutionHarness, Outcome, StopCondition, Trial, TrialExecution } 
 
 const credentialOf = (provider: SessionProvider) => ("apiKey" in provider ? provider.apiKey : provider.oauthToken);
 
-/** The longest part of a simulation error file an error outcome quotes. */
-const quotedErrorLength = 2000;
-
 /**
  * Runs one trial of a task and returns its outcome. A harness or session failure becomes an `error` outcome, and so
  * does a session after which a simulation error file exists, because its stand-ins met a command they do not
@@ -31,13 +28,14 @@ export async function runTrial(
   },
   signal: AbortSignal,
 ): Promise<Outcome> {
+  /** The longest part of a simulation error file an error outcome quotes. */
+  const quotedErrorLength = 2000;
   const job: SessionJob = {
     agent: task.harness.agent,
     permissions: task.harness.permissions,
     seed: task.seed ?? [],
     prompt: task.prompt,
     stopCondition: task.stopCondition,
-    writableWorkspace: true,
     ...(task.bin !== undefined && { bin: task.bin }),
     prepare: (workspace) => writeFixture(git, task.plan, workspace),
     ...(task.upstream && { upstream: task.upstream }),
@@ -46,17 +44,22 @@ export async function runTrial(
   };
   try {
     return await runSession(host, job, async (workspace, session): Promise<Outcome> => {
-      const simulationErrors = Object.entries(await captureFiles(workspace, task.simulationErrorPaths ?? [])).flatMap(([path, content]) => (content === null ? [] : [`${path}: ${content.slice(0, quotedErrorLength)}`]));
+      const credentialError: Outcome = { kind: "error", trialId: trial.id, error: "the outcome holds the session's credential", costUSD: session.costUSD };
+      const simulationErrors = Object.entries(await captureFiles(workspace, task.simulationErrorPaths ?? [])).flatMap(([path, content]) => (content === null ? [] : [{ path, content }]));
       if (simulationErrors.length > 0) {
-        return { kind: "error", trialId: trial.id, error: `a stand-in met a command it does not simulate: ${simulationErrors.join("\n")}`, costUSD: session.costUSD };
+        // Checked in full, so a credential the quote would cut in two is still found.
+        if (simulationErrors.some(({ content }) => content.includes(credentialOf(host.provider)))) {
+          return credentialError;
+        }
+        const quoted = simulationErrors.map(({ path, content }) => `${path}: ${content.slice(0, quotedErrorLength)}`);
+        return { kind: "error", trialId: trial.id, error: `a stand-in met a command it does not simulate: ${quoted.join("\n")}`, costUSD: session.costUSD };
       }
       const outcome: Outcome = { kind: "captured", trialId: trial.id, files: await captureFiles(workspace, task.outcome.paths ?? []), session };
-      if (JSON.stringify(outcome).includes(credentialOf(host.provider))) {
-        return { kind: "error", trialId: trial.id, error: "the outcome holds the session's credential", costUSD: session.costUSD };
-      }
-      return outcome;
+      return JSON.stringify(outcome).includes(credentialOf(host.provider)) ? credentialError : outcome;
     });
   } catch (error) {
-    return { kind: "error", trialId: trial.id, error: error instanceof Error ? error.message : String(error) };
+    // The runner's stderr and the start of a report that is not JSON reach the message, and either can hold the credential.
+    const message = error instanceof Error ? error.message : String(error);
+    return { kind: "error", trialId: trial.id, error: message.includes(credentialOf(host.provider)) ? "the session's error holds the session's credential" : message };
   }
 }

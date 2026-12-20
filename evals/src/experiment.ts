@@ -4,7 +4,7 @@
  * decision. Also runs one context's search trials for an optimization, judged the same way. Judgments are handed to
  * `freeze` before any judgment is matched to its trial.
  */
-import { judgmentCostUSD, passes } from "./judgment.ts";
+import { judgmentCostUSD, passes, requiredCheckScore } from "./judgment.ts";
 import type { CandidateResult, ContextScore, ExperimentResult, HoldoutResult, Judgment, Outcome, Rubric, Task, Trial, Variant, VariantSummary } from "./models.ts";
 
 /** A captured outcome without its trial ID, as the judge gets it. */
@@ -79,7 +79,7 @@ async function mapConcurrently<T, R>(items: ReadonlyArray<T>, concurrency: numbe
  * or the baseline without a captured outcome or a scored judgment makes that candidate's comparison `incomplete`;
  * otherwise it is `accepted` when its pass rate is strictly higher than the baseline's and at least the target.
  */
-export function summarize(
+function summarize(
   experimentId: string,
   rubric: Rubric,
   target: number,
@@ -183,14 +183,14 @@ export async function runExperiment(
 
 /**
  * Scores one context's judged search trials for the optimizer: each trial's full response, whether it passed, the
- * judge's reasons for the required checks it failed, and the cost of its sessions and judge calls. Passed and optional checks give no
- * reasons; the judgments keep them. A trial without an outcome or a scored judgment makes the score `incomplete`,
- * never a failure.
+ * fraction of required checks it passed, the judge's reasons for the required checks it failed, and the cost of its
+ * sessions and judge calls. Passed and optional checks give no reasons; the judgments keep them. A trial without an
+ * outcome or a scored judgment makes the score `incomplete`, never a failure.
  */
-export function scoreProposal(rubric: Rubric, outcomes: ReadonlyArray<Outcome>, judged: Judged): ContextScore {
+function scoreProposal(rubric: Rubric, outcomes: ReadonlyArray<Outcome>, judged: Judged): ContextScore {
   const byTrial = new Map(judged.judgments.map((judgment) => [judged.assignment[judgment.blindId], judgment]));
   const costUSD =
-    outcomes.reduce((sum, outcome) => sum + (outcome.kind === "captured" ? outcome.session.costUSD : 0), 0) +
+    outcomes.reduce((sum, outcome) => sum + (outcome.kind === "captured" ? outcome.session.costUSD : (outcome.costUSD ?? 0)), 0) +
     judged.judgments.reduce((sum, judgment) => sum + judgmentCostUSD(judgment), 0);
   const errors = outcomes.flatMap((outcome) => {
     if (outcome.kind === "error") {
@@ -209,6 +209,7 @@ export function scoreProposal(rubric: Rubric, outcomes: ReadonlyArray<Outcome>, 
           {
             trialId: outcome.trialId,
             passed: passes(rubric, judgment),
+            score: requiredCheckScore(rubric, judgment),
             response: outcome.session.response,
             reasons: rubric.checks.flatMap((check) => {
               const verdict = judgment.checks[check.id];

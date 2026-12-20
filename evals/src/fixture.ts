@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Context, ContextChange, FileEdit, FixtureSource, UpstreamRepository } from "./models.ts";
+import type { Context, ContextChange, FileEdit, FixtureSource, TrialExecution, UpstreamRepository } from "./models.ts";
 
 export type FileEntry = { content: Buffer; executable: boolean };
 export type Tree = ReadonlyMap<string, FileEntry>;
@@ -14,22 +14,11 @@ export type Tree = ReadonlyMap<string, FileEntry>;
 /** Runs git with an argument list and optional stdin, and resolves with its stdout. Rejects on a non-zero exit. */
 export type Git = (args: ReadonlyArray<string>, options?: { cwd?: string; input?: Buffer }) => Promise<Buffer>;
 
-/**
- * A {@link Git} backed by the `git` executable. `cwd` defaults to `repository`, and there a command that names a commit
- * missing from the clone fetches it, as {@link fetchingMissingCommits} says.
- */
-export function hostGit(repository: string): Git {
-  // Fixed dates give every fixture commit the same ID shape in both variants.
-  const date = "2026-01-01T00:00:00Z";
-  return fetchingMissingCommits((args, options = {}) =>
+/** Runs the `git` executable in `repository` by default, with `env` as its whole environment. */
+function gitIn(repository: string, env: NodeJS.ProcessEnv): Git {
+  return (args, options = {}) =>
     new Promise((resolve, reject) => {
-      const child = spawn("git", ["-c", "core.hooksPath=/dev/null", ...args], {
-        cwd: options.cwd ?? repository,
-        // No global or system git config, so the user's settings, hooks and credential helpers never apply, and no
-        // terminal prompt, so a fetch that needs credentials fails instead of waiting.
-        env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
-        stdio: ["pipe", "pipe", "pipe"],
-      });
+      const child = spawn("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: options.cwd ?? repository, env, stdio: ["pipe", "pipe", "pipe"] });
       const out: Array<Buffer> = [];
       const err: Array<Buffer> = [];
       child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
@@ -40,17 +29,35 @@ export function hostGit(repository: string): Git {
           ? resolve(Buffer.concat(out))
           : reject(new Error(`git ${args[0]} failed: ${Buffer.concat(err).toString().trim()}`)),
       );
+      // A git that exits before reading all of its input fails through `close`; the broken pipe is not a second error.
+      child.stdin.on("error", () => {});
       child.stdin.end(options.input);
-    }),
-  );
+    });
+}
+
+/**
+ * A {@link Git} backed by the `git` executable. `cwd` defaults to `repository`, and there a command that names a commit
+ * missing from the clone fetches it, as {@link fetchingMissingCommits} says.
+ *
+ * Commands run with no global or system git config, so the user's settings, hooks and credential helpers never apply to
+ * fixtures or upstream repositories. Only the fetch of missing commits from the repository's own `origin`, which may be
+ * private, runs with the host's environment and config, so its SSH agent and credential helpers sign it in. No command
+ * prompts on a terminal, so a fetch that needs credentials it lacks fails instead of waiting. `env` is the host
+ * environment the fetch from `origin` runs with; every other command gets only its `PATH`.
+ */
+export function hostGit(repository: string, env: NodeJS.ProcessEnv): Git {
+  // Fixed dates give every fixture commit the same ID shape in both variants.
+  const date = "2026-01-01T00:00:00Z";
+  const isolated = gitIn(repository, { PATH: env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
+  return fetchingMissingCommits(isolated, gitIn(repository, { ...env, GIT_TERMINAL_PROMPT: "0" }));
 }
 
 /**
  * Wraps `git` so that a failed command on the host repository (no `cwd`) that names a commit missing from the clone,
- * such as one only a pull request's ref reaches, fetches the missing commits by ID from `origin` and runs once more.
- * Any other failure is rethrown as it was.
+ * such as one only a pull request's ref reaches, fetches the missing commits by ID from `origin` with `fetchOrigin` and
+ * runs once more. Any other failure is rethrown as it was.
  */
-export function fetchingMissingCommits(git: Git): Git {
+export function fetchingMissingCommits(git: Git, fetchOrigin: Git): Git {
   return async (args, options) => {
     try {
       return await git(args, options);
@@ -64,7 +71,7 @@ export function fetchingMissingCommits(git: Git): Git {
       if (missing.length === 0) {
         throw error;
       }
-      await git(["fetch", "--quiet", "--no-tags", "origin", ...missing]);
+      await fetchOrigin(["fetch", "--quiet", "--no-tags", "origin", ...missing]);
       return git(args, options);
     }
   };
@@ -100,7 +107,7 @@ export async function readTree(git: Git, commit: string): Promise<Tree> {
   return tree;
 }
 
-/** Applies edits in order. Fails when an added file exists, a deleted file is missing, or `find` is not unique. */
+/** Applies edits in order. Fails when an add, delete or modify cannot match the file's starting state. */
 export function applyEdits(tree: Tree, edits: ReadonlyArray<FileEdit>): Tree {
   const next = new Map(tree);
   for (const edit of edits) {
@@ -121,7 +128,7 @@ export function applyEdits(tree: Tree, edits: ReadonlyArray<FileEdit>): Tree {
     }
     const text = current.content.toString();
     const at = text.indexOf(edit.find);
-    if (at === -1 || text.indexOf(edit.find, at + 1) !== -1) {
+    if (edit.find === "" ? text !== "" : at === -1 || text.indexOf(edit.find, at + 1) !== -1) {
       throw new Error(`cannot modify ${edit.path}: the text to replace must occur exactly once`);
     }
     next.set(edit.path, { ...current, content: Buffer.from(text.slice(0, at) + edit.replace + text.slice(at + edit.find.length)) });
@@ -181,13 +188,13 @@ export function readContext(plan: FixturePlan, path: string): Context {
 }
 
 /**
- * Paths a context proposal must not name, so learned guidance stays general: each file of the task's change and each
- * directory of two or more segments that holds one, such as `bin/tool`. Single segments such as `bin` are common words,
- * and anything the starting contexts already name is part of them, so neither counts.
+ * Paths a context proposal must not name, so learned guidance stays general: each changed, withheld or scored file
+ * and its parent directories of two or more segments, such as `bin/tool`. Single-segment directory names and paths
+ * the starting contexts already name are excluded.
  */
-export function taskPaths(plan: FixturePlan, contexts: ReadonlyArray<Context>): Array<string> {
+export function taskPaths(plan: FixturePlan, execution: Pick<TrialExecution, "withheld" | "outcome">, contexts: ReadonlyArray<Context>): Array<string> {
   const paths = new Set<string>();
-  for (const path of plan.uncommitted.keys()) {
+  for (const path of [...plan.uncommitted.keys(), ...execution.withheld, ...(execution.outcome.paths ?? [])]) {
     const segments = path.split("/");
     paths.add(path);
     for (let end = 2; end < segments.length; end++) {

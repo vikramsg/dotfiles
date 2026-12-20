@@ -73,7 +73,16 @@ describe("taskPaths", () => {
   test("names the task's changed files and their multi-segment directories, but not single segments or what the context already names", () => {
     const plan = { committed: new Map(), uncommitted: new Map([["bin/tool/main.py", file("x")], ["bin/tool/README.md", file("y")], ["docs/guide.md", null], ["setup.py", file("z")]]) };
     const contexts = [{ path: "REVIEW.md", content: "See docs/guide.md for style.\n" }];
-    expect(taskPaths(plan, contexts)).toEqual(["bin/tool", "bin/tool/README.md", "bin/tool/main.py", "setup.py"]);
+    expect(taskPaths(plan, { withheld: [], outcome: { kind: "response" } }, contexts)).toEqual(["bin/tool", "bin/tool/README.md", "bin/tool/main.py", "setup.py"]);
+  });
+
+  test("includes withheld and scored files even when all of the task's changes are withheld", () => {
+    const plan = { committed: new Map(), uncommitted: new Map() };
+    const contexts = [{ path: "REVIEW.md", content: "See docs/reference for conventions.\n" }];
+    expect(taskPaths(plan, {
+      withheld: ["bin/tool/main.py", "docs/reference/rules.md"],
+      outcome: { kind: "files", paths: ["bin/tool/main.py", "src/report/result.ts"] },
+    }, contexts)).toEqual(["bin/tool", "bin/tool/main.py", "docs/reference/rules.md", "src/report", "src/report/result.ts"]);
   });
 });
 
@@ -103,28 +112,28 @@ describe("readTree", () => {
 });
 
 describe("fetchingMissingCommits", () => {
-  test("fetches a missing commit a failed command names and retries once; a failure with its commits present is rethrown", async () => {
+  test("fetches a missing commit a failed command names through the origin fetcher and retries once; a failure with its commits present is rethrown", async () => {
     const [present, missing] = ["a".repeat(40), "b".repeat(40)];
     const local = new Set([present]);
-    const calls: Array<string> = [];
+    const fetches: Array<string> = [];
+    const fetchOrigin: Git = async (args) => {
+      fetches.push(args.join(" "));
+      args.slice(4).forEach((commit) => local.add(commit));
+      return Buffer.from("");
+    };
     const fake: Git = async (args) => {
-      calls.push(args.join(" "));
-      if (args[0] === "fetch") {
-        args.slice(4).forEach((commit) => local.add(commit));
-        return Buffer.from("");
-      }
       const named = args.flatMap((arg) => arg.match(/[0-9a-f]{40}/g) ?? []);
       if (args[0] === "bad" || !named.every((commit) => local.has(commit))) {
         throw new Error(`git ${args[0]} failed`);
       }
       return Buffer.from("ok");
     };
-    const git = fetchingMissingCommits(fake);
+    const git = fetchingMissingCommits(fake, fetchOrigin);
 
     expect((await git(["diff", present, missing])).toString()).toBe("ok");
-    expect(calls.filter((call) => call.startsWith("fetch"))).toEqual([`fetch --quiet --no-tags origin ${missing}`]);
-    calls.length = 0;
+    expect(fetches).toEqual([`fetch --quiet --no-tags origin ${missing}`]);
+    fetches.length = 0;
     await expect(git(["bad", `${present}:README.md`])).rejects.toThrow("git bad failed");
-    expect(calls.some((call) => call.startsWith("fetch"))).toBe(false);
+    expect(fetches).toEqual([]);
   });
 });

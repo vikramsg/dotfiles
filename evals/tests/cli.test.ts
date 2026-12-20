@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { candidateChange, resolveRun } from "../src/cli.ts";
-import type { CandidateSelection } from "../src/cli.ts";
+import { candidateChange, resolveCredentials, resolveRun, takeCredentialOverrides } from "../src/cli.ts";
+import type { CandidateSelection, CredentialSources } from "../src/cli.ts";
 import type { ContextOptimization, Definition, OptimizationResult, Task } from "../src/models.ts";
 
 const contextChange = { description: "guidance", edits: [{ kind: "add" as const, path: "GUIDE.md", content: "Write for readers." }] };
@@ -88,10 +88,20 @@ describe("resolveRun with a definition search", () => {
     tasks: { a: sharedTask("a"), b: sharedTask("b"), c: sharedTask("c") },
   };
 
-  test("records the search and the holdout, and refuses to run one task of it", () => {
+  test("records the search and the holdout, and refuses one task whose candidates need the search", () => {
     const { configuration } = resolveRun(searching, options, context);
     expect(configuration.experiment).toMatchObject({ search: searching.search, holdout: ["c"] });
-    expect(() => resolveRun(searching, { ...options, only: "c" }, context)).toThrow(/runs whole/);
+    expect(() => resolveRun(searching, { ...options, only: "c" }, context)).toThrow(/needs the definition's search, which runs on a, b/);
+  });
+
+  test("runs one task whose selected candidates need no search, and records the holdout only when all its tasks run", () => {
+    for (const candidates of [{ kind: "named", names: ["manual"] }, { kind: "baseline-only" }] as const) {
+      const one = resolveRun(searching, { ...options, only: "a", candidates }, context);
+      expect(Object.keys(one.tasks)).toEqual(["a"]);
+      expect(one.configuration.experiment.search).toBeUndefined();
+      expect(one.configuration.experiment.holdout).toBeUndefined();
+    }
+    expect(resolveRun(searching, { ...options, only: "c", candidates: { kind: "baseline-only" } }, context).configuration.experiment.holdout).toEqual(["c"]);
   });
 
   test("runs no search when no selected candidate uses it", () => {
@@ -122,5 +132,82 @@ describe("candidateChange", () => {
     expect(await candidateChange({ search: "definition" }, noSearch, selected)).toEqual(selected);
     expect(await candidateChange({ search: "definition" }, noSearch, null)).toBeNull();
     expect(await candidateChange({ contextChange }, noSearch, null)).toBe(contextChange);
+  });
+});
+
+/** Claude Code's stored sign-in with a token that expires at `expiresAt`. */
+const signIn = (expiresAt: number) => JSON.stringify({ claudeAiOauth: { accessToken: "claude-token", expiresAt } });
+
+describe("resolveCredentials", () => {
+  const now = 1_800_000_000_000;
+  const claude = { providerID: "claude-agent" as const, id: "opus", variant: "medium" as const };
+  const { price: _, ...azure } = model;
+  const unset = { azureApiKey: undefined, claudeToken: undefined };
+  const azureExport = JSON.stringify([
+    { active: false, value: { type: "key", key: "stale-key" } },
+    { active: true, value: { type: "key", key: "active-azure-key" } },
+  ]);
+  const fakeSources = (stores: { azure?: string; claude?: string | null }): { sources: CredentialSources; read: Array<string> } => {
+    const read: Array<string> = [];
+    return {
+      read,
+      sources: {
+        readOpenCodeAzure: async () => {
+          read.push("opencode");
+          return stores.azure ?? "[]";
+        },
+        readClaudeCredentials: async () => {
+          read.push("claude");
+          return stores.claude ?? null;
+        },
+        claudeCodeExecutable: async () => "/evals/node_modules/claude",
+        now: () => now,
+      },
+    };
+  };
+
+  test("uses the overrides without reading the host's stores", async () => {
+    const { sources, read } = fakeSources({});
+    expect(await resolveCredentials(claude, { azureApiKey: "env-azure", claudeToken: "env-claude" }, sources)).toEqual({
+      azureApiKey: "env-azure",
+      provider: { model: claude, oauthToken: "env-claude", executable: "/evals/node_modules/claude" },
+    });
+    expect(read).toEqual([]);
+  });
+
+  test("takes the overrides out of the environment trimmed, and falls back to the host's stores for blank ones", async () => {
+    const env = { EVALS_AZURE_API_KEY: "  env-azure\n", EVALS_CLAUDE_CODE_OAUTH_TOKEN: "env-claude\n", PATH: "/usr/bin" };
+    expect(takeCredentialOverrides(env)).toEqual({ azureApiKey: "env-azure", claudeToken: "env-claude" });
+    expect(env).toEqual({ PATH: "/usr/bin" });
+
+    const blank = takeCredentialOverrides({ EVALS_AZURE_API_KEY: " \n", EVALS_CLAUDE_CODE_OAUTH_TOKEN: "" });
+    const { sources } = fakeSources({ azure: azureExport, claude: signIn(now + 30 * 60_000) });
+    expect(await resolveCredentials(claude, blank, sources)).toEqual({
+      azureApiKey: "active-azure-key",
+      provider: { model: claude, oauthToken: "claude-token", executable: "/evals/node_modules/claude" },
+    });
+  });
+
+  test("signs Azure sessions with the key active in OpenCode, without reading Claude Code's sign-in", async () => {
+    const { sources, read } = fakeSources({ azure: azureExport });
+    expect(await resolveCredentials(azure, unset, sources)).toEqual({ azureApiKey: "active-azure-key", provider: { model: azure, apiKey: "active-azure-key" } });
+    expect(read).toEqual(["opencode"]);
+  });
+
+  test("signs claude-agent sessions with Claude Code's stored sign-in", async () => {
+    const { sources } = fakeSources({ azure: azureExport, claude: signIn(now + 30 * 60_000) });
+    expect(await resolveCredentials(claude, unset, sources)).toEqual({
+      azureApiKey: "active-azure-key",
+      provider: { model: claude, oauthToken: "claude-token", executable: "/evals/node_modules/claude" },
+    });
+  });
+
+  test("refuses a missing Azure key, a missing or expiring Claude Code sign-in, and a malformed store, without quoting it", async () => {
+    await expect(resolveCredentials(azure, unset, fakeSources({ azure: "[]" }).sources)).rejects.toThrow(/no active Azure API key/);
+    await expect(resolveCredentials(claude, unset, fakeSources({ azure: azureExport, claude: null }).sources)).rejects.toThrow(/not signed in/);
+    await expect(resolveCredentials(claude, unset, fakeSources({ azure: azureExport, claude: signIn(now + 60_000) }).sources)).rejects.toThrow(/expires within 5 minutes/);
+    const malformed = resolveCredentials(azure, unset, fakeSources({ azure: '[{"active":true,"value":{"type":"oauth","access":"secret-token"}}]' }).sources);
+    await expect(malformed).rejects.toThrow(/unexpected format in `opencode auth export azure`/);
+    await expect(malformed).rejects.not.toThrow(/secret-token/);
   });
 });

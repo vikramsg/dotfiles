@@ -82,6 +82,18 @@ export function passes(rubric: Rubric, judgment: Extract<Judgment, { kind: "scor
   return rubric.checks.every((check) => !check.required || judgment.checks[check.id]?.passed === true);
 }
 
+/**
+ * The fraction of the rubric's required checks a scored judgment passed, in [0, 1]; 1 when the rubric has no required
+ * check, as {@link passes} passes it. Only the search learns from it; comparisons count passes.
+ */
+export function requiredCheckScore(rubric: Rubric, judgment: Extract<Judgment, { kind: "scored" }>): number {
+  const required = rubric.checks.filter((check) => check.required);
+  if (required.length === 0) {
+    return 1;
+  }
+  return required.filter((check) => judgment.checks[check.id]?.passed === true).length / required.length;
+}
+
 /** What a judgment cost: its scored call, if any, and every judge call whose reply was not a valid verdict. */
 export function judgmentCostUSD(judgment: Judgment): number {
   const invalid = (judgment.invalidReplies ?? []).reduce((sum, reply) => sum + reply.report.costUSD, 0);
@@ -122,7 +134,8 @@ type JudgeReply = { kind: "answered"; report: ModelReport } | { kind: "unanswere
  */
 async function callJudge(judgeModel: JudgeModel, rubric: Rubric, prompt: string, signal: AbortSignal): Promise<JudgeReply> {
   const { model } = judgeModel;
-  const response = await judgeModel.fetch(`${judgeModel.url}/responses`, {
+  // The endpoint may be written with a trailing slash, which would otherwise make the path `//responses`.
+  const response = await judgeModel.fetch(`${judgeModel.url.replace(/\/+$/, "")}/responses`, {
     method: "POST",
     headers: { "content-type": "application/json", "api-key": judgeModel.apiKey },
     body: JSON.stringify({
@@ -136,6 +149,8 @@ async function callJudge(judgeModel: JudgeModel, rubric: Rubric, prompt: string,
     signal,
   });
   if (!response.ok) {
+    // Releases the connection the unread body holds.
+    await response.body?.cancel();
     throw new Error(`the judge model call failed with HTTP ${response.status}`);
   }
   const { status, incomplete_details: incomplete, output, usage } = JudgeResponse.parse(await response.json());
@@ -170,9 +185,6 @@ function verdictOf(rubric: Rubric, blindId: string, reply: JudgeReply): Extract<
   return { kind: "scored", blindId, checks: verdict.data.checks, report: reply.report };
 }
 
-/** Judge calls per judgment: one, and one more when the first is unanswered or is not a valid verdict. */
-const maxCalls = 2;
-
 /**
  * Judges one blinded submission. When the response is unanswered or is not a valid verdict, a second call judges the same
  * prompt once more; each invalid reply is kept in `invalidReplies`. A failed call, or a second invalid reply, becomes an
@@ -185,6 +197,8 @@ export async function judgeOutcome(
   submission: Submission,
   limits: { timeoutMs: number; signal: AbortSignal },
 ): Promise<Judgment> {
+  /** Judge calls per judgment: one, and one more when the first is unanswered or is not a valid verdict. */
+  const maxCalls = 2;
   const deadline = AbortSignal.any([limits.signal, AbortSignal.timeout(limits.timeoutMs)]);
   const prompt = judgePrompt(rubric, submission);
   const invalidReplies: Array<InvalidReply> = [];

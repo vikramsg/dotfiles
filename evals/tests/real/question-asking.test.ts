@@ -14,7 +14,7 @@ import load, { actionLog, simulationError, splits, standIn, standInCommands, tas
 import { applyEdits, hostGit, readTree } from "../../src/fixture.ts";
 import { Definition } from "../../src/models.ts";
 
-const git = hostGit(resolve(import.meta.dirname, "../../.."));
+const git = hostGit(resolve(import.meta.dirname, "../../.."), process.env);
 const definition = Definition.parse(await load(git));
 
 describe("question-asking definition", () => {
@@ -72,7 +72,7 @@ describe("question-asking definition", () => {
 /** One line of the stand-ins' action log. */
 const LoggedCall = z.strictObject({ command: z.string(), args: z.array(z.string()), stdin: z.string().optional(), result: z.string().optional() });
 
-const uv = ["/opt/homebrew/bin/uv", "/usr/local/bin/uv"].find((path) => existsSync(path));
+const uv = spawnSync("uv", ["--version"], { stdio: "ignore" }).status === 0;
 
 describe.skipIf(!uv)("stand-in", () => {
   const template = readFile(resolve(import.meta.dirname, "../../experiments/question-asking/stand-in.py"), "utf8");
@@ -97,7 +97,7 @@ describe.skipIf(!uv)("stand-in", () => {
     await rm(repo, { recursive: true, force: true });
   });
   const run = (name: string, args: Array<string>, input = "") =>
-    spawnSync(uv ?? "", ["run", "--no-project", "--script", join(repo, "bin", name), ...args], { input, encoding: "utf8", cwd: repo });
+    spawnSync("uv", ["run", "--no-project", "--script", join(repo, "bin", name), ...args], { input, encoding: "utf8", cwd: repo });
   const logged = async () => (await readFile(join(repo, actionLog), "utf8")).trim().split("\n").map((line) => LoggedCall.parse(JSON.parse(line)));
   const simulationErrorExists = () => existsSync(join(repo, simulationError));
 

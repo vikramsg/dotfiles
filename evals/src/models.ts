@@ -23,10 +23,10 @@ export const FixturePath = z
   );
 export type FixturePath = z.infer<typeof FixturePath>;
 
-/** One edit to a fixture file. `modify` replaces text that must occur exactly once in the file. */
+/** One edit to a fixture file. `modify` replaces a unique match; an empty `find` requires an empty file. */
 export const FileEdit = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("add"), path: FixturePath, content: z.string(), executable: z.boolean().optional() }),
-  z.object({ kind: z.literal("modify"), path: FixturePath, find: z.string().min(1), replace: z.string() }),
+  z.object({ kind: z.literal("modify"), path: FixturePath, find: z.string(), replace: z.string() }),
   z.object({ kind: z.literal("delete"), path: FixturePath }),
 ]);
 export type FileEdit = z.infer<typeof FileEdit>;
@@ -68,12 +68,16 @@ export const FixtureSource = z.object({
 });
 export type FixtureSource = z.infer<typeof FixtureSource>;
 
-/** Directories that exist for one sandboxed session. All are absolute host paths under `root`. */
+/**
+ * Directories that exist for one sandboxed session. All are absolute host paths under `root`. `upstream`, the session's
+ * read-only upstream repositories, exists only for a task that has them.
+ */
 export const SandboxEnvironment = z.object({
   root: z.string(),
   workspace: z.string(),
   home: z.string(),
   state: z.string(),
+  upstream: z.string().optional(),
 });
 export type SandboxEnvironment = z.infer<typeof SandboxEnvironment>;
 
@@ -171,17 +175,40 @@ export const Rubric = z.object({
 });
 export type Rubric = z.infer<typeof Rubric>;
 
+const optimizationLimits = {
+  maxProposals: z.int().positive(),
+  trialsPerProposal: z.int().positive(),
+};
+const AceSettings = z.strictObject({
+  maxEpochs: z.int().positive().default(2),
+  maxReflectorRounds: z.int().positive().default(2),
+  maxSectionSize: z.int().positive().default(6),
+  allowDynamicSections: z.boolean().default(false),
+});
+
 /**
  * A search for the context change instead of a given one. Each proposal edits only `editablePaths`, starting from the
  * fixture's files, and runs on `trialsPerProposal` fresh trials of each task it searches on. The environment's model
  * writes the proposals, billed at its price. Search scores only select a change; the experiment then compares it afresh.
- * GEPA needs at least two examples, and each task's trial slot is one.
+ * Each task's trial slot is one search example. ACE appends guidance to one editable file.
  */
-export const ContextOptimization = z.object({
-  editablePaths: z.array(FixturePath).min(1),
-  maxProposals: z.int().positive(),
-  trialsPerProposal: z.int().positive(),
-});
+export const ContextOptimization = z.discriminatedUnion("optimizer", [
+  z.object({
+    ...optimizationLimits,
+    optimizer: z.literal("gepa").optional(),
+    ace: z.never().optional(),
+    editablePaths: z
+      .array(FixturePath)
+      .min(1)
+      .refine((paths) => new Set(paths).size === paths.length, "editable paths must be unique"),
+  }),
+  z.object({
+    ...optimizationLimits,
+    optimizer: z.literal("ace"),
+    editablePaths: z.tuple([FixturePath]),
+    ace: AceSettings.prefault({}),
+  }),
+]);
 export type ContextOptimization = z.infer<typeof ContextOptimization>;
 
 /**
@@ -267,10 +294,13 @@ export const TaskExperiment = z.object({
 export const Task = z.object({ execution: TaskExecution, judgment: Rubric, experiment: TaskExperiment });
 export type Task = z.infer<typeof Task>;
 
-const TaskId = z.string().regex(/^[a-z0-9-]+$/);
+const TaskId = z
+  .string()
+  .regex(/^[a-z0-9-]+$/)
+  .refine((id) => id !== "shared-search", "`shared-search` names the definition search's output directory");
 
 /**
- * One search for a context change across `tasks`: each GEPA example is one task's trial slot, and the selected change
+ * One search for a context change across `tasks`: each example is one task's trial slot, and the selected change
  * then runs as every candidate `{ search: "definition" }`.
  */
 export const DefinitionSearch = z
@@ -283,7 +313,10 @@ export type DefinitionSearch = z.infer<typeof DefinitionSearch>;
  * Tasks whose results decide together whether each candidate is accepted: their passes are pooled, and a candidate
  * must pass strictly more of them than the baseline. Each task's own decisions are still reported.
  */
-export const Holdout = z.array(TaskId).min(1);
+export const Holdout = z
+  .array(TaskId)
+  .min(1)
+  .refine((tasks) => new Set(tasks).size === tasks.length, "holdout task IDs must be unique");
 
 /**
  * What every session, judge call and optimizer call of a run uses. `model` judges and writes proposals; task sessions
@@ -304,7 +337,7 @@ export const Definition = z
     holdout: Holdout.optional(),
     tasks: z.record(TaskId, Task).refine((tasks) => Object.keys(tasks).length > 0, "a definition needs at least one task"),
   })
-  .superRefine(({ execution, search, holdout, tasks }, context) => {
+  .superRefine(({ search, holdout, tasks }, context) => {
     const issue = (message: string) => context.addIssue({ code: "custom", message });
     for (const [id, task] of Object.entries(tasks)) {
       if (Object.keys(task.execution.candidates).length === 0) {
@@ -319,8 +352,12 @@ export const Definition = z
       const task = tasks[id];
       if (!task || !runsDefinitionSearch(task)) {
         issue(`search task ${id} must be a task with a candidate that runs the definition's search`);
-      } else if (search && !editableIsNotOutcome(search.optimization.editablePaths, task.execution)) {
-        issue(`editable paths must not be search task ${id}'s outcome files or withheld files`);
+      }
+    }
+    // The selected change runs in every task with such a candidate, not only the tasks the search runs on.
+    for (const [id, task] of shared) {
+      if (search && !editableIsNotOutcome(search.optimization.editablePaths, task.execution)) {
+        issue(`editable paths must not be task ${id}'s outcome files or withheld files`);
       }
     }
     for (const id of holdout ?? []) {
@@ -330,6 +367,7 @@ export const Definition = z
     }
   });
 export type Definition = z.infer<typeof Definition>;
+export type DefinitionInput = z.input<typeof Definition>;
 
 /**
  * The resolved configuration of one run, written to the run's `run.json`: the definition's shared parts with the
@@ -383,8 +421,11 @@ export type Context = z.infer<typeof Context>;
 export const Proposal = z.object({ id: z.string(), contextChange: ContextChange });
 export type Proposal = z.infer<typeof Proposal>;
 
-/** One judged search trial, as the optimizer learns from it: the agent's response and the judge's reasons for the required checks it failed. */
-export const TrialFeedback = z.object({ trialId: z.string(), passed: z.boolean(), response: z.string(), reasons: z.array(z.string()) });
+/**
+ * One judged search trial, as the optimizer learns from it: whether it passed every required check, its `score`, the
+ * fraction of required checks it passed, the agent's response and the judge's reasons for the required checks it failed.
+ */
+export const TrialFeedback = z.object({ trialId: z.string(), passed: z.boolean(), score: z.number().min(0).max(1), response: z.string(), reasons: z.array(z.string()) });
 export type TrialFeedback = z.infer<typeof TrialFeedback>;
 
 /**
@@ -397,7 +438,7 @@ export const ContextScore = z.discriminatedUnion("kind", [
 ]);
 export type ContextScore = z.infer<typeof ContextScore>;
 
-/** A proposal's search score: the fraction of its search trials that passed. */
+/** A proposal's search score: the mean score of its search trials, so partial passes of the required checks count. */
 export const ProposalResult = z.object({ proposal: Proposal, score: z.number(), feedback: z.array(TrialFeedback) });
 export type ProposalResult = z.infer<typeof ProposalResult>;
 
@@ -409,7 +450,7 @@ export type ProposalResult = z.infer<typeof ProposalResult>;
 export const OptimizationResult = z.object({
   starting: z.object({ score: z.number(), feedback: z.array(TrialFeedback) }),
   proposals: z.array(ProposalResult),
-  /** Generated texts refused before they ran: they named a file of the task's change or were not plain file content. */
+  /** Generated texts refused before they ran because they named a task-specific path. */
   rejected: z.array(z.string()),
   selectedChange: ContextChange.nullable(),
   cost: z.object({ searchUSD: z.number(), optimizerUSD: z.number(), trials: z.int(), optimizerCalls: z.int() }),
