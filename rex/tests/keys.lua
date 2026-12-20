@@ -5,6 +5,8 @@ package.path = dir .. "/?.lua;" .. package.path
 local actions, bindings, calls = {}, {}, {}
 local queued, layers = {}, {}
 local reply, failure, placement = { reversed = false }, nil, "window:current"
+local host
+local process = { foreground = { cwd = "/repo" } }
 rex = {
   action = function(action) actions[action.name] = action end,
   bind = function(key, name, args) bindings[key] = { name = name, args = args } end,
@@ -17,22 +19,24 @@ rex = {
     call = function(creator, method, args)
       assert(creator == "com.superlogical.terminal" and method == "process")
       assert(args.block_id == "block:invoking")
-      return { foreground = { cwd = "/repo" } }
+      if args.session_id then assert(args.session_id == "session:invoking") end
+      return process
     end,
   },
   layout = { block = function(spec) return { block = spec } end },
   session = {
     new_layer = function(args)
       calls[#calls + 1] = "layer"
+      if failure == "layer" then return nil, "layer failed" end
       layers[#layers + 1] = args
-      return { layer_id = "layer:new", block_ids = { "block:ziggity" } }
+      return { layer_id = "layer:new", block_ids = { "block:new" } }
     end,
     describe_block = function(args)
       assert(args.session_id == "session:invoking")
       assert(args.block_id == "block:invoking")
       calls[#calls + 1] = "describe"
       if failure == "describe" then return nil, "describe failed" end
-      return { block = { window_id = placement } }
+      return { block = { window_id = placement, host = host, host_id = "machine-identity" } }
     end,
   },
   call = function(method, args)
@@ -105,6 +109,44 @@ ziggity.run(ctx)
 ziggity.run({})
 assert(#layers == 1, "a detached or missing invoking pane opens nothing")
 print("keys: action scope, queued tab selection, no cursor, missing context, detached pane and failures passed")
+
+local browser_binding = assert(bindings["shift+cmd+e"])
+assert(browser_binding.name == "file_browser" and bindings["cmd+e"].name == "nvim_toggle")
+local browser = assert(actions[browser_binding.name])
+assert(type(browser.title) == "string" and browser.title ~= "", "the action must be discoverable in the palette")
+layers = {}
+placement, host = "window:current", "host:remote"
+browser.run(ctx)
+local popup = assert(layers[1])
+local spec = popup.layout.block
+assert(#layers == 1 and popup.session_id == ctx.session_id and popup.window_id == "window:current")
+assert(popup.focus and table.concat(popup.bounds, ",") == "0.05,0.05,0.9,0.9")
+assert(spec.flavor == "com.superlogical.fs.browser")
+assert(spec.host == host and spec.host_id == nil and spec.options.working_dir == "/repo")
+
+process = nil
+browser.run(ctx)
+spec = assert(layers[2]).layout.block
+assert(spec.host == host and spec.options == nil, "no foreground directory uses the remote host's home")
+host = nil
+browser.run(ctx)
+spec = assert(layers[3]).layout.block
+assert(spec.host == nil and spec.options == nil, "a local pane without a foreground directory uses local home")
+local before_missing_context = #calls
+browser.run({ session_id = ctx.session_id })
+browser.run({ block_id = ctx.block_id })
+assert(#calls == before_missing_context, "missing invocation context must not query global focus")
+placement = nil
+browser.run(ctx)
+assert(#layers == 3, "a detached pane opens nothing")
+placement = "window:current"
+for _, method in ipairs({ "describe", "layer" }) do
+  failure = method
+  local ok, err = pcall(browser.run, ctx)
+  assert(not ok and err:find(method .. " failed", 1, true), "API failure must surface")
+  assert(#layers == 3)
+end
+print("keys: file browser shortcut, focused layer, host routing, directory fallback and failures passed")
 
 local function tab(id, label, block, creator)
   return {
