@@ -48,6 +48,7 @@
 --   Shift+Cmd+C                        enter copy mode
 --   Shift+Cmd+P                        command palette
 --   Ctrl+Cmd+R                         reload this config
+--   Shift+Cmd+A                        annotate an agent reply (rex-annotation, bound in init.lua)
 
 -- Panes
 for _, direction in ipairs({ "left", "down", "up", "right" }) do

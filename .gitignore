@@ -41,6 +41,9 @@ lazy-lock.json
 /rex/rexdiff_toggle.lua
 /rex/rexdiff_full_height_toggle.lua
 
+# Amber's lockfile records each machine's plugin builds, so it stays local; rex/init.lua pins versions.
+/rex/amber-lock.json
+
 # Local Swift workflow utility build products.
 bin/macflow/.build
 

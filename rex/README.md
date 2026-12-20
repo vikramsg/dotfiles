@@ -65,6 +65,23 @@ In the Leaf or rexdiff float:
 
 The keys run [rex-sidebar](../bin/rex_sidebar/README.md) on the machine of the session, so run `just rex` on every machine whose panes you use them in: it installs rex-sidebar and, through mise, Leaf and rexdiff.
 
+## Plugins
+
+[Amber](https://github.com/rawnly/amber) loads the Rex plugins declared in [init.lua](init.lua). mise installs it, so `just rex` sets it up. Without Amber, the rest of the config loads and Rex logs a warning.
+
+Config load and `rex config check` never install a plugin. After adding a plugin, run `amber install` on every machine that runs a Rex server, with that server running: `amber install` talks to it, and `just rex` does not start a stopped one. Each plugin's `version` in `init.lua` pins its release; after bumping one, run `amber update` on each machine. `amber-lock.json` in this directory is local to the machine and not committed.
+
+To upgrade Amber, bump its version in [mise/config.toml](../mise/config.toml); `amber self-update` does not work on this install.
+
+### rex-annotation
+
+[rex-annotation](https://github.com/arrokh/rex-annotation) quotes lines of an agent's reply with your comments into that agent's draft.
+
+- `Shift+Cmd+A` opens **Annotate**. Its Bookmarks key is off; open **Bookmark** from the command palette.
+- It opens only for macOS clients, local or over Tailscale, and iOS clients over Tailscale. See its [requirements](https://github.com/arrokh/rex-annotation/blob/main/docs/usage.md#requirements).
+- `amber install` runs its build, which merges lifecycle hooks into the Claude Code, Codex and Antigravity configs of whichever of those agents are on that machine's `PATH`. Annotations insert into the drafts of those agents' panes. After installing one of those agents later, run `amber build arrokh/rex-annotation`; `amber install` does not rebuild an installed plugin.
+- In other panes, OpenCode included, a macOS client can only copy an annotation. iOS clients cannot copy to the clipboard.
+
 ## Profiles
 
 A profile is a second Rex app window whose sessions are kept apart from the main window's. Each profile has a Rex server of its own, which reads the same config as the main server.
