@@ -29,4 +29,4 @@ Read every guide that applies before your first edit or command:
 ## Workflow
 
 - **Default monitoring:** Monitor and triage CI checks for PRs you own without waiting for instructions.
-- **Pre-finish self-check:** Before finishing, inspect your diff against the request and every applicable guide. Check new or changed tests, error paths and public contracts, and fix any drift you introduced.
+- **Pre-finish self-check:** Before finishing, inspect your full diff (read past truncated output) against the request and applicable guides. Cut any speculative guard, lock, fallback or abstraction not tied to a stated requirement or observed failure—including ones suggested during review—and fix any drift in tests, error paths or public contracts.
