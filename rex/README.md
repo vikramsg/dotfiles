@@ -61,9 +61,17 @@ In the Leaf or rexdiff float:
 - Neovim as a tab's only pane is not hidden, as that would close the tab; quit it instead.
 - A Neovim pane moved out of the column, into the left panes, a floating layer or another tab's left panes, is an ordinary pane from then on, and the next key starts a new sidebar Neovim. One moved into another tab's right column becomes that tab's sidebar Neovim.
 - A shown Neovim's pane header shows the app and path, as other panes do. A pane in the right column that runs `nvim` directly, such as one started with `rex run -- nvim`, also counts as the tab's sidebar Neovim.
-- Closing a tab closes its Neovim, hidden or shown. A tab moved to another session leaves its hidden Neovim behind: `Cmd+E` in the moved tab starts a new one, and the old one closes once the moved tab has closed and another tab of the old session closes.
+- Closing a tab closes its Neovim, hidden or shown. Moving a tab to another session leaves a hidden Neovim behind: `Cmd+E` in the moved tab starts a new one, and the watcher closes the old one when the moved tab closes.
 
-The keys run [rex-sidebar](../bin/rex_sidebar/README.md) on the machine of the session, so run `just rex` on every machine whose panes you use them in: it installs rex-sidebar and, through mise, Leaf and rexdiff.
+Click a local file link to open it in that tab's sidebar Neovim. The click starts the editor, reveals it, or focuses it if it is already shown. A relative path is relative to the clicked pane's working directory. Both `:LINE` and `#L<line>` select a line; `file:///…` and `file://localhost/…` also work. The sidebar ignores missing files, directories and links with other schemes or hosts.
+
+Rex.app may briefly show its built-in toast for non-web links even when Neovim opens the file. The watcher receives the click as an event and cannot suppress the toast.
+
+### Sidebar watcher
+
+Run `just rex` on every machine whose panes use the sidebar. It installs [rex-sidebar](../bin/rex_sidebar/README.md), Leaf and rexdiff, and sets up the watcher if the target Rex server is running.
+
+If a new server or profile has no watcher yet, run `rex --autostart=false do sidebar_watch_ensure` against it once; select a profile server with `-S` as described below. The watcher runs in its own `sidebar-watch` session inside Rex and comes back with Session Restore. If Rex restores that tab as a shell, the ensure command replaces the shell. To load an upgraded watcher script on a running server, close the watcher tab and run the ensure command again.
 
 ## Plugins
 
@@ -110,7 +118,7 @@ Names use lower-case letters, digits, `-` and `_`. A name that would make the so
 - Every `open` starts another app instance, even if the profile already has one.
 - Closing a profile's window leaves its server and the programs in its sessions running. `open` connects to them again.
 - After the server stops (`rex server stop`, logout or a restart), its programs have ended. The saved sessions come back the next time `open` or `setup` starts it.
-- `just rex` reloads only the main server. After changing the config, reload a profile's server with `rex --autostart=false -S <endpoint> config reload`.
+- `just rex` reloads only the main server. To reload a running profile and set up its sidebar watcher, run `just --justfile rex/justfile reload <endpoint>`.
 
 ### Removing a profile
 
