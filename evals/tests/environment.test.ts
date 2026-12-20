@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -26,6 +26,17 @@ describe("captureFiles", () => {
     expect(await captureFiles(dir, ["docs/a.md", "docs/gone.md"])).toEqual({ "docs/a.md": "A", "docs/gone.md": null });
     await expect(captureFiles(dir, ["link.md"])).rejects.toThrow(/not a regular file/);
     await expect(captureFiles(dir, ["linked/a.md"])).rejects.toThrow(/not a regular file/);
+  });
+
+  test("fails on a file it cannot look up, instead of reporting it deleted", async () => {
+    await mkdir(join(dir, "locked"));
+    await writeFile(join(dir, "locked", "a.md"), "A");
+    await chmod(join(dir, "locked"), 0o000);
+    try {
+      await expect(captureFiles(dir, ["locked/a.md"])).rejects.toMatchObject({ code: "EACCES" });
+    } finally {
+      await chmod(join(dir, "locked"), 0o755);
+    }
   });
 });
 
@@ -56,7 +67,7 @@ function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>, prov
     },
     async [Symbol.asyncDispose]() {},
   };
-  const host: SessionHost = { provider, maxStepsPerSession: 200, sandbox, runtime: { node: "/node", packageRoot: "/evals" }, sessionsRoot: dir };
+  const host: SessionHost = { provider, maxStepsPerSession: 200, sandbox, runtime: { node: "/node", packageRoot: "/repo/.agents/skills/agent-eval/cli", repository: "/repo" }, sessionsRoot: dir };
   return { host, runs };
 }
 
@@ -71,7 +82,6 @@ const job = (prepare: SessionJob["prepare"] = async () => {}): SessionJob => ({
   seed: [],
   prompt: "Do it",
   stopCondition: { kind: "completion" },
-  writableWorkspace: true,
   prepare,
   timeoutMs: 10_000,
   signal: new AbortController().signal,
@@ -149,9 +159,9 @@ describe("runSession", () => {
     expect(runs.map((run) => run.pathPrefix.map((path) => path.endsWith("/workspace/tools/bin")))).toEqual([[true], []]);
   });
 
-  test("fills an upstream directory beside the workspace before the session starts, only for a job that has one", async () => {
+  test("fills an upstream directory beside the workspace before the session starts, and lets the session read it, only for a job that has one", async () => {
     const seen: Array<Array<string> | null> = [];
-    const { host } = fakeHost(async (request) => {
+    const { host, runs } = fakeHost(async (request) => {
       seen.push(await readdir(join(request.workspace, "..", "upstream")).catch(() => null));
       await writeFile(join(request.state, "report.json"), JSON.stringify(report));
       return { exitCode: 0, stderr: "" };
@@ -159,6 +169,7 @@ describe("runSession", () => {
     await runSession(host, { ...job(), upstream: (directory) => writeFile(join(directory, "repo"), "") }, async () => null);
     await runSession(host, job(), async () => null);
     expect(seen).toEqual([["repo"], null]);
+    expect(runs.map((run) => run.policy.allowRead.some((path) => path.endsWith("/upstream")))).toEqual([true, false]);
   });
 });
 
@@ -199,6 +210,27 @@ describe("runTrial", () => {
   test("an outcome that holds the session's credential is an error that does not quote it", async () => {
     const outcome = await runTrial(writing({ "env.txt": "AZURE_KEY=azure-key\n" }), git, trial, { ...task, outcome: { kind: "files", paths: ["env.txt"] } }, new AbortController().signal);
     expect(outcome).toMatchObject({ kind: "error", costUSD: 0.25 });
+    expect(JSON.stringify(outcome)).not.toContain("azure-key");
+  });
+
+  test("a failed session whose error holds the session's credential is an error that does not quote it", async () => {
+    for (const behave of [
+      async () => ({ exitCode: 1, stderr: "request failed with api-key azure-key" }),
+      async (request: SessionRequest) => {
+        // JSON.parse quotes the start of text that is not JSON in its error.
+        await writeFile(join(request.state, "report.json"), "azure-key");
+        return { exitCode: 0, stderr: "" };
+      },
+    ]) {
+      const outcome = await runTrial(fakeHost(behave).host, git, trial, { ...task, outcome: { kind: "response" } }, new AbortController().signal);
+      expect(outcome).toMatchObject({ kind: "error", error: "the session's error holds the session's credential" });
+      expect(JSON.stringify(outcome)).not.toContain("azure-key");
+    }
+  });
+
+  test("a simulation error file that holds the session's credential is a credential error that does not quote it", async () => {
+    const outcome = await runTrial(writing({ "unsimulated.log": "curl -H 'api-key: azure-key'\n" }), git, trial, { ...task, outcome: { kind: "response" }, simulationErrorPaths: ["unsimulated.log"] }, new AbortController().signal);
+    expect(outcome).toMatchObject({ kind: "error", error: "the outcome holds the session's credential", costUSD: 0.25 });
     expect(JSON.stringify(outcome)).not.toContain("azure-key");
   });
 });

@@ -1,25 +1,14 @@
 /**
  * Runs the experiment of each task an experiment definition declares, with real models, and writes the raw results to
- * `.agents/evals/<run id>/` in the repository, which git ignores.
- *
- *   node src/cli.ts <experiment.ts> --budget-usd <n> [--only <task id>] [--trials <n>] [--concurrency <n>]
- *     [--candidate <name>]... | [--baseline-only]
- *
- * The Azure API key comes from EVALS_AZURE_API_KEY: judge and optimizer calls use it from the host, and Azure task
- * sessions inside the sandbox. When task sessions run on `claude-agent`, they sign in with the Claude subscription token
- * in EVALS_CLAUDE_CODE_OAUTH_TOKEN. `--only` runs one task, unless the definition has a `search`; `--trials` overrides
- * every task's trials per variant, for a pilot. `--candidate` compares only the named candidates with the baseline, and
- * `--baseline-only` runs no candidate, for calibrating the baseline. `--concurrency` defaults to 2 for `claude-agent`
- * sessions, which share one subscription, and to 3 otherwise. New sessions stop starting once the recorded cost passes
- * the budget; the comparison is then incomplete. `run.json` in the output directory holds the resolved run
- * configuration and the run's totals. Progress is logged as JSON lines to stderr and to `run.log` in the output
- * directory.
+ * `.agents/evals/<run-id>/` at the repository root, which git ignores. `README.md` in this package documents the
+ * options, credential resolution, the limits and the output.
  */
+import { execFile } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { parseArgs } from "node:util";
+import { parseArgs, promisify } from "node:util";
 import { pino } from "pino";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -36,6 +25,7 @@ import type {
   ContextChange,
   ContextOptimization,
   ContextScore,
+  DefinitionInput,
   ExperimentResult,
   FixtureSource,
   Judgment,
@@ -43,18 +33,20 @@ import type {
   Outcome,
   Rubric,
   RunConfiguration,
+  SessionModel,
   Task,
   Trial,
   TrialExecution,
 } from "./models.ts";
 import { linePrinter } from "./print.ts";
-import { openSandbox } from "./sandbox.ts";
+import { hostSandbox, hostUv, openSandbox } from "./sandbox.ts";
+import type { Runtime } from "./sandbox.ts";
 import { sessionHosts } from "./environment.ts";
 import type { SessionHost, SessionJob, SessionProvider } from "./environment.ts";
 
 /** An experiment definition module; its default export is checked by calling it and parsing the result with `Definition`. */
 const DefinitionModule = z.object({
-  default: z.custom<(git: Git) => Promise<z.input<typeof Definition>>>((value) => typeof value === "function"),
+  default: z.custom<(git: Git) => Promise<DefinitionInput>>((value) => typeof value === "function"),
 });
 
 /** Which candidates a run compares with the baseline: all of each task's, only the named ones, or none. */
@@ -70,9 +62,6 @@ export function resolveRun(
   options: { definitionPath: string; budgetUSD: number; only: string | undefined; trials: number | undefined; candidates: CandidateSelection; concurrency: number | undefined },
   context: { started: Date; runtime: { platform: string; node: string } },
 ): { tasks: Record<string, Task>; configuration: RunConfiguration } {
-  if (definition.search && options.only) {
-    throw new Error("a definition with a search runs whole: its search and experiments share one selected change");
-  }
   const { candidates: selection } = options;
   const selected = Object.entries(definition.tasks)
     .filter(([id]) => !options.only || id === options.only)
@@ -88,8 +77,14 @@ export function resolveRun(
   if (selected.length === 0) {
     throw new Error(`no task with id ${options.only}; the definition declares ${Object.keys(definition.tasks).join(", ")}`);
   }
-  // The definition's search runs only for a run that compares a candidate selecting its change.
+  // The definition's search runs only for a run that compares a candidate selecting its change, and then on all its tasks.
   const search = selected.some(([, task]) => Object.values(task.execution.candidates).some((candidate) => "search" in candidate)) ? definition.search : undefined;
+  const ids = new Set(selected.map(([id]) => id));
+  if (search && !search.tasks.every((id) => ids.has(id))) {
+    throw new Error(`--only ${options.only} runs a candidate that needs the definition's search, which runs on ${search.tasks.join(", ")}; add --baseline-only, or --candidate naming candidates that do not run it`);
+  }
+  // A holdout decides only when every one of its tasks ran.
+  const holdout = definition.holdout?.every((id) => ids.has(id)) ? definition.holdout : undefined;
   const started = context.started.toISOString();
   const { reference } = definition.judgment;
   const { model, sessionModel } = definition.environment;
@@ -111,7 +106,7 @@ export function resolveRun(
       orchestration: { concurrency: options.concurrency ?? (session.providerID === "claude-agent" ? 2 : 3), order: "shuffled", budgetUSD: options.budgetUSD },
       acceptance: "higher-than-baseline-and-at-least-target",
       ...(search && { search }),
-      ...(definition.holdout && { holdout: definition.holdout }),
+      ...(holdout && { holdout }),
     },
     tasks: Object.fromEntries(
       selected.map(([id, task]) => {
@@ -267,17 +262,28 @@ async function searchContext(
 ): Promise<OptimizationResult> {
   const { configuration, plan } = inputs;
   const { dir, tasks, optimization } = search;
-  const starting = await Promise.all(tasks.map((task) => plan(task.fixture, { withheld: task.execution.withheld, contextChange: null })));
-  const contextsOf = (start: FixturePlan) => optimization.editablePaths.map((path) => readContext(start, path));
-  const [first, ...others] = starting.map(contextsOf);
+  const starting = await Promise.all(tasks.map(async ({ fixture, execution }) => ({
+    plan: await plan(fixture, { withheld: execution.withheld, contextChange: null }),
+    execution,
+  })));
+  const [first, ...others] = starting.map((start) => optimization.editablePaths.map((path) => readContext(start.plan, path)));
   if (!first || others.some((contexts) => JSON.stringify(contexts) !== JSON.stringify(first))) {
     throw new Error("the editable files must start the same in every searched task's fixture");
   }
   await mkdir(join(dir, "search"), { recursive: true });
   const { model } = configuration.environment;
   const result = await optimizeContext(optimization, { tasks: tasks.map((task) => ({ id: task.id, prompt: task.execution.prompt })), model }, first, {
-    taskPaths: [...new Set(starting.flatMap((start) => taskPaths(start, first)))].sort(),
-    model: { url: model.upstream, apiKey: run.azureApiKey, fetch },
+    taskPaths: [...new Set(starting.flatMap((start) => taskPaths(start.plan, start.execution, first)))].sort(),
+    model: {
+      url: model.upstream,
+      apiKey: run.azureApiKey,
+      // Bounded like a judgment, and stopped with the run, so a stalled call cannot hold the search.
+      fetch: (input, init) =>
+        fetch(input, {
+          ...init,
+          signal: AbortSignal.any([run.signal, AbortSignal.timeout(configuration.judgment.judgmentTimeoutMinutes * 60_000), ...(init?.signal ? [init.signal] : [])]),
+        }),
+    },
     admit: run.admit,
     spend: run.spend,
     evaluate: async (proposal, examples) => {
@@ -290,7 +296,7 @@ async function searchContext(
         }
         const searchDir = join(dir, "search", `${name}-${task.id}-${slots.join("-")}`);
         await mkdir(searchDir);
-        const taskPlan = proposal ? await plan(task.fixture, { withheld: task.execution.withheld, contextChange: proposal.contextChange }) : starting[index];
+        const taskPlan = proposal ? await plan(task.fixture, { withheld: task.execution.withheld, contextChange: proposal.contextChange }) : starting[index]?.plan;
         if (!taskPlan) {
           throw new Error(`no starting plan for ${task.id}`);
         }
@@ -300,8 +306,13 @@ async function searchContext(
         await writeFile(join(searchDir, "assignment.json"), JSON.stringify({ blindIds: evaluated.judged.assignment }, null, 2));
         const { score } = evaluated;
         const passed = score.kind === "scored" ? score.feedback.filter((feedback) => feedback.passed).length : null;
-        run.log.info({ taskId: task.id, proposalId: name, contextChange: proposal?.contextChange ?? null, slots, passed, costUSD: score.costUSD }, score.kind === "scored" ? "proposal scored" : "proposal incomplete");
+        const trialScores = score.kind === "scored" ? score.feedback.map((feedback) => feedback.score) : null;
+        run.log.info({ taskId: task.id, proposalId: name, contextChange: proposal?.contextChange ?? null, slots, passed, trialScores, costUSD: score.costUSD }, score.kind === "scored" ? "proposal scored" : "proposal incomplete");
         scores.push({ slots, score, task: task.id });
+        if (score.kind === "incomplete") {
+          // The whole evaluation is incomplete now, so the other tasks' trials would be paid for and discarded.
+          break;
+        }
       }
       const costUSD = scores.reduce((sum, { score }) => sum + score.costUSD, 0);
       const errors = scores.flatMap(({ score }) => (score.kind === "incomplete" ? score.errors : []));
@@ -330,6 +341,133 @@ async function claudeCodeExecutable(packageRoot: string): Promise<string> {
   return realpath(join(dirname(sdk), `claude-agent-sdk-${process.platform}-${process.arch}`, "claude"));
 }
 
+const execFileAsync = promisify(execFile);
+
+/** The Azure credentials `opencode auth export azure` prints: API keys, one of them active. */
+const OpenCodeAzureCredentials = z.array(z.object({ active: z.boolean(), value: z.object({ type: z.literal("key"), key: z.string().min(1) }) }));
+
+/** Claude Code's stored sign-in, which OpenCode's `claude-agent` provider also signs in with. */
+const ClaudeCodeCredentials = z.object({ claudeAiOauth: z.object({ accessToken: z.string().min(1), expiresAt: z.number().int().positive() }) });
+
+/** Rejects a Claude Code access token that expires before a session started now could finish its first steps. */
+const CLAUDE_TOKEN_MIN_TTL_MS = 5 * 60_000;
+
+/** Credentials set in the environment, which take the place of the host's stored ones. */
+export type CredentialOverrides = { azureApiKey: string | undefined; claudeToken: string | undefined };
+
+/** Reads the host's stored credentials and the Claude Code executable `claude-agent` sessions run. */
+export type CredentialSources = {
+  /** What `opencode auth export azure` prints. */
+  readOpenCodeAzure(): Promise<string>;
+  /** Claude Code's stored sign-in, or null when Claude Code is not signed in. */
+  readClaudeCredentials(): Promise<string | null>;
+  claudeCodeExecutable(): Promise<string>;
+  now(): number;
+};
+
+/** Parses `raw` as JSON with `schema`, with errors that name `subject` and never quote `raw`, which holds secrets. */
+function parseSecret<T>(raw: string, schema: z.ZodType<T>, subject: string): T {
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(raw);
+  } catch {
+    throw new Error(`${subject} is not valid JSON`);
+  }
+  const parsed = schema.safeParse(decoded);
+  if (!parsed.success) {
+    throw new Error(`unexpected format in ${subject}`);
+  }
+  return parsed.data;
+}
+
+async function openCodeAzureKey(sources: CredentialSources): Promise<string> {
+  const credentials = parseSecret(await sources.readOpenCodeAzure(), OpenCodeAzureCredentials, "`opencode auth export azure`");
+  const active = credentials.find((credential) => credential.active);
+  if (!active) {
+    throw new Error("OpenCode has no active Azure API key; add one with `opencode auth login` or set EVALS_AZURE_API_KEY");
+  }
+  return active.value.key;
+}
+
+async function claudeCodeToken(sources: CredentialSources): Promise<string> {
+  const raw = await sources.readClaudeCredentials();
+  if (raw === null) {
+    throw new Error("Claude Code is not signed in on this host; sign in with `claude auth login` or set EVALS_CLAUDE_CODE_OAUTH_TOKEN");
+  }
+  const { claudeAiOauth } = parseSecret(raw, ClaudeCodeCredentials, "Claude Code's stored sign-in");
+  if (claudeAiOauth.expiresAt <= sources.now() + CLAUDE_TOKEN_MIN_TTL_MS) {
+    throw new Error("Claude Code's access token expires within 5 minutes; refresh it by running `claude`, or set EVALS_CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`");
+  }
+  return claudeAiOauth.accessToken;
+}
+
+/**
+ * The Azure key that signs judge and optimizer calls, and the provider task sessions on `sessionModel` run with. Each
+ * credential is its override when set, otherwise the Azure key active in OpenCode or Claude Code's stored sign-in.
+ */
+export async function resolveCredentials(
+  sessionModel: SessionModel,
+  overrides: CredentialOverrides,
+  sources: CredentialSources,
+): Promise<{ azureApiKey: string; provider: SessionProvider }> {
+  const azureApiKey = overrides.azureApiKey ?? (await openCodeAzureKey(sources));
+  switch (sessionModel.providerID) {
+    case "azure":
+      return { azureApiKey, provider: { model: sessionModel, apiKey: azureApiKey } };
+    case "claude-agent": {
+      const oauthToken = overrides.claudeToken ?? (await claudeCodeToken(sources));
+      return { azureApiKey, provider: { model: sessionModel, oauthToken, executable: await sources.claudeCodeExecutable() } };
+    }
+    default:
+      return sessionModel satisfies never;
+  }
+}
+
+/** `read`'s result, or null when it fails with `code`, the code a store reports when it holds nothing. */
+async function unlessMissing(read: Promise<string>, code: string | number): Promise<string | null> {
+  try {
+    return await read;
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === code) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/** Where Claude Code stores its sign-in on `platform`. Throws for a platform other than macOS and Linux. */
+function claudeCredentialsReader(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): () => Promise<string | null> {
+  switch (platform) {
+    case "darwin":
+      // `security` exits with 44 when the keychain has no such item.
+      return () => unlessMissing(execFileAsync("security", ["find-generic-password", "-s", "Claude Code-credentials", "-w"], { env, encoding: "utf8" }).then(({ stdout }) => stdout), 44);
+    case "linux":
+      return () => unlessMissing(readFile(join(home, ".claude", ".credentials.json"), "utf8"), "ENOENT");
+    default:
+      throw new Error(`agent-eval reads Claude Code's sign-in on macOS or Linux; ${platform} is not supported`);
+  }
+}
+
+function hostCredentialSources(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, home: string, packageRoot: string): CredentialSources {
+  return {
+    readOpenCodeAzure: async () => (await execFileAsync("opencode", ["auth", "export", "azure"], { env, encoding: "utf8" })).stdout,
+    readClaudeCredentials: claudeCredentialsReader(platform, env, home),
+    claudeCodeExecutable: () => claudeCodeExecutable(packageRoot),
+    now: () => Date.now(),
+  };
+}
+
+/**
+ * Takes the credential overrides out of `env`, so no child process inherits them. Each is trimmed, because a trial's
+ * outcome is checked for the exact credential and a session can echo the bare key; a blank one counts as unset.
+ */
+export function takeCredentialOverrides(env: NodeJS.ProcessEnv): CredentialOverrides {
+  const overrides = { azureApiKey: env.EVALS_AZURE_API_KEY?.trim() || undefined, claudeToken: env.EVALS_CLAUDE_CODE_OAUTH_TOKEN?.trim() || undefined };
+  delete env.EVALS_AZURE_API_KEY;
+  delete env.EVALS_CLAUDE_CODE_OAUTH_TOKEN;
+  return overrides;
+}
+
 /** Runs each selected task's experiment and prints each result as a line of compact JSON. */
 async function main(print: (line: string) => void): Promise<void> {
   const { positionals, values } = parseArgs({
@@ -343,6 +481,7 @@ async function main(print: (line: string) => void): Promise<void> {
       "baseline-only": { type: "boolean" },
     },
   });
+  const overrides = takeCredentialOverrides(process.env);
   const options = z
     .object({
       definition: z.string(),
@@ -352,8 +491,6 @@ async function main(print: (line: string) => void): Promise<void> {
       concurrency: z.coerce.number().int().positive().optional(),
       candidates: z.array(z.string()).optional(),
       baselineOnly: z.boolean().optional(),
-      azureApiKey: z.string().min(1),
-      claudeToken: z.string().min(1).optional(),
     })
     .refine(({ candidates, baselineOnly }) => !(candidates && baselineOnly), "--candidate and --baseline-only exclude each other")
     .parse({
@@ -364,39 +501,24 @@ async function main(print: (line: string) => void): Promise<void> {
       concurrency: values.concurrency,
       candidates: values.candidate,
       baselineOnly: values["baseline-only"],
-      azureApiKey: process.env.EVALS_AZURE_API_KEY,
-      claudeToken: process.env.EVALS_CLAUDE_CODE_OAUTH_TOKEN || undefined,
     });
-  // No child process inherits the credentials; each reaches only the sessions and calls that need it.
-  delete process.env.EVALS_AZURE_API_KEY;
-  delete process.env.EVALS_CLAUDE_CODE_OAUTH_TOKEN;
 
   const packageRoot = await realpath(resolve(import.meta.dirname, ".."));
   const repository = resolve(packageRoot, "..");
-  const git = hostGit(repository);
-  const { default: load } = DefinitionModule.parse(await import(resolve(options.definition)));
+  // After the credentials are removed from it, so no git command inherits them.
+  const git = hostGit(repository, process.env);
+  // The real path, so a definition reached through a symlink is still recorded relative to the repository.
+  const definitionFile = await realpath(resolve(options.definition));
+  const { default: load } = DefinitionModule.parse(await import(definitionFile));
   const definition = Definition.parse(await load(git));
   const candidates: CandidateSelection = options.baselineOnly ? { kind: "baseline-only" } : options.candidates ? { kind: "named", names: options.candidates } : { kind: "all" };
   const { tasks, configuration } = resolveRun(
     definition,
-    { definitionPath: relative(repository, resolve(options.definition)), budgetUSD: options.budgetUSD, only: options.only, trials: options.trials, candidates, concurrency: options.concurrency },
+    { definitionPath: relative(repository, definitionFile), budgetUSD: options.budgetUSD, only: options.only, trials: options.trials, candidates, concurrency: options.concurrency },
     { started: new Date(), runtime: { platform: process.platform, node: process.versions.node } },
   );
   const { model: sessionModel, maxStepsPerSession } = configuration.environment.session;
-  let provider: SessionProvider;
-  switch (sessionModel.providerID) {
-    case "azure":
-      provider = { model: sessionModel, apiKey: options.azureApiKey };
-      break;
-    case "claude-agent":
-      if (!options.claudeToken) {
-        throw new Error("claude-agent sessions sign in with EVALS_CLAUDE_CODE_OAUTH_TOKEN, a token from `claude setup-token`");
-      }
-      provider = { model: sessionModel, oauthToken: options.claudeToken, executable: await claudeCodeExecutable(packageRoot) };
-      break;
-    default:
-      throw new Error(`unknown session provider ${String(sessionModel satisfies never)}`);
-  }
+  const { azureApiKey, provider } = await resolveCredentials(sessionModel, overrides, hostCredentialSources(process.env, process.platform, homedir(), packageRoot));
   const runs = join(repository, ".agents", "evals");
   await mkdir(runs, { recursive: true });
   // Not recursive, so a second run started in the same second fails instead of writing into this one's directory.
@@ -418,8 +540,10 @@ async function main(print: (line: string) => void): Promise<void> {
   // Sessions read their inputs from the resolved configuration, so run.json records what ran; only each task's rubric comes from `tasks`.
   const { execution } = configuration;
   await using sandbox = await openSandbox(sessionHosts(sessionModel));
+  const uv = await hostUv(process.env.PATH, hostSandbox(process.platform).path);
+  const runtime: Runtime = { node: await realpath(join(packageRoot, "node_modules", ".bin", "node")), packageRoot, repository, ...(uv && { uv }) };
+  // Created last before the `try` that removes it, so a failed lookup above leaves nothing behind.
   const sessionsRoot = await realpath(await mkdtemp(join(tmpdir(), "evals-sessions-")));
-  const runtime = { node: await realpath(join(packageRoot, "node_modules", ".bin", "node")), packageRoot };
   const host: SessionHost = { provider, maxStepsPerSession, sandbox, runtime, sessionsRoot };
   const searches: Record<string, OptimizationResult["cost"] & { selected: boolean }> = {};
   try {
@@ -427,7 +551,7 @@ async function main(print: (line: string) => void): Promise<void> {
     // Each fixture's upstream repositories are fetched once for the run. The cache sits in the sessions root but outside
     // every session, whose policy denies reading it.
     const caches = new Map<string, { directory: string; names: Array<string> }>();
-    for (const fixture of [execution.fixture, ...Object.values(tasks).map(fixtureOf)]) {
+    for (const fixture of Object.values(tasks).map(fixtureOf)) {
       const upstreams = fixture.upstreamRepositories ?? {};
       const key = JSON.stringify(upstreams);
       if (Object.keys(upstreams).length > 0 && !caches.has(key)) {
@@ -440,7 +564,7 @@ async function main(print: (line: string) => void): Promise<void> {
     const run: RunContext = {
       host,
       git,
-      azureApiKey: options.azureApiKey,
+      azureApiKey,
       upstreamOf: (fixture) => {
         const cache = caches.get(JSON.stringify(fixture.upstreamRepositories ?? {}));
         return cache && ((directory: string) => copyUpstreams(git, cache.names, cache.directory, directory));
@@ -476,6 +600,19 @@ async function main(print: (line: string) => void): Promise<void> {
         }
         return { id, execution: task.execution, fixture: fixtureOf(task), judgment: task.judgment };
       });
+      // The selected change applies to every task that runs it, held-out ones included, so they must all start from the
+      // same editable files; checked before the search spends anything.
+      const searchedIds = new Set(search.tasks);
+      const consumers = Object.entries(tasks).filter(([id, task]) => searchedIds.has(id) || Object.values(task.execution.candidates).some((candidate) => "search" in candidate));
+      const startingContexts = await Promise.all(
+        consumers.map(async ([, task]) => {
+          const start = await plan(fixtureOf(task), { withheld: task.execution.withheld, contextChange: null });
+          return JSON.stringify(search.optimization.editablePaths.map((path) => readContext(start, path)));
+        }),
+      );
+      if (new Set(startingContexts).size > 1) {
+        throw new Error(`the editable files must start the same in every task that runs the definition's search: ${consumers.map(([id]) => id).join(", ")}`);
+      }
       const result = await searchContext(run, { dir: join(out, "shared-search"), tasks: searchTasks, optimization: search.optimization }, { configuration, plan });
       searched("shared-search", result, { taskIds: search.tasks });
       shared = result.selectedChange;
