@@ -3,7 +3,7 @@
 # requires-python = ">=3.14"
 # dependencies = []
 # ///
-"""Fake `opencode api` for the calls of open, send, answer and remove, using `opencode.json` in `$FAKE_STATE`.
+"""Fake `opencode api` and `run`, using `opencode.json` in `$FAKE_STATE`.
 
 Like the real CLI, a failed request prints the error body on stdout and the HTTP status on stderr, and exits 1.
 """
@@ -12,15 +12,24 @@ import json
 import re
 import sys
 import urllib.parse
+from pathlib import Path
 from typing import Any
 
 import fake_state
 
 
 def main() -> None:
+    state = fake_state.load("opencode")
+    if sys.argv[1:2] == ["run"]:
+        state.setdefault("reviews", []).append(
+            {"argv": sys.argv[1:], "cwd": str(Path.cwd()), "stdin": sys.stdin.read()}
+        )
+        fake_state.save("opencode", state)
+        print(json.dumps({"type": "text", "part": {"messageID": "final", "text": "Review complete"}}))
+        print(json.dumps({"type": "step_finish", "part": {"messageID": "final", "reason": "stop"}}))
+        return
     if sys.argv[1:2] != ["api"]:
         fake_state.fail(f"fake opencode has no {sys.argv[1:2]}")
-    state = fake_state.load("opencode")
     method, path = sys.argv[2], sys.argv[3]
     body = json.loads(sys.argv[sys.argv.index("--data") + 1]) if "--data" in sys.argv else None
     result = _answer(state, method, path, body)

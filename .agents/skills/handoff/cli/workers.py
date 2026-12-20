@@ -6,7 +6,7 @@ import shlex
 from collections.abc import Callable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import ConfigDict, Field
@@ -52,7 +52,6 @@ from models import (
     WaitReceipt,
     WaitResult,
     WorkerRef,
-    WorkerSnapshot,
 )
 from services import Agy, OpenCode
 
@@ -69,19 +68,6 @@ class WaitTiming(FrozenModel):
 class PreparedWorker(FrozenModel):
     ref: WorkerRef
     argv: list[str]
-
-
-class WorkerRuntime(Protocol):
-    @property
-    def ref(self) -> WorkerRef: ...
-    def send(self, text: str, receipt_path: Path | None) -> dict[str, Any]: ...
-    def snapshot(self) -> WorkerSnapshot: ...
-    def diagnose(self) -> dict[str, Any]: ...
-    def stop(self, receipt_path: Path | None = None) -> dict[str, Any]: ...
-    def interrupt(self, receipt_path: Path | None = None) -> list[str]: ...
-    def wait(self, receipt_path: Path) -> WaitResult[OpenCodeWorkerRef] | WaitResult[AgyWorkerRef]: ...
-    def relocate(self, directory: Path) -> dict[str, Any]: ...
-    def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]: ...
 
 
 class OpenCodeLaunch(FrozenModel):
@@ -406,19 +392,17 @@ class OpenCodeWorker(FrozenModel):
                 )
             self.timing.pause(self.timing.interval)
 
-    def relocate(self, directory: Path) -> dict[str, Any]:
+    def relocate(self, directory: Path) -> None:
         """Keep the session in `directory` so it outlives the worktree; subagents still in the worktree follow it."""
         self.opencode.move_session(self.ref.session_id, directory)
-        return {"session_kept": self.ref.session_id, "session_directory": str(directory)}
 
-    def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]:
+    def cleanup(self, receipt_path: Path | None = None) -> None:
         if receipt_path is not None:
             results = receipt_path.with_suffix(".results")
             if results.exists():
                 for path in results.iterdir():
                     path.unlink()
                 results.rmdir()
-        return {}
 
 
 class AgyWorker(FrozenModel):
@@ -793,11 +777,7 @@ class AgyWorker(FrozenModel):
                 )
             self.timing.pause(self.timing.interval)
 
-    def relocate(self, directory: Path) -> dict[str, Any]:
-        """Nothing to move: the conversation lives in the agy process and its archive, not in the worktree."""
-        return {}
-
-    def cleanup(self, receipt_path: Path | None = None) -> dict[str, Any]:
+    def cleanup(self) -> list[str]:
         deleted = []
         for path in (self.ref.settings_path, self.ref.state_path, self.ref.statusline_path):
             if path.exists():
@@ -808,10 +788,12 @@ class AgyWorker(FrozenModel):
                 path.unlink()
             self.ref.messages_path.rmdir()
             deleted.append(str(self.ref.messages_path))
-        return {"deleted_worker_files": deleted}
+        return deleted
 
 
-def for_ref(ref: WorkerRef, opencode: OpenCode, home: Path, app: AppRuntime, timing: WaitTiming) -> WorkerRuntime:
+def for_ref(
+    ref: WorkerRef, opencode: OpenCode, home: Path, app: AppRuntime, timing: WaitTiming
+) -> OpenCodeWorker | AgyWorker:
     match ref:
         case OpenCodeWorkerRef():
             return OpenCodeWorker(opencode=opencode, ref=ref, timing=timing)

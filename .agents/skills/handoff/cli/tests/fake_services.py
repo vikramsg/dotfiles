@@ -20,6 +20,7 @@ from models import (
     PaneState,
     PermissionReply,
     Placement,
+    ReviewRequest,
     RexPlacement,
     SessionNotFoundError,
 )
@@ -128,6 +129,10 @@ class FakeOpenCode:
     prompts: list[tuple[str, str]] = field(default_factory=list)
     failures: dict[str, str] = field(default_factory=dict)
     on_interrupt: Callable[[str], bool] | None = None
+
+    def review(self, checkout: Path, worktree: Path, request: ReviewRequest) -> str:
+        self.calls.append(("opencode", "review", checkout, worktree, request))
+        return "Review complete"
 
     def session(self, session_id: str) -> dict[str, Any]:
         session = self.sessions.get(session_id)

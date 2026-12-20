@@ -2,9 +2,11 @@
 
 import shlex
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
+from functools import partial
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 import git_ops
 import workers
@@ -12,7 +14,11 @@ from models import (
     AgyCoordinator,
     AgyWorkerRef,
     Backend,
+    BranchStart,
+    BranchTarget,
     Coordinator,
+    CopiedNotes,
+    DefaultBranchStart,
     Environment,
     ExternalWorker,
     Handle,
@@ -20,11 +26,15 @@ from models import (
     HandoffFiles,
     HandoffRecipe,
     HandoffStage,
+    HandoffTarget,
     NativeWorker,
     OpenCodeCoordinator,
     OpenCodeSnapshot,
     OpenCodeWorkerRef,
+    PullRequestTarget,
     RequestReply,
+    ReviewRequest,
+    SavedHandle,
     SessionNotFoundError,
     TrackerBoard,
     TrackerDisabled,
@@ -35,6 +45,7 @@ from models import (
     TrackerSync,
     TrackerSynced,
     TrackerUnset,
+    WorktreeHandle,
 )
 from services import Services
 from workers import WaitTiming
@@ -59,7 +70,7 @@ def open_worker(
     env: Environment,
     services: Services,
     backend_flag: Backend | None,
-    target: str | int,
+    target: HandoffTarget,
     title: str,
     worker_kind: Literal["opencode", "agy"],
     raw_model: str | None,
@@ -67,11 +78,7 @@ def open_worker(
     issue: int | None,
     today: date,
 ) -> dict[str, Any]:
-    # Before any gh or git call, so a mismatched recipe costs nothing.
-    if isinstance(target, int) != TrackerEntry.works_on_pr(recipe):
-        if isinstance(target, int):
-            raise HandoffError(f"{recipe} starts a new branch: use open <branch>, not --pr")
-        raise HandoffError(f"{recipe} opens an existing PR: use open --pr <n>")
+    resolved = _resolve_target(env, services, target, today, recipe, issue)
     coordinator = check(env, services, backend_flag)
     match worker_kind:
         case "opencode":
@@ -84,27 +91,23 @@ def open_worker(
                     "agy workers require an agy coordinator; OpenCode coordinators use --worker opencode"
                 )
             launch = workers.AgyLaunch.validated(services.agy, env.home, raw_model)
-    head = git_ops.pr_head(services.github, target) if isinstance(target, int) else None
-    branch = head.branch if head else str(target)
-    entry = TrackerEntry.started(branch, recipe, target if isinstance(target, int) else None, issue, None, today)
+    branch = resolved.handle.branch
+    entry = resolved.entry
     path = env.handle_path(branch)
-    if path.exists():
-        raise HandoffError(f"a handoff for {branch} already exists: {path}")
-    worktree = env.worktree_for(branch)
-    if worktree.exists():
-        raise HandoffError(f"{worktree} already exists")
-    commands = services.commands
-    branch_existed = git_ops.ref_exists(commands, env.checkout, f"refs/heads/{branch}")
-    start = (
-        git_ops.prepare_pr_branch(commands, env.checkout, head)
-        if head
-        else git_ops.prepare_new_branch(commands, env.checkout, branch)
-    )
-    created = [] if branch_existed else [f"branch {branch}"]
+    created: list[str] = []
+    adopting = path.exists()
+    if adopting:
+        saved = git_ops.load_saved_handle(env, branch)
+        if isinstance(saved, Handle):
+            raise HandoffError(f"a handoff for {branch} already exists: {path}")
+        if saved.origin != resolved.handle.origin:
+            raise HandoffError(f"{branch} was prepared for a different target; use the original branch or PR")
+        worktree = saved.worktree
+        start = git_ops.existing_worktree_start(services.commands, env.checkout, saved, resolved.base)
+    else:
+        worktree = resolved.handle.worktree
+        start = _add_worktree(env, services, resolved, created)
     try:
-        worktree.parent.mkdir(parents=True, exist_ok=True)
-        commands.run(["git", "-C", str(env.checkout), "worktree", "add", "--quiet", str(worktree), branch])
-        created.append(f"worktree {worktree}")
         prepared = launch.prepare(worktree, title or branch, path, created)
         app = services.open_pane(coordinator.backend, worktree, branch, prepared.argv)
         created.append(f"pane {app.placement}")
@@ -119,8 +122,14 @@ def open_worker(
         git_ops.save_handle(env, handle)
     except (HandoffError, OSError) as error:
         raise HandoffError(f"{error}. Already created and kept: {'; '.join(created) or 'nothing'}") from error
+
     # A tracking-issue failure is reported, not raised: the worker and its resources are already running.
-    tracker = sync_tracker(env, services, lambda board: board.upsert(entry))
+    def update_tracker(board: TrackerBoard) -> TrackerBoard:
+        current = board.entry_for(branch) if adopting else None
+        updated = current.updated_with(recipe, entry.pr, issue, entry.stage, today) if current else entry
+        return board.upsert(updated)
+
+    tracker = sync_tracker(env, services, update_tracker)
     result: dict[str, Any] = {
         "backend": coordinator.backend,
         "branch": branch,
@@ -139,6 +148,94 @@ def open_worker(
             if isinstance(ref, OpenCodeWorkerRef):
                 result["worker_session_id"] = result.pop("session_id")
     return result
+
+
+def open_worktree(env: Environment, services: Services, target: HandoffTarget, today: date) -> dict[str, Any]:
+    resolved = _resolve_target(env, services, target, today)
+    handle = resolved.handle
+    path = env.handle_path(handle.branch)
+    if path.exists():
+        raise HandoffError(f"a handoff for {handle.branch} already exists: {path}")
+    created: list[str] = []
+    start = _add_worktree(env, services, resolved, created)
+    try:
+        git_ops.save_handle(env, handle)
+    except OSError as error:
+        raise HandoffError(f"{error}. Already created and kept: {'; '.join(created)}") from error
+    tracker = sync_tracker(env, services, lambda board: board.upsert(resolved.entry))
+    return {
+        "branch": handle.branch,
+        "worktree": str(handle.worktree),
+        **start.to_json(),
+        "tracker": tracker.model_dump(mode="json"),
+    }
+
+
+@dataclass(frozen=True)
+class ResolvedTarget:
+    handle: WorktreeHandle
+    entry: TrackerEntry
+    base: str
+    prepare_branch: Callable[[list[str]], BranchStart]
+
+
+def _resolve_target(
+    env: Environment,
+    services: Services,
+    target: HandoffTarget,
+    today: date,
+    recipe: HandoffRecipe | None = None,
+    issue: int | None = None,
+) -> ResolvedTarget:
+    commands, checkout = services.commands, env.checkout
+    match target:
+        case BranchTarget(branch=branch):
+            recipe = recipe or "new-change"
+            if TrackerEntry.works_on_pr(recipe):
+                raise HandoffError(f"{recipe} opens an existing PR: use open --pr <n>")
+            git_ops.validate_branch(commands, branch)
+            base = git_ops.default_branch(commands, checkout)
+            prepare_branch = partial(git_ops.prepare_new_branch, commands, checkout, branch, base)
+            origin = DefaultBranchStart()
+            pr = None
+        case PullRequestTarget(number=pr):
+            recipe = recipe or "continue-pr"
+            if not TrackerEntry.works_on_pr(recipe):
+                raise HandoffError(f"{recipe} starts a new branch: use open <branch>, not --pr")
+            head = git_ops.pr_head(services.github, pr)
+            branch, base = head.branch, head.base
+            git_ops.validate_branch(commands, branch)
+            prepare_branch = partial(git_ops.prepare_pr_branch, commands, checkout, head)
+            origin = target
+    return ResolvedTarget(
+        handle=WorktreeHandle(branch=branch, worktree=env.worktree_for(branch), origin=origin),
+        entry=TrackerEntry.started(branch, recipe, pr, issue, None, today),
+        base=base,
+        prepare_branch=prepare_branch,
+    )
+
+
+def _add_worktree(env: Environment, services: Services, target: ResolvedTarget, created: list[str]) -> BranchStart:
+    branch, worktree = target.handle.branch, target.handle.worktree
+    if worktree.exists():
+        raise HandoffError(f"{worktree} already exists")
+    start = target.prepare_branch(created)
+    try:
+        worktree.parent.mkdir(parents=True, exist_ok=True)
+        services.commands.run(["git", "worktree", "add", "--quiet", str(worktree), branch], cwd=env.checkout)
+    except (HandoffError, OSError) as error:
+        raise HandoffError(f"{error}. Already created and kept: {'; '.join(created) or 'nothing'}") from error
+    created.append(f"worktree {worktree}")
+    return start
+
+
+def review(env: Environment, services: Services, branch: str, request: ReviewRequest) -> dict[str, Any]:
+    handle = git_ops.load_handle(env, branch)
+    if env.checkout.resolve().is_relative_to(handle.worktree.resolve()):
+        raise HandoffError(f"review {branch} from the coordinator's checkout, outside {handle.worktree}")
+    git_ops.check_review_range(services.commands, handle.worktree, request.commits)
+    report = services.opencode.review(env.checkout, handle.worktree, request)
+    return {"branch": branch, "range": str(request.commits), "report": report}
 
 
 def send(env: Environment, services: Services, timing: WaitTiming, branch: str, text: str) -> dict[str, Any]:
@@ -255,49 +352,92 @@ def stop(env: Environment, services: Services, timing: WaitTiming, branch: str) 
 
 
 def remove(env: Environment, services: Services, timing: WaitTiming, branch: str) -> dict[str, Any]:
-    handle = git_ops.load_handle(env, branch)
+    handle = git_ops.load_saved_handle(env, branch)
+    if env.checkout.resolve().is_relative_to(handle.worktree.resolve()):
+        raise HandoffError(f"remove {branch} from the coordinator's checkout, outside {handle.worktree}")
+    match handle:
+        case Handle():
+            return _remove_worker(env, services, timing, handle)
+        case WorktreeHandle():
+            on_origin = _check_remove(env, services, handle)
+            notes = git_ops.copy_notes(services.commands, handle.worktree, env.checkout, branch)
+            dropped = _delete_worktree(env, services, handle, on_origin)
+            return dict(_report_removal(env, services, handle, notes, dropped))
+
+
+def _remove_worker(env: Environment, services: Services, timing: WaitTiming, handle: Handle) -> dict[str, Any]:
+    path = env.handle_path(handle.branch)
+    files = HandoffFiles(handle_path=path)
     app = services.app(handle.placement)
-    worker = workers.for_ref(handle.worker, services.opencode, env.home, app, timing)
-    deleted = unwatch(env, services, branch)["deleted_watches"]
-    receipt = (
-        HandoffFiles(handle_path=env.handle_path(branch)).receipt_path
-        if isinstance(handle.ownership, ExternalWorker)
-        else None
-    )
-    interrupted = worker.interrupt(receipt)
-    commands = services.commands
-    on_origin = git_ops.check_nothing_lost(commands, services.github, env.checkout, branch)
-    git_ops.check_head_kept(commands, handle.worktree, branch, on_origin)
-    # Before any change to the checkout or the worktree, so a failed move leaves both as they were.
-    relocation = worker.relocate(env.checkout)
-    notes = git_ops.copy_notes(commands, handle.worktree, env.checkout, branch)
+    runtime = workers.for_ref(handle.worker, services.opencode, env.home, app, timing)
+    receipt = files.receipt_path if isinstance(handle.ownership, ExternalWorker) else None
+    deleted = delete_watches(services, path) if isinstance(handle.ownership, NativeWorker) else []
+    interrupted = runtime.interrupt(receipt)
+    on_origin = _check_remove(env, services, handle)
+    if isinstance(runtime, workers.OpenCodeWorker):
+        runtime.relocate(env.checkout)
+    notes = git_ops.copy_notes(services.commands, handle.worktree, env.checkout, handle.branch)
     app.close()
+    dropped = _delete_worktree(env, services, handle, on_origin)
+    if receipt is not None:
+        receipt.unlink(missing_ok=True)
+    match runtime:
+        case workers.OpenCodeWorker(ref=ref):
+            runtime.cleanup(receipt)
+            worker_fields = {"session_kept": ref.session_id, "session_directory": str(env.checkout)}
+        case workers.AgyWorker():
+            worker_fields = {"deleted_worker_files": runtime.cleanup()}
+    if files.directory.is_dir():
+        files.directory.rmdir()
+    return {
+        **_report_removal(env, services, handle, notes, dropped),
+        "interrupted": interrupted,
+        "deleted_watches": deleted,
+        **worker_fields,
+    }
+
+
+def _check_remove(env: Environment, services: Services, handle: SavedHandle) -> bool:
+    commands = services.commands
+    on_origin = git_ops.check_nothing_lost(commands, services.github, env.checkout, handle.branch)
+    git_ops.check_head_kept(commands, handle.worktree, handle.branch, on_origin)
+    return on_origin
+
+
+def _delete_worktree(env: Environment, services: Services, handle: SavedHandle, on_origin: bool) -> bool:
+    branch = handle.branch
+    commands = services.commands
     # Committed work is safe after the check above; uncommitted changes and untracked files go.
     commands.run(["git", "-C", str(env.checkout), "worktree", "remove", "--force", str(handle.worktree)])
     commands.run(["git", "-C", str(env.checkout), "branch", "-D", branch])
     drop_remote = not on_origin and git_ops.ref_exists(commands, env.checkout, f"refs/remotes/origin/{branch}")
     if drop_remote:
         commands.run(["git", "-C", str(env.checkout), "branch", "-dr", f"origin/{branch}"])
-    path = env.handle_path(branch)
-    path.unlink()
-    if receipt is not None:
-        receipt.unlink(missing_ok=True)
-    cleanup = worker.cleanup(receipt)
-    files = HandoffFiles(handle_path=path)
-    if files.directory.is_dir():
-        files.directory.rmdir()
-    tracker = sync_tracker(env, services, lambda board: board.remove(branch))
+    env.handle_path(branch).unlink()
+    return drop_remote
+
+
+class RemovedWorktree(TypedDict):
+    worktree: str
+    copied_notes: list[str]
+    identical_notes: list[str]
+    renamed_notes: dict[str, str]
+    branch_deleted: str
+    remote_ref_dropped: bool
+    tracker: dict[str, object]
+
+
+def _report_removal(
+    env: Environment, services: Services, handle: SavedHandle, notes: CopiedNotes, drop_remote: bool
+) -> RemovedWorktree:
+    tracker = sync_tracker(env, services, lambda board: board.remove(handle.branch))
     return {
         "worktree": str(handle.worktree),
-        "interrupted": interrupted,
         "copied_notes": [str(note) for note in notes.copied],
         "identical_notes": [str(note) for note in notes.identical],
         "renamed_notes": {str(source): str(target) for source, target in notes.renamed.items()},
-        "branch_deleted": branch,
+        "branch_deleted": handle.branch,
         "remote_ref_dropped": drop_remote,
-        "deleted_watches": deleted,
-        **relocation,
-        **cleanup,
         "tracker": tracker.model_dump(mode="json"),
     }
 
@@ -318,7 +458,7 @@ def track(
     """
     if recipe is None and pr is None and issue is None and stage is None:
         raise HandoffError("track changes nothing without --recipe, --pr, --issue or --stage")
-    git_ops.load_handle(env, branch)
+    handle = git_ops.load_saved_handle(env, branch)
     match env.tracker:
         case TrackerUnset():
             return {"branch": branch, "tracker": TrackerDisabled().model_dump(mode="json")}
@@ -332,6 +472,8 @@ def track(
             elif recipe is None:
                 raise HandoffError(f"issue #{number} has no row for {branch}; pass --recipe to add it")
             else:
+                if pr is None and isinstance(handle, WorktreeHandle) and isinstance(handle.origin, PullRequestTarget):
+                    pr = handle.origin.number
                 entry = TrackerEntry.started(branch, recipe, pr, issue, stage, today)
             services.github.set_issue_body(number, board.upsert(entry).render())
             return {

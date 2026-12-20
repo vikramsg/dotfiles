@@ -16,21 +16,26 @@ import git_ops
 from models import (
     AgyCoordinator,
     AgyWorkerRef,
+    BranchTarget,
     Environment,
     FormCancel,
     FormSubmit,
     Handle,
     HandoffError,
     HandoffFiles,
+    HandoffTarget,
     HerdrPlacement,
     NativeWorker,
     OpenCodeCoordinator,
     OpenCodeWorkerRef,
     PermissionOnce,
     PermissionReject,
+    PullRequestTarget,
     RequestReply,
+    ReviewRequest,
     TrackerBoard,
     TrackerEntry,
+    WorktreeHandle,
 )
 from processes import Commands
 from services import Services
@@ -41,7 +46,7 @@ from workers import WaitTiming
 def opened(env: Environment, services: Services) -> dict[str, Any]:
     """An OpenCode worker for branch `task`, opened by the OpenCode coordinator."""
     return actions.open_worker(
-        env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
+        env, services, None, BranchTarget(branch="task"), "", "opencode", None, "new-change", None, date(2026, 12, 11)
     )
 
 
@@ -142,7 +147,7 @@ def test_open_new_branch_starts_from_fetched_origin_default_without_upstream(
     newer = git.run(["git", "-C", other, "rev-parse", "HEAD"])
 
     opened = actions.open_worker(
-        env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
+        env, services, None, BranchTarget(branch="task"), "", "opencode", None, "new-change", None, date(2026, 12, 11)
     )
 
     assert git.run(["git", "-C", str(repo.checkout), "rev-parse", "refs/heads/task"]) == newer
@@ -158,7 +163,16 @@ def test_open_starts_a_child_session_in_the_worktree_and_attaches_it_in_a_new_pa
     repo: Repo, git: Commands, env: Environment, services: Services, opencode: FakeOpenCode, herdr: FakeApp
 ) -> None:
     opened = actions.open_worker(
-        env, services, None, "feature/task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
+        env,
+        services,
+        None,
+        BranchTarget(branch="feature/task"),
+        "",
+        "opencode",
+        None,
+        "new-change",
+        None,
+        date(2026, 12, 11),
     )
 
     worktree = repo.root / ".herdr/worktrees/checkout/feature-task"
@@ -185,7 +199,7 @@ def test_agy_coordinator_opens_a_top_level_session_in_the_full_tui(
         agy_env,
         services,
         None,
-        "task",
+        BranchTarget(branch="task"),
         "",
         "opencode",
         "claude-agent/sonnet#low",
@@ -210,7 +224,18 @@ def test_open_refuses_an_existing_worktree_folder_before_creating_anything(
     (repo.root / ".herdr/worktrees/checkout/task").mkdir(parents=True)
 
     with pytest.raises(HandoffError, match="already exists"):
-        actions.open_worker(env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11))
+        actions.open_worker(
+            env,
+            services,
+            None,
+            BranchTarget(branch="task"),
+            "",
+            "opencode",
+            None,
+            "new-change",
+            None,
+            date(2026, 12, 11),
+        )
 
     assert git.capture(["git", "-C", str(repo.checkout), "show-ref", "--verify", "refs/heads/task"]).returncode != 0
 
@@ -221,7 +246,18 @@ def test_open_refuses_a_fork_pr(
     github.prs[7] = {"headRefName": "task", "headRefOid": pushed_task, "isCrossRepository": True, "state": "OPEN"}
 
     with pytest.raises(HandoffError, match="fork"):
-        actions.open_worker(env, services, None, 7, "", "opencode", None, "continue-pr", None, date(2026, 12, 11))
+        actions.open_worker(
+            env,
+            services,
+            None,
+            PullRequestTarget(number=7),
+            "",
+            "opencode",
+            None,
+            "continue-pr",
+            None,
+            date(2026, 12, 11),
+        )
 
     assert git.capture(["git", "-C", str(repo.checkout), "show-ref", "--verify", "refs/heads/task"]).returncode != 0
 
@@ -248,7 +284,18 @@ def test_open_refuses_a_local_branch_that_drifted_from_the_pr_head(
     git.run(["git", "-C", str(repo.checkout), "switch", "--quiet", "main"])
 
     with pytest.raises(HandoffError, match="ask which to use"):
-        actions.open_worker(env, services, None, 7, "", "opencode", None, "continue-pr", None, date(2026, 12, 11))
+        actions.open_worker(
+            env,
+            services,
+            None,
+            PullRequestTarget(number=7),
+            "",
+            "opencode",
+            None,
+            "continue-pr",
+            None,
+            date(2026, 12, 11),
+        )
 
     assert list(opencode.sessions) == ["ses_coordinator"]
     assert not (repo.root / ".herdr").exists()
@@ -266,7 +313,18 @@ def test_open_refuses_when_origin_differs_from_the_pr_head(
     }
 
     with pytest.raises(HandoffError, match="the PR's head is"):
-        actions.open_worker(env, services, None, 7, "", "opencode", None, "continue-pr", None, date(2026, 12, 11))
+        actions.open_worker(
+            env,
+            services,
+            None,
+            PullRequestTarget(number=7),
+            "",
+            "opencode",
+            None,
+            "continue-pr",
+            None,
+            date(2026, 12, 11),
+        )
 
 
 def test_open_pr_checks_out_the_pr_head_and_tracks_the_pr(
@@ -281,7 +339,16 @@ def test_open_pr_checks_out_the_pr_head_and_tracks_the_pr(
     }
 
     opened = actions.open_worker(
-        tracked_env, services, None, 7, "", "opencode", None, "continue-pr", 3, date(2026, 12, 11)
+        tracked_env,
+        services,
+        None,
+        PullRequestTarget(number=7),
+        "",
+        "opencode",
+        None,
+        "continue-pr",
+        3,
+        date(2026, 12, 11),
     )
 
     assert opened["branch"] == "task"
@@ -312,7 +379,9 @@ def test_open_stacked_pr_reports_its_fork_point_from_the_fetched_parent(
     parent = git.run(["git", "-C", other, "rev-parse", "HEAD"])
     github.prs[7] = {"headRefName": "task", "headRefOid": head, "isCrossRepository": False, "baseRefName": "parent"}
 
-    opened = actions.open_worker(env, services, None, 7, "", "opencode", None, "continue-pr", None, date(2026, 12, 11))
+    opened = actions.open_worker(
+        env, services, None, PullRequestTarget(number=7), "", "opencode", None, "continue-pr", None, date(2026, 12, 11)
+    )
 
     assert opened["base"] == {"branch": "parent", "sha": parent}
     assert opened["review"] == {"merge_base": fork_point}
@@ -330,7 +399,18 @@ def test_open_pr_refuses_a_base_missing_from_origin_before_creating_the_branch(
     }
 
     with pytest.raises(HandoffError, match="gone"):
-        actions.open_worker(env, services, None, 7, "", "opencode", None, "continue-pr", None, date(2026, 12, 11))
+        actions.open_worker(
+            env,
+            services,
+            None,
+            PullRequestTarget(number=7),
+            "",
+            "opencode",
+            None,
+            "continue-pr",
+            None,
+            date(2026, 12, 11),
+        )
 
     assert git.capture(["git", "-C", str(repo.checkout), "show-ref", "--verify", "refs/heads/task"]).returncode != 0
 
@@ -342,7 +422,16 @@ def test_failed_session_setup_keeps_the_session_and_worktree_but_opens_no_pane(
 
     with pytest.raises(HandoffError, match="model selection refused") as refused:
         actions.open_worker(
-            env, services, None, "task", "", "opencode", "claude-agent/sonnet", "new-change", None, date(2026, 12, 11)
+            env,
+            services,
+            None,
+            BranchTarget(branch="task"),
+            "",
+            "opencode",
+            "claude-agent/sonnet",
+            "new-change",
+            None,
+            date(2026, 12, 11),
         )
 
     assert "OpenCode session ses_2" in str(refused.value)
@@ -358,7 +447,16 @@ def test_open_refuses_a_model_opencode_does_not_offer_before_creating_anything(
 ) -> None:
     with pytest.raises(HandoffError, match="offers no model"):
         actions.open_worker(
-            env, services, None, "task", "", "opencode", "claude-agent/sonet", "new-change", None, date(2026, 12, 11)
+            env,
+            services,
+            None,
+            BranchTarget(branch="task"),
+            "",
+            "opencode",
+            "claude-agent/sonet",
+            "new-change",
+            None,
+            date(2026, 12, 11),
         )
 
     assert git.capture(["git", "-C", str(repo.checkout), "show-ref", "--verify", "refs/heads/task"]).returncode != 0
@@ -369,7 +467,9 @@ def test_opencode_coordinator_refuses_an_agy_worker_before_creating_anything(
     repo: Repo, env: Environment, services: Services
 ) -> None:
     with pytest.raises(HandoffError, match="agy workers require an agy coordinator"):
-        actions.open_worker(env, services, None, "task", "", "agy", None, "new-change", None, date(2026, 12, 11))
+        actions.open_worker(
+            env, services, None, BranchTarget(branch="task"), "", "agy", None, "new-change", None, date(2026, 12, 11)
+        )
 
     assert not (repo.root / ".herdr").exists()
 
@@ -387,7 +487,7 @@ def test_agy_worker_opens_the_interactive_tui_with_its_settings_overlay(
     inventory_reads: int,
 ) -> None:
     opened = actions.open_worker(
-        agy_env, services, None, "task", "", "agy", model, "new-change", None, date(2026, 12, 11)
+        agy_env, services, None, BranchTarget(branch="task"), "", "agy", model, "new-change", None, date(2026, 12, 11)
     )
 
     [(_, _, worktree, argv)] = [call for call in calls if call[1] == "open_pane"]
@@ -403,7 +503,16 @@ def test_agy_worker_refuses_a_model_that_is_not_an_exact_id_before_creating_anyt
 ) -> None:
     with pytest.raises(HandoffError, match="exact ID"):
         actions.open_worker(
-            agy_env, services, None, "task", "", "agy", "claude-sonnet-5-5", "new-change", None, date(2026, 12, 11)
+            agy_env,
+            services,
+            None,
+            BranchTarget(branch="task"),
+            "",
+            "agy",
+            "claude-sonnet-5-5",
+            "new-change",
+            None,
+            date(2026, 12, 11),
         )
 
     assert not (repo.root / ".herdr").exists()
@@ -416,7 +525,18 @@ def test_failed_agy_pane_open_reports_the_kept_settings(
     herdr.open_error = "doc.set herdr-app failed; kept Herdr terminal t9"
 
     with pytest.raises(HandoffError, match="agy settings") as refused:
-        actions.open_worker(agy_env, services, None, "task", "", "agy", None, "new-change", None, date(2026, 12, 11))
+        actions.open_worker(
+            agy_env,
+            services,
+            None,
+            BranchTarget(branch="task"),
+            "",
+            "agy",
+            None,
+            "new-change",
+            None,
+            date(2026, 12, 11),
+        )
 
     assert "kept Herdr terminal t9" in str(refused.value)
     assert not agy_env.handle_path("task").exists()
@@ -424,10 +544,13 @@ def test_failed_agy_pane_open_reports_the_kept_settings(
 
 @pytest.mark.parametrize(
     ("target", "recipe", "refusal"),
-    [(7, "new-change", "new-change starts a new branch"), ("task", "continue-pr", "continue-pr opens an existing PR")],
+    [
+        (PullRequestTarget(number=7), "new-change", "new-change starts a new branch"),
+        (BranchTarget(branch="task"), "continue-pr", "continue-pr opens an existing PR"),
+    ],
 )
 def test_open_refuses_a_recipe_that_does_not_fit_its_target_before_any_effect(
-    repo: Repo, env: Environment, services: Services, calls: Calls, target: str | int, recipe: Any, refusal: str
+    repo: Repo, env: Environment, services: Services, calls: Calls, target: HandoffTarget, recipe: Any, refusal: str
 ) -> None:
     with pytest.raises(HandoffError, match=refusal):
         actions.open_worker(env, services, None, target, "", "opencode", None, recipe, None, date(2026, 12, 11))
@@ -448,7 +571,7 @@ def test_agy_send_writes_the_message_and_types_one_line(
     agy_env: Environment, services: Services, timing: WaitTiming, herdr: FakeApp
 ) -> None:
     opened = actions.open_worker(
-        agy_env, services, None, "task", "", "agy", None, "new-change", None, date(2026, 12, 11)
+        agy_env, services, None, BranchTarget(branch="task"), "", "agy", None, "new-change", None, date(2026, 12, 11)
     )
     Path(opened["state_path"]).write_text(json.dumps({"conversation_id": "conv-1", "agent_state": "idle"}))
     text = "# Brief\n`code` $VAR\n\nRead the plan.\n"
@@ -584,7 +707,9 @@ def test_answer_refuses_a_reply_that_does_not_fit_the_request(
 
 
 def test_answer_refuses_an_agy_worker(agy_env: Environment, services: Services, timing: WaitTiming) -> None:
-    actions.open_worker(agy_env, services, None, "task", "", "agy", None, "new-change", None, date(2026, 12, 11))
+    actions.open_worker(
+        agy_env, services, None, BranchTarget(branch="task"), "", "agy", None, "new-change", None, date(2026, 12, 11)
+    )
 
     with pytest.raises(HandoffError, match="OpenCode workers"):
         actions.answer(agy_env, services, timing, "task", "per_1", PermissionOnce())
@@ -730,7 +855,18 @@ def test_notify_deletes_its_watch_when_the_handle_is_gone(
 def test_agy_coordinator_watch_directs_it_to_wait(
     agy_env: Environment, services: Services, opencode: FakeOpenCode
 ) -> None:
-    actions.open_worker(agy_env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11))
+    actions.open_worker(
+        agy_env,
+        services,
+        None,
+        BranchTarget(branch="task"),
+        "",
+        "opencode",
+        None,
+        "new-change",
+        None,
+        date(2026, 12, 11),
+    )
 
     with pytest.raises(HandoffError, match="background command"):
         actions.watch(agy_env, services, "task")
@@ -739,22 +875,39 @@ def test_agy_coordinator_watch_directs_it_to_wait(
 
 
 def test_stop_interrupts_and_tells_the_worker_to_stay_idle(
-    env: Environment, services: Services, timing: WaitTiming, opencode: FakeOpenCode, handle: Handle
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    opened: dict[str, Any],
+    herdr: FakeApp,
 ) -> None:
-    worker = "ses_worker"
+    worker = opened["worker_session_id"]
     opencode.sessions[worker]["running"] = True
 
     stopped = actions.stop(env, services, timing, "task")
 
     assert stopped["interrupted"] is True
     assert [session for session, _ in opencode.prompts] == [worker]
+    assert Path(opened["worktree"]).is_dir()
+    assert env.handle_path("task").is_file()
+    assert not herdr.panes[0].closed
 
 
 def test_external_opencode_worker_uses_only_the_api(
     agy_env: Environment, services: Services, timing: WaitTiming, opencode: FakeOpenCode, herdr: FakeApp
 ) -> None:
     opened = actions.open_worker(
-        agy_env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
+        agy_env,
+        services,
+        None,
+        BranchTarget(branch="task"),
+        "",
+        "opencode",
+        None,
+        "new-change",
+        None,
+        date(2026, 12, 11),
     )
     worker = opened["worker_session_id"]
 
@@ -824,7 +977,7 @@ def test_remove_ignores_an_origin_branch_whose_name_only_ends_with_the_branch(
 ) -> None:
     git.run(["git", "-C", str(repo.checkout), "push", "--quiet", "origin", "main:refs/heads/team/task"])
     opened = actions.open_worker(
-        env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
+        env, services, None, BranchTarget(branch="task"), "", "opencode", None, "new-change", None, date(2026, 12, 11)
     )
 
     removed = actions.remove(env, services, timing, "task")
@@ -843,7 +996,9 @@ def test_remove_closes_the_workers_rex_tab(
         Path("/cli/handoff.py"),
         {"TERM_PROGRAM": "rex", "REX_BLOCK": "block:0", "OPENCODE_SESSION_ID": "ses_coordinator"},
     )
-    actions.open_worker(env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11))
+    actions.open_worker(
+        env, services, None, BranchTarget(branch="task"), "", "opencode", None, "new-change", None, date(2026, 12, 11)
+    )
 
     actions.remove(env, services, timing, "task")
 
@@ -1044,7 +1199,16 @@ def test_remove_copies_a_differing_note_under_the_first_free_name_with_the_branc
     repo: Repo, env: Environment, services: Services, timing: WaitTiming
 ) -> None:
     opened = actions.open_worker(
-        env, services, None, "feature/task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
+        env,
+        services,
+        None,
+        BranchTarget(branch="feature/task"),
+        "",
+        "opencode",
+        None,
+        "new-change",
+        None,
+        date(2026, 12, 11),
     )
     for path, text in [
         (Path(opened["worktree"]) / ".agents/plans/task.md", "worker's plan"),
@@ -1077,7 +1241,7 @@ def test_agy_remove_refuses_queued_input_alongside_uncommitted_files(
     repo: Repo, agy_env: Environment, services: Services, timing: WaitTiming, herdr: FakeApp
 ) -> None:
     opened = actions.open_worker(
-        agy_env, services, None, "task", "", "agy", None, "new-change", None, date(2026, 12, 11)
+        agy_env, services, None, BranchTarget(branch="task"), "", "agy", None, "new-change", None, date(2026, 12, 11)
     )
     ref = AgyWorkerRef.for_handle(agy_env.handle_path("task"))
     transcript = repo.root / "transcript.jsonl"
@@ -1106,7 +1270,7 @@ def test_agy_remove_waits_for_background_work_then_cleans_the_workers_files(
     repo: Repo, agy_env: Environment, services: Services, timing: WaitTiming, calls: Calls, herdr: FakeApp
 ) -> None:
     opened = actions.open_worker(
-        agy_env, services, None, "task", "", "agy", None, "new-change", None, date(2026, 12, 11)
+        agy_env, services, None, BranchTarget(branch="task"), "", "agy", None, "new-change", None, date(2026, 12, 11)
     )
     ref = AgyWorkerRef.for_handle(agy_env.handle_path("task"))
     transcript = repo.root / "transcript.jsonl"
@@ -1138,7 +1302,16 @@ def test_open_adds_a_tracking_row_with_only_repository_metadata_and_keeps_the_is
     github.issues[5] = "Active handoffs.\n\n## Done\n- older work\n"
 
     opened = actions.open_worker(
-        tracked_env, services, None, "feature/task", "", "opencode", None, "new-change", 3, date(2026, 12, 11)
+        tracked_env,
+        services,
+        None,
+        BranchTarget(branch="feature/task"),
+        "",
+        "opencode",
+        None,
+        "new-change",
+        3,
+        date(2026, 12, 11),
     )
 
     assert opened["tracker"] == {"issue": 5, "kind": "synced"}
@@ -1167,7 +1340,16 @@ def test_open_keeps_its_worker_when_the_tracking_issue_cannot_be_read(
     del github.issues[5]
 
     opened = actions.open_worker(
-        tracked_env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
+        tracked_env,
+        services,
+        None,
+        BranchTarget(branch="task"),
+        "",
+        "opencode",
+        None,
+        "new-change",
+        None,
+        date(2026, 12, 11),
     )
 
     assert opened["tracker"]["kind"] == "failed"
@@ -1249,7 +1431,16 @@ def test_remove_deletes_only_its_row(
     other = TrackerEntry.started("other", "new-change", None, None, None, date(2026, 12, 11))
     github.issues[5] = TrackerBoard(before="", entries=(other,), after="").render()
     actions.open_worker(
-        tracked_env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
+        tracked_env,
+        services,
+        None,
+        BranchTarget(branch="task"),
+        "",
+        "opencode",
+        None,
+        "new-change",
+        None,
+        date(2026, 12, 11),
     )
 
     removed = actions.remove(tracked_env, services, timing, "task")
@@ -1262,7 +1453,16 @@ def test_remove_finishes_locally_when_the_tracking_issue_cannot_be_read(
     tracked_env: Environment, services: Services, timing: WaitTiming, github: FakeGitHub
 ) -> None:
     opened = actions.open_worker(
-        tracked_env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
+        tracked_env,
+        services,
+        None,
+        BranchTarget(branch="task"),
+        "",
+        "opencode",
+        None,
+        "new-change",
+        None,
+        date(2026, 12, 11),
     )
     del github.issues[5]
 
@@ -1285,7 +1485,7 @@ def test_an_unusable_tracking_setting_fails_only_the_tracking(
     )
 
     opened = actions.open_worker(
-        env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
+        env, services, None, BranchTarget(branch="task"), "", "opencode", None, "new-change", None, date(2026, 12, 11)
     )
     with pytest.raises(HandoffError, match="HANDOFF_TRACKER_ISSUE"):
         actions.track(env, services, date(2026, 12, 11), "task", None, None, None, "blocked")
@@ -1300,7 +1500,16 @@ def test_remove_of_a_branch_without_a_row_leaves_the_issue_unedited(
     tracked_env: Environment, services: Services, timing: WaitTiming, github: FakeGitHub, calls: Calls
 ) -> None:
     actions.open_worker(
-        tracked_env, services, None, "task", "", "opencode", None, "new-change", None, date(2026, 12, 11)
+        tracked_env,
+        services,
+        None,
+        BranchTarget(branch="task"),
+        "",
+        "opencode",
+        None,
+        "new-change",
+        None,
+        date(2026, 12, 11),
     )
     github.issues[5] = "Notes without a table.\n"
     edits = calls.count(("github", "set_issue_body", 5))
@@ -1310,3 +1519,343 @@ def test_remove_of_a_branch_without_a_row_leaves_the_issue_unedited(
     assert removed["tracker"] == {"issue": 5, "kind": "synced"}
     assert calls.count(("github", "set_issue_body", 5)) == edits
     assert github.issues[5] == "Notes without a table.\n"
+
+
+@pytest.fixture
+def bare(env: Environment, services: Services) -> WorktreeHandle:
+    actions.open_worktree(env, services, BranchTarget(branch="task"), date(2026, 12, 11))
+    handle = git_ops.load_saved_handle(env, "task")
+    assert isinstance(handle, WorktreeHandle)
+    return handle
+
+
+@pytest.fixture
+def task_pr(github: FakeGitHub, pushed_task: str) -> PullRequestTarget:
+    github.prs[7] = {
+        "headRefName": "task",
+        "headRefOid": pushed_task,
+        "baseRefName": "main",
+        "isCrossRepository": False,
+        "state": "OPEN",
+    }
+    return PullRequestTarget(number=7)
+
+
+def test_bare_pr_preparation_starts_at_pr_head_and_tracks_it(
+    tracked_env: Environment,
+    services: Services,
+    git: Commands,
+    github: FakeGitHub,
+    task_pr: PullRequestTarget,
+    pushed_task: str,
+    calls: Calls,
+) -> None:
+    today = date(2026, 12, 11)
+    prepared = actions.open_worktree(tracked_env, services, task_pr, today)
+    worktree = Path(prepared["worktree"])
+
+    assert git.run(["git", "rev-parse", "HEAD"], cwd=worktree) == pushed_task == prepared["start_sha"]
+    assert prepared["base"]["branch"] == "main"
+    assert prepared["review"]["merge_base"] == git.run(["git", "rev-parse", "HEAD^"], cwd=worktree)
+    assert TrackerBoard.from_issue_body(github.issues[5]).entries == (
+        TrackerEntry.started("task", "continue-pr", 7, None, None, today),
+    )
+
+    actions.track(tracked_env, services, today, "task", None, None, 42, "in-review")
+
+    assert TrackerBoard.from_issue_body(github.issues[5]).entries == (
+        TrackerEntry.started("task", "continue-pr", 7, 42, "in-review", today),
+    )
+    assert all(call[0] == "github" for call in calls)
+
+
+def test_bare_pr_refuses_a_fork_before_creating_a_worktree(
+    env: Environment, services: Services, github: FakeGitHub, task_pr: PullRequestTarget
+) -> None:
+    github.prs[7]["isCrossRepository"] = True
+
+    with pytest.raises(HandoffError, match="fork"):
+        actions.open_worktree(env, services, task_pr, date(2026, 12, 11))
+
+    assert not env.worktree_for("task").exists()
+    assert not env.handle_path("task").exists()
+
+
+@pytest.mark.parametrize(
+    ("target", "recipe", "pr"),
+    [(BranchTarget(branch="task"), "new-change", None), (PullRequestTarget(number=7), "continue-pr", 7)],
+)
+def test_open_adopts_the_existing_worktree_with_commits_edits_and_tracker_issue(
+    tracked_env: Environment,
+    services: Services,
+    git: Commands,
+    github: FakeGitHub,
+    task_pr: PullRequestTarget,
+    target: HandoffTarget,
+    recipe: Any,
+    pr: int | None,
+) -> None:
+    today = date(2026, 12, 11)
+    prepared = actions.open_worktree(tracked_env, services, target, today)
+    worktree = Path(prepared["worktree"])
+    actions.track(tracked_env, services, today, "task", None, None, 42, None)
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "local"], cwd=worktree)
+    local_head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    (worktree / "README.md").write_text("local edits")
+
+    opened = actions.open_worker(tracked_env, services, None, target, "", "opencode", None, recipe, None, today)
+
+    assert opened["worktree"] == prepared["worktree"]
+    assert opened["start_sha"] == local_head != prepared["start_sha"]
+    assert opened["review"] == prepared["review"]
+    assert git.run(["git", "rev-parse", "HEAD"], cwd=worktree) == local_head
+    assert (worktree / "README.md").read_text() == "local edits"
+    assert git_ops.load_handle(tracked_env, "task").worktree == worktree
+    assert TrackerBoard.from_issue_body(github.issues[5]).entries == (
+        TrackerEntry.started("task", recipe, pr, 42, None, today),
+    )
+
+
+def test_open_refuses_to_adopt_a_worktree_prepared_for_a_different_pr(
+    env: Environment,
+    services: Services,
+    github: FakeGitHub,
+    task_pr: PullRequestTarget,
+    opencode: FakeOpenCode,
+) -> None:
+    today = date(2026, 12, 11)
+    actions.open_worktree(env, services, task_pr, today)
+    github.prs[8] = github.prs[7]
+
+    with pytest.raises(HandoffError, match="different target"):
+        actions.open_worker(
+            env, services, None, PullRequestTarget(number=8), "", "opencode", None, "continue-pr", None, today
+        )
+
+    assert list(opencode.sessions) == ["ses_coordinator"]
+    saved = git_ops.load_saved_handle(env, "task")
+    assert isinstance(saved, WorktreeHandle) and saved.origin == task_pr
+
+
+@pytest.mark.parametrize("switch", [["--detach"], ["-c", "another"]])
+def test_open_refuses_to_adopt_a_worktree_no_longer_on_its_branch(
+    env: Environment,
+    services: Services,
+    git: Commands,
+    bare: WorktreeHandle,
+    opencode: FakeOpenCode,
+    switch: list[str],
+) -> None:
+    git.run(["git", "switch", "--quiet", *switch], cwd=bare.worktree)
+
+    with pytest.raises(HandoffError, match="is not on branch task"):
+        actions.open_worker(
+            env,
+            services,
+            None,
+            BranchTarget(branch="task"),
+            "",
+            "opencode",
+            None,
+            "new-change",
+            None,
+            date(2026, 12, 11),
+        )
+
+    assert list(opencode.sessions) == ["ses_coordinator"]
+    assert git_ops.load_saved_handle(env, "task") == bare
+
+
+def test_open_does_not_adopt_a_worktree_with_an_active_worker(
+    env: Environment,
+    services: Services,
+    opened: dict[str, Any],
+    herdr: FakeApp,
+    opencode: FakeOpenCode,
+) -> None:
+    with pytest.raises(HandoffError, match="a handoff for task already exists"):
+        actions.open_worker(
+            env,
+            services,
+            None,
+            BranchTarget(branch="task"),
+            "",
+            "opencode",
+            None,
+            "new-change",
+            None,
+            date(2026, 12, 11),
+        )
+
+    assert len(herdr.panes) == 1
+    assert list(opencode.sessions) == ["ses_coordinator", opened["worker_session_id"]]
+
+
+def test_failed_adoption_keeps_the_bare_handle_and_edits(
+    env: Environment,
+    services: Services,
+    bare: WorktreeHandle,
+    opencode: FakeOpenCode,
+    herdr: FakeApp,
+) -> None:
+    herdr.open_error = "pane failed"
+    edited = bare.worktree / "README.md"
+    edited.write_text("local edits")
+
+    with pytest.raises(HandoffError, match="pane failed") as error:
+        actions.open_worker(
+            env,
+            services,
+            None,
+            BranchTarget(branch="task"),
+            "",
+            "opencode",
+            None,
+            "new-change",
+            None,
+            date(2026, 12, 11),
+        )
+
+    assert git_ops.load_saved_handle(env, "task") == bare
+    assert edited.read_text() == "local edits"
+    assert next(session for session in opencode.sessions if session != "ses_coordinator") in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [actions.stop, lambda env, services, timing, branch: actions.send(env, services, timing, branch, "brief")],
+)
+def test_worker_commands_refuse_a_bare_worktree(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    bare: WorktreeHandle,
+    calls: Calls,
+    command: Callable[[Environment, Services, WaitTiming, str], object],
+) -> None:
+    with pytest.raises(HandoffError, match="has no worker"):
+        command(env, services, timing, "task")
+
+    assert calls == []
+    assert git_ops.load_saved_handle(env, "task") == bare
+    assert bare.worktree.is_dir()
+
+
+def test_remove_a_bare_worktree_copies_notes_and_leaves_no_worker_state(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    bare: WorktreeHandle,
+    calls: Calls,
+) -> None:
+    note = Path(".agents/plans/task.md")
+    for directory, text in [(env.checkout, "coordinator note"), (bare.worktree, "worktree note")]:
+        path = directory / note
+        path.parent.mkdir(parents=True)
+        path.write_text(text)
+
+    removed = actions.remove(env, services, timing, "task")
+
+    renamed = Path(removed["renamed_notes"][str(note)])
+    assert (env.checkout / renamed).read_text() == "worktree note"
+    assert (env.checkout / note).read_text() == "coordinator note"
+    assert "session_kept" not in removed
+    assert not bare.worktree.exists()
+    assert not env.handle_path("task").exists()
+    assert all(call[0] == "github" for call in calls)
+
+
+def test_remove_a_bare_worktree_refuses_to_lose_unpushed_commits(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    bare: WorktreeHandle,
+    git: Commands,
+) -> None:
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "local"], cwd=bare.worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=bare.worktree)
+
+    with pytest.raises(HandoffError, match="has commits that are not on"):
+        actions.remove(env, services, timing, "task")
+
+    assert git.run(["git", "rev-parse", "HEAD"], cwd=bare.worktree) == head
+    assert git_ops.load_saved_handle(env, "task") == bare
+
+
+def test_remove_from_the_target_worktree_keeps_it_and_its_notes(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    bare: WorktreeHandle,
+    calls: Calls,
+) -> None:
+    note = bare.worktree / ".agents/plans/task.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("keep this note")
+
+    with pytest.raises(HandoffError, match="from the coordinator's checkout"):
+        actions.remove(env.model_copy(update={"checkout": bare.worktree}), services, timing, "task")
+
+    assert note.read_text() == "keep this note"
+    assert git_ops.load_saved_handle(env, "task") == bare
+    assert calls == []
+
+
+def test_review_uses_the_requested_commits_even_when_head_advanced(
+    env: Environment,
+    services: Services,
+    git: Commands,
+    opened: dict[str, Any],
+    calls: Calls,
+) -> None:
+    worktree = Path(opened["worktree"])
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "review me"], cwd=worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "later"], cwd=worktree)
+    scope = f"{opened['start_sha']}..{head}"
+    request = ReviewRequest.from_cli(scope, [["just check", "passed"]])
+    calls.clear()
+
+    result = actions.review(env, services, "task", request)
+
+    assert calls == [("opencode", "review", env.checkout, worktree, request)]
+    assert result == {"branch": "task", "range": scope, "report": "Review complete"}
+
+
+def test_review_refuses_a_missing_commit_or_blob_and_a_nonancestor_base(
+    env: Environment,
+    services: Services,
+    git: Commands,
+    opened: dict[str, Any],
+    calls: Calls,
+) -> None:
+    worktree = Path(opened["worktree"])
+    base = opened["start_sha"]
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "review me"], cwd=worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    blob = git.run(["git", "rev-parse", "HEAD:README.md"], cwd=worktree)
+    calls.clear()
+
+    for invalid_head in ("0" * 40, blob):
+        with pytest.raises(HandoffError, match="is not a commit"):
+            actions.review(env, services, "task", ReviewRequest.from_cli(f"{base}..{invalid_head}", []))
+    with pytest.raises(HandoffError, match="is not an ancestor"):
+        actions.review(env, services, "task", ReviewRequest.from_cli(f"{head}..{base}", []))
+
+    assert calls == []
+
+
+def test_review_refuses_to_load_the_worker_checkouts_reviewer(
+    env: Environment,
+    services: Services,
+    opened: dict[str, Any],
+    calls: Calls,
+) -> None:
+    source = env.model_copy(update={"checkout": Path(opened["worktree"])})
+    request = ReviewRequest.from_cli(f"{'a' * 40}..{'b' * 40}", [])
+    calls.clear()
+
+    with pytest.raises(HandoffError, match="from the coordinator's checkout"):
+        actions.review(source, services, "task", request)
+
+    assert calls == []

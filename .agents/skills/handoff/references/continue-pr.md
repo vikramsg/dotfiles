@@ -18,10 +18,6 @@ The brief adds:
 - to publish by pushing to `<b>`, never opening a new PR
 - not to reply to or resolve review comments on GitHub unless the user asked
 
-## Review the design
+## Follow-up diff
 
-Read the design file, not only the summary. Reply with what must change, or approve it; the worker edits only after approval. Once you approve it, or the work skips the checkpoint, run `track <b> --stage implementing`.
-
-## Review the diff
-
-When the worker reports that it pushed, run `track <b> --pr <n> --stage in-review`. Review only what changed since the handoff started, from the commit at the end of the `from` that `open --pr` printed: each listed item is addressed and nothing else changed. Read every line of that diff, tests included, and send back any defect, unnecessary code or test, or unexplained change outside the handoff's scope. After a rebase, compare with `git range-diff`, read each resolved conflict, and `git show` each commit the old head lacks, which `range-diff` lists by title only.
+Compare `start_sha` from `open --pr` with the final head to check that each requested follow-up is addressed. After a rebase, compare with `git range-diff`, read each resolved conflict, and `git show` each commit the old head lacks, which `range-diff` lists by title only.
