@@ -4,22 +4,7 @@
 
 SSH config is matched top-to-bottom. For each key, the first value that matches is used.
 
-Use this pattern:
-
-- Put specific aliases first (`vm.dotfiles`).
-- Put shared base rules after (`vm`, `vm.*`).
-
-Example:
-
-```ssh-config
-Host vm.dotfiles
-    LocalForward 5173 localhost:5173
-
-Host vm vm.*
-    RequestTTY yes
-    ServerAliveInterval 15
-    ServerAliveCountMax 3
-```
+Put host-specific settings before the shared rules for `vm-us` and `vm-us.*` in [`config.vm.shared`](config.vm.shared).
 
 ---
 
@@ -52,22 +37,9 @@ Useful autossh flags/env:
 
 ---
 
-## Port Forwarding Patterns
+## Browser Opener Tunnel
 
-When multiple SSH sessions run concurrently, avoid port collisions:
-
-- Use exactly one forwarding-owner session for shared local ports.
-- Run other sessions without forwards (or with `-o ClearAllForwardings=yes`).
-
-If more than one session binds the same local ports, SSH fails with `Address already in use`.
-
-### Browser Opener Tunnel
-
-The `opener-tunnel` service uses the existing private `vm` alias for HostName,
-User, and IdentityFile. Tunnel-specific SSH flags and the Unix socket
-`RemoteForward` are assembled from `opener_tunnel/config.toml`; they are not
-stored in shared or private SSH config. Run `just opener-tunnel` on the Mac to
-install the service.
+The `opener-tunnel` service uses the private `vm-us` SSH alias for `HostName`, `User`, and `IdentityFile`. Set tunnel-specific SSH flags and the Unix socket paths in [`opener_tunnel/config.toml`](../opener_tunnel/config.toml). Run `just opener-tunnel` on the Mac to install the service.
 
 ---
 
@@ -123,37 +95,15 @@ Without lingering, user processes can be cleaned up when SSH disconnects.
 
 ## VM Terminal Connections
 
-- Forwarding owner connection (`vm.dotfiles`):
+To reconnect automatically when an interactive session drops, run:
 
 ```sh
-env AUTOSSH_POLL=30 AUTOSSH_GATETIME=0 autossh -M 0 vm.dotfiles
+env AUTOSSH_POLL=30 AUTOSSH_GATETIME=0 autossh -M 0 vm-us
 ```
-
-- Non-owner connections (clear inherited forwards):
-
-```sh
-env AUTOSSH_POLL=30 AUTOSSH_GATETIME=0 autossh -M 0 -o ClearAllForwardings=yes vm
-```
-
-Shared alias behavior is defined in `ssh/config.vm.shared`.
 
 ---
 
 ## Troubleshooting
-
-### `Address already in use`
-
-If you see:
-
-`bind [127.0.0.1]:8080: Address already in use`
-
-then multiple SSH/autossh sessions are trying to bind the same local port.
-
-Fix:
-
-1. Keep forwards on one alias only (forwarding owner).
-2. Use `-o ClearAllForwardings=yes` for non-owner sessions.
-3. Close stale local SSH sessions that already own those ports.
 
 ### Browser tunnel unavailable
 
@@ -174,34 +124,11 @@ Fix:
 2. Re-run `just setup-ssh-forwarding`.
 3. Verify with `sudo sshd -T | rg 'clientaliveinterval|clientalivecountmax|streamlocalbindunlink'`.
 
-### Interpreting `lsof` for forwarded ports
-
-Run:
-
-```bash
-lsof -nP -iTCP:5173,8080,8081,19876,54321,54323 -sTCP:LISTEN
-```
-
-Interpretation:
-
-- Good: one `ssh` PID owns all forwarded ports.
-- Each port appears twice (`127.0.0.1` and `[::1]`) because SSH listens on IPv4 + IPv6 loopback.
-- `LISTEN` means local tunnel endpoints are active.
-
 ---
 
 ## Quick Command Reference
 
 ```bash
-# Forwarding-owner interactive session
-env AUTOSSH_POLL=30 AUTOSSH_GATETIME=0 autossh -M 0 vm.dotfiles
-
-# Non-owner interactive session
-env AUTOSSH_POLL=30 AUTOSSH_GATETIME=0 autossh -M 0 -o ClearAllForwardings=yes vm
-
-# Inspect local forwarded port ownership
-lsof -nP -iTCP:5173,8080,8081,19876,54321,54323 -sTCP:LISTEN
-
 # Apply remote sshd resilience settings (run on remote VM)
 just setup-ssh-forwarding
 

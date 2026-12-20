@@ -34,7 +34,7 @@ Use one surface configuration per tab to launch the command you want, then immed
 
 ```bash
 osascript <<'EOF'
-set hosts to {"vm", "vm.dotfiles", "vm-us"}
+set hosts to {"vm-us"}
 
 tell application "Ghostty"
     activate

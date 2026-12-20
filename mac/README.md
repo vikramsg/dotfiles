@@ -5,9 +5,7 @@ Use the native macOS screenshot tool. Screenshots save to the macOS default loca
 ## Shortcuts
 
 ```bash
-cmd + shift + 1 # Maximize Ghostty
 cmd + shift + 3 # Native full-screen screenshot
-cmd + shift + 4 # Native area screenshot
 cmd + shift + 5 # Open native screenshot controls
 cmd + shift + h # Open the draggable screenshot shelf
 ```

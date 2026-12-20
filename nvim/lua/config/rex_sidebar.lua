@@ -3,10 +3,9 @@
 -- and `edit` or `open` to open a file here. Nothing loads this module at startup.
 local M = {}
 
--- A borderless float over the whole of Neovim, as the sidebar column is narrow. It has the
--- LazyGit and Ziggity style, so leaving it hides it and its program keeps running.
+-- Use the whole of Neovim for the tool because the sidebar column is narrow.
 local float = {
-	win = { style = "lazygit", row = 0, col = 0, width = 0, height = 0, border = "none", backdrop = false },
+	win = { style = "tool_float", row = 0, col = 0, width = 0, height = 0, border = "none", backdrop = false },
 }
 
 ---Shows the terminal running argv in the float, starting it if needed, and focuses it.

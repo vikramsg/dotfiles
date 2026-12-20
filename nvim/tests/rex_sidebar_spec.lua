@@ -34,7 +34,7 @@ local function show_tool(argv, toggle)
 end
 
 local function stop(argv)
-	local terminal = Snacks.terminal.get(argv, { create = false, win = { style = "lazygit" } })
+	local terminal = Snacks.terminal.get(argv, { create = false, win = { style = "tool_float" } })
 	if terminal then
 		vim.fn.jobstop(vim.b[terminal.buf].terminal_job_id)
 		pcall(vim.api.nvim_buf_delete, terminal.buf, { force = true })

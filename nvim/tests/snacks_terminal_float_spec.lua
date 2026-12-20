@@ -2,8 +2,7 @@ local M = {}
 
 function M.run()
 	local editor_win = vim.api.nvim_get_current_win()
-	-- The LazyGit and Ziggity mappings open their program in a float of this style.
-	local opts = { win = { style = "lazygit" } }
+	local opts = { win = { style = "tool_float" } }
 	local terminal = Snacks.terminal("sleep 60", opts)
 	local float = terminal.win
 	assert(vim.api.nvim_get_current_win() == float, "the float should have the cursor")

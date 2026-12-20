@@ -7,7 +7,7 @@ Configuration and custom tools for the Mac and the Linux VM `vm-us`. Each tool's
 
    ```bash
    just brew   # Homebrew (Linuxbrew on Linux) and the Brewfile's tools
-   just mise   # mise and the tools in mise/config.toml, such as gh, uv, lazygit, leaf and agy
+   just mise   # mise and the tools in mise/config.toml, such as gh, uv, leaf and agy
    just all    # links most tools' config and installs the custom tools (Mac only, see below)
    just git    # global git config
    just ssh    # shared VM SSH config
@@ -31,7 +31,7 @@ Configuration and custom tools for the Mac and the Linux VM `vm-us`. Each tool's
 | [zsh/](zsh/README.md), [git/](git/README.md), [ssh/](ssh/README.md) | Shell, git and SSH config |
 | [mac/](mac/README.md) | macOS screenshot settings |
 | [lch/](lch/README.md), [macflow/](macflow/README.md), [pax/](pax/README.md), [agy/](agy/README.md) | Config for the services lch runs, Macflow, Pax and Antigravity CLI |
-| `leaf/`, `reviewr/`, `lazygit/`, `ziggity/`, `lsd/`, `mise/` | Config files only, linked by the recipe of the same name |
+| `leaf/`, `reviewr/`, `ziggity/`, `lsd/`, `mise/` | Config files only, linked by the recipe of the same name |
 | [bin/](bin/README.md) | Custom tools and scripts |
 | [docs/](docs/writing.md) | Writing rules and coding anti-patterns |
 | [evals/](evals/README.md) | Experiments that test whether changing an agent's context makes its sessions succeed |
