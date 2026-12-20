@@ -10,6 +10,13 @@ Read every guide that applies before your first edit or command:
 | Writing or editing prose, comments, docstrings, PRs or agent guidance | `writing` skill, [docs/writing.md](docs/writing.md) |
 | Working on `herdr-app/` | `herdr-app` skill |
 
+## Principles
+
+- **Simplicity:** Keep only guards, flags, layers and abstractions that serve a stated requirement or observed failure. Rely on the existing check or tool owner. Narrow accepted inputs or add failure conditions only when required.
+- **No unasked compatibility:** Add backward compatibility, migrations or legacy fallbacks only when explicitly asked.
+- **No doc duplication:** Do not restate code, docstrings or CLI flags in READMEs or guides. Delete passages contradicted by code changes.
+- **Corrections are classes of defect:** When corrected, find and fix every instance of the defect class in the change. Log context-doc changes in [docs/agents/](docs/agents/).
+
 ## Rules
 
 - **Config:** Edit settings in this repo. Check symlinked home-directory paths only to debug broken links.
@@ -18,10 +25,6 @@ Read every guide that applies before your first edit or command:
 - **Python scripts:** Run via `uv` with `#!/usr/bin/env -S uv run --no-project --script` and inline `# /// script` metadata. Never use `#!/usr/bin/env python3`.
 - **Justfiles:** Use `$VAR` for shell variables, `$(...)` for command substitution and `{{...}}` for `just` interpolation. Never use `$$VAR`.
 - **PRs:** Never commit or push directly to `main`. PR titles use Conventional Commits (`type(scope): summary` or `type: summary`) without `!`. Use `gh stack` to stack PRs. Never open or suggest issues or PRs in other repos.
-- **Simplicity:** Keep only guards, flags, layers and abstractions that serve a stated requirement or observed failure. Rely on the existing check or tool owner. Narrow accepted inputs or add failure conditions only when required.
-- **No unasked compatibility:** Add backward compatibility, migrations or legacy fallbacks only when explicitly asked.
-- **No doc duplication:** Do not restate code, docstrings or CLI flags in READMEs or guides. Delete passages contradicted by code changes.
-- **Corrections are classes of defect:** When corrected, find and fix every instance of the defect class in the change. Log context-doc changes in [docs/agents/](docs/agents/).
 
 ## Workflow
 
