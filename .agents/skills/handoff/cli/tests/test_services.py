@@ -10,7 +10,7 @@ from urllib.parse import parse_qs
 import pytest
 from fake_services import ScriptedCommands
 
-from models import HandoffError, PermissionOnce, PermissionReject, SessionNotFoundError
+from models import HandoffError, PermissionOnce, PermissionReject, ReviewRequest, SessionNotFoundError
 from processes import Commands
 from services import AgyCli, GitHubCli, OpenCodeCli
 
@@ -26,6 +26,51 @@ def test_opencode_calls_the_api_through_the_cli() -> None:
     [(argv, _, _)] = commands.calls
     assert argv[:4] == ["opencode", "api", "post", "/api/session/ses_1/prompt"]
     assert json.loads(argv[argv.index("--data") + 1]) == {"text": "brief", "delivery": "steer"}
+
+
+def test_opencode_review_returns_the_final_reply_and_ignores_tool_steps() -> None:
+    checkout = Path("/review/coordinator")
+    worktree = Path("/review/worktree")
+    request = ReviewRequest.from_cli(f"{'a' * 40}..{'b' * 40}", [["just check", "passed"]])
+    events = "\n".join(
+        [
+            '{"type":"text","part":{"messageID":"first","text":"Inspecting the change"}}',
+            '{"type":"step_finish","part":{"messageID":"first","reason":"tool-calls"}}',
+            '{"type":"text","part":{"messageID":"final","text":"Approve."}}',
+            '{"type":"text","part":{"messageID":"final","text":"No findings.\u2028No suggestions."}}',
+            '{"type":"step_finish","part":{"messageID":"final","reason":"stop"}}',
+        ]
+    )
+    commands = ScriptedCommands(environment={}, reply=lambda argv, _: subprocess.CompletedProcess(argv, 0, events, ""))
+
+    report = OpenCodeCli(commands=commands).review(checkout, worktree, request)
+
+    assert report == "Approve.\nNo findings.\u2028No suggestions."
+    assert commands.calls == [
+        (["opencode", "run", "--agent", "reviewer", "--format", "json", request.prompt(worktree)], checkout, "")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "stdout", "stderr", "error"),
+    [
+        (1, "", "model unavailable", "model unavailable"),
+        (0, '{"type":"step_finish","part":{"messageID":"x","reason":"stop"}}', "", "without a final text reply"),
+    ],
+)
+def test_opencode_review_reports_failed_runs(
+    exit_code: int,
+    stdout: str,
+    stderr: str,
+    error: str,
+) -> None:
+    commands = ScriptedCommands(
+        environment={}, reply=lambda argv, _: subprocess.CompletedProcess(argv, exit_code, stdout, stderr)
+    )
+    request = ReviewRequest.from_cli(f"{'a' * 40}..{'b' * 40}", [])
+
+    with pytest.raises(HandoffError, match=error):
+        OpenCodeCli(commands=commands).review(Path("/review/coordinator"), Path("/review/worktree"), request)
 
 
 @pytest.mark.parametrize(

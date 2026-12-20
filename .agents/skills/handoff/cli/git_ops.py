@@ -7,32 +7,59 @@ import re
 import shutil
 from pathlib import Path
 
-from models import BranchStart, CopiedNotes, Environment, Handle, HandoffError, PrHead
+from models import (
+    BranchStart,
+    CopiedNotes,
+    Environment,
+    Handle,
+    HandoffError,
+    PrHead,
+    ReviewRange,
+    SavedHandle,
+    WorktreeHandle,
+)
 from processes import Commands
 from services import GitHub
 
 
-def load_handle(env: Environment, branch: str) -> Handle:
+def load_saved_handle(env: Environment, branch: str) -> SavedHandle:
     path = env.handle_path(branch)
     if not path.exists():
         raise HandoffError(f"no handoff for {branch}: {path} does not exist")
     try:
-        return Handle.from_json(json.loads(path.read_text()))
-    except (KeyError, TypeError, ValueError) as error:
+        data = json.loads(path.read_text())
+        handle = WorktreeHandle.model_validate(data) if data.get("kind") == "worktree" else Handle.from_json(data)
+        if handle.branch != branch:
+            raise ValueError(f"saved branch is {handle.branch}, expected {branch}")
+        return handle
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
         raise HandoffError(f"invalid handoff handle {path}: {error}") from error
 
 
-def save_handle(env: Environment, handle: Handle) -> None:
+def load_handle(env: Environment, branch: str) -> Handle:
+    handle = load_saved_handle(env, branch)
+    if isinstance(handle, WorktreeHandle):
+        raise HandoffError(f"{branch} has no worker; use open to attach one, or use track or remove")
+    return handle
+
+
+def save_handle(env: Environment, handle: SavedHandle) -> None:
     path = env.handle_path(handle.branch)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(handle.to_json(), indent=2) + "\n")
 
 
-def prepare_new_branch(commands: Commands, checkout: Path, branch: str) -> BranchStart:
-    default = default_branch(commands, checkout)
-    oid = fetch_branch(commands, checkout, default)
+def validate_branch(commands: Commands, branch: str) -> None:
+    result = commands.capture(["git", "check-ref-format", f"refs/heads/{branch}"])
+    if branch.startswith("-") or result.returncode != 0:
+        raise HandoffError(f"invalid branch name {branch!r}")
+
+
+def prepare_new_branch(commands: Commands, checkout: Path, branch: str, base: str, created: list[str]) -> BranchStart:
+    oid = fetch_branch(commands, checkout, base)
     commands.run(["git", "-C", str(checkout), "branch", "--quiet", "--no-track", branch, oid])
-    return BranchStart(source=f"origin/{default}", start_sha=oid, base_branch=default, base_sha=oid, merge_base=oid)
+    created.append(f"branch {branch}")
+    return BranchStart(source=f"origin/{base}", start_sha=oid, base_branch=base, base_sha=oid, merge_base=oid)
 
 
 def pr_head(github: GitHub, pr: int) -> PrHead:
@@ -43,7 +70,7 @@ def pr_head(github: GitHub, pr: int) -> PrHead:
     return PrHead(branch=head["headRefName"], oid=head["headRefOid"], base=head["baseRefName"])
 
 
-def prepare_pr_branch(commands: Commands, checkout: Path, head: PrHead) -> BranchStart:
+def prepare_pr_branch(commands: Commands, checkout: Path, head: PrHead, created: list[str]) -> BranchStart:
     """Check out the PR's verified head, after its base is fetched and its merge base found, so a failure creates
     no branch."""
     branch = head.branch
@@ -59,9 +86,30 @@ def prepare_pr_branch(commands: Commands, checkout: Path, head: PrHead) -> Branc
     merge_base = commands.run(["git", "-C", str(checkout), "merge-base", base_oid, remote_oid])
     if not local_exists:
         commands.run(["git", "-C", str(checkout), "branch", "--quiet", "--track", branch, f"origin/{branch}"])
+        created.append(f"branch {branch}")
     return BranchStart(
         source=f"origin/{branch}", start_sha=remote_oid, base_branch=head.base, base_sha=base_oid, merge_base=merge_base
     )
+
+
+def existing_worktree_start(commands: Commands, checkout: Path, handle: WorktreeHandle, base: str) -> BranchStart:
+    worktree = handle.worktree
+    ref = commands.capture(["git", "-C", str(worktree), "symbolic-ref", "--quiet", "HEAD"])
+    if ref.returncode != 0 or ref.stdout.strip() != f"refs/heads/{handle.branch}":
+        raise HandoffError(f"{worktree} is not on branch {handle.branch}")
+    head = commands.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    base_oid = fetch_branch(commands, checkout, base)
+    merge_base = commands.run(["git", "merge-base", base_oid, head], cwd=worktree)
+    return BranchStart(source=handle.branch, start_sha=head, base_branch=base, base_sha=base_oid, merge_base=merge_base)
+
+
+def check_review_range(commands: Commands, worktree: Path, commits: ReviewRange) -> None:
+    for sha in (commits.merge_base, commits.head):
+        result = commands.capture(["git", "cat-file", "-t", sha], cwd=worktree)
+        if result.returncode != 0 or result.stdout.strip() != "commit":
+            raise HandoffError(f"{sha} is not a commit in {worktree}")
+    if commands.run(["git", "merge-base", commits.merge_base, commits.head], cwd=worktree) != commits.merge_base:
+        raise HandoffError(f"{commits.merge_base} is not an ancestor of {commits.head}")
 
 
 def check_nothing_lost(commands: Commands, github: GitHub, checkout: Path, branch: str) -> bool:

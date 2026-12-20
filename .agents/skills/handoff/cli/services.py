@@ -14,6 +14,7 @@ from models import (
     HandoffError,
     HerdrPlacement,
     PermissionReply,
+    ReviewRequest,
     RexPlacement,
     SessionNotFoundError,
 )
@@ -42,6 +43,7 @@ class OpenCode(Protocol):
     def cancel_input(self, session_id: str, message_id: str) -> None: ...
     def interrupt(self, session_id: str) -> bool: ...
     def wait_until_idle(self, session_id: str) -> None: ...
+    def review(self, checkout: Path, worktree: Path, request: ReviewRequest) -> str: ...
     def automations(self) -> list[dict[str, Any]]: ...
     def create_automation(self, automation: dict[str, Any]) -> str: ...
     def delete_automation(self, automation_id: str) -> None: ...
@@ -147,6 +149,34 @@ class OpenCodeCli(FrozenModel):
 
     def delete_automation(self, automation_id: str) -> None:
         self.call("delete", f"/api/experimental/automation/{automation_id}")
+
+    def review(self, checkout: Path, worktree: Path, request: ReviewRequest) -> str:
+        argv = ["opencode", "run", "--agent", "reviewer", "--format", "json", request.prompt(worktree)]
+        # OpenCode loads the coordinator's reviewer and appends any input inherited on stdin to the prompt.
+        result = self.commands.capture(argv, cwd=checkout, stdin="")
+        if result.returncode != 0:
+            raise HandoffError(f"opencode run --agent reviewer: {result.stdout.strip()} {result.stderr.strip()}")
+        return _review_report(result.stdout)
+
+
+def _review_report(stdout: str) -> str:
+    chunks: dict[str, list[str]] = {}
+    final = None
+    try:
+        for line in stdout.split("\n"):
+            if not line.strip():
+                continue
+            match json.loads(line):
+                case {"type": "text", "part": {"messageID": str(message_id), "text": str(text)}}:
+                    chunks.setdefault(message_id, []).append(text)
+                case {"type": "step_finish", "part": {"messageID": str(message_id), "reason": "stop"}}:
+                    final = message_id
+    except json.JSONDecodeError as error:
+        raise HandoffError(f"invalid reviewer run output: {error}") from error
+    report = "\n".join(chunks.get(final, [])) if final is not None else ""
+    if not report.strip():
+        raise HandoffError(f"the reviewer run ended without a final text reply: {stdout.strip()[-2000:]}")
+    return report
 
 
 class GitHubCli(FrozenModel):

@@ -21,19 +21,3 @@ The UX contract is the first part of the design for a UI, mod or interactive wor
 3. Collisions: the other active mods or panes that touch the same layout, keys or focus, and how the change keeps working beside them.
 
 Once the design is approved, the contract's interactions are agreed UX invariants: implementation keeps them or stops and asks, and never ships a workaround that breaks one.
-
-## Review the design
-
-Read the design file, not only the summary. Reply with what must change, or approve it; the worker edits only after approval. Once you approve it, or the change skips the checkpoint, run `track <b> --stage implementing`.
-
-## Review the diff
-
-When the worker reports the PR, run `track <b> --pr <n> --stage in-review`. Then read the PR's commits:
-
-```sh
-git -C <worktree> fetch origin <default branch>
-git -C <worktree> log --oneline origin/<default branch>..HEAD
-git -C <worktree> diff origin/<default branch>...HEAD
-```
-
-Read every line of the diff, tests included. Before reporting the PR ready, send back any defect, unnecessary code or test, or change outside the design or brief that the worker has not explained.
