@@ -14,6 +14,8 @@
 --   Shift+Cmd+G                        open Ziggity in a floating pane, in the pane's directory;
 --                                      quitting it returns focus to that pane
 --                                      (replaces Rex's defaults Go to Directory and Find Previous)
+--   Shift+Cmd+E                        open the file browser in a floating pane, on the pane's host
+--                                      and in its directory when known
 --   Shift+Cmd+N                        split right with a new copy of the pane's agent
 --                                      (opencode or agy, with its flags), or a shell
 --   Shift+Cmd+F                        fork the pane's OpenCode session to the right
@@ -117,6 +119,40 @@ rex.action{
   end,
 }
 rex.bind("shift+cmd+g", "ziggity")
+
+rex.action{
+  name = "file_browser",
+  title = "Open File Browser",
+  category = "Pane",
+  run = function(ctx)
+    if not ctx.session_id or not ctx.block_id then return end
+    local current, err = rex.session.describe_block{
+      session_id = ctx.session_id,
+      block_id = ctx.block_id,
+    }
+    if err then error(err) end
+    local block = current.block
+    if not block.window_id then return end
+    local process = rex.block.call("com.superlogical.terminal", "process", {
+      session_id = ctx.session_id,
+      block_id = ctx.block_id,
+    })
+    local cwd = process and process.foreground and process.foreground.cwd
+    local _, err = rex.session.new_layer{
+      session_id = ctx.session_id,
+      window_id = block.window_id,
+      bounds = { 0.05, 0.05, 0.9, 0.9 },
+      focus = true,
+      layout = rex.layout.block{
+        flavor = "com.superlogical.fs.browser",
+        host = block.host,
+        options = cwd and { working_dir = cwd } or nil,
+      },
+    }
+    if err then error(err) end
+  end,
+}
+rex.bind("shift+cmd+e", "file_browser")
 
 -- New Split and Fork Session are defined in mux_split.lua.
 rex.bind("shift+cmd+n", "mux_split_new")
