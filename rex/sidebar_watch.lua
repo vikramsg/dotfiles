@@ -30,11 +30,16 @@ local function layout()
   }
 end
 
-local function running(session_id, block_id)
+local function restored_shell(session_id, block_id)
   local process = rex.block.call("com.superlogical.terminal", "process", {
     session_id = session_id, block_id = block_id,
   })
-  return process and process.foreground and process.foreground.name == "rex"
+  local foreground = process and process.foreground
+  if not foreground or foreground.name == "rex" or not foreground.argv0 then return false end
+  -- Rex exposes argv[0] but not the remaining words. A restored shell has no
+  -- arguments; the managed launcher has arguments even while its login files run.
+  local command = must(rex.exec{ "/bin/ps", "-ww", "-p", tostring(foreground.pid), "-o", "args=" })
+  return command.ok and command.stdout:gsub("\n$", "") == foreground.argv0
 end
 
 local function ensure_tab(id)
@@ -43,11 +48,7 @@ local function ensure_tab(id)
     for _, layer in ipairs(window.layers or {}) do
       for _, block in ipairs(layer.blocks or {}) do
         if block.label == block_label then
-          if running(id, block.block_id) then return end
-          -- Restore can leave an ordinary shell under the same label. Give a
-          -- launch already in progress time to exec Rex before replacing it.
-          must(rex.exec{ "/bin/sleep", "1" })
-          if running(id, block.block_id) then return end
+          if not restored_shell(id, block.block_id) then return end
           local _, err = rex.call("block.close", { session_id = id, block_id = block.block_id })
           -- Another ensure may have closed the same shell.
           if err and not err:find("code=not_found", 1, true) then error(err, 0) end

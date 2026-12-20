@@ -81,6 +81,13 @@ local function focused(session_id, window_id)
   end
 end
 
+local function foreground(session_id, block_id)
+  local process = must(rex.block.call("com.superlogical.terminal", "process", {
+    session_id = session_id, block_id = block_id,
+  }))
+  return process.foreground
+end
+
 local function opened(block_id, path, line)
   local socket = state .. "/rex-sidebar/" .. block_id:match("^block:(.+)$") .. ".sock"
   local editor = must(rex.exec{
@@ -186,17 +193,32 @@ local ok, err = pcall(function()
   eventually("the shown editor should be reused", function() return #blocks(links) == 3 end)
 
   must(rex.call("block.close", { session_id = watcher, block_id = watcher_block }))
-  local shell = must(rex.session.new_window{
-    session_id = watcher, layout = terminal({ "/bin/zsh", "-f" }, "sidebar:watch"),
+  local launching = must(rex.session.new_window{
+    session_id = watcher, layout = terminal({ "/bin/zsh", "-fc", "read -r line" }, "sidebar:watch"),
   }).block_ids[1]
+  eventually("the launcher fixture should be running", function()
+    local process = foreground(watcher, launching)
+    return process and process.argv0
+  end)
+  assert(action("sidebar_watch_ensure").session_id == watcher)
+  assert(alive(watcher, launching), "ensure should not replace a shell still running the launch command")
+  must(rex.call("block.close", { session_id = watcher, block_id = launching }))
+
+  local shell = must(rex.session.new_window{
+    session_id = watcher, layout = rex.layout.block{
+      flavor = "com.superlogical.terminal.shell", label = "sidebar:watch", options = { login = false },
+    },
+  }).block_ids[1]
+  eventually("the replacement fixture should be running an ordinary shell", function()
+    local process = foreground(watcher, shell)
+    return process and process.argv0
+  end)
   assert(action("sidebar_watch_ensure").session_id == watcher)
   eventually("ensure should replace a restored shell and start the watcher again", function()
     local service = blocks(watcher)
     if #service ~= 1 or service[1].block_id == shell then return end
-    local process = must(rex.block.call("com.superlogical.terminal", "process", {
-      session_id = watcher, block_id = service[1].block_id,
-    }))
-    return process.foreground and process.foreground.name == "rex"
+    local process = foreground(watcher, service[1].block_id)
+    return process and process.name == "rex"
   end)
 end)
 
