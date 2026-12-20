@@ -20,6 +20,7 @@ from models import (
     PaneState,
     PermissionReply,
     Placement,
+    ReviewRequest,
     RexPlacement,
     SessionNotFoundError,
 )
@@ -93,11 +94,14 @@ class FakeApp:
     calls: Calls
     panes: list[FakePane] = field(default_factory=list)
     open_error: str | None = None
+    on_open: Callable[[], object] | None = None
 
     def open_pane(self, worktree: Path, title: str, argv: list[str]) -> FakePane:
         self.calls.append((self.backend, "open_pane", worktree, argv))
         if self.open_error is not None:
             raise HandoffError(self.open_error)
+        if self.on_open is not None:
+            self.on_open()
         number = len(self.panes) + 1
         placement = (
             HerdrPlacement(terminal=f"t{number}", space_id=f"sp{number}")
@@ -128,6 +132,10 @@ class FakeOpenCode:
     prompts: list[tuple[str, str]] = field(default_factory=list)
     failures: dict[str, str] = field(default_factory=dict)
     on_interrupt: Callable[[str], bool] | None = None
+
+    def review(self, checkout: Path, worktree: Path, request: ReviewRequest) -> str:
+        self.calls.append(("opencode", "review", checkout, worktree, request))
+        return "Review complete"
 
     def session(self, session_id: str) -> dict[str, Any]:
         session = self.sessions.get(session_id)

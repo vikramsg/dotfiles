@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 from urllib.parse import quote, urlencode
 
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
 from apps import App, AppRuntime, HerdrApp, RexApp
 from models import (
     Backend,
@@ -14,6 +16,7 @@ from models import (
     HandoffError,
     HerdrPlacement,
     PermissionReply,
+    ReviewRequest,
     RexPlacement,
     SessionNotFoundError,
 )
@@ -42,6 +45,7 @@ class OpenCode(Protocol):
     def cancel_input(self, session_id: str, message_id: str) -> None: ...
     def interrupt(self, session_id: str) -> bool: ...
     def wait_until_idle(self, session_id: str) -> None: ...
+    def review(self, checkout: Path, worktree: Path, request: ReviewRequest) -> str: ...
     def automations(self) -> list[dict[str, Any]]: ...
     def create_automation(self, automation: dict[str, Any]) -> str: ...
     def delete_automation(self, automation_id: str) -> None: ...
@@ -147,6 +151,44 @@ class OpenCodeCli(FrozenModel):
 
     def delete_automation(self, automation_id: str) -> None:
         self.call("delete", f"/api/experimental/automation/{automation_id}")
+
+    def review(self, checkout: Path, worktree: Path, request: ReviewRequest) -> str:
+        argv = ["opencode", "run", "--agent", "reviewer", "--format", "json", request.prompt(worktree)]
+        # OpenCode loads the coordinator's reviewer and appends any input inherited on stdin to the prompt.
+        result = self.commands.capture(argv, cwd=checkout, stdin="")
+        if result.returncode != 0:
+            raise HandoffError(f"opencode run --agent reviewer: {result.stdout.strip()} {result.stderr.strip()}")
+        return ReviewEvent.final_report(result.stdout)
+
+
+class ReviewEventPart(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    message_id: str = Field(alias="messageID")
+    reason: str | None = None
+    text: str = ""
+
+
+class ReviewEvent(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    type: str
+    part: ReviewEventPart | None = None
+
+    @classmethod
+    def final_report(cls, stdout: str) -> str:
+        try:
+            events = [cls.model_validate_json(line) for line in stdout.split("\n") if line.strip()]
+        except ValidationError as error:
+            raise HandoffError.from_validation("reviewer run output", error) from None
+        parts = [(event.type, event.part) for event in events if event.part is not None]
+        final = next(
+            (part.message_id for kind, part in reversed(parts) if kind == "step_finish" and part.reason == "stop"), None
+        )
+        report = "\n".join(part.text for kind, part in parts if kind == "text" and part.message_id == final)
+        if not report.strip():
+            raise HandoffError(f"the reviewer run ended without a final text reply: {stdout.strip()[-2000:]}")
+        return report
 
 
 class GitHubCli(FrozenModel):

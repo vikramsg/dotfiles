@@ -347,6 +347,35 @@ class Handle(FrozenModel):
         return cls(branch=data["branch"], worktree=Path(data["worktree"]), ownership=ownership, placement=placement)
 
 
+class BranchTarget(FrozenModel):
+    branch: str
+
+
+class PullRequestTarget(FrozenModel):
+    number: PositiveInt
+    kind: Literal["pr"] = "pr"
+
+
+type HandoffTarget = BranchTarget | PullRequestTarget
+
+
+class DefaultBranchStart(FrozenModel):
+    kind: Literal["default-branch"] = "default-branch"
+
+
+class WorktreeHandle(FrozenModel):
+    branch: str
+    worktree: Path
+    origin: Annotated[DefaultBranchStart | PullRequestTarget, Field(discriminator="kind")]
+    kind: Literal["worktree"] = "worktree"
+
+    def to_json(self) -> dict[str, Any]:
+        return self.model_dump(mode="json")
+
+
+type SavedHandle = WorktreeHandle | Handle
+
+
 class PrHead(FrozenModel):
     branch: str
     oid: str
@@ -374,6 +403,60 @@ class BranchStart(FrozenModel):
             "base": {"branch": self.base_branch, "sha": self.base_sha},
             "review": {"merge_base": self.merge_base},
         }
+
+
+class ReviewRange(FrozenModel):
+    merge_base: str = Field(pattern=r"^[0-9a-f]{40}$")
+    head: str = Field(pattern=r"^[0-9a-f]{40}$")
+
+    @classmethod
+    def from_cli(cls, value: str) -> ReviewRange:
+        base, _, head = value.partition("..")
+        try:
+            return cls(merge_base=base, head=head)
+        except ValidationError:
+            raise HandoffError(
+                "--range requires two full 40-character commit SHAs: "
+                "<git merge-base origin/<base> HEAD>..<git rev-parse HEAD>"
+            ) from None
+
+    @model_validator(mode="after")
+    def _nonempty(self) -> ReviewRange:
+        if self.merge_base == self.head:
+            raise ValueError("the two commits must differ")
+        return self
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.merge_base}..{self.head}"
+
+
+class Verification(FrozenModel):
+    command: str = Field(pattern=r"\S")
+    result: str = Field(pattern=r"\S")
+
+
+class ReviewRequest(FrozenModel):
+    commits: ReviewRange
+    verifications: tuple[Verification, ...]
+
+    @classmethod
+    def from_cli(cls, raw_range: str, verifications: list[list[str]]) -> ReviewRequest:
+        commits = ReviewRange.from_cli(raw_range)
+        try:
+            return cls(
+                commits=commits,
+                verifications=tuple(Verification(command=command, result=result) for command, result in verifications),
+            )
+        except ValidationError:
+            raise HandoffError("--verification requires a non-blank command and result") from None
+
+    def prompt(self, worktree: Path) -> str:
+        checks = "\n".join(f"- `{check.command}` → {check.result}" for check in self.verifications) or "- None"
+        return (
+            f"Review `{self.commits}` in {worktree} (run git there).\n\n"
+            f"Verifications already run (do not repeat):\n{checks}"
+        )
 
 
 class TrackerEntry(FrozenModel):

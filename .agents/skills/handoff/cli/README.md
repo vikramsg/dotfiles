@@ -1,6 +1,6 @@
 # Handoff CLI
 
-`handoff.py` delegates work from OpenCode or Antigravity CLI (`agy`) into a separate git worktree shown in Herdr or Rex. Run it from the coordinator's checkout, directly or with `uv run --no-project --script handoff.py`. uv supplies its Pydantic runtime dependency from inline script metadata. It changes no installed configuration.
+`handoff.py` prepares an isolated Git worktree, optionally with an OpenCode or Antigravity CLI (`agy`) worker in Herdr or Rex. Run it from the coordinator's checkout, directly or with `uv run --no-project --script handoff.py`. It changes no installed configuration. Commands print JSON; an operational refusal prints `{"error": …}` on stderr and exits 1. Use `<command> --help` for syntax.
 
 ## Select a worker
 
@@ -18,17 +18,35 @@
 | OpenCode | OpenCode child session with mini | None | Native background results and `watch task` every five minutes |
 | `agy` | Top-level OpenCode session in the full TUI, without `parentID` | `--worker agy`: interactive `agy --mode auto --settings <overlay>` | Run `wait task` as a background command |
 
-An explicit OpenCode model uses `provider/model[#variant]`. An explicit agy model must match an exact first-column ID from `agy models`. Omit `--model` to use the selected CLI's default. Model validation runs before resource creation.
+An explicit OpenCode model uses `provider/model[#variant]`; list IDs and variants with `opencode api get /api/model`. An explicit agy model must match an exact first-column ID from `agy models`. Omit `--model` to use the selected CLI's default. Model validation runs before resource creation.
 
 OpenCode workers run in `opencode-native`, which `just mise` installs. A worker starts with the explicit model and variant, or the default when none is given; in the full TUI, a model the user picks in the pane takes precedence. Mini keeps the model it started with, so typing in its pane can undo a later API model change.
 
-`open --pr <n>` uses the PR's head branch on origin. Fork heads and a local branch that differs from the PR head are refused. New branches start from origin's fetched default branch with no upstream.
+`open` requires `--recipe new-change|continue-pr|research-issue|research-pr`. `continue-pr` and `research-pr` need `--pr`; `new-change` and `research-issue` need a branch name. A mismatch is refused before branch preparation. `--issue <n>` records the GitHub issue the task works on. If a child cannot start a subagent and reports `Subagent depth limit reached`, check the worker checkout's OpenCode depth setting before retrying.
 
-`--recipe new-change|continue-pr|research-issue|research-pr` is required. `continue-pr` and `research-pr` need `--pr`; `new-change` and `research-issue` need a branch name. A mismatch is refused before any `gh` or `git` call. `--issue <n>` records the GitHub issue the task works on.
+## Prepare or adopt a worktree
+
+```sh
+./handoff.py worktree task
+./handoff.py worktree --pr 42
+./handoff.py open --pr 42 --recipe continue-pr
+```
+
+`worktree <branch>` starts a new branch from origin's fetched default branch, with no upstream. `worktree --pr <n>` starts from a same-repository PR's head on origin. Creation refuses a fork, a PR head that differs from origin or the local branch, or an already occupied worktree path. These rules also apply when `open` creates a worktree. Both commands report the worktree path, `start_sha`, `base` and `review.merge_base`.
+
+`worktree` needs neither a coordinator session nor a terminal app. It records a handoff with no worker or pane; use `track` and `remove` on it. `open` can attach a worker to the same saved target: use the original branch name or the same PR number. It refuses an existing worker and a missing, detached or switched worktree. Adoption keeps local commits and edits; `start_sha` is the worktree's actual `HEAD`. A launch failure leaves an adopted worktree and its handle in place. If an error lists resources already created and kept, resolve those effects before retrying.
+
+`worktree`, `open` and `remove` refuse while another of those commands is changing the same handoff. Retry after it finishes.
+
+## Review
+
+`review <branch> --range <merge_base>..<head> [--verification '<command>' '<result>']…` starts a fresh headless OpenCode reviewer from the coordinator's checkout and directs it to inspect the range in the worker's worktree. Run it as a background command; it finishes with `branch`, `range` and `report`. It requires a worker handoff, but opens no pane and has no worker conversation or reviewer session to resume.
+
+Pass two full 40-character commit SHAs, with the base an ancestor of the head. Fetch the PR base first, then use the output of `git merge-base origin/<base> HEAD` and `git rev-parse HEAD` in the worker worktree. The reviewer receives the fixed range and any checks already run, as repeated `--verification` command/result pairs. The range stays fixed if the branch moves. An invalid range or a run that ends without a final text reply fails.
 
 ## Tracking issue
 
-`open`, `track` and `remove` keep one row per active handoff in the body of one GitHub issue of the checkout's `origin` repository, read with `gh issue view <n> --json body` and written with `gh issue edit <n> --body-file -`:
+`worktree`, `open`, `track` and `remove` keep one row per handoff in a GitHub issue in the checkout's `origin` repository:
 
 ```markdown
 <!-- handoff-tracker:start -->
@@ -48,15 +66,35 @@ The markers and table are appended to a body that has none; text outside the mar
 | `blocked` | A decision or permission is pending |
 | `research` | A research recipe's start and usual stage |
 
-The issue number comes from `HANDOFF_TRACKER_ISSUE`, or else from `.agents/skills/handoff/tracker.json` in the coordinator's checkout, as `{"issue": <n>}`. The file is read only without the variable. With neither, tracking is disabled. A value that cannot be read or parsed affects only `open`, `track` and `remove`, as the table below says; other commands ignore it.
+The issue number comes from `HANDOFF_TRACKER_ISSUE`, or else from `.agents/skills/handoff/tracker.json` in the coordinator's checkout, as `{"issue": <n>}`. The file is read only without the variable. With neither, tracking is disabled.
 
 | Command | Tracking |
 | --- | --- |
-| `open` | Adds or replaces the branch's row after the handle is saved. Prints `"tracker"`: `{"kind": "synced", "issue": <n>}`, `{"kind": "disabled"}`, or `{"kind": "failed", "error": …}` for an invalid setting or a GitHub failure. A failure keeps the worker and every created resource |
+| `worktree`, `open` | Add or update the row after saving the handle. `worktree` uses `new-change` for a branch and `continue-pr` for a PR. Adoption keeps the recorded issue or PR when omitted. Prints `"tracker"`: `{"kind": "synced", "issue": <n>}`, `{"kind": "disabled"}`, or `{"kind": "failed", "error": …}` for an invalid setting or GitHub failure. A failure keeps every created resource |
 | `track <branch> [--recipe r] [--pr n] [--issue n] [--stage s]` | Replaces the given fields and the date. Requires the branch's handle and at least one option. A branch without a row needs `--recipe` to add one. Disabled tracking prints `"tracker": {"kind": "disabled"}` and calls no `gh`; an invalid setting or a GitHub failure exits one |
 | `remove` | Deletes the branch's row after every local step succeeded, reporting `"tracker"` as `open` does. A branch without a row leaves the issue unedited |
 
 Concurrent writers are not coordinated: the last `gh issue edit` wins.
+
+## Message and observe
+
+`send <branch>` reads Markdown from stdin. An OpenCode coordinator can steer mid-turn and uses native background results plus `watch <branch>`. The watch reports new pending requests or messages queued without a run for a whole five-minute interval. `unwatch <branch>` deletes the watch.
+
+An agy coordinator runs `wait <branch>` as a background command after each successful `send` or resolved prompt. `wait` returns `completed`, `blocked`, `failed` or `exited`; after a block, use `diagnose`, answer what is pending, and start another `wait`. A previous send must settle through `wait` or `stop` before another send. Agy workers also require an idle pane with no queued input and the default (non-Vim) editor. The first send waits up to 15 seconds for agy input readiness.
+
+`diagnose <branch>` shows worker and subagent state and the pane's screen. Interpret its `status` as follows:
+
+| Status | Meaning and action |
+| --- | --- |
+| `running` | Work is active; wait for a result rather than polling |
+| `idle` | No active run; use the turn report if it arrived. For an agy worker with an unresolved send, an idle snapshot alone is not completion evidence |
+| `queued` | The worker has pending input; for agy, clear queued input in the pane before interruption or removal |
+| `blocked` | The worker or a subagent needs an answer; use `answer` for OpenCode and the pane for agy |
+| `failed`, `interrupted` | The last run failed or was interrupted; read the error and screen if unexpected |
+| `booting` | Agy has not reported a ready input state |
+| `exited` | The session or process is gone; read the exit evidence |
+
+`terminal_live: false` means the Herdr pane is gone. An OpenCode session can keep running in the service; an agy worker runs in its pane.
 
 ## Answer
 
@@ -87,23 +125,29 @@ These are refused with exit 1 and nothing sent:
 - A permission reply to a form, or a form reply to a permission request.
 - An agy worker: answer its prompts in its pane.
 
+## Stop
+
+`stop <branch>` interrupts the worker and removes its native watch. It keeps the worktree, branch, pane, session and tracker row so work can resume. It applies only to a handoff with a worker.
+
+An agy worker with queued input, active or unverified background work, or an unresolved turn with only stale idle evidence refuses interruption. Resolve the active work in its pane or let the turn settle via `wait` before retrying. Confirmed interruption settles any outstanding wait.
+
 ## Remove
 
-`remove <branch>`, run from the coordinator's checkout, in order:
+`remove <branch>` refuses to run from the worktree it would remove. From the coordinator's checkout it:
 
-1. Deletes the native watch and interrupts every subagent at every depth, deepest first, then the worker, waiting for each to stop. Idle subagents are included because a cancelled subagent's report wakes its parent.
+1. If there is a worker, deletes its native watch and interrupts its work. For OpenCode, this interrupts subagents deepest first, then the worker.
 2. Refuses lost commits.
-3. Moves an OpenCode worker's session, and the subagent sessions still in the worktree, to the checkout with `POST /api/session/<id>/move`.
+3. If there is an OpenCode worker, moves its session and any subagent sessions still in the worktree to the checkout.
 4. Copies every gitignored file under the worktree's `.agents/`, except `.agents/skills/`, into the checkout. An identical file already there is skipped; a different one is copied as `<stem>.<branch><suffix>`, such as `plan.task.md`, then `plan.task-2.md` and so on, with `/` in the branch written as `-`.
-5. Closes the worker's Herdr space or Rex tab. Herdr kills and removes the terminals in every tab of that space; Rex closes the tab with all its panes.
+5. If there is a worker, closes its Herdr space or Rex tab and its panes.
 6. Removes the worktree and the branch, drops a local `origin/<branch>` ref when the branch is gone from origin, and deletes the handle, receipt and the handle's private auxiliary directory.
 7. Deletes the branch's row in the tracking issue, as [Tracking issue](#tracking-issue) describes.
 
-The OpenCode session is kept, not deleted, so it and its subagents can be read, exported, forked or attached after the worktree is gone; output names it in `session_kept` and its new folder in `session_directory`. Agy conversation archives also remain. A refusal or a failed move leaves the checkout, worktree, branch, pane and handle unchanged, so `remove` can be rerun; only the watch is gone and the work interrupted. The agy refusals for queued input and background work are described above.
+The OpenCode session ID is returned in `session_kept` and its new folder in `session_directory`. Agy conversation archives also remain. Changed note paths are returned in `renamed_notes`. Cleanup discards other uncommitted changes and untracked files. Commits must be kept by origin or a merged PR; a detached head with commits no retained branch or remote ref keeps also blocks removal. These refusals and a failed session move leave the worktree, branch, pane and handle in place, though work may already be stopped. The same agy interruption refusals as [`stop`](#stop) apply.
 
 ## State files
 
-All handoff files live under `<git common dir>/handoff/`, shared by repository checkouts. `<branch>.json` is the saved handle; native watch deduplication stays in `<branch>.watch-status`.
+Handoff state lives under `<git common dir>/handoff/`, shared by repository checkouts. `<branch>.json` is the saved handle. Native watch deduplication stays in `<branch>.watch-status`.
 
 Worker auxiliary files live in a private `.workers/<name>/` directory inside the handle's parent, where `<name>` is the handle filename without `.json`. For branch `feature/task`, this is `handoff/feature/.workers/task/`. Git branch components cannot start with `.`, so another branch's handle cannot occupy this namespace.
 
