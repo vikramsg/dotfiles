@@ -31,7 +31,9 @@ A trial with no outcome, or an outcome with no judgment, is not a failure of the
 
 ## Searching for Δ
 
-An optimization may generate Δ instead of a person writing it. Its search trials follow steps 1 to 5 for each proposal, and an incomplete search stops without a selected Δ. The selected Δ is frozen before its experiment starts, and only that experiment's fresh trials decide whether Δ helps: search pass rates never count toward acceptance.
+An optimization may generate Δ instead of a person writing it. Its search trials follow steps 1 to 5 for each proposal. A search trial scores the fraction of required checks it passed; with no required checks it scores 1. A proposal's score is the mean across its search trials. Search can select a proposal that passes more required checks even if no trial passes all of them. An incomplete search stops without a selected Δ.
+
+The selected Δ is frozen before the experiment starts. Only fresh trials, each scored as a pass or fail, count toward acceptance. A definition can search on a subset of tasks and reserve other tasks for a holdout. A pooled holdout decision requires results for every holdout task; the candidate must pass strictly more trials than the baseline.
 
 ## Data flow
 

@@ -8,3 +8,7 @@ minimumReleaseAgeExclude:
   - "@cloudflare/oxlint-config@0.3.0"
   - "@nkzw/oxlint-config@4.2.1"
   - "@ax-llm/ax@25.6.6"
+# The lint preset ships agent skills; none are installed into the repository.
+permissions:
+  "@cloudflare/oxlint-config":
+    skills: false

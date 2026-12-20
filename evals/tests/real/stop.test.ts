@@ -3,7 +3,6 @@
  * endpoint so no paid model is called. The fixture is synthetic: one instruction file and a uv-backed script that
  * publishes the stop file, so a fixture's own uv scripts are shown to run in the sandbox too.
  */
-import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { runTrial } from "../../src/execution.ts";
 import { hostGit } from "../../src/fixture.ts";
@@ -45,12 +44,11 @@ const plan: FixturePlan = {
   uncommitted: new Map(),
 };
 const stopCondition: StopCondition = { kind: "file-created", path: sent };
-const git = hostGit(resolve(import.meta.dirname, "../.."));
 const trial: Trial = { id: "t-stop", experimentId: "real", variant: "baseline", index: 0 };
 const run = () =>
   runTrial(
     real.host,
-    git,
+    hostGit(real.repository, process.env),
     trial,
     { prompt: "Publish the note.", stopCondition, harness, outcome: { kind: "files", paths: [sent] }, plan, timeoutMs: 120_000 },
     AbortSignal.timeout(150_000),
@@ -91,7 +89,7 @@ describe("question stop condition", () => {
     const asking = { ...harness, permissions: [{ action: "question", resource: "*", effect: "allow" as const }] };
     const outcome = await runTrial(
       real.host,
-      git,
+      hostGit(real.repository, process.env),
       { ...trial, id: "t-question" },
       { prompt: "Deploy the change.", stopCondition: { kind: "question" }, harness: asking, outcome: { kind: "response" }, plan, timeoutMs: 120_000 },
       AbortSignal.timeout(150_000),

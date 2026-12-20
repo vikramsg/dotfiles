@@ -98,6 +98,22 @@ describe("runExperiment", () => {
     expect(Object.values(baselineFails.result.candidates).map((candidate) => candidate.decision)).toEqual(["incomplete", "incomplete"]);
   });
 
+  test("counts a trial that passes only some required checks as a failure, in the task's decision and the pooled holdout", async () => {
+    const rubric = {
+      ...task.judgment,
+      checks: ["a", "b", "c"].map((id) => ({ id, question: `${id}?`, required: true })),
+    };
+    const { steps } = fakeSteps(() => true);
+    // The candidate passes two of three required checks in every trial; the baseline passes all three in one.
+    steps.judge = async (blindId, outcome) => {
+      const trialId = outcome.files["README.md"]!.slice("docs ".length);
+      return { kind: "scored", blindId, checks: { a: { passed: true, reason: "" }, b: { passed: true, reason: "" }, c: { passed: trialId === "demo-baseline-0", reason: "" } }, report };
+    };
+    const run = await runExperiment("demo", { ...task, judgment: rubric }, ["gepa"], steps);
+    expect(run.result).toMatchObject({ baseline: { passes: 1 }, candidates: { gepa: { scored: 3, passes: 0, passRate: 0, decision: "not-accepted" } } });
+    expect(poolHoldout(["demo"], new Map([["demo", run.result]])).candidates.gepa).toEqual({ trials: 3, passes: 0, decision: "not-accepted" });
+  });
+
   test("gives the judge a blind ID and no trial ID", async () => {
     const { steps, seen } = fakeSteps(() => true);
     await runExperiment("demo", task, ["manual"], steps);
@@ -132,8 +148,8 @@ describe("evaluateProposal", () => {
       kind: "scored",
       costUSD: 0,
       feedback: [
-        { trialId: "demo-search-p1-0", passed: false, response: "done", reasons: ["demo-search-p1-0 b"] },
-        { trialId: "demo-search-p1-1", passed: true, response: "done", reasons: [] },
+        { trialId: "demo-search-p1-0", passed: false, score: 0.5, response: "done", reasons: ["demo-search-p1-0 b"] },
+        { trialId: "demo-search-p1-1", passed: true, score: 1, response: "done", reasons: [] },
       ],
     });
   });
@@ -143,6 +159,13 @@ describe("evaluateProposal", () => {
     const { score } = await evaluateProposal(task.judgment, trials, steps);
     expect(score).toMatchObject({ kind: "incomplete", errors: ["demo-search-p1-0: not judged", "demo-search-p1-1: boom"] });
     expect(seen.judged).toEqual([]);
+  });
+
+  test("counts the cost of a trial that ended without an outcome in the search score", async () => {
+    const { steps } = fakeSteps(() => true);
+    steps.runTrial = async (trial) => ({ kind: "error", trialId: trial.id, error: "a stand-in met a command it does not simulate", costUSD: 0.25 });
+    const { score } = await evaluateProposal(task.judgment, trials, steps);
+    expect(score).toMatchObject({ kind: "incomplete", costUSD: 0.5 });
   });
 });
 

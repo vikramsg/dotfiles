@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { Definition, FixturePath, TaskExecution, UpstreamRepository } from "../src/models.ts";
+import { ContextOptimization, Definition, FixturePath, TaskExecution, UpstreamRepository } from "../src/models.ts";
 
 describe("FixturePath", () => {
   test("accepts nested relative paths", () => {
@@ -14,6 +14,38 @@ describe("FixturePath", () => {
 });
 
 const optimization = (editablePaths: Array<string>) => ({ editablePaths, maxProposals: 3, trialsPerProposal: 2 });
+
+describe("ContextOptimization", () => {
+  const single = optimization(["REVIEW.md"]);
+
+  test("accepts existing multi-file GEPA searches with or without an explicit optimizer", () => {
+    const legacy = optimization(["REVIEW.md", "AGENTS.md"]);
+    expect(ContextOptimization.parse(legacy)).toEqual(legacy);
+    expect(ContextOptimization.parse({ ...legacy, optimizer: "gepa" })).toEqual({ ...legacy, optimizer: "gepa" });
+  });
+
+  test("resolves default ACE settings and accepts overrides", () => {
+    const defaults = { maxEpochs: 2, maxReflectorRounds: 2, maxSectionSize: 6, allowDynamicSections: false };
+    expect(ContextOptimization.parse({ ...single, optimizer: "ace" })).toEqual({ ...single, optimizer: "ace", ace: defaults });
+    const ace = { maxEpochs: 3, maxReflectorRounds: 4, maxSectionSize: 5, allowDynamicSections: true };
+    expect(ContextOptimization.parse({ ...single, optimizer: "ace", ace })).toEqual({ ...single, optimizer: "ace", ace });
+  });
+
+  test("refuses ACE settings for GEPA, non-positive or non-integer limits, and ACE searches without exactly one path", () => {
+    for (const input of [
+      { ...single, ace: {} },
+      { ...single, optimizer: "gepa", ace: {} },
+      { ...single, optimizer: "ace", editablePaths: [] },
+      { ...single, optimizer: "ace", editablePaths: ["REVIEW.md", "AGENTS.md"] },
+      { ...single, optimizer: "ace", ace: { maxEpochs: 0 } },
+      { ...single, optimizer: "ace", ace: { maxReflectorRounds: 1.5 } },
+      { ...single, optimizer: "ace", ace: { maxSectionSize: -1 } },
+      { ...single, optimizer: "ace", ace: { allowDynamicSections: "false" } },
+    ]) {
+      expect(ContextOptimization.safeParse(input).success).toBe(false);
+    }
+  });
+});
 
 const turn = (role: string) => ({ role, text: `${role} text` });
 
@@ -78,6 +110,18 @@ describe("Definition with a search and a holdout", () => {
       { ...base, search: search(["a", "b"]), tasks: { a: shared(), b: shared({ kind: "files", paths: ["REVIEW.md"] }) } },
       { ...base, search: search(["a", "b"]), holdout: ["b"], tasks: { a: shared(), b: shared() } },
       { ...base, search: search(["a", "missing"]), tasks: { a: shared() } },
+    ]) {
+      expect(Definition.safeParse(definition).success).toBe(false);
+    }
+  });
+
+  test("refuses a search that may edit the outcome of a held-out task that runs its change, a repeated holdout task, repeated editable paths and a task named `shared-search`", () => {
+    const repeated = { ...search(["a", "b"]), optimization: { ...optimization(["REVIEW.md", "REVIEW.md"]), trialsPerProposal: 1 } };
+    for (const definition of [
+      { ...base, search: search(["a", "b"]), holdout: ["c"], tasks: { a: shared(), b: shared(), c: shared({ kind: "files", paths: ["REVIEW.md"] }) } },
+      { ...base, search: search(["a", "b"]), holdout: ["c", "c"], tasks: { a: shared(), b: shared(), c: shared() } },
+      { ...base, search: repeated, tasks: { a: shared(), b: shared() } },
+      { ...base, search: search(["a", "shared-search"]), tasks: { a: shared(), "shared-search": shared() } },
     ]) {
       expect(Definition.safeParse(definition).success).toBe(false);
     }

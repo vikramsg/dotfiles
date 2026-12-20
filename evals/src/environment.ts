@@ -49,7 +49,6 @@ export type SessionJob = {
   seed: ReadonlyArray<SeedTurn>;
   prompt: string;
   stopCondition: StopCondition;
-  writableWorkspace: boolean;
   /** A workspace directory put first on the session's `PATH`. */
   bin?: string;
   /** Fills the empty workspace before the session starts. */
@@ -97,17 +96,17 @@ export async function runSession<T>(
     workspace: join(root, "workspace"),
     home: join(root, "home"),
     state: join(root, "state"),
+    ...(job.upstream && { upstream: join(root, "upstream") }),
   };
   try {
     for (const dir of [environment.workspace, environment.home, environment.state]) {
       await mkdir(dir);
     }
     await job.prepare(environment.workspace);
-    if (job.upstream) {
-      // In the session root, which the sandbox policy lets the session read but not write.
-      const upstream = join(root, "upstream");
-      await mkdir(upstream);
-      await job.upstream(upstream);
+    if (job.upstream && environment.upstream) {
+      // The sandbox policy lets the session read it but not write it.
+      await mkdir(environment.upstream);
+      await job.upstream(environment.upstream);
     }
     const { provider } = host;
     const request: SessionRequest = {
@@ -127,7 +126,7 @@ export async function runSession<T>(
     await writeFile(requestPath, JSON.stringify(request));
     const home = environment.home;
     const run = await host.sandbox.run(
-      sessionPolicy(environment, host.runtime, sessionHosts(provider.model), job.writableWorkspace),
+      sessionPolicy(environment, host.runtime, sessionHosts(provider.model)),
       [host.runtime.node, join(host.runtime.packageRoot, "src", "session-runner.ts"), requestPath],
       {
         HOME: home,
@@ -139,6 +138,7 @@ export async function runSession<T>(
       },
       AbortSignal.any([job.signal, AbortSignal.timeout(job.timeoutMs)]),
       job.bin === undefined ? [] : [join(environment.workspace, job.bin)],
+      host.runtime.uv,
     );
     if (run.exitCode !== 0) {
       throw new Error(`session runner exited with ${run.exitCode}: ${run.stderr.trim()}`);
@@ -171,7 +171,13 @@ export async function captureFiles(workspace: string, paths: ReadonlyArray<strin
     let missing = false;
     for (const [index, segment] of segments.entries()) {
       current = join(current, segment);
-      const stat = await lstat(current).catch(() => undefined);
+      // Only a path that does not exist is missing; any other failure, such as a denied read, is an error.
+      const stat = await lstat(current).catch((error: unknown) => {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+          return undefined;
+        }
+        throw error;
+      });
       if (!stat) {
         missing = true;
         break;

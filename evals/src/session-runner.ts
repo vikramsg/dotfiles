@@ -5,7 +5,7 @@
  */
 import type { OpenCode } from "@opencode/sdk";
 import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fetch as undiciFetch, ProxyAgent } from "undici";
 import { z } from "zod";
@@ -92,6 +92,8 @@ export async function runToStop(stopCondition: StopCondition, workspace: string,
   const watching = new AbortController();
   try {
     const stop = found(check, watching.signal);
+    // A failed check while the prompt is still being sent is raised by the race below, not reported as unhandled.
+    stop.catch(() => {});
     await session.prompt();
     const idle = session.idle();
     const first = await Promise.race([idle.then(() => null), stop]);
@@ -104,6 +106,11 @@ export async function runToStop(stopCondition: StopCondition, workspace: string,
   } finally {
     watching.abort();
   }
+}
+
+/** A path a tool was given, relative or absolute, as a path relative to `workspace`; one outside it starts with `..`. */
+export function workspacePath(workspace: string, path: string): string {
+  return relative(workspace, resolve(workspace, path));
 }
 
 /** The questions of a question form, as the user would see them; null for any other form. */
@@ -137,13 +144,15 @@ function report(messages: ReadonlyArray<Message>, workspace: string, stats: Stat
       }
       const input = toolInput(part);
       if (part.name === "skill") {
-        return [`skill:${String(input.name ?? input.id)}`];
+        // A call interrupted while its arguments were streaming has no name yet.
+        const skill = input.name ?? input.id;
+        return typeof skill === "string" ? [`skill:${skill}`] : [];
       }
       if (part.name !== "read") {
         return [];
       }
       const path = input.filePath ?? input.path;
-      return typeof path === "string" ? [relative(workspace, join(workspace, path))] : [];
+      return typeof path === "string" ? [workspacePath(workspace, path)] : [];
     }),
   );
   return {
@@ -198,7 +207,7 @@ function seedMessages(request: SessionRequest, now: number) {
 }
 
 /** Runs the request's prompt until its stop condition and writes `report.json` into its state directory. */
-export async function runSession(request: SessionRequest): Promise<void> {
+async function runSession(request: SessionRequest): Promise<void> {
   // SRT points TMPDIR at a directory every sandboxed process shares; tools started by the agent inherit this one.
   process.env.TMPDIR = join(request.state, "tmp");
   await mkdir(process.env.TMPDIR);
@@ -209,45 +218,50 @@ export async function runSession(request: SessionRequest): Promise<void> {
   }
   // SRT's proxy is the only route out of the sandbox, and OpenCode's embedded host does not read proxy variables.
   const dispatcher = new ProxyAgent(z.string().parse(process.env.HTTPS_PROXY));
-  // Loaded here, not at the top, so importing `runToStop` does not load OpenCode.
-  const { OpenCode: Embedded } = await import("@opencode/sdk");
-  await using opencode = await Embedded.create({
-    database: { path: join(request.state, "opencode.db") },
-    config: { directory: join(request.state, "config"), content: JSON.stringify(request.config), claude: false },
-    instructions: { claude: false },
-    models: { fetch: false },
-    fs: { filewatcher: false },
-    fetch: (input, init) => undiciFetch(input, { ...init, dispatcher }),
-  });
-  if (request.claudeCode) {
-    await connectClaudeAgent(opencode, request.model, request.workspace);
-  }
-  const created = await opencode.sessions.create({
-    location: { directory: request.workspace },
-    agent: request.agent,
-    model: request.model,
-    permissions: request.permissions,
-  });
-  let sessionID = created.id;
-  if (request.seed.length > 0) {
-    // An imported session needs the project and settings OpenCode gave the created one; the created one is then dropped.
-    const seeded = await opencode.experimental.session.import({
-      info: { ...created, id: `ses_0000seed${created.id.slice("ses_".length)}` },
-      messages: seedMessages(request, Date.now()),
-      location: { directory: request.workspace },
+  try {
+    // Loaded here, not at the top, so importing `runToStop` does not load OpenCode.
+    const { OpenCode: Embedded } = await import("@opencode/sdk");
+    await using opencode = await Embedded.create({
+      database: { path: join(request.state, "opencode.db") },
+      config: { directory: join(request.state, "config"), content: JSON.stringify(request.config), claude: false },
+      instructions: { claude: false },
+      models: { fetch: false },
+      fs: { filewatcher: false },
+      fetch: (input, init) => undiciFetch(input, { ...init, dispatcher }),
     });
-    await opencode.sessions.remove({ sessionID: created.id });
-    sessionID = seeded.id;
+    if (request.claudeCode) {
+      await connectClaudeAgent(opencode, request.model, request.workspace);
+    }
+    const created = await opencode.sessions.create({
+      location: { directory: request.workspace },
+      agent: request.agent,
+      model: request.model,
+      permissions: request.permissions,
+    });
+    let sessionID = created.id;
+    if (request.seed.length > 0) {
+      // An imported session needs the project and settings OpenCode gave the created one; the created one is then dropped.
+      const seeded = await opencode.experimental.session.import({
+        info: { ...created, id: `ses_0000seed${created.id.slice("ses_".length)}` },
+        messages: seedMessages(request, Date.now()),
+        location: { directory: request.workspace },
+      });
+      await opencode.sessions.remove({ sessionID: created.id });
+      sessionID = seeded.id;
+    }
+    const stop = await runToStop(request.stopCondition, request.workspace, {
+      prompt: async () => void (await opencode.sessions.prompt({ sessionID, text: request.prompt })),
+      idle: () => opencode.experimental.session.wait({ sessionID }),
+      interrupt: async () => (await opencode.sessions.interrupt({ sessionID })).interrupted,
+      questions: async () => (await opencode.sessions.form.list({ sessionID })).map(questionsOf).find((questions) => questions !== null) ?? null,
+    });
+    const messages = await opencode.sessions.context({ sessionID });
+    const stats = await opencode.experimental.session.stats();
+    await writeFile(join(request.state, "report.json"), JSON.stringify(report(messages, request.workspace, stats, stop)));
+  } finally {
+    // After `opencode` is disposed at the end of the block, so no request still uses the proxy.
+    await dispatcher.close();
   }
-  const stop = await runToStop(request.stopCondition, request.workspace, {
-    prompt: async () => void (await opencode.sessions.prompt({ sessionID, text: request.prompt })),
-    idle: () => opencode.experimental.session.wait({ sessionID }),
-    interrupt: async () => (await opencode.sessions.interrupt({ sessionID })).interrupted,
-    questions: async () => (await opencode.sessions.form.list({ sessionID })).map(questionsOf).find((questions) => questions !== null) ?? null,
-  });
-  const messages = await opencode.sessions.context({ sessionID });
-  const stats = await opencode.experimental.session.stats();
-  await writeFile(join(request.state, "report.json"), JSON.stringify(report(messages, request.workspace, stats, stop)));
 }
 
 if (import.meta.main) {

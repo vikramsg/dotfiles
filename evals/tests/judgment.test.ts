@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
-import { judgeOutcome, judgePrompt, judgmentCostUSD, parseVerdict, submissionOf, verdictSchema } from "../src/judgment.ts";
+import { judgeOutcome, judgePrompt, judgmentCostUSD, parseVerdict, requiredCheckScore, submissionOf, verdictSchema } from "../src/judgment.ts";
 import type { JudgeModel } from "../src/judgment.ts";
-import type { Model, Outcome, Rubric, SessionReport } from "../src/models.ts";
+import type { Judgment, Model, Outcome, Rubric, SessionReport } from "../src/models.ts";
 
 const rubric: Rubric = {
   task: "Grade the README.",
@@ -82,6 +82,37 @@ describe("parseVerdict", () => {
     ]) {
       expect(parseVerdict(rubric, reply).success).toBe(false);
     }
+  });
+});
+
+/** A scored judgment with these check verdicts. */
+const scored = (checks: Record<string, boolean>): Extract<Judgment, { kind: "scored" }> => ({
+  kind: "scored",
+  blindId: "b",
+  checks: Object.fromEntries(Object.entries(checks).map(([id, passed]) => [id, { passed, reason: "r" }])),
+  report: { response: "{}", model: { providerID: "azure", id: "model", variant: "high" }, costUSD: 0, tokens: { input: 0, output: 0, reasoning: 0 } },
+});
+
+describe("requiredCheckScore", () => {
+  const threeRequired: Rubric = {
+    ...rubric,
+    checks: [...["a", "b", "c"].map((id) => ({ id, question: `${id}?`, required: true })), { id: "extra", question: "extra?", required: false }],
+  };
+
+  test("is the fraction of required checks passed, ignoring checks that are only reported", () => {
+    expect(
+      [
+        { a: false, b: false, c: false, extra: true },
+        { a: true, b: false, c: false, extra: true },
+        { a: true, b: true, c: false, extra: false },
+        { a: true, b: true, c: true, extra: false },
+      ].map((checks) => requiredCheckScore(threeRequired, scored(checks))),
+    ).toEqual([0, 1 / 3, 2 / 3, 1]);
+  });
+
+  test("is 1 when the rubric has no required check, as the judgment passes", () => {
+    const optionalOnly: Rubric = { ...rubric, checks: [{ id: "short", question: "Is it short?", required: false }] };
+    expect(requiredCheckScore(optionalOnly, scored({ short: false }))).toBe(1);
   });
 });
 
@@ -184,6 +215,13 @@ describe("judgeOutcome", () => {
     const judgment = await judge();
     expect(judgment).toMatchObject({ kind: "scored", invalidReplies: [{ error: expect.stringMatching(/incomplete: max_output_tokens/), report: { response: valid } }] });
     expect(judgmentCostUSD(judgment)).toBeCloseTo(0.006);
+  });
+
+  test("posts to the endpoint's responses path when the endpoint ends with a slash", async () => {
+    const { judge, judgeModel, requests } = scriptedJudge([{ text: valid }]);
+    judgeModel.url = "http://127.0.0.1:1/v1/";
+    expect(await judge()).toMatchObject({ kind: "scored" });
+    expect(requests.map((request) => request.url)).toEqual(["http://127.0.0.1:1/v1/responses"]);
   });
 
   test("a second invalid reply gives an error judgment with both replies, and no third call", async () => {

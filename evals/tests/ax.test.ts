@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 import { optimizeContext } from "../src/ax.ts";
+import { applyEdits } from "../src/fixture.ts";
 import { startFakeUpstream } from "./real/fake-upstream.ts";
 import type { SearchDeps } from "../src/ax.ts";
-import type { ContextOptimization, ContextScore, Model, Proposal } from "../src/models.ts";
+import { ContextChange, ContextOptimization } from "../src/models.ts";
+import type { ContextScore, Model, Proposal } from "../src/models.ts";
 
 const model: Pick<Model, "id" | "variant" | "price"> = { id: "gpt-6.2-sol", variant: "high", price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 } };
 const search = { tasks: [{ id: "review", prompt: "Review this change." }], model };
@@ -19,19 +21,29 @@ const contexts = [{ path: "REVIEW.md", content: "- Coding\n" }];
  * in order. Each call reports 1,000 input and 100 output tokens. `status` gives a call's HTTP status by call number.
  */
 function fakeModel(proposals: Array<string>, status: (call: number) => number = () => 200) {
+  return fakeResponses(
+    (body) => body.includes("`newValue`") ? { newValue: proposals.shift() ?? "- Coding\n" } : { feedbackSummary: "Reviews miss the point." },
+    status,
+  );
+}
+
+function fakeResponses(reply: (body: string) => object, status: (call: number) => number = () => 200, responseFields: object = {}) {
   const calls: Array<string> = [];
   const fetch: typeof globalThis.fetch = async (_input, init) => {
     const body = String(init?.body);
     calls.push(body);
-    const text = JSON.stringify(body.includes("`newValue`") ? { newValue: proposals.shift() ?? "- Coding\n" } : { feedbackSummary: "Reviews miss the point." });
-    const response = { id: "r", object: "response", created_at: 1, model: "gpt-6.2-sol", status: "completed", output: [{ type: "message", id: "m", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] }], usage: { input_tokens: 1000, output_tokens: 100 } };
+    const text = JSON.stringify(reply(body));
+    const response = { id: "r", object: "response", created_at: 1, model: "gpt-6.2-sol", status: "completed", output: [{ type: "message", id: "m", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] }], usage: { input_tokens: 1000, output_tokens: 100 }, ...responseFields };
     return new Response(JSON.stringify(response), { status: status(calls.length), headers: { "content-type": "application/json" } });
   };
   return { calls, fetch };
 }
 
-/** Search deps whose trials pass when `passes` says so, recording every evaluation and every billed cost. */
-function fakeDeps(model: ReturnType<typeof fakeModel>, passes: (proposal: Proposal | null, slot: number) => boolean, overrides: Partial<SearchDeps> = {}) {
+/**
+ * Search deps whose trials pass the fraction of required checks `score` gives, `true` for all and `false` for none,
+ * recording every evaluation and every billed cost. A trial passes only when it passes all of them.
+ */
+function fakeDeps(model: ReturnType<typeof fakeModel>, score: (proposal: Proposal | null, slot: number) => number | boolean, overrides: Partial<SearchDeps> = {}) {
   const seen = { evaluated: [] as Array<{ id: string; slots: Array<number>; tasks: Array<string> }>, spent: [] as Array<number> };
   const deps: SearchDeps = {
     model: { url: "http://azure.invalid/v1", apiKey: "azure-key", fetch: model.fetch },
@@ -40,7 +52,10 @@ function fakeDeps(model: ReturnType<typeof fakeModel>, passes: (proposal: Propos
     taskPaths: ["bin/tool"],
     evaluate: async (proposal, examples): Promise<ContextScore> => {
       seen.evaluated.push({ id: proposal?.id ?? "starting", slots: examples.map(({ slot }) => slot), tasks: examples.map(({ task }) => task) });
-      const feedback = examples.map(({ task, slot }) => ({ trialId: `${task}-${slot}`, passed: passes(proposal, slot), response: "A review.", reasons: passes(proposal, slot) ? [] : ["It missed the point."] }));
+      const feedback = examples.map(({ task, slot }) => {
+        const trialScore = Number(score(proposal, slot));
+        return { trialId: `${task}-${slot}`, passed: trialScore === 1, score: trialScore, response: "A review.", reasons: trialScore === 1 ? [] : ["It missed the point."] };
+      });
       return { kind: "scored", feedback, costUSD: 0.5 };
     },
     ...overrides,
@@ -75,6 +90,17 @@ describe("optimizeContext", () => {
     expect(seen.spent.every((cost) => cost === 0.003)).toBe(true);
   });
 
+  test("updates an empty editable file while preserving its executable bit", async () => {
+    const model = fakeModel(["- Name what to cut.\n"]);
+    const { deps } = fakeDeps(model, (proposal, slot) => proposal !== null && slot === 0);
+    const result = await optimizeContext({ ...optimization, maxProposals: 1 }, search, [{ path: "REVIEW.md", content: "" }], deps);
+
+    const change = ContextChange.parse(result.selectedChange);
+    const changed = applyEdits(new Map([["REVIEW.md", { content: Buffer.from(""), executable: true }]]), change.edits);
+    expect(changed.get("REVIEW.md")?.content.toString()).toBe("- Name what to cut.");
+    expect(changed.get("REVIEW.md")?.executable).toBe(true);
+  });
+
   test("selects nothing when no proposal scores strictly higher than the starting text", async () => {
     const model = fakeModel(["- Coding\n- Name what to cut.\n", "- Coding\n- Ask who reads it.\n"]);
     const { deps } = fakeDeps(model, (_proposal, slot) => slot === 0);
@@ -83,6 +109,48 @@ describe("optimizeContext", () => {
     expect(result.starting.score).toBe(0.5);
     expect(result.proposals.map(({ score }) => score)).toEqual([0.5, 0.5]);
     expect(result.selectedChange).toBeNull();
+  });
+
+  test("shows GEPA the fraction of required checks each trial passed and selects the proposal that passes the most, though no trial passes them all", async () => {
+    const model = fakeModel(["- Coding\n- Name what to cut.\n", "- Coding\n- Ask who reads it.\n"]);
+    // Required checks passed out of three, by slot.
+    const { deps, seen } = fakeDeps(model, (proposal, slot) => ((textOf(proposal).includes("cut") ? [1, 2] : textOf(proposal).includes("reads") ? [2, 2] : [0, 1])[slot] ?? 0) / 3);
+    const result = await optimizeContext(optimization, search, contexts, deps);
+
+    expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting", "p1", "p2"]);
+    expect(result.starting.score).toBe(1 / 6);
+    expect(result.proposals.map(({ proposal, score }) => [proposal.id, score])).toEqual([["p1", 0.5], ["p2", 2 / 3]]);
+    expect([...result.starting.feedback, ...result.proposals.flatMap(({ feedback }) => feedback)].some((trial) => trial.passed)).toBe(false);
+    expect(result.selectedChange).toEqual(result.proposals[1]?.proposal.contextChange);
+    // The feedback summary and the proposal both see the starting text's scores of 0 and 1/3.
+    expect(model.calls[0]).toContain(`\\"score\\": ${1 / 3}`);
+    expect(model.calls[1]).toContain(`\\"score\\": ${1 / 3}`);
+  });
+
+  test.each([
+    { name: "keeps the first of tied proposals", starting: [0, 0, 0], selected: 0 },
+    { name: "selects nothing when proposals tie with the starting text", starting: [3, 2, 1], selected: undefined },
+  ])("$name, though their fractional means differ after summation", async ({ starting, selected }) => {
+    const model = fakeModel(["- Coding\n- Name what to cut.\n", "- Coding\n- Ask who reads it.\n"]);
+    // Required checks passed out of ten, by slot: every context averages 0.2 except a starting text of zeros.
+    const { deps } = fakeDeps(model, (proposal, slot) => ((textOf(proposal).includes("cut") ? [3, 2, 1] : textOf(proposal).includes("reads") ? [1, 2, 3] : starting)[slot] ?? 0) / 10);
+    const result = await optimizeContext({ ...optimization, trialsPerProposal: 3 }, search, contexts, deps);
+
+    expect(result.proposals.map(({ proposal }) => proposal.id)).toEqual(["p1", "p2"]);
+    expect(result.selectedChange).toEqual(selected === undefined ? null : result.proposals[selected]?.proposal.contextChange);
+  });
+
+  test("does not stop at a proposal that passes some required checks of every trial, only once every trial passes them all", async () => {
+    const model = fakeModel(["- Coding\n- Name what to cut.\n", "- Coding\n- Ask who reads it.\n", "- Coding\n- Unneeded.\n"]);
+    // Required checks passed out of three, by slot.
+    const { deps, seen } = fakeDeps(model, (proposal, slot) => ((textOf(proposal).includes("cut") ? [3, 2] : textOf(proposal).includes("reads") ? [3, 3] : [2, 2])[slot] ?? 0) / 3);
+    const result = await optimizeContext({ ...optimization, maxProposals: 4 }, search, contexts, deps);
+
+    expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting", "p1", "p2"]);
+    expect(result.proposals.map(({ proposal }) => proposal.id)).toEqual(["p1", "p2"]);
+    expect(result.proposals[0]?.score).toBeCloseTo(5 / 6);
+    expect(result.proposals[1]?.score).toBe(1);
+    expect(result.selectedChange).toEqual(result.proposals[1]?.proposal.contextChange);
   });
 
   test("stops at the first proposal that passes every search trial: no trial or optimizer model call starts after it", async () => {
@@ -149,7 +217,7 @@ describe("optimizeContext", () => {
     const { deps, seen } = fakeDeps(model, () => false, {
       evaluate: async (proposal, examples) => {
         seen.evaluated.push({ id: proposal?.id ?? "starting", slots: examples.map(({ slot }) => slot), tasks: [] });
-        return proposal ? { kind: "incomplete", errors: ["t1: the judge failed"], costUSD: 0.5 } : { kind: "scored", costUSD: 0.5, feedback: examples.map(({ slot }) => ({ trialId: `t${slot}`, passed: false, response: "r", reasons: [] })) };
+        return proposal ? { kind: "incomplete", errors: ["t1: the judge failed"], costUSD: 0.5 } : { kind: "scored", costUSD: 0.5, feedback: examples.map(({ slot }) => ({ trialId: `t${slot}`, passed: false, score: 0, response: "r", reasons: [] })) };
       },
     });
     await expect(optimizeContext(optimization, search, contexts, deps)).rejects.toThrow(/incomplete: t1: the judge failed/);
@@ -166,7 +234,7 @@ describe("optimizeContext", () => {
         if (proposal) {
           throw new Error("could not write judgments.json");
         }
-        return { kind: "scored", costUSD: 0.5, feedback: examples.map(({ slot }) => ({ trialId: `t${slot}`, passed: false, response: "r", reasons: [] })) };
+        return { kind: "scored", costUSD: 0.5, feedback: examples.map(({ slot }) => ({ trialId: `t${slot}`, passed: false, score: 0, response: "r", reasons: [] })) };
       },
     });
     await expect(optimizeContext(optimization, search, contexts, rejecting.deps)).rejects.toThrow(/could not write judgments.json/);
@@ -220,5 +288,193 @@ describe("optimizeContext", () => {
       expect(request.body).not.toHaveProperty("temperature");
       expect(request.body).not.toHaveProperty("top_p");
     }
+  });
+});
+
+const addBullet = (content: string, section = "Guidelines") => ({ type: "ADD", section, content });
+
+function fakeAce(deltas: Array<unknown>, status?: (call: number) => number) {
+  return fakeResponses((body) => {
+    if (body.includes("`errorIdentification`")) {
+      return {
+        reasoning: "Compare the review with external feedback.",
+        errorIdentification: "The review misses a useful point.",
+        rootCauseAnalysis: "The guidance is too broad.",
+        correctApproach: "Make reviews actionable.",
+        keyInsight: "Point out concrete improvements.",
+        bulletTags: "[]",
+      };
+    }
+    expect(body).toContain("`operations`");
+    return { reasoning: "Keep feedback actionable.", operations: JSON.stringify(deltas.shift() ?? []) };
+  }, status);
+}
+
+describe("optimizeContext with ACE", () => {
+  const ace = { maxEpochs: 1, maxReflectorRounds: 1 };
+  const config = ContextOptimization.parse({ ...optimization, optimizer: "ace", ace });
+  test("feeds the exact blind feedback to the reflector and scores the final newly curated playbook", async () => {
+    const first = "Name the reader.";
+    const final = "Point out what the reader can do.";
+    const optimizer = fakeAce([[addBullet(first)], [{ type: "UPDATE", section: "Guidelines", content: final }]]);
+    const { deps, seen } = fakeDeps(optimizer, (proposal, slot) => textOf(proposal).includes(final) || (textOf(proposal).includes(first) && slot === 1));
+    const result = await optimizeContext(config, search, contexts, deps);
+
+    expect(seen.evaluated.map(({ id, slots }) => [id, slots])).toEqual([["starting", [0, 1]], ["p1", [0, 1]], ["p2", [0, 1]]]);
+    expect(optimizer.calls).toHaveLength(4);
+    expect(optimizer.calls[0]).toContain("A review.");
+    expect(optimizer.calls[0]).toContain("It missed the point.");
+    expect(optimizer.calls[0]).toContain("Metric score: 0");
+    expect(optimizer.calls[2]).toContain("Metric score: 1");
+    expect(result.proposals.map(({ proposal, score }) => [textOf(proposal), score])).toEqual([
+      [`- Coding\n\n## Learned guidance\n\n### Guidelines\n\n- ${first}\n`, 0.5],
+      [`- Coding\n\n## Learned guidance\n\n### Guidelines\n\n- ${final}\n`, 1],
+    ]);
+    expect(result.selectedChange).toEqual(result.proposals[1]?.proposal.contextChange);
+    expect(result.cost).toEqual({ searchUSD: 1.5, optimizerUSD: 0.012, trials: 6, optimizerCalls: 4 });
+    expect(seen.spent).toEqual([0.003, 0.003, 0.003, 0.003]);
+  });
+
+  test("gives the reflector the fraction of required checks each trial passed and selects the proposal that passes the most, though no trial passes them all", async () => {
+    const first = "Name the reader.";
+    const final = "Point out what the reader can do.";
+    const optimizer = fakeAce([[addBullet(first)], [{ type: "UPDATE", section: "Guidelines", content: final }]]);
+    // Required checks passed out of three, by slot.
+    const checks = (proposal: Proposal | null) => (textOf(proposal).includes(final) ? [1, 2] : textOf(proposal).includes(first) ? [2, 2] : [1, 1]);
+    const { deps, seen } = fakeDeps(optimizer, (proposal, slot) => (checks(proposal)[slot] ?? 0) / 3);
+    const result = await optimizeContext(config, search, contexts, deps);
+
+    expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting", "p1", "p2"]);
+    // The reflector sees the starting text's first trial, then the first proposal's second trial.
+    expect(optimizer.calls[0]).toContain(`Metric score: ${1 / 3}`);
+    expect(optimizer.calls[2]).toContain(`Metric score: ${2 / 3}`);
+    expect(result.starting.score).toBe(1 / 3);
+    expect(result.proposals.map(({ proposal, score }) => [proposal.id, score])).toEqual([["p1", 2 / 3], ["p2", 0.5]]);
+    expect(result.selectedChange).toEqual(result.proposals[0]?.proposal.contextChange);
+  });
+
+  test("shows each task's actual prompt and the starting guidance to both ACE teachers", async () => {
+    const reviewTests = { id: "review-tests", prompt: "Review the change for test coverage." };
+    const reviewDocs = { id: "review-docs", prompt: "Review the change for missing documentation." };
+    const startingText = "# Review checklist\n\nCheck whether the change meets its stated requirements.\n";
+    const optimizer = fakeAce([[addBullet("Name the reader.")]]);
+    const { deps } = fakeDeps(optimizer, () => false);
+    const result = await optimizeContext(
+      { ...config, trialsPerProposal: 1 },
+      { ...search, tasks: [reviewTests, reviewDocs] },
+      [{ path: "REVIEW.md", content: startingText }],
+      deps,
+    );
+
+    expect(optimizer.calls).toHaveLength(4);
+    for (const [index, call] of optimizer.calls.entries()) {
+      const [task, other] = index < 2 ? [reviewTests, reviewDocs] as const : [reviewDocs, reviewTests] as const;
+      expect(call).toContain(task.prompt);
+      expect(call).not.toContain(other.prompt);
+      expect(call).toContain("# Review checklist");
+      expect(call).toContain("Check whether the change meets its stated requirements.");
+    }
+    expect(result.proposals.map(({ proposal }) => textOf(proposal))).toEqual([
+      `${startingText}\n## Learned guidance\n\n### Guidelines\n\n- Name the reader.\n`,
+    ]);
+  });
+
+  test.each([false, true])("halts before further model calls at the proposal cap or a perfect score (perfect: %s)", async (perfect) => {
+    const optimizer = fakeAce([[addBullet("Name the reader.")], [addBullet("An unneeded follow-up.")]]);
+    const { deps, seen } = fakeDeps(optimizer, (proposal, slot) => proposal !== null && (perfect || slot === 0));
+    const result = await optimizeContext({ ...config, maxProposals: perfect ? 2 : 1 }, search, contexts, deps);
+
+    expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting", "p1"]);
+    expect(optimizer.calls).toHaveLength(2);
+    expect(result.proposals.map(({ score }) => score)).toEqual([perfect ? 1 : 0.5]);
+  });
+
+  test("uses cached feedback from the previous valid text when a curated playbook names a forbidden path", async () => {
+    const first = "Name the reader.";
+    const forbidden = "Check bin/tool/README.md.";
+    const optimizer = fakeAce([[addBullet(first)], [addBullet(forbidden)], [{ type: "REMOVE", section: "Guidelines" }]]);
+    const { deps, seen } = fakeDeps(optimizer, (proposal, slot) => proposal !== null && slot === 0);
+    const result = await optimizeContext(ContextOptimization.parse({ ...config, ace: { ...ace, maxEpochs: 2 } }), search, contexts, deps);
+
+    expect(optimizer.calls[4]).toContain("Metric score: 1");
+    expect(optimizer.calls[4]).toContain(first);
+    expect(optimizer.calls[4]).not.toContain(forbidden);
+    expect(optimizer.calls[5]).not.toContain(forbidden);
+    expect(optimizer.calls[6]).toContain("Metric score: 0");
+    expect(result.rejected).toEqual([`- Coding\n\n## Learned guidance\n\n### Guidelines\n\n- ${first}\n- ${forbidden}\n`]);
+    expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting", "p1"]);
+    expect(result.selectedChange).toEqual(result.proposals[0]?.proposal.contextChange);
+  });
+
+  test.each([false, true])("prunes full sections and preserves scoped Markdown when dynamic sections are enabled (%s)", async (allowDynamicSections) => {
+    const example = "Use a concrete example:\n\n```python\nif ready:\n    proceed()\n```";
+    const optimizer = fakeAce([[addBullet("Name the reader."), addBullet(example, "Examples")], [addBullet("Make the next step clear.")]]);
+    const { deps } = fakeDeps(optimizer, () => false);
+    const result = await optimizeContext(ContextOptimization.parse({ ...config, ace: { ...ace, maxSectionSize: 1, allowDynamicSections } }), search, contexts, deps);
+
+    const extra = allowDynamicSections ? "\n### Examples\n\n- Use a concrete example:\n\n  ```python\n  if ready:\n      proceed()\n  ```\n" : "";
+    expect(result.proposals.map(({ proposal }) => textOf(proposal))).toEqual([
+      `- Coding\n\n## Learned guidance\n\n### Guidelines\n\n- Name the reader.\n${extra}`,
+      `- Coding\n\n## Learned guidance\n\n### Guidelines\n\n- Make the next step clear.\n${extra}`,
+    ]);
+    expect(result.selectedChange).toBeNull();
+  });
+
+  test("does not start optimizer calls when the starting context passes every search trial", async () => {
+    const optimizer = fakeAce([]);
+    const { deps } = fakeDeps(optimizer, () => true);
+    const result = await optimizeContext(config, search, contexts, deps);
+
+    expect(optimizer.calls).toHaveLength(0);
+    expect(result).toMatchObject({ starting: { score: 1 }, proposals: [], selectedChange: null });
+  });
+
+  test("surfaces an optimizer call failure and starts no more paid work", async () => {
+    const optimizer = fakeAce([], () => 500);
+    const { deps, seen } = fakeDeps(optimizer, () => false);
+    await expect(optimizeContext(config, search, contexts, deps)).rejects.toThrow(/HTTP 500/);
+
+    expect(optimizer.calls).toHaveLength(1);
+    expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
+  });
+
+  test.each([
+    { name: "incomplete", fields: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output: [] }, error: /incomplete: max_output_tokens/ },
+    { name: "failed", fields: { status: "failed" }, error: /status is failed/ },
+    { name: "empty output", fields: { output: [] }, error: /no output/ },
+    { name: "missing output", fields: { output: undefined }, error: /no output/ },
+    { name: "reasoning only", fields: { output: [{ id: "reasoning", type: "reasoning", summary: [] }] }, error: /no output with answer text/ },
+  ])("stops after one HTTP 200 teacher reply with $name and bills its usage", async ({ fields, error }) => {
+    const optimizer = fakeResponses(() => ({}), undefined, fields);
+    const { deps, seen } = fakeDeps(optimizer, () => false);
+    await expect(optimizeContext(config, search, contexts, deps)).rejects.toThrow(error);
+
+    expect(optimizer.calls).toHaveLength(1);
+    expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
+    expect(seen.spent).toEqual([0.003]);
+  });
+
+  test.each([
+    { name: "an operations object", operations: { invalid: "not an array" } },
+    { name: "an unknown operation type", operations: [{ type: "REPLACE", section: "Guidelines", content: "Name the reader." }] },
+    { name: "an operation without a section", operations: [{ type: "ADD", content: "Name the reader." }] },
+    { name: "an update without content", operations: [{ type: "UPDATE", section: "Guidelines" }] },
+  ])("stops on a curator reply with $name before running any proposals", async ({ operations }) => {
+    const optimizer = fakeAce([operations]);
+    const { deps, seen } = fakeDeps(optimizer, () => false);
+    await expect(optimizeContext(config, search, contexts, deps)).rejects.toThrow(/invalid ACE Curator operations/);
+
+    expect(optimizer.calls).toHaveLength(2);
+    expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
+    expect(seen.spent).toEqual([0.003, 0.003]);
+  });
+
+  test("stops on an invalid teacher reply instead of paying for Ax's retries", async () => {
+    const optimizer = fakeResponses(() => ({}));
+    const { deps, seen } = fakeDeps(optimizer, () => false);
+    await expect(optimizeContext(config, search, contexts, deps)).rejects.toThrow(/optimizer model reply failed/);
+
+    expect(optimizer.calls).toHaveLength(1);
+    expect(seen.evaluated.map(({ id }) => id)).toEqual(["starting"]);
   });
 });

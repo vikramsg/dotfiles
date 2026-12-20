@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { AskedQuestion, StopCondition } from "../src/models.ts";
-import { runToStop } from "../src/session-runner.ts";
+import { runToStop, workspacePath } from "../src/session-runner.ts";
 import type { DrivenSession } from "../src/session-runner.ts";
 
 let dir: string;
@@ -86,5 +86,13 @@ describe("runToStop", () => {
     const { session, calls } = fakeSession({ writes: false, endsAlone: false, interruptFinds: true, asks: true });
     expect(await runToStop({ kind: "question" }, dir, session)).toEqual({ kind: "asked", questions: [question] });
     expect(calls).toEqual(["prompt", "interrupt"]);
+  });
+});
+
+describe("workspacePath", () => {
+  test("reports a read path relative to the workspace, whether the tool got it relative or absolute", () => {
+    expect(workspacePath("/tmp/session/workspace", "docs/a.md")).toBe("docs/a.md");
+    expect(workspacePath("/tmp/session/workspace", "/tmp/session/workspace/docs/a.md")).toBe("docs/a.md");
+    expect(workspacePath("/tmp/session/workspace", "../upstream/x/HEAD")).toBe("../upstream/x/HEAD");
   });
 });
