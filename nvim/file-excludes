@@ -17,3 +17,5 @@ target
 .terraform
 .build
 .archive
+.agents/evals/
+.agents/research/
