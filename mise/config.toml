@@ -4,6 +4,12 @@ gh = { version = "latest", auto_update = true }
 # gh runs extensions only from its own extensions directory, not from PATH, so the hook links
 # each installed release there as the `stack` extension.
 "github:github/gh-stack" = { version = "latest", auto_update = true, bin = "gh-stack", postinstall = 'mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions" && ln -sfn "$MISE_TOOL_INSTALL_PATH" "${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions/gh-stack"' }
+# Rex plugin manager, loaded by rex/init.lua. Releases ship bare binaries and the Lua library as a
+# separate source tarball, so the hook unpacks amber.lua and amber/ into lib/, links lib/bin/amber
+# to the binary, where amber.lua looks for its CLI, and links lib/ to the one path init.lua loads
+# on every machine. The library and the binary must match: bump this pin to upgrade, not
+# `amber self-update`.
+"github:rawnly/amber" = { version = "0.2.4", postinstall = 'mkdir -p "$MISE_TOOL_INSTALL_PATH/lib/bin" && curl -fsSL "https://github.com/rawnly/amber/releases/download/v$MISE_TOOL_VERSION/amber-$MISE_TOOL_VERSION.tar.gz" | tar -xzf - -C "$MISE_TOOL_INSTALL_PATH/lib" --strip-components=1 "amber-$MISE_TOOL_VERSION/amber.lua" "amber-$MISE_TOOL_VERSION/amber" && ln -sfn ../../amber "$MISE_TOOL_INSTALL_PATH/lib/bin/amber" && mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/rex" && ln -sfn "$MISE_TOOL_INSTALL_PATH/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/rex/amber"' }
 # Releases also ship the desktop app; the regex keeps mise on the CLI tarballs.
 "github:jordond/dfdu" = { version = "0.6.0", matching_regex = '^dfdu-(aarch64|x86_64)-' }
 "github:jesseduffield/lazygit" = "0.66.3"
