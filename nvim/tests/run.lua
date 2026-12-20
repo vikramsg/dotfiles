@@ -4,7 +4,7 @@ local specs = {
 	"tests.editor_wrapping_spec",
 	-- Verifies Snacks equalizes only stacked splits, so side-by-side ones don't grow cmdheight.
 	"tests.snacks_equalize_spec",
-	-- Verifies leaving a LazyGit or Ziggity float hides it while its program keeps running.
+	-- Verifies leaving a tool float hides it while its program keeps running.
 	"tests.snacks_terminal_float_spec",
 	-- Verifies the Rex sidebar's tool floats and that its editor opens files in an editable window.
 	"tests.rex_sidebar_spec",

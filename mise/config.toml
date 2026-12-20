@@ -12,7 +12,6 @@ gh = { version = "latest", auto_update = true }
 "github:rawnly/amber" = { version = "0.2.4", postinstall = 'mkdir -p "$MISE_TOOL_INSTALL_PATH/lib/bin" && curl -fsSL "https://github.com/rawnly/amber/releases/download/v$MISE_TOOL_VERSION/amber-$MISE_TOOL_VERSION.tar.gz" | tar -xzf - -C "$MISE_TOOL_INSTALL_PATH/lib" --strip-components=1 "amber-$MISE_TOOL_VERSION/amber.lua" "amber-$MISE_TOOL_VERSION/amber" && ln -sfn ../../amber "$MISE_TOOL_INSTALL_PATH/lib/bin/amber" && mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/rex" && ln -sfn "$MISE_TOOL_INSTALL_PATH/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/rex/amber"' }
 # Releases also ship the desktop app; the regex keeps mise on the CLI tarballs.
 "github:jordond/dfdu" = { version = "0.6.0", matching_regex = '^dfdu-(aarch64|x86_64)-' }
-"github:jesseduffield/lazygit" = "0.66.3"
 # ls replacement behind the zsh `ls` alias.
 lsd = "1.2.0"
 "github:persiyanov/herdr-reviewr" = "0.52.2"
