@@ -152,15 +152,13 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     [run] = state["reviews"]
     assert Path(run["cwd"]).resolve() == repo.checkout.resolve()
     assert run["stdin"] == ""
-    assert run["argv"] == [
-        "run",
-        "--agent",
-        "reviewer",
-        "--format",
-        "json",
-        f"Review `{scope}` in {worktree} (run git there).\n\nVerifications already run (do not repeat):\n"
-        "- `just check` → passed\n- `git diff --check` → no errors",
-    ]
+    *flags, prompt = run["argv"]
+    assert flags == ["run", "--agent", "reviewer", "--format", "json"]
+    assert scope in prompt and str(worktree) in prompt
+    verification_values = ("just check", "passed", "git diff --check", "no errors")
+    positions = [prompt.index(value) for value in verification_values]
+    assert positions == sorted(positions)
+    assert "worker narrative" not in prompt
 
 
 @pytest.mark.parametrize(

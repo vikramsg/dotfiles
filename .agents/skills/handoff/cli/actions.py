@@ -112,12 +112,9 @@ def open_worker(
             if saved.origin != origin:
                 raise HandoffError(f"{branch} was prepared for a different target; use the original branch or PR")
             worktree = saved.worktree
-            base = (
-                resolved.base
-                if isinstance(resolved, PrHead)
-                else git_ops.default_branch(services.commands, env.checkout)
+            start = git_ops.existing_worktree_start(
+                services.commands, env, saved, resolved if isinstance(resolved, PrHead) else None
             )
-            start = git_ops.existing_worktree_start(services.commands, env, saved, base)
         else:
             worktree = env.worktree_for(branch)
             start = _add_worktree(env, services, resolved, worktree, created)

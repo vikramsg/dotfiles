@@ -19,6 +19,8 @@ class Commands(FrozenModel):
                 argv, cwd=cwd, env=self.environment, input=stdin, capture_output=True, text=True, check=False
             )
         except FileNotFoundError as error:
+            if cwd is not None and error.filename in (cwd, str(cwd)):
+                raise HandoffError(f"working directory does not exist: {cwd}") from error
             raise HandoffError(f"{argv[0]} is not on PATH") from error
 
     def run(self, argv: list[str], *, cwd: Path | None = None, stdin: str | None = None) -> str:
