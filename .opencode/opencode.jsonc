@@ -1,5 +1,15 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "model": "azure/gpt-6.2-sol",
+  "providers": {
+    "azure": {
+      "models": {
+        "gpt-6.2-sol": {
+          "settings": { "reasoningEffort": "medium" }
+        }
+      }
+    }
+  },
   // Coordinator → handoff worker → reviewer: a handoff worker is itself a subagent, so it needs depth 2 to launch
   // a reviewer subagent.
   "experimental": { "subagent_depth": 2 }
