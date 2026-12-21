@@ -276,10 +276,6 @@ vim.opt.rtp:prepend(lazypath)
 -- Setup plugins using lazy
 local snacks_explorer_collapsed_width = 40
 
-local function toggle_snacks_shell(cwd)
-	Snacks.terminal.toggle(nil, { cwd = cwd, win = { position = "right", width = 65 } })
-end
-
 local function snacks_explorer_expanded_width()
 	return math.max(60, math.floor(vim.o.columns * 0.35))
 end
@@ -591,16 +587,10 @@ require("lazy").setup({
 						hidden = true,
 						ignored = true,
 						layout = { layout = { position = "right" } },
-						actions = {
-							terminal = function(_, item)
-								if item then
-									toggle_snacks_shell(Snacks.picker.util.dir(item))
-								end
-							end,
-						},
 						win = {
 							list = {
 								keys = {
+									["<c-t>"] = false,
 									["."] = "toggle_explorer_hidden",
 									["e"] = "toggle_explorer_width",
 									["gf"] = "explorer_focus",
@@ -840,7 +830,9 @@ require("lazy").setup({
 				-- terminal buffer into Normal mode. If you then run `:w`, the outer
 				-- Neovim tries to write the terminal buffer itself and raises E382
 				-- because terminal buftype buffers are not writable.
-				toggle_snacks_shell,
+				function()
+					Snacks.terminal.toggle(nil, { win = { position = "right", width = 65 } })
+				end,
 				mode = { "n", "t" },
 				desc = "Toggle Terminal",
 			},
