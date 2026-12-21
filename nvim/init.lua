@@ -590,6 +590,7 @@ require("lazy").setup({
 						win = {
 							list = {
 								keys = {
+									["<c-t>"] = false,
 									["."] = "toggle_explorer_hidden",
 									["e"] = "toggle_explorer_width",
 									["gf"] = "explorer_focus",
