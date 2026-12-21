@@ -18,6 +18,7 @@ local specs = {
 	"tests.treesitter_main_spec",
 	-- Verifies TypeScript and TSX indentation across comments and nested blocks.
 	"tests.typescript_indent_spec",
+	"tests.snacks_explorer_terminal_spec",
 }
 
 function M.run()
