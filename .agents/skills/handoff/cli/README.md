@@ -36,11 +36,21 @@ OpenCode workers run in `opencode-native`, which `just mise` installs. A worker 
 
 `worktree` needs neither a coordinator session nor a terminal app. It records a handoff with no worker or pane; use `track` and `remove` on it. `open` can attach a worker to the same saved target: use the original branch name or the same PR number. It refuses an existing worker and a missing, detached or switched worktree. Adoption keeps the worktree's local commits and edits; `start_sha` is its actual `HEAD`. A launch failure leaves an adopted worktree and its handle in place. If an error lists resources already created and kept, resolve those effects before retrying.
 
+## Open a split
+
+`split <branch> [--direction right|down] -- <cmd...>` runs a command in the worker's worktree, beside its pane. The default is `right`. The coordinator keeps focus. The command requires a worker handoff and returns `branch` and `split_id`.
+
+```sh
+./handoff.py split task --direction down -- tail -f test.log
+```
+
 ## Review
 
-`review <branch> --range <merge_base>..<head> [--verification '<command>' '<result>']…` starts a fresh headless OpenCode reviewer from the coordinator's checkout and directs it to inspect the range in the worker's worktree. Run it as a background command; it finishes with `branch`, `range` and `report`. It requires a worker handoff, but opens no pane and has no worker conversation or reviewer session to resume.
+`review <branch> --range <merge_base>..<head> [--verification '<command>' '<result>']…` opens a Leaf diff to the right of the worker without moving focus, then starts a fresh headless OpenCode reviewer from the coordinator's checkout. Run it as a background command; it finishes with `branch`, `range` and `report`.
 
-Pass two full 40-character commit SHAs, with the base an ancestor of the head. Fetch the PR base first, then use the output of `git merge-base origin/<base> HEAD` and `git rev-parse HEAD` in the worker worktree. The reviewer receives the fixed range and any checks already run, as repeated `--verification` command/result pairs. The range stays fixed if the branch moves. An invalid range or a run that ends without a final text reply fails.
+Review requires a worker handoff and `leaf` on `PATH`. Each run replaces the previous review split for that handoff if it is still open. An invalid range or missing Leaf leaves existing panes alone.
+
+Pass two full 40-character commit SHAs, with the base an ancestor of the head. Fetch the PR base first, then use the output of `git merge-base origin/<base> HEAD` and `git rev-parse HEAD` in the worker worktree. The diff and reviewer use the same fixed range even if the branch moves. Pass checks already run as repeated `--verification` command/result pairs. A run without a final text reply fails and leaves the diff available.
 
 ## Tracking issue
 
@@ -152,6 +162,7 @@ Worker auxiliary files live in a private `.workers/<name>/` directory inside the
 | File | Lifetime and contents |
 | --- | --- |
 | `<name>.wait.json` | Current turn reference for agy coordinators; only send replaces it, and `remove` deletes it |
+| `<name>.review-split.json` | Latest review split ID; `review` replaces it and `remove` deletes it |
 | `<name>.wait.results/<id>.json` | Immutable OpenCode terminal results for agy coordinators; `remove` deletes the folder |
 | `<name>.agy-settings.json` | Only `trustedWorkspaces: [<worktree>]` and `statusLine`; agy overlays global preferences but replaces the global `statusLine` object, so the overlay sets `stack_with_default: true` only when no enabled user statusline is delegated to, keeping agy's built-in row in place of the mirror's empty output |
 | `<name>.agy-statusline.sh` | Executable POSIX mirror: captures stdin, atomically publishes state, then delegates to the user's enabled statusline |

@@ -12,6 +12,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError, field_validator, model_validator
 
 type Backend = Literal["herdr", "rex"]
+type SplitDirection = Literal["right", "down"]
 type HandoffRecipe = Literal["new-change", "continue-pr", "research-issue", "research-pr"]
 type HandoffStage = Literal["design", "implementing", "in-review", "blocked", "research"]
 type Outcome = Literal["succeeded", "failed", "interrupted"]
@@ -241,6 +242,10 @@ class HandoffFiles(FrozenModel):
     @property
     def receipt_path(self) -> Path:
         return self.directory / f"{self.handle_path.stem}.wait.json"
+
+    @property
+    def review_split_path(self) -> Path:
+        return self.directory / f"{self.handle_path.stem}.review-split.json"
 
 
 class AgyWorkerRef(FrozenModel):

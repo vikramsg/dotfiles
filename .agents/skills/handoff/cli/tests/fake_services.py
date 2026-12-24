@@ -23,6 +23,7 @@ from models import (
     ReviewRequest,
     RexPlacement,
     SessionNotFoundError,
+    SplitDirection,
 )
 from processes import Commands
 
@@ -59,6 +60,8 @@ class FakePane:
     close_error: str | None = None
     on_interrupt: Callable[[], object] | None = None
     on_send: Callable[[str], object] | None = None
+    split_calls: Calls = field(default_factory=list)
+    splits: set[str] = field(default_factory=set)
 
     def send_line(self, text: str) -> None:
         self.sent.append(text)
@@ -79,11 +82,22 @@ class FakePane:
     def diagnostic_fields(self) -> dict[str, Any]:
         return {}
 
+    def split_pane(self, worktree: Path, argv: list[str], *, direction: SplitDirection = "right") -> str:
+        split_id = f"split:{len(self.split_calls) + 1}"
+        self.split_calls.append(("split_pane", worktree, argv, direction, split_id))
+        self.splits.add(split_id)
+        return split_id
+
+    def close_split(self, split_id: str) -> None:
+        self.split_calls.append(("close_split", split_id))
+        self.splits.discard(split_id)
+
     def close(self) -> None:
         if self.close_error is not None:
             raise HandoffError(self.close_error)
         self.closed = True
         self.state = ExitedPane(evidence={})
+        self.splits.clear()
 
 
 @dataclass
@@ -132,6 +146,8 @@ class FakeOpenCode:
 
     def review(self, checkout: Path, worktree: Path, request: ReviewRequest) -> str:
         self.calls.append(("opencode", "review", checkout, worktree, request))
+        if "review" in self.failures:
+            raise HandoffError(self.failures["review"])
         return "Review complete"
 
     def session(self, session_id: str) -> dict[str, Any]:

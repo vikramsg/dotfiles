@@ -48,6 +48,15 @@ def git(tmp_path_factory: pytest.TempPathFactory) -> Commands:
     )
 
 
+@pytest.fixture
+def leaf(tmp_path: Path) -> Path:
+    bin_dir = tmp_path / "leaf-bin"
+    bin_dir.mkdir()
+    executable = bin_dir / "leaf"
+    executable.symlink_to("/usr/bin/true")
+    return executable
+
+
 @pytest.fixture(scope="session")
 def repo_template(tmp_path_factory: pytest.TempPathFactory, git: Commands) -> Path:
     """`origin.git` and `checkout`, built once; the checkout names origin by a relative path so copies stay apart."""

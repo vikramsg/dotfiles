@@ -118,8 +118,10 @@ def test_worktree_track_and_remove_without_a_coordinator(repo: Repo, cli_env: di
     assert not (state / "hc.json").exists()
 
 
-def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: dict[str, str], git: Commands) -> None:
-    cli = Commands(environment=cli_env)
+def test_review_cli_passes_exact_range_and_repeated_checks(
+    repo: Repo, cli_env: dict[str, str], git: Commands, leaf: Path
+) -> None:
+    cli = Commands(environment={**cli_env, "PATH": f"{leaf.parent}:{cli_env['PATH']}"})
     argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py")]
     opened = json.loads(cli.run([*argv, "open", "task", "--recipe", "new-change"], cwd=repo.checkout))
     worktree = Path(opened["worktree"])
@@ -159,6 +161,51 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     positions = [prompt.index(value) for value in verification_values]
     assert positions == sorted(positions)
     assert "worker narrative" not in prompt
+
+    hc_path = Path(cli_env["FAKE_STATE"]) / "hc.json"
+    first = json.loads(hc_path.read_text())
+    worker = opened["terminal"]
+    [first_split] = first["terminals"].keys() - {worker}
+    assert first["terminals"][first_split]["argv"] == [str(leaf), "diff", "--range", scope]
+    assert first["terminals"][first_split]["cwd"] == str(worktree)
+
+    cli.run([*argv, "review", "task", "--range", scope], cwd=repo.checkout)
+
+    second = json.loads(hc_path.read_text())
+    [second_split] = second["terminals"].keys() - {worker}
+    assert second_split != first_split
+    assert second["terminals"][second_split] == first["terminals"][first_split]
+    [space] = second["document"]["value"]["spaces"]
+    [tab] = space["tabs"]
+    worker_column, diff_column = tab["root"]["children"]
+    assert worker_column["children"][0]["content"]["terminal"] == worker
+    assert diff_column["children"][0]["content"]["terminal"] == second_split
+
+    git.run(["git", "push", "origin", "task"], cwd=repo.checkout)
+    cli.run([*argv, "remove", "task"], cwd=repo.checkout)
+
+    assert json.loads(hc_path.read_text())["terminals"] == {}
+    assert not (repo.common_dir / "handoff/.workers/task").exists()
+
+
+def test_split_cli_passes_command_suffix_verbatim_and_inserts_below_worker(repo: Repo, cli_env: dict[str, str]) -> None:
+    cli = Commands(environment=cli_env)
+    argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py")]
+    opened = json.loads(cli.run([*argv, "open", "task", "--recipe", "new-change"], cwd=repo.checkout))
+    command = ["tool", "--direction", "right", "--", "an argument"]
+
+    result = json.loads(cli.run([*argv, "split", "task", "--direction", "down", "--", *command], cwd=repo.checkout))
+
+    hc = json.loads((Path(cli_env["FAKE_STATE"]) / "hc.json").read_text())
+    [space] = hc["document"]["value"]["spaces"]
+    [tab] = space["tabs"]
+    [column] = tab["root"]["children"]
+    worker, split = column["children"]
+    split_id = split["content"]["terminal"]
+    assert result == {"branch": "task", "split_id": split_id}
+    assert worker["content"]["terminal"] == opened["terminal"]
+    assert hc["terminals"][split_id]["argv"] == command
+    assert hc["terminals"][split_id]["cwd"] == opened["worktree"]
 
 
 @pytest.mark.parametrize(

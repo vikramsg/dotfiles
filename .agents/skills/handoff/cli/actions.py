@@ -1,15 +1,18 @@
 """Order handoff effects and preserve resources when a later step fails."""
 
+import json
 import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from functools import partial
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Literal, TypedDict
 
 import git_ops
 import workers
+from apps import AppRuntime
 from models import (
     AgyCoordinator,
     AgyWorkerRef,
@@ -36,6 +39,7 @@ from models import (
     ReviewRequest,
     SavedHandle,
     SessionNotFoundError,
+    SplitDirection,
     TrackerBoard,
     TrackerDisabled,
     TrackerEntry,
@@ -229,13 +233,57 @@ def _add_worktree(env: Environment, services: Services, target: ResolvedTarget, 
     return start
 
 
+def split(
+    env: Environment, services: Services, branch: str, argv: list[str], *, direction: SplitDirection = "right"
+) -> dict[str, str]:
+    if not argv:
+        raise HandoffError("split requires a command after --")
+    handle = git_ops.load_handle(env, branch)
+    app = services.app(handle.placement)
+    split_id = app.split_pane(handle.worktree, argv, direction=direction)
+    return {"branch": branch, "split_id": split_id}
+
+
 def review(env: Environment, services: Services, branch: str, request: ReviewRequest) -> dict[str, Any]:
     handle = git_ops.load_handle(env, branch)
     if env.checkout.resolve().is_relative_to(handle.worktree.resolve()):
         raise HandoffError(f"review {branch} from the coordinator's checkout, outside {handle.worktree}")
     git_ops.check_review_range(services.commands, handle.worktree, request.commits)
+    leaf = services.commands.executable("leaf")
+    app = services.app(handle.placement)
+    path = HandoffFiles(handle_path=env.handle_path(branch)).review_split_path
+    _replace_review_split(app, path, handle.worktree, [leaf, "diff", "--range", str(request.commits)])
     report = services.opencode.review(env.checkout, handle.worktree, request)
     return {"branch": branch, "range": str(request.commits), "report": report}
+
+
+def _replace_review_split(app: AppRuntime, path: Path, worktree: Path, argv: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        previous = path.read_text()
+    except FileNotFoundError:
+        pass
+    else:
+        try:
+            split_id = json.loads(previous)["split_id"]
+            if not isinstance(split_id, str) or not split_id:
+                raise ValueError("split_id must be a nonempty string")
+        except (KeyError, TypeError, ValueError) as error:
+            raise HandoffError(f"invalid review split record {path}: {error}") from error
+        app.close_split(split_id)
+
+    split_id = app.split_pane(worktree, argv)
+    try:
+        with NamedTemporaryFile(mode="w", dir=path.parent, prefix=path.name + ".", delete_on_close=False) as stream:
+            stream.write(json.dumps({"split_id": split_id}) + "\n")
+            stream.flush()
+            Path(stream.name).replace(path)
+    except OSError as error:
+        try:
+            app.close_split(split_id)
+        except (HandoffError, OSError) as cleanup:
+            raise HandoffError(f"{error}; failed to clean up review split {split_id}: {cleanup}") from cleanup
+        raise
 
 
 def send(env: Environment, services: Services, timing: WaitTiming, branch: str, text: str) -> dict[str, Any]:
@@ -378,6 +426,7 @@ def _remove_worker(env: Environment, services: Services, timing: WaitTiming, han
         runtime.relocate(env.checkout)
     notes = git_ops.copy_notes(services.commands, handle.worktree, env.checkout, handle.branch)
     app.close()
+    files.review_split_path.unlink(missing_ok=True)
     dropped = _delete_worktree(env, services, handle, on_origin)
     if receipt is not None:
         receipt.unlink(missing_ok=True)

@@ -10,7 +10,7 @@ import pytest
 from fake_services import ScriptedCommands
 
 from apps import HerdrApp, HerdrPane, RexApp, RexPane
-from models import ExitedPane, HandoffError, HerdrPlacement, LivePane, RexPlacement
+from models import ExitedPane, HandoffError, HerdrPlacement, LivePane, RexPlacement, SplitDirection
 
 
 @dataclass
@@ -231,6 +231,76 @@ def test_herdr_pane_of_a_missing_terminal_is_exited_with_an_empty_screen(hc_comm
     assert pane.capture() == ""
 
 
+@pytest.mark.parametrize(("direction", "indices"), [("right", (1, 0)), ("down", (0, 1))])
+def test_herdr_splits_beside_the_worker_and_closes_only_the_split(
+    hc: Hc, hc_commands: ScriptedCommands, space: HerdrPlacement, direction: SplitDirection, indices: tuple[int, ...]
+) -> None:
+    hc.value["selected_space_id"] = "sp-other"
+    hc.value["spaces"][1]["tabs"][0]["focused_block_id"] = "worker"
+    hc.conflicts = 1
+    before = json.loads(json.dumps(hc.value))
+    pane = HerdrPane(commands=hc_commands, placement=space)
+    worktree = Path("/work/a task")
+
+    split_id = pane.split_pane(worktree, ["top", "--flag"], direction=direction)
+
+    assert hc_commands.calls[0][0] == [
+        "hc",
+        "run",
+        "--json",
+        "--bg",
+        "--no-parent",
+        "--cwd",
+        str(worktree),
+        "--",
+        "top",
+        "--flag",
+    ]
+    assert hc.value["selected_space_id"] == "sp-other"
+    assert hc.value["spaces"][0] == before["spaces"][0]
+    worker_tab, other_tab = hc.value["spaces"][1]["tabs"]
+    assert other_tab == before["spaces"][1]["tabs"][1]
+    assert worker_tab["focused_block_id"] == "worker"
+    split = worker_tab["root"]
+    for index in indices:
+        split = split["children"][index]
+    assert split["content"] == {"terminal": split_id}
+    assert hc.terminals[split_id] == "live"
+
+    pane.close_split(split_id)
+    pane.close_split(split_id)
+
+    assert hc.value == before
+    assert set(hc.terminals) == {"t-worker", "t-shell", "t-coordinator"}
+
+
+def test_herdr_wraps_a_worker_that_is_the_tab_root(hc: Hc, hc_commands: ScriptedCommands) -> None:
+    hc.terminals["t-worker"] = "live"
+    worker = {"id": "p-worker", "type": "block", "content": {"terminal": "t-worker"}}
+    document: dict[str, Any] = {"spaces": [{"id": "sp-worker", "tabs": [{"id": "tab-worker", "root": worker}]}]}
+    hc.value = document
+    pane = HerdrPane(commands=hc_commands, placement=HerdrPlacement(terminal="t-worker", space_id="sp-worker"))
+
+    split_id = pane.split_pane(Path("/work/task"), ["top"], direction="down")
+
+    [tab] = hc.value["spaces"][0]["tabs"]
+    anchor, split = tab["root"]["children"]
+    assert tab["root"]["type"] == "column"
+    assert tab["id"] == "tab-worker"
+    assert anchor == worker
+    assert split["content"] == {"terminal": split_id}
+
+
+def test_herdr_failed_split_insertion_does_not_leave_a_terminal(hc: Hc, hc_commands: ScriptedCommands) -> None:
+    pane = HerdrPane(commands=hc_commands, placement=HerdrPlacement(terminal="t-missing", space_id="sp-missing"))
+
+    with pytest.raises(HandoffError, match="t-missing"):
+        pane.split_pane(Path("/work/task"), ["top"])
+
+    assert hc.terminals == {}
+    assert hc.value is None
+
+
 def test_rex_opens_the_worker_in_the_coordinator_blocks_session_without_focus() -> None:
     commands = ScriptedCommands(
         environment={},
@@ -265,6 +335,85 @@ def test_rex_refuses_to_open_outside_a_rex_block() -> None:
         RexApp(commands=commands, coordinator_block=None).open_pane(Path("/work/task"), "task", ["opencode"])
 
     assert commands.calls == []
+
+
+@pytest.mark.parametrize(
+    ("direction", "where", "program", "executable"),
+    [("right", "right", "top", "/opt/bin/top"), ("down", "below", "./bin/run", "/work/task/bin/run")],
+)
+def test_rex_splits_in_the_workers_session_without_focus(
+    direction: SplitDirection, where: str, program: str, executable: str
+) -> None:
+    commands = ScriptedCommands(
+        environment={},
+        reply=lambda argv, _: subprocess.CompletedProcess(
+            argv,
+            0,
+            '{"session_id":"session:1"}' if argv[1] == "block" else '{"block_ids":["block:new","block:worker"]}',
+            "",
+        ),
+    )
+    pane = RexPane(commands=commands, placement=RexPlacement(window_id="window:2", block_id="block:worker"))
+
+    split_id = pane.split_pane(Path("/work/task"), [program, "--", "arg with spaces"], direction=direction)
+
+    assert split_id == "block:new"
+    assert [argv for argv, _, _ in commands.calls] == [
+        ["rex", "block", "inspect", "block:worker", "--json"],
+        [
+            "rex",
+            "split",
+            "-s",
+            "session:1",
+            "-b",
+            "block:worker",
+            f"--split={where}",
+            "--cwd",
+            "/work/task",
+            "--focus=false",
+            "--shell=none",
+            "--json",
+            "--",
+            executable,
+            "--",
+            "arg with spaces",
+        ],
+    ]
+
+
+@pytest.mark.parametrize(("returncode", "stderr"), [(0, ""), (3, "block target not found")])
+def test_rex_closes_only_the_requested_split_in_the_workers_session(returncode: int, stderr: str) -> None:
+    commands = ScriptedCommands(
+        environment={},
+        reply=lambda argv, _: (
+            subprocess.CompletedProcess(argv, 0, '{"session_id":"session:1"}', "")
+            if argv[2] == "inspect"
+            else subprocess.CompletedProcess(argv, returncode, "", stderr)
+        ),
+    )
+    pane = RexPane(commands=commands, placement=RexPlacement(window_id="window:2", block_id="block:worker"))
+
+    pane.close_split("block:split")
+
+    assert [argv for argv, _, _ in commands.calls] == [
+        ["rex", "block", "inspect", "block:worker", "--json"],
+        ["rex", "block", "close", "-s", "session:1", "block:split"],
+    ]
+
+
+def test_rex_split_close_propagates_a_server_error() -> None:
+    commands = ScriptedCommands(
+        environment={},
+        reply=lambda argv, _: (
+            subprocess.CompletedProcess(argv, 0, '{"session_id":"session:1"}', "")
+            if argv[2] == "inspect"
+            else subprocess.CompletedProcess(argv, 1, "", "connection refused")
+        ),
+    )
+    pane = RexPane(commands=commands, placement=RexPlacement(window_id="window:2", block_id="block:worker"))
+
+    with pytest.raises(HandoffError, match="connection refused"):
+        pane.close_split("block:split")
 
 
 def test_rex_send_reports_text_typed_without_a_confirmed_enter() -> None:

@@ -3,6 +3,7 @@
 import json
 import shlex
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -1807,6 +1808,8 @@ def test_review_uses_the_requested_commits_even_when_head_advanced(
     git: Commands,
     opened: dict[str, Any],
     calls: Calls,
+    herdr: FakeApp,
+    leaf: Path,
 ) -> None:
     worktree = Path(opened["worktree"])
     git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "review me"], cwd=worktree)
@@ -1814,12 +1817,88 @@ def test_review_uses_the_requested_commits_even_when_head_advanced(
     git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "later"], cwd=worktree)
     scope = f"{opened['start_sha']}..{head}"
     request = ReviewRequest.from_cli(scope, [["just check", "passed"]])
+    commands = Commands(environment={**git.environment, "PATH": f"{leaf.parent}:{git.environment['PATH']}"})
     calls.clear()
 
-    result = actions.review(env, services, "task", request)
+    result = actions.review(env, replace(services, commands=commands), "task", request)
 
+    [pane] = herdr.panes
+    assert pane.split_calls == [("split_pane", worktree, [str(leaf), "diff", "--range", scope], "right", "split:1")]
     assert calls == [("opencode", "review", env.checkout, worktree, request)]
     assert result == {"branch": "task", "range": scope, "report": "Review complete"}
+
+
+def test_review_replaces_only_its_last_split_even_after_manual_close_or_reviewer_failure(
+    env: Environment,
+    services: Services,
+    git: Commands,
+    opened: dict[str, Any],
+    herdr: FakeApp,
+    opencode: FakeOpenCode,
+    leaf: Path,
+) -> None:
+    worktree = Path(opened["worktree"])
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "review me"], cwd=worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    request = ReviewRequest.from_cli(f"{opened['start_sha']}..{head}", [])
+    commands = Commands(environment={**git.environment, "PATH": f"{leaf.parent}:{git.environment['PATH']}"})
+    services = replace(services, commands=commands)
+    [pane] = herdr.panes
+    other = actions.split(env, services, "task", ["top"], direction="down")["split_id"]
+    opencode.failures["review"] = "review failed"
+
+    with pytest.raises(HandoffError, match="review failed"):
+        actions.review(env, services, "task", request)
+
+    record = HandoffFiles(handle_path=env.handle_path("task")).review_split_path
+    first = json.loads(record.read_text())["split_id"]
+    assert pane.splits == {other, first}
+    del opencode.failures["review"]
+
+    actions.review(env, services, "task", request)
+    second = json.loads(record.read_text())["split_id"]
+    assert pane.splits == {other, second}
+    assert first != second
+    pane.splits.remove(second)
+
+    actions.review(env, services, "task", request)
+    third = json.loads(record.read_text())["split_id"]
+    assert pane.splits == {other, third}
+    assert second != third
+    assert [call for call in pane.split_calls if call[0] == "close_split"] == [
+        ("close_split", first),
+        ("close_split", second),
+    ]
+
+
+def test_review_without_leaf_keeps_the_previous_split(
+    env: Environment,
+    services: Services,
+    git: Commands,
+    opened: dict[str, Any],
+    herdr: FakeApp,
+    leaf: Path,
+    calls: Calls,
+    tmp_path: Path,
+) -> None:
+    worktree = Path(opened["worktree"])
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "review me"], cwd=worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    request = ReviewRequest.from_cli(f"{opened['start_sha']}..{head}", [])
+    commands = Commands(environment={**git.environment, "PATH": f"{leaf.parent}:{git.environment['PATH']}"})
+    actions.review(env, replace(services, commands=commands), "task", request)
+    [pane] = herdr.panes
+    [previous] = pane.splits
+    (tmp_path / "git").symlink_to(git.executable("git"))
+    without_leaf = Commands(environment={**git.environment, "PATH": str(tmp_path)})
+    calls.clear()
+
+    with pytest.raises(HandoffError, match="leaf is not on PATH"):
+        actions.review(env, replace(services, commands=without_leaf), "task", request)
+
+    assert pane.splits == {previous}
+    assert len(pane.split_calls) == 1
+    assert calls == []
 
 
 def test_review_refuses_a_missing_commit_or_blob_and_a_nonancestor_base(

@@ -12,7 +12,8 @@ OpenCode coordinators use child sessions, native replies and a five-minute watch
 OpenCode or interactive agy workers and run wait as a background command.
 
 Worktree, open, track and remove keep one row per handoff in the tracking issue, when one is configured.
-Review starts a fresh headless reviewer on two exact commit SHAs and prints its report.
+Split runs a command beside the worker. Review opens a Leaf diff on two exact commit SHAs and prints the headless
+reviewer's report.
 
 Usage: uv run --no-project --script handoff.py open task --recipe new-change [--worker opencode|agy] [--model <id>]
 
@@ -45,6 +46,7 @@ from models import (
     PullRequestTarget,
     RequestReply,
     ReviewRequest,
+    SplitDirection,
 )
 from processes import Commands
 from services import Services
@@ -75,6 +77,13 @@ def main() -> None:
     track_parser.add_argument("--pr", type=int)
     track_parser.add_argument("--issue", type=int)
     track_parser.add_argument("--stage", choices=get_args(HandoffStage.__value__))
+    split_parser = commands_parser.add_parser(
+        "split",
+        help="run a command beside the worker without moving focus",
+        usage="%(prog)s <branch> [--direction right|down] -- <cmd...>",
+    )
+    split_parser.add_argument("branch")
+    split_parser.add_argument("--direction", choices=get_args(SplitDirection.__value__), default="right")
     review_parser = commands_parser.add_parser("review", help="run a fresh reviewer; run as a background command")
     review_parser.add_argument("branch")
     review_parser.add_argument(
@@ -116,7 +125,12 @@ def main() -> None:
         help="once or reject a permission; submit a form with its JSON answer on stdin, or cancel it",
     )
     answer_parser.add_argument("--message", help="with reject or cancel: a note passed on to the asker")
-    args = parser.parse_args()
+    cli_args = sys.argv[1:]
+    split_argv: list[str] = []
+    if cli_args[:1] == ["split"] and "--" in cli_args:
+        separator = cli_args.index("--")
+        cli_args, split_argv = cli_args[:separator], cli_args[separator + 1 :]
+    args = parser.parse_args(cli_args)
     try:
         variables = dict(os.environ)
         commands = Commands(environment=variables)
@@ -152,6 +166,8 @@ def main() -> None:
                 result = actions.open_worktree(env, services, handoff_target(args.branch, args.pr), today)
             case "track":
                 result = actions.track(env, services, today, args.branch, args.recipe, args.pr, args.issue, args.stage)
+            case "split":
+                result = actions.split(env, services, args.branch, split_argv, direction=args.direction)
             case "review":
                 result = actions.review(
                     env, services, args.branch, ReviewRequest.from_cli(args.range, args.verification)

@@ -18,15 +18,25 @@ def main() -> None:
     command, args = sys.argv[1], sys.argv[2:]
     match command:
         case "run":
-            address = f"t{len(terminals) + 100}"
-            terminals[address] = {"argv": args[args.index("--") + 1 :], "state": "live", "sent_lines": []}
+            number = state.get("next_terminal", 100)
+            state["next_terminal"] = number + 1
+            address = f"t{number}"
+            terminals[address] = {
+                "argv": args[args.index("--") + 1 :],
+                "cwd": args[args.index("--cwd") + 1],
+                "state": "live",
+                "sent_lines": [],
+            }
             print(json.dumps({"address": address}))
         case "send":
             terminals[args[0]]["sent_lines"].append(args[1])
         case "kill":
+            if args[0] not in terminals:
+                fake_state.fail(json.dumps({"error": {"kind": "not_found"}}))
             terminals[args[0]]["state"] = "finished"
         case "rm":
-            del terminals[args[0]]
+            if terminals.pop(args[0], None) is None:
+                fake_state.fail(json.dumps({"error": {"kind": "not_found"}}))
         case "connect":
             for line in sys.stdin:
                 call = json.loads(line)
