@@ -16,7 +16,7 @@ gh = { version = "latest", auto_update = true }
 lsd = "1.2.0"
 "github:persiyanov/herdr-reviewr" = "0.52.2"
 # Upstream releases only macOS binaries, so mise builds rexdiff with the Go below on every machine.
-"go:github.com/rednafi/rexdiff/cmd/rexdiff" = "0.5.3"
+"go:github.com/rednafi/rexdiff/cmd/rexdiff" = "0.7.0"
 # Azure CLI (az) on the Linux VM; mise's registry installs it from PyPI.
 azure-cli = { version = "2.94.0", os = ["linux"] }
 "github:simoarpe/ziggity" = "0.73.0"
@@ -32,6 +32,6 @@ pnpm = "12.29.0"
 "pypi:pydantic-ai-pax" = { version = "latest", auto_update = true }
 # Rust OpenCode client. The repo has other releases, so pin the full tag and bump it to upgrade
 # (not `opencode-native update`). filter_bins keeps the bundled server from shadowing `opencode`.
-"github:anomalyco/opencode" = { version = "cli-rs-v0.1.0-preview.6", filter_bins = "opencode-native" }
+"github:anomalyco/opencode" = { version = "cli-rs-v0.1.0-preview.9", filter_bins = "opencode-native" }
 # Google Antigravity CLI and TUI. mise installs it once; agy then updates itself in the background.
 agy = "latest"
