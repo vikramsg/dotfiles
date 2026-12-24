@@ -220,8 +220,8 @@ async function runSession(request: SessionRequest): Promise<void> {
   const dispatcher = new ProxyAgent(z.string().parse(process.env.HTTPS_PROXY));
   try {
     // Loaded here, not at the top, so importing `runToStop` does not load OpenCode.
-    const { OpenCode: Embedded } = await import("@opencode/sdk");
-    await using opencode = await Embedded.create({
+    const sdk = await import("@opencode/sdk");
+    await using opencode = await sdk.OpenCode.create({
       database: { path: join(request.state, "opencode.db") },
       config: { directory: join(request.state, "config"), content: JSON.stringify(request.config), claude: false },
       instructions: { claude: false },
