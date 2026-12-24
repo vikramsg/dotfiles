@@ -1,5 +1,9 @@
 # Rex
 
+## UX invariants
+
+Use the [UX contract](UX-CONTRACT.md) as a design and verification doc, not for implementation notes.
+
 ## Key bindings
 
 Every key binding must show up in Rex's command palette, the menu that `Cmd+Shift+P` opens

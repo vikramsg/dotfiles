@@ -11,6 +11,7 @@ from rex_sidebar.cli import (
     EditTarget,
     SidebarError,
     Tool,
+    call_nvim,
     open_file,
     parser,
     remote_argv,
@@ -115,7 +116,9 @@ def test_a_tool_runs_without_multiplexer_variables_and_edits_through_rex_sidebar
 
 
 @pytest.mark.parametrize("toggle", [False, True])
-def test_a_tool_is_shown_in_the_blocks_neovim_once_its_socket_exists(tmp_path, toggle):
+def test_a_tool_is_shown_in_the_blocks_neovim_once_its_socket_exists(
+    tmp_path, toggle, capsys
+):
     block = BlockId.parse(f"block:{UUID}")
     socket = block.socket(tmp_path)
     clock = FakeClock()
@@ -145,6 +148,15 @@ def test_a_tool_is_shown_in_the_blocks_neovim_once_its_socket_exists(tmp_path, t
     assert payload["argv"] == Tool.REXDIFF.terminal_argv(
         Path("/mise/rexdiff"), Path("/bin/rex-sidebar")
     )
+    captured = capsys.readouterr()
+    assert not captured.out
+    lines = captured.err.splitlines()
+    assert len(lines) == 6
+    for stage, start, finish in zip(("mise", "socket", "rpc"), lines[::2], lines[1::2]):
+        assert start == f"rex-sidebar progress: {stage} started"
+        assert re.fullmatch(
+            rf"rex-sidebar progress: {stage} finished in \d+(?:\.\d+)?s", finish
+        )
 
 
 def test_a_neovim_that_never_listens_fails_with_a_message(tmp_path):
@@ -165,7 +177,7 @@ def test_a_neovim_that_never_listens_fails_with_a_message(tmp_path):
     assert [call[0] for call in commands.calls] == ["mise"]
 
 
-def test_a_missing_tool_fails_before_neovim_is_called(tmp_path):
+def test_a_missing_tool_fails_before_neovim_is_called(tmp_path, capsys):
     commands = FakeCommands(mise=(1, "", "mise ERROR rexdiff not found\n"))
     with pytest.raises(SidebarError, match="mise ERROR rexdiff not found"):
         show_tool(
@@ -177,6 +189,16 @@ def test_a_missing_tool_fails_before_neovim_is_called(tmp_path):
             state_home=tmp_path,
         )
     assert len(commands.calls) == 1
+    assert re.fullmatch(
+        r"rex-sidebar progress: mise started\nrex-sidebar progress: mise finished in \d+(?:\.\d+)?s\n",
+        capsys.readouterr().err,
+    )
+
+
+def test_editor_rpc_does_not_print_progress(capsys):
+    commands = FakeCommands(mise=(0, "", ""))
+    call_nvim(commands, remote_argv("/sock", "edit", {"path": "/repo/file"}))
+    assert capsys.readouterr().err == ""
 
 
 def test_a_neovim_error_is_reported(tmp_path):

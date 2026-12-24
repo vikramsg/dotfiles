@@ -14,7 +14,8 @@ import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from enum import StrEnum
 from importlib.resources import files
@@ -117,16 +118,33 @@ def remote_argv(server: str, function: str, payload: dict[str, object]) -> list[
     return ["nvim", "--server", server, "--remote-expr", expr]
 
 
-def call_nvim(run: Run, argv: Sequence[str]) -> None:
-    result = run(argv)
+@contextmanager
+def breadcrumb(step: str, now: Callable[[], float]) -> Iterator[None]:
+    prefix = f"rex-sidebar progress: {step}"
+    started = now()
+    print(f"{prefix} started", file=sys.stderr, flush=True)
+    try:
+        yield
+    finally:
+        print(
+            f"{prefix} finished in {now() - started:.3f}s", file=sys.stderr, flush=True
+        )
+
+
+def call_nvim(
+    run: Run, argv: Sequence[str], *, now: Callable[[], float] | None = None
+) -> None:
+    with breadcrumb("rpc", now) if now is not None else nullcontext():
+        result = run(argv)
     if result.returncode != 0:
         raise SidebarError(f"Neovim refused the call: {result.stderr.strip()}")
 
 
-def resolve(run: Run, tool: Tool) -> Path:
+def resolve(run: Run, tool: Tool, *, now: Callable[[], float]) -> Path:
     """mise's binary, not an unrelated program of the same name earlier on PATH, such as
     Homebrew's leaf-markdown-viewer, and not the shim, which needs mise on PATH."""
-    result = run(["mise", "which", tool.value])
+    with breadcrumb("mise", now):
+        result = run(["mise", "which", tool.value])
     if result.returncode != 0:
         raise SidebarError(
             f"{tool.value} is not installed on this machine: {result.stderr.strip()}"
@@ -141,13 +159,14 @@ def wait_for(
     sleep: Callable[[float], None],
 ) -> None:
     # The action may have just started Neovim. Fail before Rex's 10 s command limit.
-    deadline = now() + 5
-    while not socket.exists():
-        if now() >= deadline:
-            raise SidebarError(
-                f"Neovim is not listening on {socket}; quit it and press Cmd+E"
-            )
-        sleep(0.02)
+    with breadcrumb("socket", now):
+        deadline = now() + 5
+        while not socket.exists():
+            if now() >= deadline:
+                raise SidebarError(
+                    f"Neovim is not listening on {socket}; quit it and press Cmd+E"
+                )
+            sleep(0.02)
 
 
 def show_tool(
@@ -162,11 +181,11 @@ def show_tool(
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
     """Show the tool's float, or with toggle hide it when it has the cursor."""
-    binary = resolve(run, tool)
+    binary = resolve(run, tool, now=now)
     socket = block.socket(state_home)
     wait_for(socket, now=now, sleep=sleep)
     payload = {"argv": tool.terminal_argv(binary, editor), "toggle": toggle}
-    call_nvim(run, remote_argv(str(socket), "show", payload))
+    call_nvim(run, remote_argv(str(socket), "show", payload), now=now)
 
 
 def open_file(
@@ -180,7 +199,7 @@ def open_file(
 ) -> None:
     socket = block.socket(state_home)
     wait_for(socket, now=now, sleep=sleep)
-    call_nvim(run, remote_argv(str(socket), "edit", target.payload()))
+    call_nvim(run, remote_argv(str(socket), "edit", target.payload()), now=now)
 
 
 def watch_argv(endpoint: str) -> list[str]:
