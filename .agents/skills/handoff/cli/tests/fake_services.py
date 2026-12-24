@@ -13,6 +13,7 @@ from typing import Any, Literal, override
 from pydantic import Field
 
 from models import (
+    AssistantMessage,
     ExitedPane,
     HandoffError,
     HerdrPlacement,
@@ -154,6 +155,7 @@ class FakeOpenCode:
     model_reads: list[list[dict[str, Any]]] = field(default_factory=list)
     automation_list: dict[str, dict[str, Any]] = field(default_factory=dict)
     prompts: list[tuple[str, str]] = field(default_factory=list)
+    assistant_messages: dict[str, AssistantMessage] = field(default_factory=dict)
     failures: dict[str, str] = field(default_factory=dict)
     on_interrupt: Callable[[str], bool] | None = None
     on_wait: Callable[[str], object] | None = None
@@ -215,8 +217,9 @@ class FakeOpenCode:
         session = self.session(session_id)
         session[kind] = [request for request in session.get(kind, []) if request["id"] != request_id]
 
-    def latest_assistant_message(self, session_id: str) -> list[dict[str, Any]]:
-        return self.session(session_id).get("messages", [])
+    def latest_assistant_message(self, session_id: str) -> AssistantMessage | None:
+        self.session(session_id)
+        return self.assistant_messages.get(session_id)
 
     def steer(self, session_id: str, text: str) -> str:
         session = self.session(session_id)
@@ -257,7 +260,7 @@ class FakeOpenCode:
     def delete_automation(self, automation_id: str) -> None:
         del self.automation_list[automation_id]
 
-    def complete(self, session_id: str, text: str) -> None:
+    def complete(self, session_id: str, text: str, *, finish: str = "stop") -> None:
         """Finish the session's turn with `text` as its report."""
         session = self.session(session_id)
         session.update(
@@ -265,14 +268,9 @@ class FakeOpenCode:
             inbox=[],
             outcome="succeeded",
             time={"idle": session["time"].get("busy", 0) + 1},
-            messages=[
-                {
-                    "id": f"reply-{len(self.prompts)}",
-                    "time": {"completed": 1},
-                    "finish": "stop",
-                    "content": [{"type": "text", "text": text}],
-                }
-            ],
+        )
+        self.assistant_messages[session_id] = AssistantMessage(
+            id=f"reply-{len(self.prompts)}", finish=finish, completed=True, text=text
         )
 
     def fail_if(self, method: str) -> None:

@@ -8,6 +8,7 @@ from urllib.parse import quote, urlencode
 
 from apps import App, AppRuntime, HerdrApp, RexApp
 from models import (
+    AssistantMessage,
     Backend,
     Environment,
     FrozenModel,
@@ -37,7 +38,7 @@ class OpenCode(Protocol):
     def reply_permission(self, session_id: str, request_id: str, reply: PermissionReply) -> None: ...
     def reply_form(self, session_id: str, form_id: str, answer: dict[str, Any]) -> None: ...
     def cancel_form(self, session_id: str, form_id: str, message: str | None) -> None: ...
-    def latest_assistant_message(self, session_id: str) -> list[dict[str, Any]]: ...
+    def latest_assistant_message(self, session_id: str) -> AssistantMessage | None: ...
     def steer(self, session_id: str, text: str) -> str: ...
     def cancel_input(self, session_id: str, message_id: str) -> None: ...
     def interrupt(self, session_id: str) -> bool: ...
@@ -123,8 +124,14 @@ class OpenCodeCli(FrozenModel):
         query = f"?{urlencode({'message': message})}" if message is not None else ""
         self.call("delete", f"/api/session/{session_id}/form/{quote(form_id, safe='')}{query}")
 
-    def latest_assistant_message(self, session_id: str) -> list[dict[str, Any]]:
-        return self.call("get", f"/api/session/{session_id}/message?type=assistant&order=desc&limit=1")["data"]
+    def latest_assistant_message(self, session_id: str) -> AssistantMessage | None:
+        match self.call("get", f"/api/session/{session_id}/message?type=assistant&order=desc&limit=1"):
+            case {"data": []}:
+                return None
+            case {"data": [dict(message), *_]}:
+                return AssistantMessage.from_opencode(message)
+            case _:
+                raise HandoffError("invalid OpenCode assistant message list")
 
     def steer(self, session_id: str, text: str) -> str:
         message = self.call("post", f"/api/session/{session_id}/prompt", {"text": text, "delivery": "steer"})

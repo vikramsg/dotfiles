@@ -10,7 +10,7 @@ from urllib.parse import parse_qs
 import pytest
 from fake_services import ScriptedCommands
 
-from models import HandoffError, PermissionOnce, PermissionReject, SessionNotFoundError
+from models import AssistantMessage, HandoffError, PermissionOnce, PermissionReject, SessionNotFoundError
 from processes import Commands
 from services import AgyCli, GitHubCli, OpenCodeCli
 
@@ -26,6 +26,53 @@ def test_opencode_calls_the_api_through_the_cli() -> None:
     [(argv, _, _)] = commands.calls
     assert argv[:4] == ["opencode", "api", "post", "/api/session/ses_1/prompt"]
     assert json.loads(argv[argv.index("--data") + 1]) == {"text": "brief", "delivery": "steer"}
+
+
+@pytest.mark.parametrize(
+    ("messages", "expected"),
+    [
+        ([], None),
+        (
+            [
+                {
+                    "id": "msg_1",
+                    "finish": "stop",
+                    "time": {"completed": 1},
+                    "content": [
+                        {"type": "text", "text": "First"},
+                        {"type": "tool", "name": "read"},
+                        {"type": "text", "text": "Last"},
+                    ],
+                }
+            ],
+            AssistantMessage(id="msg_1", finish="stop", completed=True, text="First\nLast"),
+        ),
+        (
+            [{"id": "msg_2", "time": {}, "content": [{"type": "text", "text": "Streaming"}]}],
+            AssistantMessage(id="msg_2", finish=None, completed=False, text="Streaming"),
+        ),
+    ],
+)
+def test_opencode_parses_the_latest_assistant_message_at_the_boundary(
+    messages: list[dict[str, Any]], expected: AssistantMessage | None
+) -> None:
+    commands = ScriptedCommands(
+        environment={},
+        reply=lambda argv, _: subprocess.CompletedProcess(argv, 0, json.dumps({"data": messages}), ""),
+    )
+
+    assert OpenCodeCli(commands=commands).latest_assistant_message("ses_1") == expected
+
+
+def test_opencode_rejects_invalid_assistant_text_at_the_boundary() -> None:
+    messages = [{"id": "msg_1", "time": {}, "content": [{"type": "text", "text": 42}]}]
+    commands = ScriptedCommands(
+        environment={},
+        reply=lambda argv, _: subprocess.CompletedProcess(argv, 0, json.dumps({"data": messages}), ""),
+    )
+
+    with pytest.raises(HandoffError, match="assistant text is not a string"):
+        OpenCodeCli(commands=commands).latest_assistant_message("ses_1")
 
 
 @pytest.mark.parametrize(

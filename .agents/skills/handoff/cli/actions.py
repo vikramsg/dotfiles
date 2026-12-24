@@ -38,6 +38,7 @@ from models import (
     ReviewSession,
     SavedHandle,
     SessionNotFoundError,
+    SplitPane,
     TrackerBoard,
     TrackerDisabled,
     TrackerEntry,
@@ -237,48 +238,64 @@ def review(
     timing: WaitTiming,
     branch: str,
     request: ReviewRequest,
-    *,
-    resume: bool = False,
 ) -> dict[str, Any]:
-    handle = git_ops.load_handle(env, branch)
-    if env.checkout.resolve().is_relative_to(handle.worktree.resolve()):
-        raise HandoffError(f"review {branch} from the coordinator's checkout, outside {handle.worktree}")
-    git_ops.check_review_range(services.commands, handle.worktree, request.commits)
+    handle = _review_handle(env, services, branch, request)
     app = services.app(handle.placement)
     opencode = services.opencode
     path = HandoffFiles(handle_path=env.handle_path(branch)).review_path
     previous = git_ops.load_review(path)
-    if resume:
-        if previous is None:
-            raise HandoffError(f"no saved reviewer for {branch}; run review without --continue")
-        session_id = previous.session_id
-        opencode.session(session_id)
-    else:
-        if previous is not None:
-            _interrupt_reviewer(opencode, previous.session_id)
-        session_id = opencode.create_session(
-            {"title": f"Review {branch}", "agent": "reviewer", "location": {"directory": str(handle.worktree)}}
-        )
-
-    if not (resume and previous is not None and app.split_is_live(previous.split)):
-        split = app.split_pane(
-            handle.worktree,
-            ["opencode-native", "--session", session_id],
-            replacing=previous.split if previous is not None else None,
-        )
-        try:
-            git_ops.save_review(path, ReviewSession(session_id=session_id, split=split))
-        except OSError:
-            app.close_split(split)
-            raise
-
-    report = _review_report(opencode, timing, session_id, request.prompt(handle.worktree))
-    return {"branch": branch, "range": str(request.commits), "report": report}
+    if previous is not None:
+        _interrupt_reviewer(opencode, previous.session_id)
+    session_id = opencode.create_session(
+        {"title": f"Review {branch}", "agent": "reviewer", "location": {"directory": str(handle.worktree)}}
+    )
+    _attach_reviewer(app, handle.worktree, path, session_id, previous.split if previous is not None else None)
+    return _review_report(opencode, timing, handle, session_id, request)
 
 
-def _review_report(opencode: OpenCode, timing: WaitTiming, session_id: str, prompt: str) -> str:
+def continue_review(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    branch: str,
+    request: ReviewRequest,
+) -> dict[str, Any]:
+    handle = _review_handle(env, services, branch, request)
+    path = HandoffFiles(handle_path=env.handle_path(branch)).review_path
+    previous = git_ops.load_review(path)
+    if previous is None:
+        raise HandoffError(f"no saved reviewer for {branch}; run review without --continue")
+    opencode = services.opencode
+    session_id = previous.session_id
+    opencode.session(session_id)
+    app = services.app(handle.placement)
+    if not app.split_is_live(previous.split):
+        _attach_reviewer(app, handle.worktree, path, session_id, previous.split)
+    return _review_report(opencode, timing, handle, session_id, request)
+
+
+def _review_handle(env: Environment, services: Services, branch: str, request: ReviewRequest) -> Handle:
+    handle = git_ops.load_handle(env, branch)
+    if env.checkout.resolve().is_relative_to(handle.worktree.resolve()):
+        raise HandoffError(f"review {branch} from the coordinator's checkout, outside {handle.worktree}")
+    git_ops.check_review_range(services.commands, handle.worktree, request.commits)
+    return handle
+
+
+def _attach_reviewer(app: AppRuntime, worktree: Path, path: Path, session_id: str, replacing: SplitPane | None) -> None:
+    split = app.split_pane(worktree, ["opencode-native", "--session", session_id], replacing=replacing)
+    try:
+        git_ops.save_review(path, ReviewSession(session_id=session_id, split=split))
+    except OSError:
+        app.close_split(split)
+        raise
+
+
+def _review_report(
+    opencode: OpenCode, timing: WaitTiming, handle: Handle, session_id: str, request: ReviewRequest
+) -> dict[str, Any]:
     previous = opencode.latest_assistant_message(session_id)
-    message_id = opencode.steer(session_id, prompt)
+    message_id = opencode.steer(session_id, request.prompt(handle.worktree))
     while True:
         opencode.wait_until_idle(session_id)
         if not any(item["id"] == message_id for item in opencode.inbox(session_id)):
@@ -289,21 +306,16 @@ def _review_report(opencode: OpenCode, timing: WaitTiming, session_id: str, prom
     outcome = opencode.session(session_id).get("outcome")
     if outcome != "succeeded":
         raise HandoffError(f"reviewer session {session_id} ended with outcome {outcome or 'unknown'}")
-    messages = opencode.latest_assistant_message(session_id)
-    if messages and (not previous or messages[0]["id"] != previous[0]["id"]):
-        message = messages[0]
-        if message.get("finish") == "stop" and message["time"].get("completed") is not None:
-            parts: list[str] = []
-            for part in message["content"]:
-                if part["type"] == "text":
-                    text = part["text"]
-                    if not isinstance(text, str):
-                        raise HandoffError("OpenCode assistant text is not a string")
-                    parts.append(text)
-            report = "\n".join(parts)
-            if report.strip():
-                return report
-    raise HandoffError(f"reviewer session {session_id} ended without a final text reply")
+    message = opencode.latest_assistant_message(session_id)
+    if (
+        message is None
+        or (previous is not None and message.id == previous.id)
+        or not message.completed
+        or message.finish != "stop"
+        or not message.text.strip()
+    ):
+        raise HandoffError(f"reviewer session {session_id} ended without a final text reply")
+    return {"branch": handle.branch, "range": str(request.commits), "report": message.text}
 
 
 def _interrupt_reviewer(opencode: OpenCode, session_id: str) -> None:

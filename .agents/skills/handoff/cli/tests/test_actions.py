@@ -1957,7 +1957,7 @@ def test_continue_reattaches_the_same_session_when_the_split_was_closed(
 ) -> None:
     herdr.panes[0].live_splits.clear()
 
-    actions.review(env, services, timing, "task", review_request, resume=True)
+    actions.continue_review(env, services, timing, "task", review_request)
 
     updated = git_ops.load_review(review_path)
     assert updated is not None and updated.session_id == saved_reviewer.session_id
@@ -1970,7 +1970,7 @@ def test_continue_without_a_saved_reviewer_does_not_create_one(
 ) -> None:
     calls.clear()
     with pytest.raises(HandoffError, match="no saved reviewer"):
-        actions.review(env, services, timing, "task", review_request, resume=True)
+        actions.continue_review(env, services, timing, "task", review_request)
     assert calls == []
 
 
@@ -1999,7 +1999,7 @@ def test_continue_refuses_to_return_an_older_report(
     opencode.on_wait = lambda session_id: opencode.session(session_id).update(running=False, inbox=[])
 
     with pytest.raises(HandoffError, match="without a final text reply"):
-        actions.review(env, services, timing, "task", review_request, resume=True)
+        actions.continue_review(env, services, timing, "task", review_request)
 
     assert opencode.prompts[-1][0] == saved_reviewer.session_id
 
@@ -2014,11 +2014,7 @@ def test_review_requires_final_nonempty_text(
     finish: str,
     text: str,
 ) -> None:
-    def complete(session_id: str) -> None:
-        opencode.complete(session_id, text)
-        opencode.session(session_id)["messages"][0]["finish"] = finish
-
-    opencode.on_wait = complete
+    opencode.on_wait = lambda session_id: opencode.complete(session_id, text, finish=finish)
     with pytest.raises(HandoffError, match="without a final text reply"):
         actions.review(env, services, timing, "task", review_request)
 

@@ -156,13 +156,9 @@ def main() -> None:
             case "track":
                 result = actions.track(env, services, today, args.branch, args.recipe, args.pr, args.issue, args.stage)
             case "review":
-                result = actions.review(
-                    env,
-                    services,
-                    timing,
-                    args.branch,
-                    ReviewRequest.from_cli(args.range, args.verification),
-                    resume=args.resume,
+                run_review = actions.continue_review if args.resume else actions.review
+                result = run_review(
+                    env, services, timing, args.branch, ReviewRequest.from_cli(args.range, args.verification)
                 )
             case "send":
                 result = actions.send(env, services, timing, args.branch, sys.stdin.read())
