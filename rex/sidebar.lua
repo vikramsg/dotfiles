@@ -179,7 +179,7 @@ end
 local function tool_argv(binary, args)
   -- In a multiplexer the tools bypass EDITOR and open a separate pane.
   local argv = { "env", "-u", "REX_BLOCK", "-u", "REX_SESSION", "-u", "HERDR_ENV", "-u", "HERDR_PANE_ID",
-    "-u", "TMUX", "-u", "TMUX_PANE", "EDITOR=rex-sidebar-edit", "VISUAL=rex-sidebar-edit", binary }
+    "-u", "TMUX", "-u", "TMUX_PANE", "EDITOR=rex-sidebar", "VISUAL=rex-sidebar", binary }
   for _, arg in ipairs(args) do argv[#argv + 1] = arg end
   return argv
 end

@@ -164,7 +164,7 @@ file:write("first\nsecond\nthird\nfourth\n")
 file:close()
 for _, name in ipairs({ "leaf_diff_toggle", "rexdiff_toggle" }) do
   local result = must(rex.exec(
-    { "rex-sidebar-edit", "+2", "it's second.txt" }, { cwd = cwd, env = { NVIM = socket(id) }, timeout = 2 }
+    { "rex-sidebar", "+2", "it's second.txt" }, { cwd = cwd, env = { NVIM = socket(id) }, timeout = 2 }
   ))
   assert(result.ok and opened(id, quoted, 2), result.stderr)
   assert(action(name, sid, pane).block_id == id)

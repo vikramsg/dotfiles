@@ -1,0 +1,3 @@
+install:
+    mkdir -p "$HOME/.local/bin"
+    ln -sfn "{{justfile_directory()}}/rex-sidebar" "$HOME/.local/bin/rex-sidebar"

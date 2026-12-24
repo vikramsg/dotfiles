@@ -23,7 +23,7 @@ trap 'exit 143' TERM
 export REX_CONFIG="$config/init.lua"
 export MISE_GLOBAL_CONFIG_FILE="${MISE_GLOBAL_CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/mise/config.toml}"
 export MISE_DATA_DIR="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}"
-export PATH="$config/../bin/rex_sidebar_edit:$PATH"
+export PATH="$config/../bin/rex_sidebar:$PATH"
 export XDG_CONFIG_HOME="$scratch/config" XDG_STATE_HOME="$scratch" XDG_CACHE_HOME="$scratch/cache"
 export XDG_DATA_HOME="$scratch/data" ZDOTDIR="$scratch"
 export SIDEBAR_E2E_NVIM="$config/../nvim" SIDEBAR_E2E_SNACKS="$snacks"

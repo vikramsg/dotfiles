@@ -241,7 +241,7 @@ ghostty:
 
 # Install the sidebar editor, link the Rex config, and reload the local server
 rex: mise mux-split-go
-    just --justfile "{{justfile_directory()}}/bin/rex_sidebar_edit/justfile" install
+    just --justfile "{{justfile_directory()}}/bin/rex_sidebar/justfile" install
     just --justfile "{{justfile_directory()}}/rex/justfile" link
 
 # Set up lch config symlink and install tool
