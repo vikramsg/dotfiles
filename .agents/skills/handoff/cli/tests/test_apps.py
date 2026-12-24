@@ -10,7 +10,7 @@ import pytest
 from fake_services import ScriptedCommands
 
 from apps import HerdrApp, HerdrPane, RexApp, RexPane
-from models import ExitedPane, HandoffError, HerdrPlacement, LivePane, RexPlacement
+from models import ExitedPane, HandoffError, HerdrPlacement, LivePane, RexPlacement, RexSplit
 
 
 @dataclass
@@ -22,11 +22,13 @@ class Hc:
     version: int = 1
     conflicts: int = 0
     conflicting_value: Any = None
+    next_terminal: int = 1
 
     def reply(self, argv: list[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
         match argv[1:]:
             case ["run", *_]:
-                address = f"t{len(self.terminals) + 1}"
+                address = f"t{self.next_terminal}"
+                self.next_terminal += 1
                 self.terminals[address] = "live"
                 return self.completed(json.dumps({"address": address}))
             case ["connect"]:
@@ -231,6 +233,88 @@ def test_herdr_pane_of_a_missing_terminal_is_exited_with_an_empty_screen(hc_comm
     assert pane.capture() == ""
 
 
+def test_herdr_split_replaces_the_old_terminal_and_preserves_the_rest_of_the_layout(
+    hc: Hc, hc_commands: ScriptedCommands, space: HerdrPlacement
+) -> None:
+    worker = HerdrPane(commands=hc_commands, placement=space)
+    before = json.loads(json.dumps(hc.value))
+    worktree = Path("/work/task")
+
+    first = worker.split_pane(worktree, ["opencode-native"])
+    replacement = worker.split_pane(worktree, ["opencode-native"], replacing=first)
+
+    saved_space = hc.value["spaces"][1]
+    [row, mod] = saved_space["tabs"][0]["root"]["children"][0]["children"]
+    assert row["type"] == "row"
+    assert [block["content"]["terminal"] for block in row["children"]] == [space.terminal, replacement.terminal]
+    assert mod["content"] == {"mod": "gitview"}
+    assert saved_space["tabs"][1] == before["spaces"][1]["tabs"][1]
+    assert hc.value["spaces"][0] == before["spaces"][0]
+    assert first.terminal not in hc.terminals
+    assert worker.split_is_live(replacement)
+    assert {argv[0] for argv, _, _ in hc_commands.calls} == {"hc"}
+
+    worker.close_split(replacement)
+
+    assert replacement.terminal not in hc.terminals
+    assert hc.value == before
+
+
+def test_herdr_missing_anchor_does_not_start_a_split_in_another_space(
+    hc: Hc, hc_commands: ScriptedCommands, space: HerdrPlacement
+) -> None:
+    worker = HerdrPane(commands=hc_commands, placement=space)
+    worktree = Path("/work/task")
+    split = worker.split_pane(worktree, ["opencode-native"])
+    row = hc.value["spaces"][1]["tabs"][0]["root"]["children"][0]["children"][0]
+    anchor = row["children"].pop(0)
+    hc.value["spaces"][0]["tabs"].append({"root": anchor})
+    hc_commands.calls.clear()
+
+    with pytest.raises(HandoffError, match="not live in Herdr space"):
+        worker.split_pane(worktree, ["opencode-native"], replacing=split)
+
+    assert not any(argv[1] == "run" for argv, _, _ in hc_commands.calls)
+    assert hc.terminals[space.terminal] == "live"
+    assert split.terminal not in hc.terminals
+
+
+def test_herdr_reaps_new_terminal_when_a_concurrent_edit_removes_the_worker(
+    hc: Hc, hc_commands: ScriptedCommands, space: HerdrPlacement
+) -> None:
+    hc.conflicts = 1
+    hc.conflicting_value = {"spaces": [hc.value["spaces"][0]]}
+    worker = HerdrPane(commands=hc_commands, placement=space)
+    before = dict(hc.terminals)
+
+    with pytest.raises(HandoffError, match="not live in Herdr space"):
+        worker.split_pane(Path("/work/task"), ["opencode-native"])
+
+    assert hc.terminals == before
+    assert hc.value == hc.conflicting_value
+    assert [argv[1] for argv, _, _ in hc_commands.calls if argv[1] in ("run", "kill", "rm")] == ["run", "kill", "rm"]
+
+
+def test_herdr_close_split_leaves_a_pane_in_another_space_alone(
+    hc: Hc, hc_commands: ScriptedCommands, space: HerdrPlacement
+) -> None:
+    worker = HerdrPane(commands=hc_commands, placement=space)
+    split = worker.split_pane(Path("/work/task"), ["opencode-native"])
+    column = hc.value["spaces"][1]["tabs"][0]["root"]["children"][0]
+    row = column["children"][0]
+    anchor, moved = row["children"]
+    column["children"][0] = anchor
+    hc.value["spaces"][0]["tabs"].append({"root": moved})
+    before = json.loads(json.dumps(hc.value))
+    hc_commands.calls.clear()
+
+    worker.close_split(split)
+
+    assert hc.value == before
+    assert hc.terminals[split.terminal] == "live"
+    assert [argv[1] for argv, _, _ in hc_commands.calls] == ["connect"]
+
+
 def test_rex_opens_the_worker_in_the_coordinator_blocks_session_without_focus() -> None:
     commands = ScriptedCommands(
         environment={},
@@ -265,6 +349,110 @@ def test_rex_refuses_to_open_outside_a_rex_block() -> None:
         RexApp(commands=commands, coordinator_block=None).open_pane(Path("/work/task"), "task", ["opencode"])
 
     assert commands.calls == []
+
+
+@dataclass
+class RexBlocks:
+    windows: dict[str, str] = field(
+        default_factory=lambda: {"block:worker": "window:worker", "block:other": "window:other"}
+    )
+    next_split: int = 1
+
+    def reply(self, argv: list[str], _: str | None) -> subprocess.CompletedProcess[str]:
+        match argv[1:]:
+            case ["block", "inspect", block_id, "--json"]:
+                window = self.windows.get(block_id)
+                if window is None:
+                    return subprocess.CompletedProcess(argv, 1, "", "block not_found")
+                data = {"session_id": "session:worker", "block": {"window_id": window}}
+            case ["block", "call", "-b", block_id, "process"]:
+                assert block_id in self.windows
+                data = {"last_exit": None}
+            case ["block", "close", "-s", "session:worker", "-w", window, block_id]:
+                assert self.windows.pop(block_id) == window
+                data = {}
+            case ["split", "-s", "session:worker", "-b", block_id, *_]:
+                split = f"block:split-{self.next_split}"
+                self.next_split += 1
+                self.windows[split] = self.windows[block_id]
+                data = {"block_ids": [split]}
+            case _:
+                raise AssertionError(f"unexpected {argv}")
+        return subprocess.CompletedProcess(argv, 0, json.dumps(data), "")
+
+
+@pytest.fixture
+def rex_blocks() -> RexBlocks:
+    return RexBlocks()
+
+
+@pytest.fixture
+def rex_commands(rex_blocks: RexBlocks) -> ScriptedCommands:
+    return ScriptedCommands(environment={}, reply=rex_blocks.reply)
+
+
+@pytest.fixture
+def rex_worker(rex_commands: ScriptedCommands) -> RexPane:
+    return RexPane(commands=rex_commands, placement=RexPlacement(window_id="window:worker", block_id="block:worker"))
+
+
+def test_rex_split_replaces_only_its_block_and_runs_to_the_right_without_focus(
+    rex_worker: RexPane, rex_blocks: RexBlocks, rex_commands: ScriptedCommands
+) -> None:
+    worktree = Path("/work/task")
+    argv = ["opencode-native", "--session", "ses_review"]
+    first = rex_worker.split_pane(worktree, argv)
+    second = rex_worker.split_pane(worktree, argv, replacing=first)
+
+    assert rex_blocks.windows == {
+        "block:worker": "window:worker",
+        "block:other": "window:other",
+        second.block_id: "window:worker",
+    }
+    assert rex_worker.split_is_live(second)
+    expected = [
+        "rex",
+        "split",
+        "-s",
+        "session:worker",
+        "-b",
+        "block:worker",
+        "--split=right",
+        "--focus=false",
+        "--keep-open",
+        "--cwd",
+        str(worktree),
+        "--shell",
+        "none",
+        "--json",
+        "--",
+        "/opt/bin/opencode-native",
+        "--session",
+        "ses_review",
+    ]
+    splits = [command for command, _, _ in rex_commands.calls if command[1] == "split"]
+    assert splits == [expected, expected]
+
+
+def test_rex_refuses_to_split_after_the_worker_disappears_and_closes_the_old_split(
+    rex_worker: RexPane, rex_blocks: RexBlocks, rex_commands: ScriptedCommands
+) -> None:
+    worktree = Path("/work/task")
+    first = rex_worker.split_pane(worktree, ["opencode-native"])
+    del rex_blocks.windows["block:worker"]
+    rex_commands.calls.clear()
+
+    with pytest.raises(HandoffError, match="not live in Rex window"):
+        rex_worker.split_pane(worktree, ["opencode-native"], replacing=first)
+
+    assert rex_blocks.windows == {"block:other": "window:other"}
+    assert not any(argv[1] == "split" for argv, _, _ in rex_commands.calls)
+
+
+def test_rex_close_split_leaves_blocks_in_other_windows_alone(rex_worker: RexPane, rex_blocks: RexBlocks) -> None:
+    rex_worker.close_split(RexSplit(block_id="block:other"))
+
+    assert "block:other" in rex_blocks.windows
 
 
 def test_rex_send_reports_text_typed_without_a_confirmed_enter() -> None:

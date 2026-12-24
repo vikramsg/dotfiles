@@ -222,6 +222,25 @@ class RexPlacement(FrozenModel):
 type Placement = HerdrPlacement | RexPlacement
 
 
+class HerdrSplit(FrozenModel):
+    kind: Literal["herdr"] = "herdr"
+    pane_id: str
+    terminal: str
+
+
+class RexSplit(FrozenModel):
+    kind: Literal["rex"] = "rex"
+    block_id: str
+
+
+type SplitPane = Annotated[HerdrSplit | RexSplit, Field(discriminator="kind")]
+
+
+class ReviewSession(FrozenModel):
+    session_id: str
+    split: SplitPane
+
+
 class OpenCodeWorkerRef(FrozenModel):
     session_id: str
     kind: Literal["opencode"] = "opencode"
@@ -241,6 +260,10 @@ class HandoffFiles(FrozenModel):
     @property
     def receipt_path(self) -> Path:
         return self.directory / f"{self.handle_path.stem}.wait.json"
+
+    @property
+    def review_path(self) -> Path:
+        return self.directory / f"{self.handle_path.stem}.review.json"
 
 
 class AgyWorkerRef(FrozenModel):

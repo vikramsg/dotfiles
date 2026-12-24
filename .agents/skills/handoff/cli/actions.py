@@ -10,6 +10,7 @@ from typing import Any, Literal, TypedDict
 
 import git_ops
 import workers
+from apps import AppRuntime
 from models import (
     AgyCoordinator,
     AgyWorkerRef,
@@ -34,6 +35,7 @@ from models import (
     PullRequestTarget,
     RequestReply,
     ReviewRequest,
+    ReviewSession,
     SavedHandle,
     SessionNotFoundError,
     TrackerBoard,
@@ -47,7 +49,7 @@ from models import (
     TrackerUnset,
     WorktreeHandle,
 )
-from services import Services
+from services import OpenCode, Services
 from workers import WaitTiming
 
 
@@ -229,13 +231,97 @@ def _add_worktree(env: Environment, services: Services, target: ResolvedTarget, 
     return start
 
 
-def review(env: Environment, services: Services, branch: str, request: ReviewRequest) -> dict[str, Any]:
+def review(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    branch: str,
+    request: ReviewRequest,
+    *,
+    resume: bool = False,
+) -> dict[str, Any]:
     handle = git_ops.load_handle(env, branch)
     if env.checkout.resolve().is_relative_to(handle.worktree.resolve()):
         raise HandoffError(f"review {branch} from the coordinator's checkout, outside {handle.worktree}")
     git_ops.check_review_range(services.commands, handle.worktree, request.commits)
-    report = services.opencode.review(env.checkout, handle.worktree, request)
+    app = services.app(handle.placement)
+    opencode = services.opencode
+    path = HandoffFiles(handle_path=env.handle_path(branch)).review_path
+    previous = git_ops.load_review(path)
+    if resume:
+        if previous is None:
+            raise HandoffError(f"no saved reviewer for {branch}; run review without --continue")
+        session_id = previous.session_id
+        opencode.session(session_id)
+    else:
+        if previous is not None:
+            _interrupt_reviewer(opencode, previous.session_id)
+        session_id = opencode.create_session(
+            {"title": f"Review {branch}", "agent": "reviewer", "location": {"directory": str(handle.worktree)}}
+        )
+
+    if not (resume and previous is not None and app.split_is_live(previous.split)):
+        split = app.split_pane(
+            handle.worktree,
+            ["opencode-native", "--session", session_id],
+            replacing=previous.split if previous is not None else None,
+        )
+        try:
+            git_ops.save_review(path, ReviewSession(session_id=session_id, split=split))
+        except OSError:
+            app.close_split(split)
+            raise
+
+    report = _review_report(opencode, timing, session_id, request.prompt(handle.worktree))
     return {"branch": branch, "range": str(request.commits), "report": report}
+
+
+def _review_report(opencode: OpenCode, timing: WaitTiming, session_id: str, prompt: str) -> str:
+    previous = opencode.latest_assistant_message(session_id)
+    message_id = opencode.steer(session_id, prompt)
+    while True:
+        opencode.wait_until_idle(session_id)
+        if not any(item["id"] == message_id for item in opencode.inbox(session_id)):
+            break
+        # The wait endpoint returns immediately if the input is queued but execution hasn't started yet.
+        timing.pause(timing.interval)
+
+    outcome = opencode.session(session_id).get("outcome")
+    if outcome != "succeeded":
+        raise HandoffError(f"reviewer session {session_id} ended with outcome {outcome or 'unknown'}")
+    messages = opencode.latest_assistant_message(session_id)
+    if messages and (not previous or messages[0]["id"] != previous[0]["id"]):
+        message = messages[0]
+        if message.get("finish") == "stop" and message["time"].get("completed") is not None:
+            parts: list[str] = []
+            for part in message["content"]:
+                if part["type"] == "text":
+                    text = part["text"]
+                    if not isinstance(text, str):
+                        raise HandoffError("OpenCode assistant text is not a string")
+                    parts.append(text)
+            report = "\n".join(parts)
+            if report.strip():
+                return report
+    raise HandoffError(f"reviewer session {session_id} ended without a final text reply")
+
+
+def _interrupt_reviewer(opencode: OpenCode, session_id: str) -> None:
+    try:
+        for item in opencode.inbox(session_id):
+            opencode.cancel_input(session_id, item["id"])
+        opencode.interrupt(session_id)
+        opencode.wait_until_idle(session_id)
+    except SessionNotFoundError:
+        pass
+
+
+def _stop_review(opencode: OpenCode, app: AppRuntime, path: Path) -> None:
+    review_session = git_ops.load_review(path)
+    if review_session is not None:
+        _interrupt_reviewer(opencode, review_session.session_id)
+        app.close_split(review_session.split)
+        path.unlink(missing_ok=True)
 
 
 def send(env: Environment, services: Services, timing: WaitTiming, branch: str, text: str) -> dict[str, Any]:
@@ -341,13 +427,11 @@ def diagnose(env: Environment, services: Services, timing: WaitTiming, branch: s
 def stop(env: Environment, services: Services, timing: WaitTiming, branch: str) -> dict[str, Any]:
     handle = git_ops.load_handle(env, branch)
     app = services.app(handle.placement)
+    files = HandoffFiles(handle_path=env.handle_path(branch))
+    _stop_review(services.opencode, app, files.review_path)
     worker = workers.for_ref(handle.worker, services.opencode, env.home, app, timing)
     deleted = unwatch(env, services, branch)["deleted_watches"]
-    receipt = (
-        HandoffFiles(handle_path=env.handle_path(branch)).receipt_path
-        if isinstance(handle.ownership, ExternalWorker)
-        else None
-    )
+    receipt = files.receipt_path if isinstance(handle.ownership, ExternalWorker) else None
     return {**worker.stop(receipt), "deleted_watches": deleted}
 
 
@@ -369,6 +453,7 @@ def _remove_worker(env: Environment, services: Services, timing: WaitTiming, han
     path = env.handle_path(handle.branch)
     files = HandoffFiles(handle_path=path)
     app = services.app(handle.placement)
+    _stop_review(services.opencode, app, files.review_path)
     runtime = workers.for_ref(handle.worker, services.opencode, env.home, app, timing)
     receipt = files.receipt_path if isinstance(handle.ownership, ExternalWorker) else None
     deleted = delete_watches(services, path) if isinstance(handle.ownership, NativeWorker) else []

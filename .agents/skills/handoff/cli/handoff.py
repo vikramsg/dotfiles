@@ -12,7 +12,7 @@ OpenCode coordinators use child sessions, native replies and a five-minute watch
 OpenCode or interactive agy workers and run wait as a background command.
 
 Worktree, open, track and remove keep one row per handoff in the tracking issue, when one is configured.
-Review starts a fresh headless reviewer on two exact commit SHAs and prints its report.
+Review opens or resumes a reviewer beside the worker on two exact commit SHAs and prints its report.
 
 Usage: uv run --no-project --script handoff.py open task --recipe new-change [--worker opencode|agy] [--model <id>]
 
@@ -75,8 +75,11 @@ def main() -> None:
     track_parser.add_argument("--pr", type=int)
     track_parser.add_argument("--issue", type=int)
     track_parser.add_argument("--stage", choices=get_args(HandoffStage.__value__))
-    review_parser = commands_parser.add_parser("review", help="run a fresh reviewer; run as a background command")
+    review_parser = commands_parser.add_parser(
+        "review", help="run a reviewer beside the worker and wait for its report"
+    )
     review_parser.add_argument("branch")
+    review_parser.add_argument("--continue", dest="resume", action="store_true", help="reuse the last reviewer session")
     review_parser.add_argument(
         "--range",
         required=True,
@@ -154,7 +157,12 @@ def main() -> None:
                 result = actions.track(env, services, today, args.branch, args.recipe, args.pr, args.issue, args.stage)
             case "review":
                 result = actions.review(
-                    env, services, args.branch, ReviewRequest.from_cli(args.range, args.verification)
+                    env,
+                    services,
+                    timing,
+                    args.branch,
+                    ReviewRequest.from_cli(args.range, args.verification),
+                    resume=args.resume,
                 )
             case "send":
                 result = actions.send(env, services, timing, args.branch, sys.stdin.read())

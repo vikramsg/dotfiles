@@ -16,13 +16,15 @@ from models import (
     ExitedPane,
     HandoffError,
     HerdrPlacement,
+    HerdrSplit,
     LivePane,
     PaneState,
     PermissionReply,
     Placement,
-    ReviewRequest,
     RexPlacement,
+    RexSplit,
     SessionNotFoundError,
+    SplitPane,
 )
 from processes import Commands
 
@@ -59,6 +61,9 @@ class FakePane:
     close_error: str | None = None
     on_interrupt: Callable[[], object] | None = None
     on_send: Callable[[str], object] | None = None
+    calls: Calls = field(default_factory=list)
+    live_splits: set[SplitPane] = field(default_factory=set)
+    split_count: int = 0
 
     def send_line(self, text: str) -> None:
         self.sent.append(text)
@@ -85,6 +90,28 @@ class FakePane:
         self.closed = True
         self.state = ExitedPane(evidence={})
 
+    def split_pane(self, worktree: Path, argv: list[str], *, replacing: SplitPane | None = None) -> SplitPane:
+        if replacing is not None:
+            self.close_split(replacing)
+        if not isinstance(self.state, LivePane):
+            raise HandoffError("worker pane is gone")
+        self.calls.append((self.placement.backend, "split_pane", worktree, argv))
+        self.split_count += 1
+        split = (
+            HerdrSplit(pane_id=f"pane-{self.split_count}", terminal=f"t-split-{self.split_count}")
+            if self.placement.backend == "herdr"
+            else RexSplit(block_id=f"block:split-{self.split_count}")
+        )
+        self.live_splits.add(split)
+        return split
+
+    def split_is_live(self, split: SplitPane) -> bool:
+        return isinstance(self.state, LivePane) and split in self.live_splits
+
+    def close_split(self, split: SplitPane) -> None:
+        self.calls.append((self.placement.backend, "close_split", split))
+        self.live_splits.discard(split)
+
 
 @dataclass
 class FakeApp:
@@ -105,7 +132,7 @@ class FakeApp:
             if self.backend == "herdr"
             else RexPlacement(window_id=f"window:{number}", block_id=f"block:{number}")
         )
-        pane = FakePane(placement=placement)
+        pane = FakePane(placement=placement, calls=self.calls)
         self.panes.append(pane)
         return pane
 
@@ -129,10 +156,7 @@ class FakeOpenCode:
     prompts: list[tuple[str, str]] = field(default_factory=list)
     failures: dict[str, str] = field(default_factory=dict)
     on_interrupt: Callable[[str], bool] | None = None
-
-    def review(self, checkout: Path, worktree: Path, request: ReviewRequest) -> str:
-        self.calls.append(("opencode", "review", checkout, worktree, request))
-        return "Review complete"
+    on_wait: Callable[[str], object] | None = None
 
     def session(self, session_id: str) -> dict[str, Any]:
         session = self.sessions.get(session_id)
@@ -219,6 +243,8 @@ class FakeOpenCode:
 
     def wait_until_idle(self, session_id: str) -> None:
         self.calls.append(("opencode", "wait_until_idle", session_id))
+        if self.on_wait is not None:
+            self.on_wait(session_id)
 
     def automations(self) -> list[dict[str, Any]]:
         return list(self.automation_list.values())
@@ -239,7 +265,14 @@ class FakeOpenCode:
             inbox=[],
             outcome="succeeded",
             time={"idle": session["time"].get("busy", 0) + 1},
-            messages=[{"time": {"completed": 1}, "finish": "stop", "content": [{"type": "text", "text": text}]}],
+            messages=[
+                {
+                    "id": f"reply-{len(self.prompts)}",
+                    "time": {"completed": 1},
+                    "finish": "stop",
+                    "content": [{"type": "text", "text": text}],
+                }
+            ],
         )
 
     def fail_if(self, method: str) -> None:
