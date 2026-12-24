@@ -16,7 +16,7 @@ gh = { version = "latest", auto_update = true }
 lsd = "1.2.0"
 "github:persiyanov/herdr-reviewr" = "0.52.2"
 # Upstream releases only macOS binaries, so mise builds rexdiff with the Go below on every machine.
-"go:github.com/rednafi/rexdiff/cmd/rexdiff" = "0.5.3"
+"go:github.com/rednafi/rexdiff/cmd/rexdiff" = "0.7.0"
 # Azure CLI (az) on the Linux VM; mise's registry installs it from PyPI.
 azure-cli = { version = "2.94.0", os = ["linux"] }
 "github:simoarpe/ziggity" = "0.73.0"
