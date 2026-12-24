@@ -80,6 +80,13 @@ rex.bind("ctrl+cmd+t", "pane.new_floating")
 
 local owning_endpoint = require("owning_endpoint")
 
+local function placed_pane(ctx)
+  if not ctx.session_id or not ctx.block_id then return end
+  local current, err = rex.session.describe_block{ session_id = ctx.session_id, block_id = ctx.block_id }
+  if err then error(err, 0) end
+  if current.block.window_id then return current.block end
+end
+
 -- Opens Ziggity in a floating pane over the invoking pane's tab, in the directory
 -- of that pane's foreground program, or the home directory when it isn't a
 -- terminal. The pane closes when Ziggity exits. Rex then focuses another pane of
@@ -89,23 +96,19 @@ rex.action{
   title = "Open Ziggity",
   category = "Pane",
   run = function(ctx)
-    if not ctx.session_id or not ctx.block_id then return end
-    local current, err = rex.session.describe_block{
-      session_id = ctx.session_id,
-      block_id = ctx.block_id,
-    }
-    if err then error(err) end
-    local window = current.block.window_id
-    if not window then return end
-    local process = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id }) or {}
+    local pane = placed_pane(ctx)
+    if not pane then return end
+    local process = rex.block(ctx.block_id):process{ session_id = ctx.session_id }
+    local cwd = process and process.foreground and process.foreground.cwd
     local _, err = rex.session.new_layer{
-      window_id = window,
+      session_id = ctx.session_id,
+      window_id = pane.window_id,
       bounds = { 0.05, 0.05, 0.9, 0.9 },
       focus = true,
       layout = rex.layout.block{
         flavor = "com.superlogical.terminal.shell",
         options = {
-          cwd = (process.foreground or {}).cwd,
+          cwd = cwd,
           -- The Rex server's PATH lacks mise's shims, so start Ziggity from a
           -- login zsh, which sets PATH and ZIGGITY_CONFIG. Its login files may set
           -- REX_SERVER to another server, so the focus names the owning one.
@@ -125,27 +128,18 @@ rex.action{
   title = "Open File Browser",
   category = "Pane",
   run = function(ctx)
-    if not ctx.session_id or not ctx.block_id then return end
-    local current, err = rex.session.describe_block{
-      session_id = ctx.session_id,
-      block_id = ctx.block_id,
-    }
-    if err then error(err) end
-    local block = current.block
-    if not block.window_id then return end
-    local process = rex.block.call("com.superlogical.terminal", "process", {
-      session_id = ctx.session_id,
-      block_id = ctx.block_id,
-    })
+    local pane = placed_pane(ctx)
+    if not pane then return end
+    local process = rex.block(ctx.block_id):process{ session_id = ctx.session_id }
     local cwd = process and process.foreground and process.foreground.cwd
     local _, err = rex.session.new_layer{
       session_id = ctx.session_id,
-      window_id = block.window_id,
+      window_id = pane.window_id,
       bounds = { 0.05, 0.05, 0.9, 0.9 },
       focus = true,
       layout = rex.layout.block{
         flavor = "com.superlogical.fs.browser",
-        host = block.host,
+        host = pane.host,
         options = cwd and { working_dir = cwd } or nil,
       },
     }
@@ -176,19 +170,13 @@ rex.action{
   title = "Last Used Tab",
   category = "Tab",
   run = function(ctx)
-    if not ctx.session_id or not ctx.block_id then return end
-    local current, err = rex.session.describe_block{
-      session_id = ctx.session_id,
-      block_id = ctx.block_id,
-    }
-    if err then error(err) end
-    local window = current.block.window_id
-    if not window then return end
-    -- A fresh reverse call records focus on Rex 1.0.1/API 31. Keeping its cursor
-    -- would walk older history instead of switching between the last two tabs.
+    local pane = placed_pane(ctx)
+    if not pane then return end
+    -- A fresh reverse call records focus. Keeping its cursor would walk older
+    -- history instead of switching between the last two tabs.
     local result, err = rex.call("focus_history.reverse", {
       session_id = ctx.session_id,
-      not_window_id = window,
+      not_window_id = pane.window_id,
     })
     if err then error(err) end
     if result.reversed then
@@ -231,10 +219,7 @@ rex.action{
           for _, block in ipairs(layer.blocks or {}) do
             if block.block_id == window.focused_block_id
               and block.creator_name == "com.superlogical.terminal" then
-              local result = rex.block.call("com.superlogical.terminal", "title", {
-                session_id = ctx.session_id,
-                block_id = block.block_id,
-              })
+              local result = rex.block(block.block_id):title{ session_id = ctx.session_id }
               title = (result and result.title or ""):match("^%s*(.-)%s*$")
             end
           end

@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Exercise the sidebar on a disposable Rex server. Usage: bash sidebar_e2e.sh SNACKS_DIR
+set -euo pipefail
+snacks="$(cd "${1:-${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy/snacks.nvim}" && pwd -P)"
+config="$(cd "$(dirname "$0")/.." && pwd -P)"
+# Both the Rex and Neovim Unix sockets need short paths on macOS.
+scratch="$(mktemp -d /tmp/rex-e2e.XXXXXX)"
+scratch="$(cd "$scratch" && pwd -P)"
+pid=
+cleanup() {
+    local status=$?
+    if [[ -n $pid ]]; then
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    fi
+    if (( status )) && [[ -f $scratch/server.log ]]; then grep -Ei 'WARN|ERROR|restor' "$scratch/server.log" >&2 || true; fi
+    rm -rf "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+export REX_CONFIG="$config/init.lua"
+export MISE_GLOBAL_CONFIG_FILE="${MISE_GLOBAL_CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/mise/config.toml}"
+export MISE_DATA_DIR="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}"
+export PATH="$config/../bin/rex_sidebar_edit:$PATH"
+export XDG_CONFIG_HOME="$scratch/config" XDG_STATE_HOME="$scratch" XDG_CACHE_HOME="$scratch/cache"
+export XDG_DATA_HOME="$scratch/data" ZDOTDIR="$scratch"
+export SIDEBAR_E2E_NVIM="$config/../nvim" SIDEBAR_E2E_SNACKS="$snacks"
+unset REX_BLOCK REX_SESSION REX_CLIENT NVIM NVIM_APPNAME
+mkdir -p "$XDG_CONFIG_HOME/nvim" "$scratch/repo"
+cat > "$XDG_CONFIG_HOME/nvim/init.lua" <<'LUA'
+vim.opt.runtimepath:prepend(vim.env.SIDEBAR_E2E_SNACKS)
+vim.opt.runtimepath:prepend(vim.env.SIDEBAR_E2E_NVIM)
+vim.opt.swapfile = false
+require("snacks").setup({ terminal = { enabled = true } })
+LUA
+
+cd "$scratch/repo"
+git init -q -b main
+printf "%s\n" "it's second.txt" >> .git/info/exclude
+printf 'first\nsecond\nthird\nfourth\n' > sample.txt
+git add sample.txt
+git -c user.name=Rex -c user.email=rex@example.invalid -c commit.gpgsign=false commit -qm fixture
+git switch -qc sidebar-test
+printf 'first\nchanged\nthird\nfourth\n' > sample.txt
+
+endpoint="unix://$scratch/rex.sock"
+r() { rex --autostart=false -S "$endpoint" --timeout 30s "$@"; }
+start_server() {
+    rex server run --listen "$endpoint" --state-dir "$scratch/state" >>"$scratch/server.log" 2>&1 &
+    pid=$!
+    for (( i=0; i<100; i++ )); do
+        if [[ -S $scratch/rex.sock ]] && r whoami >/dev/null 2>&1; then return; fi
+        kill -0 "$pid"
+        sleep 0.05
+    done
+    echo "Disposable Rex server did not start" >&2
+    return 1
+}
+test_sidebar() { r do "$config/tests/sidebar_e2e.lua" "phase=$1" "cwd=$(pwd -P)"; }
+
+start_server
+test_sidebar hide
+r config reload
+test_sidebar exercise
+# Rex batches Lua block state writes.
+sleep 2.5
+kill "$pid"
+wait "$pid"
+pid=
+start_server
+test_sidebar restored

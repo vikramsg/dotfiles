@@ -15,14 +15,13 @@ rex = {
       queued[#queued + 1] = { action = action, args = args }
     end,
   },
-  block = {
-    call = function(creator, method, args)
-      assert(creator == "com.superlogical.terminal" and method == "process")
-      assert(args.block_id == "block:invoking")
-      if args.session_id then assert(args.session_id == "session:invoking") end
+  block = function(id)
+    assert(id == "block:invoking")
+    return { process = function(_, args)
+      assert(args.session_id == "session:invoking")
       return process
-    end,
-  },
+    end }
+  end,
   layout = { block = function(spec) return { block = spec } end },
   session = {
     new_layer = function(args)
@@ -173,15 +172,14 @@ rex.session.view = function(args)
   if read_error then return nil, read_error end
   return snapshot
 end
-rex.block = {
-  call = function(creator, method, args)
-    assert(creator == "com.superlogical.terminal" and method == "title")
+rex.block = function(id)
+  return { title = function(_, args)
     assert(args.session_id == ctx.session_id)
-    reads[#reads + 1] = args.block_id
+    reads[#reads + 1] = id
     if title_error then return nil, title_error end
-    return { title = assert(titles[args.block_id], "read only the unnamed tab's focused terminal") }
-  end,
-}
+    return { title = assert(titles[id], "read only the unnamed tab's focused terminal") }
+  end }
+end
 rex.ui = {
   pick = function(prompt)
     picks[#picks + 1] = prompt
