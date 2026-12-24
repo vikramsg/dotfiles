@@ -14,9 +14,7 @@ local function sweep()
     -- A session destroyed after attach_all has no blocks left to reap.
     if not blocks and not err:find("code=session_not_found", 1, true) then error(err, 0) end
     for _, block in ipairs(blocks and blocks.blocks or {}) do
-      local label = block.label or ""
-      local window_id = label:match("^sidebar:nvim:(window:[^:%s]+)$")
-        or label:match("^sidebar:nvim:(window:[^:%s]+):")
+      local window_id = (block.label or ""):match("^sidebar:nvim:(window:%S+) ")
       if window_id and block.placement == "detached" then
         hidden[#hidden + 1] = { session_id = id, block_id = block.block_id, window_id = window_id }
         window_ids[#window_ids + 1] = window_id

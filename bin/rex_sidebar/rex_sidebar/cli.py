@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from enum import StrEnum
 from importlib.resources import files
@@ -131,8 +131,10 @@ def breadcrumb(step: str, now: Callable[[], float]) -> Iterator[None]:
         )
 
 
-def call_nvim(run: Run, argv: Sequence[str], *, now: Callable[[], float]) -> None:
-    with breadcrumb("rpc", now):
+def call_nvim(
+    run: Run, argv: Sequence[str], *, now: Callable[[], float] | None = None
+) -> None:
+    with breadcrumb("rpc", now) if now is not None else nullcontext():
         result = run(argv)
     if result.returncode != 0:
         raise SidebarError(f"Neovim refused the call: {result.stderr.strip()}")
@@ -279,11 +281,7 @@ def main() -> None:
                 if not server:
                     raise SidebarError("$NVIM is not set; run it in Neovim's terminal")
                 target = EditTarget.parse(args.args, Path.cwd())
-                call_nvim(
-                    run_captured,
-                    remote_argv(server, "edit", target.payload()),
-                    now=time.monotonic,
-                )
+                call_nvim(run_captured, remote_argv(server, "edit", target.payload()))
             case "open":
                 if args.line is not None and args.line < 1:
                     raise SidebarError("--line must be positive")

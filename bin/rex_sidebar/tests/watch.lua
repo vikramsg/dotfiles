@@ -15,9 +15,8 @@ rex = {
   call = function(method, args)
     if method == "session.attach_all" then return { sessions = { { session_id = "session:test" } } } end
     if method == "target.resolve" then
-      assert(table.concat(args.queries, ",") == "window:missing,window:closed,window:open")
+      assert(table.concat(args.queries, ",") == "window:closed,window:open")
       return { results = {
-        { query = "window:missing", status = "not_found" },
         { query = "window:closed", status = "not_found" },
         { query = "window:open", status = "resolved" },
       } }
@@ -33,10 +32,9 @@ rex = {
   end,
   session = { list_blocks = function()
     return { blocks = {
-      { block_id = "legacy", label = "sidebar:nvim:window:missing", placement = "detached" },
-      { block_id = "sized", label = "sidebar:nvim:window:closed:0.73", placement = "detached" },
-      { block_id = "open", label = "sidebar:nvim:window:open:0.61", placement = "detached" },
-      { block_id = "placed", label = "sidebar:nvim:window:closed:0.73", placement = "placed" },
+      { block_id = "sized", label = "sidebar:nvim:window:closed 0.73", placement = "detached" },
+      { block_id = "open", label = "sidebar:nvim:window:open 0.61", placement = "detached" },
+      { block_id = "placed", label = "sidebar:nvim:window:closed 0.73", placement = "placed" },
       { block_id = "unrelated", label = "shell", placement = "detached" },
     } }
   end },
@@ -51,7 +49,7 @@ rex = {
 }
 
 dofile(script)
-assert(table.concat(closed, ",") == "legacy,sized", "only orphaned detached sidebars are reaped")
+assert(#closed == 1 and closed[1] == "sized", "only orphaned detached sidebars are reaped")
 local ctx = { session_id = "session:clicked", block_id = "block:clicked" }
 local click = assert(handlers["terminal.url_clicked"])
 

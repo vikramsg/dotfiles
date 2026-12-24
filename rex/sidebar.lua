@@ -25,9 +25,9 @@ local function right_slot(root)
 end
 
 -- Whether block, in the tab's right slot, is the sidebar's Neovim. One started before
--- shown Neovims kept the default label may still have the legacy sidebar label.
-local function is_sidebar_nvim(block, legacy_label)
-  if block.label == legacy_label then return true end
+-- shown Neovims kept the default label still has hidden_label.
+local function is_sidebar_nvim(block, hidden_label)
+  if block.label == hidden_label then return true end
   if block.label ~= SHOWN_LABEL or block.creator_name ~= TERM then return false end
   -- `rex-sidebar nvim` execs nvim, so it is the terminal's own child; a shell running nvim
   -- has the shell there instead.
@@ -62,12 +62,11 @@ local function read(ctx)
       if is_sidebar_nvim(block, tab.label_stem) then shown = block.block_id end
     elseif block.placement ~= "placed" and not hidden then
       local label = block.label or ""
-      local base, suffix = label:match("^(sidebar:nvim:window:[^:%s]+):(.*)$")
-      if label == tab.label_stem or base == tab.label_stem then
-        local ratio = suffix and tonumber(suffix)
+      local window_id, ratio = label:match("^sidebar:nvim:(window:%S+) (%S+)$")
+      if window_id == window.window_id then
         hidden = {
           kind = "hidden", block_id = block.block_id, label = label,
-          ratio = ratio and ratio > 0 and ratio < 1 and ratio or nil,
+          ratio = tonumber(ratio),
         }
       end
     end
@@ -98,7 +97,12 @@ local function start(ctx, tab)
   }).block_ids[1]
 end
 
--- Puts the hidden Neovim back in the column. A failure leaves it hidden with its label.
+local function first_block(node)
+  while node.split do node = node.split.before end
+  return node.block_id
+end
+
+-- Puts the hidden Neovim back in the column. A failed move leaves it hidden with its label.
 local function show(ctx, tab)
   local sidebar = tab.sidebar
   local block_id = sidebar.block_id
@@ -106,7 +110,6 @@ local function show(ctx, tab)
   -- while Neovim moves in beside it.
   local placeholder = must(rex.session.new_split{
     anchor_id = tab.root_id, direction = "horizontal", side = "after",
-    ratio = sidebar.ratio,
     layout = rex.layout.block{
       flavor = TERM .. ".shell", label = "sidebar",
       options = { command = { "/bin/cat" }, shell = "none" },
@@ -122,7 +125,13 @@ local function show(ctx, tab)
   if not ok then rex.session.set_block_label{ block_id = block_id, label = sidebar.label } end
   must(rex.call("block.close", { session_id = ctx.session_id, block_id = placeholder }))
   if not ok then error(err, 0) end
+  -- An explicit ratio on new_split interferes with Rex.app's Autobalance.
+  must(rex.session.resize_pane{
+    direction = "horizontal", before_block_id = first_block(tab.root),
+    after_block_id = block_id, ratio = sidebar.ratio,
+  })
   must(rex.session.focus_block{ block_id = block_id })
+  return block_id
 end
 
 -- Rex focuses the block focused before Neovim. Labelled after detaching, so the hidden
@@ -131,17 +140,15 @@ local function hide(tab, block_id)
   if tab.root.block_id == block_id then
     error("Neovim is this tab's only pane; quit it instead.", 0)
   end
-  local label = string.format("%s:%.17g", tab.label_stem, tab.root.split.ratio)
+  -- The space keeps a watcher still running the old parser from mistaking the ratio for part of the window ID.
+  local label = string.format("%s %.17g", tab.label_stem, tab.root.split.ratio)
   must(rex.session.detach_block{ block_id = block_id })
   must(rex.session.set_block_label{ block_id = block_id, label = label })
 end
 
 local TOGGLE = {
   absent = function(ctx, tab) return { block_id = start(ctx, tab) } end,
-  hidden = function(ctx, tab)
-    show(ctx, tab)
-    return { block_id = tab.sidebar.block_id }
-  end,
+  hidden = function(ctx, tab) return { block_id = show(ctx, tab) } end,
   shown = function(_, tab)
     hide(tab, tab.sidebar.block_id)
     return { hidden = tab.sidebar.block_id }
@@ -162,10 +169,7 @@ rex.action{
 -- Shows this tab's Neovim, focused, and returns its block ID.
 local ENSURE_SHOWN = {
   absent = start,
-  hidden = function(ctx, tab)
-    show(ctx, tab)
-    return tab.sidebar.block_id
-  end,
+  hidden = show,
   shown = function(_, tab)
     must(rex.session.focus_block{ block_id = tab.sidebar.block_id })
     return tab.sidebar.block_id
@@ -174,9 +178,11 @@ local ENSURE_SHOWN = {
 
 local function run_sidebar(argv, action, title, block_id, tool)
   local result, exec_error = rex.exec.session(argv)
-  if result and result.ok and not result.timed_out then return end
+  local timed_out = result and result.timed_out
+  if result and result.ok and not timed_out then return end
 
-  local breadcrumb, diagnostic, helper_error
+  local breadcrumb, helper_error_index
+  local diagnostics = {}
   local output = result and result.output or exec_error or ""
   for raw in output:gmatch("[^\r\n]+") do
     local line = raw:match("^%s*(.-)%s*$")
@@ -184,16 +190,24 @@ local function run_sidebar(argv, action, title, block_id, tool)
     if progress then
       breadcrumb = progress
     elseif line ~= "" then
-      diagnostic = line
-      if line:match("^rex%-sidebar: ") then helper_error = line end
+      diagnostics[#diagnostics + 1] = line
+      if not helper_error_index and line:match("^rex%-sidebar: ") then
+        helper_error_index = #diagnostics
+      end
     end
   end
   rex.log("error", string.format(
     "rex-sidebar action=%s tool=%s block_id=%s exit_status=%s timed_out=%s last_breadcrumb=%s",
     action, tool or "-", block_id, tostring(result and result.code or "unavailable"),
-    tostring(result and result.timed_out == true or false), breadcrumb or "none"))
+    tostring(timed_out == true), breadcrumb or "none"))
 
-  if result and result.timed_out then
+  local popup_line = helper_error_index or 1
+  for i, line in ipairs(diagnostics) do
+    if timed_out or i ~= popup_line then
+      rex.log("error", string.format("rex-sidebar action=%s block_id=%s: %s", action, block_id, line))
+    end
+  end
+  if timed_out then
     local reason = ({
       ["mise started"] = "waiting for mise to resolve the tool",
       ["socket started"] = "waiting for the Neovim socket",
@@ -204,7 +218,7 @@ local function run_sidebar(argv, action, title, block_id, tool)
     end
     error(title .. " timed out" .. (reason and " " .. reason or "") .. ".", 0)
   end
-  error(helper_error or diagnostic or (title .. " failed without an error message."), 0)
+  error(diagnostics[popup_line] or (title .. " failed without an error message."), 0)
 end
 
 rex.action{

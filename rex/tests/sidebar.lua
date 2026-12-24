@@ -174,10 +174,8 @@ local function new_session()
       new_split = function(args)
         local err = failing("new_split")
         if err then return nil, err end
-        if args.layout.block.label ~= "sidebar" then
-          assert(args.ratio == nil, "a new sidebar uses Rex's default width")
-        end
-        s.last_split_ratio = args.ratio
+        -- A split that asks for a ratio makes Rex.app's autobalance show a toast.
+        assert(args.ratio == nil, "the column's width is left to Rex when created")
         local id = create(args.layout.block)
         local w, split_id = beside(args.anchor_id, { block_id = id }, args)
         if not w then s.blocks[id] = nil; return nil, split_id end
@@ -197,6 +195,18 @@ local function new_session()
         local w, split_id = beside(args.anchor_block_id, { block_id = args.block_id }, args)
         s.blocks[args.block_id].window_id = w.window_id
         return { created_split_id = split_id }
+      end,
+      resize_pane = function(args)
+        local w = assert(s.window_of(args.before_block_id))
+        local split = w.root.split
+        -- The placeholder must already be gone so the sidebar is the direct right leaf.
+        assert(args.direction == "horizontal" and split.direction == args.direction)
+        assert(split.after.block_id == args.after_block_id)
+        local before = split.before
+        while before.split do before = before.split.before end
+        assert(before.block_id == args.before_block_id)
+        split.ratio = args.ratio
+        return {}
       end,
       detach_block = function(args)
         if not s.blocks[args.block_id] then return nil, "not_found" end
@@ -379,6 +389,8 @@ do
   }) do
     assert(log.text:find(field, 1, true), log.text)
   end
+  local detail = assert(s.logs[2])
+  assert(detail.level == "error" and detail.text:find("more details", 1, true), detail.text)
 end
 
 -- A timeout reports what it was waiting for, or that no progress was available.
@@ -406,16 +418,6 @@ do
   assert(ok_press(s, "nvim_toggle", s.opencode).hidden == nvim)
   assert(ok_press(s, "leaf_diff_toggle", s.opencode).block_id == nvim)
   assert(select(2, column(s.tab)) == nvim and s.starts == 1)
-end
-
--- Older labels and unusable ratios reveal the same editor at Rex's default.
-for _, suffix in ipairs({ "", ":", ":not a number", ":0", ":1", ":2", ":-0.1" }) do
-  local s = new_session()
-  local nvim = ok_press(s, "nvim_toggle", s.opencode).block_id
-  ok_press(s, "nvim_toggle", nvim)
-  s.blocks[nvim].label = "sidebar:nvim:" .. s.tab.window_id .. suffix
-  assert(ok_press(s, "nvim_toggle", s.opencode).block_id == nvim)
-  assert(s.last_split_ratio == nil and s.tab.root.split.ratio == 0.5 and s.starts == 1)
 end
 
 -- A shell pane in the right slot is not the tab's Neovim.
@@ -568,4 +570,4 @@ for _, method in ipairs({ "new_split", "set_block_label", "move_block" }) do
   assert(s.tab.root.split.ratio == 0.73)
 end
 
-print("passed: start/hide/show, reload, tool keys, toggle from Neovim, tool failure, legacy label, shell in slot, failed hide label, file opening, tabs, moves, only pane, floating tab, non-terminal, failed show")
+print("passed: start/hide/show, width restore, reload, tool keys, tool failures and timeouts, shell in slot, failed hide label, file opening, tabs, moves, only pane, floating tab, non-terminal, failed show")

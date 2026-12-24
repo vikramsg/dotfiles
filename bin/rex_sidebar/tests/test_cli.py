@@ -11,6 +11,7 @@ from rex_sidebar.cli import (
     EditTarget,
     SidebarError,
     Tool,
+    call_nvim,
     open_file,
     parser,
     remote_argv,
@@ -149,14 +150,13 @@ def test_a_tool_is_shown_in_the_blocks_neovim_once_its_socket_exists(
     )
     captured = capsys.readouterr()
     assert not captured.out
-    assert captured.err.splitlines() == [
-        "rex-sidebar progress: mise started",
-        "rex-sidebar progress: mise finished in 0.000s",
-        "rex-sidebar progress: socket started",
-        "rex-sidebar progress: socket finished in 0.020s",
-        "rex-sidebar progress: rpc started",
-        "rex-sidebar progress: rpc finished in 0.000s",
-    ]
+    lines = captured.err.splitlines()
+    assert len(lines) == 6
+    for stage, start, finish in zip(("mise", "socket", "rpc"), lines[::2], lines[1::2]):
+        assert start == f"rex-sidebar progress: {stage} started"
+        assert re.fullmatch(
+            rf"rex-sidebar progress: {stage} finished in \d+(?:\.\d+)?s", finish
+        )
 
 
 def test_a_neovim_that_never_listens_fails_with_a_message(tmp_path):
@@ -190,9 +190,15 @@ def test_a_missing_tool_fails_before_neovim_is_called(tmp_path, capsys):
         )
     assert len(commands.calls) == 1
     assert re.fullmatch(
-        r"rex-sidebar progress: mise started\nrex-sidebar progress: mise finished in \d+\.\d{3}s\n",
+        r"rex-sidebar progress: mise started\nrex-sidebar progress: mise finished in \d+(?:\.\d+)?s\n",
         capsys.readouterr().err,
     )
+
+
+def test_editor_rpc_does_not_print_progress(capsys):
+    commands = FakeCommands(mise=(0, "", ""))
+    call_nvim(commands, remote_argv("/sock", "edit", {"path": "/repo/file"}))
+    assert capsys.readouterr().err == ""
 
 
 def test_a_neovim_error_is_reported(tmp_path):

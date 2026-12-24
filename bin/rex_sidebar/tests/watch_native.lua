@@ -32,7 +32,7 @@ local function detached(session_id, label)
 end
 
 local function hidden(session_id, window_id)
-  return detached(session_id, "sidebar:nvim:" .. window_id)
+  return detached(session_id, "sidebar:nvim:" .. window_id .. " 0.73")
 end
 
 local function blocks(session_id)
@@ -253,4 +253,4 @@ end)
 for _, id in ipairs(sessions) do rex.call("session.destroy", { session_id = id }) end
 for _, path in ipairs({ first, second, third, cwd }) do os.remove(path) end
 if not ok then error(err, 0) end
-return "watch: singleton, startup and cross-session reaping, and clicks in absent, hidden and shown sidebars passed"
+return "watch: singleton, startup and cross-session reaping, file links, and sidebar width restoration passed"
