@@ -3,7 +3,7 @@
 # requires-python = ">=3.14"
 # dependencies = []
 # ///
-"""Fake `opencode api` and `run`, using `opencode.json` in `$FAKE_STATE`.
+"""Fake `opencode api`, using `opencode.json` in `$FAKE_STATE`.
 
 Like the real CLI, a failed request prints the error body on stdout and the HTTP status on stderr, and exits 1.
 """
@@ -12,7 +12,6 @@ import json
 import re
 import sys
 import urllib.parse
-from pathlib import Path
 from typing import Any
 
 import fake_state
@@ -20,14 +19,6 @@ import fake_state
 
 def main() -> None:
     state = fake_state.load("opencode")
-    if sys.argv[1:2] == ["run"]:
-        state.setdefault("reviews", []).append(
-            {"argv": sys.argv[1:], "cwd": str(Path.cwd()), "stdin": sys.stdin.read()}
-        )
-        fake_state.save("opencode", state)
-        print(json.dumps({"type": "text", "part": {"messageID": "final", "text": "Review complete"}}))
-        print(json.dumps({"type": "step_finish", "part": {"messageID": "final", "reason": "stop"}}))
-        return
     if sys.argv[1:2] != ["api"]:
         fake_state.fail(f"fake opencode has no {sys.argv[1:2]}")
     method, path = sys.argv[2], sys.argv[3]
@@ -55,6 +46,18 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
             return {"data": []}
     wait = re.fullmatch(r"/api/experimental/session/([^/]+)/wait", route)
     if method == "post" and wait is not None:
+        session = sessions[wait.group(1)]
+        if session.get("agent") == "reviewer" and session.get("inbox"):
+            message_id = session["inbox"].pop()["id"]
+            session["outcome"] = "succeeded"
+            session["messages"] = [
+                {
+                    "id": f"reply-{message_id}",
+                    "time": {"completed": 1},
+                    "finish": "stop",
+                    "content": [{"type": "text", "text": "Review complete"}],
+                }
+            ]
         return None
     reply = re.fullmatch(r"/api/session/([^/]+)/form/([^/]+)/reply", route)
     if method == "post" and reply is not None:
@@ -75,11 +78,16 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
             return None
         case "post", "/prompt":
             state.setdefault("prompts", []).append({"session": session_id, "text": body["text"]})
-            return {"data": {"id": f"msg_{len(state['prompts'])}"}}
+            message = {"id": f"msg_{len(state['prompts'])}"}
+            if sessions[session_id].get("agent") == "reviewer":
+                sessions[session_id]["inbox"] = [message]
+            return {"data": message}
         case "post", "/interrupt":
             return {"interrupted": False}
         case "get", "/permission" | "/form" | "/inbox":
             return {"data": sessions[session_id].get(action[1:], [])}
+        case "get", "/message":
+            return {"data": sessions[session_id].get("messages", [])}
     fake_state.fail(f"fake opencode has no {method} {path}")
 
 

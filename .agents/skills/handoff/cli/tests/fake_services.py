@@ -13,16 +13,19 @@ from typing import Any, Literal, override
 from pydantic import Field
 
 from models import (
+    AssistantMessage,
     ExitedPane,
     HandoffError,
     HerdrPlacement,
+    HerdrSplit,
     LivePane,
     PaneState,
     PermissionReply,
     Placement,
-    ReviewRequest,
     RexPlacement,
+    RexSplit,
     SessionNotFoundError,
+    SplitPane,
 )
 from processes import Commands
 
@@ -59,6 +62,9 @@ class FakePane:
     close_error: str | None = None
     on_interrupt: Callable[[], object] | None = None
     on_send: Callable[[str], object] | None = None
+    calls: Calls = field(default_factory=list)
+    live_splits: set[SplitPane] = field(default_factory=set)
+    split_count: int = 0
 
     def send_line(self, text: str) -> None:
         self.sent.append(text)
@@ -85,6 +91,31 @@ class FakePane:
         self.closed = True
         self.state = ExitedPane(evidence={})
 
+    def require_live_anchor(self) -> None:
+        if not isinstance(self.state, LivePane):
+            raise HandoffError("worker pane is gone")
+
+    def split_pane(self, worktree: Path, argv: list[str], *, replacing: SplitPane | None = None) -> SplitPane:
+        self.require_live_anchor()
+        if replacing is not None:
+            self.close_split(replacing)
+        self.calls.append((self.placement.backend, "split_pane", worktree, argv))
+        self.split_count += 1
+        split = (
+            HerdrSplit(pane_id=f"pane-{self.split_count}", terminal=f"t-split-{self.split_count}")
+            if self.placement.backend == "herdr"
+            else RexSplit(block_id=f"block:split-{self.split_count}")
+        )
+        self.live_splits.add(split)
+        return split
+
+    def split_is_live(self, split: SplitPane) -> bool:
+        return isinstance(self.state, LivePane) and split in self.live_splits
+
+    def close_split(self, split: SplitPane) -> None:
+        self.calls.append((self.placement.backend, "close_split", split))
+        self.live_splits.discard(split)
+
 
 @dataclass
 class FakeApp:
@@ -105,7 +136,7 @@ class FakeApp:
             if self.backend == "herdr"
             else RexPlacement(window_id=f"window:{number}", block_id=f"block:{number}")
         )
-        pane = FakePane(placement=placement)
+        pane = FakePane(placement=placement, calls=self.calls)
         self.panes.append(pane)
         return pane
 
@@ -127,12 +158,10 @@ class FakeOpenCode:
     model_reads: list[list[dict[str, Any]]] = field(default_factory=list)
     automation_list: dict[str, dict[str, Any]] = field(default_factory=dict)
     prompts: list[tuple[str, str]] = field(default_factory=list)
+    assistant_messages: dict[str, AssistantMessage] = field(default_factory=dict)
     failures: dict[str, str] = field(default_factory=dict)
     on_interrupt: Callable[[str], bool] | None = None
-
-    def review(self, checkout: Path, worktree: Path, request: ReviewRequest) -> str:
-        self.calls.append(("opencode", "review", checkout, worktree, request))
-        return "Review complete"
+    on_wait: Callable[[str], object] | None = None
 
     def session(self, session_id: str) -> dict[str, Any]:
         session = self.sessions.get(session_id)
@@ -146,6 +175,13 @@ class FakeOpenCode:
 
     def create_session(self, payload: dict[str, object]) -> str:
         self.calls.append(("opencode", "create_session", payload))
+        return self._new_session(payload)
+
+    def create_reviewer_session(self, title: str, directory: Path) -> str:
+        self.calls.append(("opencode", "create_reviewer_session", title, directory))
+        return self._new_session({"title": title, "agent": "reviewer", "location": {"directory": str(directory)}})
+
+    def _new_session(self, payload: dict[str, object]) -> str:
         session_id = f"ses_{len(self.sessions) + 1}"
         self.sessions[session_id] = {"id": session_id, "time": {}, **payload}
         return session_id
@@ -191,8 +227,9 @@ class FakeOpenCode:
         session = self.session(session_id)
         session[kind] = [request for request in session.get(kind, []) if request["id"] != request_id]
 
-    def latest_assistant_message(self, session_id: str) -> list[dict[str, Any]]:
-        return self.session(session_id).get("messages", [])
+    def latest_assistant_message(self, session_id: str) -> AssistantMessage | None:
+        self.session(session_id)
+        return self.assistant_messages.get(session_id)
 
     def steer(self, session_id: str, text: str) -> str:
         session = self.session(session_id)
@@ -219,6 +256,8 @@ class FakeOpenCode:
 
     def wait_until_idle(self, session_id: str) -> None:
         self.calls.append(("opencode", "wait_until_idle", session_id))
+        if self.on_wait is not None:
+            self.on_wait(session_id)
 
     def automations(self) -> list[dict[str, Any]]:
         return list(self.automation_list.values())
@@ -231,7 +270,7 @@ class FakeOpenCode:
     def delete_automation(self, automation_id: str) -> None:
         del self.automation_list[automation_id]
 
-    def complete(self, session_id: str, text: str) -> None:
+    def complete(self, session_id: str, text: str, *, finish: str = "stop") -> None:
         """Finish the session's turn with `text` as its report."""
         session = self.session(session_id)
         session.update(
@@ -239,7 +278,9 @@ class FakeOpenCode:
             inbox=[],
             outcome="succeeded",
             time={"idle": session["time"].get("busy", 0) + 1},
-            messages=[{"time": {"completed": 1}, "finish": "stop", "content": [{"type": "text", "text": text}]}],
+        )
+        self.assistant_messages[session_id] = AssistantMessage(
+            id=f"reply-{len(self.prompts)}", finish=finish, completed=True, text=text
         )
 
     def fail_if(self, method: str) -> None:
@@ -295,6 +336,7 @@ class ScriptedCommands(Commands):
 
     reply: Callable[[list[str], str | None], subprocess.CompletedProcess[str]]
     calls: list[tuple[list[str], Path | None, str | None]] = Field(default_factory=list)
+    missing_executables: set[str] = Field(default_factory=set)
 
     @override
     def capture(
@@ -305,4 +347,6 @@ class ScriptedCommands(Commands):
 
     @override
     def executable(self, name: str) -> str:
+        if name in self.missing_executables:
+            raise HandoffError(f"{name} is not on PATH")
         return f"/opt/bin/{name}"
