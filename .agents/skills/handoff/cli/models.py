@@ -40,6 +40,36 @@ class FrozenModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+class AssistantMessage(FrozenModel):
+    id: str
+    finish: str | None
+    completed: bool
+    text: str
+
+    @classmethod
+    def from_opencode(cls, raw: dict[str, Any]) -> AssistantMessage:
+        match raw:
+            case {"id": str(message_id), "time": dict(time), "content": list(content)}:
+                pass
+            case _:
+                raise HandoffError("invalid OpenCode assistant message: expected id, time, and content")
+        finish = raw.get("finish")
+        if finish is not None and not isinstance(finish, str):
+            raise HandoffError("invalid OpenCode assistant message: finish is not a string")
+        parts: list[str] = []
+        for part in content:
+            match part:
+                case {"type": "text", "text": str(text)}:
+                    parts.append(text)
+                case {"type": "text"}:
+                    raise HandoffError("OpenCode assistant text is not a string")
+                case {"type": str()}:
+                    pass
+                case _:
+                    raise HandoffError("invalid OpenCode assistant message content")
+        return cls(id=message_id, finish=finish, completed=time.get("completed") is not None, text="\n".join(parts))
+
+
 class LivePane(FrozenModel):
     evidence: dict[str, Any]
     kind: Literal["live"] = "live"
@@ -222,6 +252,25 @@ class RexPlacement(FrozenModel):
 type Placement = HerdrPlacement | RexPlacement
 
 
+class HerdrSplit(FrozenModel):
+    kind: Literal["herdr"] = "herdr"
+    pane_id: str
+    terminal: str
+
+
+class RexSplit(FrozenModel):
+    kind: Literal["rex"] = "rex"
+    block_id: str
+
+
+type SplitPane = Annotated[HerdrSplit | RexSplit, Field(discriminator="kind")]
+
+
+class ReviewSession(FrozenModel):
+    session_id: str
+    split: SplitPane
+
+
 class OpenCodeWorkerRef(FrozenModel):
     session_id: str
     kind: Literal["opencode"] = "opencode"
@@ -241,6 +290,10 @@ class HandoffFiles(FrozenModel):
     @property
     def receipt_path(self) -> Path:
         return self.directory / f"{self.handle_path.stem}.wait.json"
+
+    @property
+    def review_path(self) -> Path:
+        return self.directory / f"{self.handle_path.stem}.review.json"
 
 
 class AgyWorkerRef(FrozenModel):

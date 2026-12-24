@@ -23,7 +23,7 @@ def cli_env(repo: Repo, git: Commands) -> dict[str, str]:
     (state / "opencode.json").write_text(json.dumps({"sessions": {"ses_coordinator": {"id": "ses_coordinator"}}}))
     return {
         **git.environment,
-        "PATH": f"{Path(__file__).parent / 'fakes'}:{os.environ['PATH']}",
+        "PATH": f"{Path(__file__).parent / 'fakes'}:{git.environment['PATH']}",
         "HOME": str(repo.root),
         "FAKE_STATE": str(state),
         "HC_TERMINAL_ID": "t1",
@@ -148,17 +148,38 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     )
 
     assert result == {"branch": "task", "range": scope, "report": "Review complete"}
-    state = json.loads((Path(cli_env["FAKE_STATE"]) / "opencode.json").read_text())
-    [run] = state["reviews"]
-    assert Path(run["cwd"]).resolve() == repo.checkout.resolve()
-    assert run["stdin"] == ""
-    *flags, prompt = run["argv"]
-    assert flags == ["run", "--agent", "reviewer", "--format", "json"]
+    state = Path(cli_env["FAKE_STATE"])
+    opencode = json.loads((state / "opencode.json").read_text())
+    [sent] = opencode["prompts"]
+    reviewer = opencode["sessions"][sent["session"]]
+    assert reviewer["agent"] == "reviewer"
+    assert reviewer["location"] == {"directory": str(worktree)}
+    assert "parentID" not in reviewer
+    hc = json.loads((state / "hc.json").read_text())
+    assert hc["terminals"]["t101"]["argv"] == [cli.executable("opencode-native"), "--session", reviewer["id"]]
+    assert hc["terminals"]["t101"]["cwd"] == str(worktree)
+    prompt = sent["text"]
     assert scope in prompt and str(worktree) in prompt
     verification_values = ("just check", "passed", "git diff --check", "no errors")
     positions = [prompt.index(value) for value in verification_values]
     assert positions == sorted(positions)
     assert "worker narrative" not in prompt
+
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "follow-up"], cwd=worktree)
+    new_scope = f"{opened['review']['merge_base']}..{git.run(['git', 'rev-parse', 'HEAD'], cwd=worktree)}"
+    continued = json.loads(
+        cli.run(
+            [*argv, "review", "task", "--continue", "--range", new_scope, "--verification", "just check", "reran"],
+            cwd=repo.checkout,
+        )
+    )
+
+    assert continued == {"branch": "task", "range": new_scope, "report": "Review complete"}
+    opencode = json.loads((state / "opencode.json").read_text())
+    _, follow_up = opencode["prompts"]
+    assert follow_up["session"] == reviewer["id"]
+    assert new_scope in follow_up["text"] and "`just check` → reran" in follow_up["text"]
+    assert json.loads((state / "hc.json").read_text())["terminals"] == hc["terminals"]
 
 
 @pytest.mark.parametrize(

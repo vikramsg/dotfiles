@@ -10,7 +10,7 @@ from urllib.parse import parse_qs
 import pytest
 from fake_services import ScriptedCommands
 
-from models import HandoffError, PermissionOnce, PermissionReject, ReviewRequest, SessionNotFoundError
+from models import AssistantMessage, HandoffError, PermissionOnce, PermissionReject, SessionNotFoundError
 from processes import Commands
 from services import AgyCli, GitHubCli, OpenCodeCli
 
@@ -28,49 +28,51 @@ def test_opencode_calls_the_api_through_the_cli() -> None:
     assert json.loads(argv[argv.index("--data") + 1]) == {"text": "brief", "delivery": "steer"}
 
 
-def test_opencode_review_returns_the_final_reply_and_ignores_tool_steps() -> None:
-    checkout = Path("/review/coordinator")
-    worktree = Path("/review/worktree")
-    request = ReviewRequest.from_cli(f"{'a' * 40}..{'b' * 40}", [["just check", "passed"]])
-    events = "\n".join(
-        [
-            '{"type":"text","part":{"messageID":"first","text":"Inspecting the change"}}',
-            '{"type":"step_finish","part":{"messageID":"first","reason":"tool-calls"}}',
-            '{"type":"text","part":{"messageID":"final","text":"Approve."}}',
-            '{"type":"text","part":{"messageID":"final","text":"No findings.\u2028No suggestions."}}',
-            '{"type":"step_finish","part":{"messageID":"final","reason":"stop"}}',
-        ]
-    )
-    commands = ScriptedCommands(environment={}, reply=lambda argv, _: subprocess.CompletedProcess(argv, 0, events, ""))
-
-    report = OpenCodeCli(commands=commands).review(checkout, worktree, request)
-
-    assert report == "Approve.\nNo findings.\u2028No suggestions."
-    assert commands.calls == [
-        (["opencode", "run", "--agent", "reviewer", "--format", "json", request.prompt(worktree)], checkout, "")
-    ]
-
-
 @pytest.mark.parametrize(
-    ("exit_code", "stdout", "stderr", "error"),
+    ("messages", "expected"),
     [
-        (1, "", "model unavailable", "model unavailable"),
-        (0, '{"type":"step_finish","part":{"messageID":"x","reason":"stop"}}', "", "without a final text reply"),
+        ([], None),
+        (
+            [
+                {
+                    "id": "msg_1",
+                    "finish": "stop",
+                    "time": {"completed": 1},
+                    "content": [
+                        {"type": "text", "text": "First"},
+                        {"type": "tool", "name": "read"},
+                        {"type": "text", "text": "Last"},
+                    ],
+                }
+            ],
+            AssistantMessage(id="msg_1", finish="stop", completed=True, text="First\nLast"),
+        ),
+        (
+            [{"id": "msg_2", "time": {}, "content": [{"type": "text", "text": "Streaming"}]}],
+            AssistantMessage(id="msg_2", finish=None, completed=False, text="Streaming"),
+        ),
     ],
 )
-def test_opencode_review_reports_failed_runs(
-    exit_code: int,
-    stdout: str,
-    stderr: str,
-    error: str,
+def test_opencode_parses_the_latest_assistant_message_at_the_boundary(
+    messages: list[dict[str, Any]], expected: AssistantMessage | None
 ) -> None:
     commands = ScriptedCommands(
-        environment={}, reply=lambda argv, _: subprocess.CompletedProcess(argv, exit_code, stdout, stderr)
+        environment={},
+        reply=lambda argv, _: subprocess.CompletedProcess(argv, 0, json.dumps({"data": messages}), ""),
     )
-    request = ReviewRequest.from_cli(f"{'a' * 40}..{'b' * 40}", [])
 
-    with pytest.raises(HandoffError, match=error):
-        OpenCodeCli(commands=commands).review(Path("/review/coordinator"), Path("/review/worktree"), request)
+    assert OpenCodeCli(commands=commands).latest_assistant_message("ses_1") == expected
+
+
+def test_opencode_rejects_invalid_assistant_text_at_the_boundary() -> None:
+    messages = [{"id": "msg_1", "time": {}, "content": [{"type": "text", "text": 42}]}]
+    commands = ScriptedCommands(
+        environment={},
+        reply=lambda argv, _: subprocess.CompletedProcess(argv, 0, json.dumps({"data": messages}), ""),
+    )
+
+    with pytest.raises(HandoffError, match="assistant text is not a string"):
+        OpenCodeCli(commands=commands).latest_assistant_message("ses_1")
 
 
 @pytest.mark.parametrize(

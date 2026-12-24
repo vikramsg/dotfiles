@@ -38,9 +38,11 @@ OpenCode workers run in `opencode-native`, which `just mise` installs. A worker 
 
 ## Review
 
-`review <branch> --range <merge_base>..<head> [--verification '<command>' '<result>']…` starts a fresh headless OpenCode reviewer from the coordinator's checkout and directs it to inspect the range in the worker's worktree. Run it as a background command; it finishes with `branch`, `range` and `report`. It requires a worker handoff, but opens no pane and has no worker conversation or reviewer session to resume.
+`review <branch> --range <merge_base>..<head> [--verification '<command>' '<result>']…` opens a live OpenCode reviewer to the right of the worker without changing focus. Run it from the coordinator's checkout as a background command; it waits for the reviewer and returns `branch`, `range` and `report`. The reviewer uses the worker's worktree and stays visible after the report.
 
 Pass two full 40-character commit SHAs, with the base an ancestor of the head. Fetch the PR base first, then use the output of `git merge-base origin/<base> HEAD` and `git rev-parse HEAD` in the worker worktree. The reviewer receives the fixed range and any checks already run, as repeated `--verification` command/result pairs. The range stays fixed if the branch moves. An invalid range or a run that ends without a final text reply fails.
+
+For a follow-up round, pass `--continue` with the new `--range` and any updated verification pairs. It sends those inputs to the last reviewer session, reusing its pane or reopening it if closed. Without `--continue`, the command interrupts the previous reviewer and replaces its pane with a fresh session. Both modes require a live worker pane.
 
 ## Tracking issue
 
@@ -125,7 +127,9 @@ These are refused with exit 1 and nothing sent:
 
 ## Stop
 
-`stop <branch>` interrupts the worker and removes its native watch. It keeps the worktree, branch, pane, session and tracker row so work can resume. It applies only to a handoff with a worker.
+`stop <branch>` interrupts the worker and removes its native watch. It keeps the worktree, branch, worker pane, worker session and tracker row so work can resume. It applies only to a handoff with a worker.
+
+Both `stop` and `remove` interrupt any reviewer, close its split, and clear the state used by `review --continue`. The OpenCode review transcript is kept.
 
 An agy worker with queued input, active or unverified background work, or an unresolved turn with only stale idle evidence refuses interruption. Resolve the active work in its pane or let the turn settle via `wait` before retrying. Confirmed interruption settles any outstanding wait.
 

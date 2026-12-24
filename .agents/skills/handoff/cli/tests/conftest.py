@@ -34,9 +34,10 @@ def git(tmp_path_factory: pytest.TempPathFactory) -> Commands:
     """Commands for real git, with an empty configuration and a fixed author."""
     home = tmp_path_factory.mktemp("git-home")
     (home / "gitconfig").write_text("")
+    (home / "opencode-native").touch(mode=0o700)
     return Commands(
         environment={
-            "PATH": os.environ["PATH"],
+            "PATH": f"{home}:{os.environ['PATH']}",
             "HOME": str(home),
             "GIT_CONFIG_GLOBAL": str(home / "gitconfig"),
             "GIT_CONFIG_NOSYSTEM": "1",

@@ -194,17 +194,8 @@ class OpenCodeWorker(FrozenModel):
         return OpenCodeSnapshot(worker=self.state(self.ref.session_id, active), subagents=subagents)
 
     def report(self) -> str | None:
-        for message in self.opencode.latest_assistant_message(self.ref.session_id):
-            if message["time"].get("completed") is not None and message.get("finish") != "tool-calls":
-                parts: list[str] = []
-                for part in message["content"]:
-                    if part["type"] == "text":
-                        text = part["text"]
-                        if not isinstance(text, str):
-                            raise HandoffError("OpenCode assistant text is not a string")
-                        parts.append(text)
-                return "\n".join(parts)
-        return None
+        message = self.opencode.latest_assistant_message(self.ref.session_id)
+        return message.text if message is not None and message.completed and message.finish != "tool-calls" else None
 
     def send(self, text: str, receipt_path: Path | None) -> dict[str, Any]:
         if receipt_path is None:

@@ -8,13 +8,13 @@ from urllib.parse import quote, urlencode
 
 from apps import App, AppRuntime, HerdrApp, RexApp
 from models import (
+    AssistantMessage,
     Backend,
     Environment,
     FrozenModel,
     HandoffError,
     HerdrPlacement,
     PermissionReply,
-    ReviewRequest,
     RexPlacement,
     SessionNotFoundError,
 )
@@ -28,6 +28,7 @@ class OpenCode(Protocol):
     def session(self, session_id: str) -> dict[str, Any]: ...
     def models(self) -> list[dict[str, Any]]: ...
     def create_session(self, payload: dict[str, object]) -> str: ...
+    def create_reviewer_session(self, title: str, directory: Path) -> str: ...
     def move_session(self, session_id: str, directory: Path) -> None: ...
     def select_model(self, session_id: str, model: dict[str, str]) -> None: ...
     def active(self) -> dict[str, Any]: ...
@@ -38,12 +39,11 @@ class OpenCode(Protocol):
     def reply_permission(self, session_id: str, request_id: str, reply: PermissionReply) -> None: ...
     def reply_form(self, session_id: str, form_id: str, answer: dict[str, Any]) -> None: ...
     def cancel_form(self, session_id: str, form_id: str, message: str | None) -> None: ...
-    def latest_assistant_message(self, session_id: str) -> list[dict[str, Any]]: ...
+    def latest_assistant_message(self, session_id: str) -> AssistantMessage | None: ...
     def steer(self, session_id: str, text: str) -> str: ...
     def cancel_input(self, session_id: str, message_id: str) -> None: ...
     def interrupt(self, session_id: str) -> bool: ...
     def wait_until_idle(self, session_id: str) -> None: ...
-    def review(self, checkout: Path, worktree: Path, request: ReviewRequest) -> str: ...
     def automations(self) -> list[dict[str, Any]]: ...
     def create_automation(self, automation: dict[str, Any]) -> str: ...
     def delete_automation(self, automation_id: str) -> None: ...
@@ -92,6 +92,9 @@ class OpenCodeCli(FrozenModel):
     def create_session(self, payload: dict[str, object]) -> str:
         return str(self.call("post", "/api/session", payload)["data"]["id"])
 
+    def create_reviewer_session(self, title: str, directory: Path) -> str:
+        return self.create_session({"title": title, "agent": "reviewer", "location": {"directory": str(directory)}})
+
     def move_session(self, session_id: str, directory: Path) -> None:
         self.call("post", f"/api/session/{session_id}/move", {"directory": str(directory)})
 
@@ -125,8 +128,14 @@ class OpenCodeCli(FrozenModel):
         query = f"?{urlencode({'message': message})}" if message is not None else ""
         self.call("delete", f"/api/session/{session_id}/form/{quote(form_id, safe='')}{query}")
 
-    def latest_assistant_message(self, session_id: str) -> list[dict[str, Any]]:
-        return self.call("get", f"/api/session/{session_id}/message?type=assistant&order=desc&limit=1")["data"]
+    def latest_assistant_message(self, session_id: str) -> AssistantMessage | None:
+        match self.call("get", f"/api/session/{session_id}/message?type=assistant&order=desc&limit=1"):
+            case {"data": []}:
+                return None
+            case {"data": [dict(message), *_]}:
+                return AssistantMessage.from_opencode(message)
+            case _:
+                raise HandoffError("invalid OpenCode assistant message list")
 
     def steer(self, session_id: str, text: str) -> str:
         message = self.call("post", f"/api/session/{session_id}/prompt", {"text": text, "delivery": "steer"})
@@ -149,34 +158,6 @@ class OpenCodeCli(FrozenModel):
 
     def delete_automation(self, automation_id: str) -> None:
         self.call("delete", f"/api/experimental/automation/{automation_id}")
-
-    def review(self, checkout: Path, worktree: Path, request: ReviewRequest) -> str:
-        argv = ["opencode", "run", "--agent", "reviewer", "--format", "json", request.prompt(worktree)]
-        # OpenCode loads the coordinator's reviewer and appends any input inherited on stdin to the prompt.
-        result = self.commands.capture(argv, cwd=checkout, stdin="")
-        if result.returncode != 0:
-            raise HandoffError(f"opencode run --agent reviewer: {result.stdout.strip()} {result.stderr.strip()}")
-        return _review_report(result.stdout)
-
-
-def _review_report(stdout: str) -> str:
-    chunks: dict[str, list[str]] = {}
-    final = None
-    try:
-        for line in stdout.split("\n"):
-            if not line.strip():
-                continue
-            match json.loads(line):
-                case {"type": "text", "part": {"messageID": str(message_id), "text": str(text)}}:
-                    chunks.setdefault(message_id, []).append(text)
-                case {"type": "step_finish", "part": {"messageID": str(message_id), "reason": "stop"}}:
-                    final = message_id
-    except json.JSONDecodeError as error:
-        raise HandoffError(f"invalid reviewer run output: {error}") from error
-    report = "\n".join(chunks.get(final, [])) if final is not None else ""
-    if not report.strip():
-        raise HandoffError(f"the reviewer run ended without a final text reply: {stdout.strip()[-2000:]}")
-    return report
 
 
 class GitHubCli(FrozenModel):

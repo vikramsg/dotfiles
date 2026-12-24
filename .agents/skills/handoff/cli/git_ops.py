@@ -6,6 +6,9 @@ import json
 import re
 import shutil
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from pydantic import ValidationError
 
 from models import (
     BranchStart,
@@ -15,6 +18,7 @@ from models import (
     HandoffError,
     PrHead,
     ReviewRange,
+    ReviewSession,
     SavedHandle,
     WorktreeHandle,
 )
@@ -47,6 +51,23 @@ def save_handle(env: Environment, handle: SavedHandle) -> None:
     path = env.handle_path(handle.branch)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(handle.to_json(), indent=2) + "\n")
+
+
+def load_review(path: Path) -> ReviewSession | None:
+    try:
+        return ReviewSession.model_validate_json(path.read_bytes())
+    except FileNotFoundError:
+        return None
+    except ValidationError as error:
+        raise HandoffError.from_validation(f"review session {path}", error) from error
+
+
+def save_review(path: Path, review: ReviewSession) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode="w", dir=path.parent, delete_on_close=False) as stream:
+        stream.write(review.model_dump_json() + "\n")
+        stream.close()
+        Path(stream.name).replace(path)
 
 
 def validate_branch(commands: Commands, branch: str) -> None:
