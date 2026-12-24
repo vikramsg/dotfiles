@@ -8,7 +8,7 @@ The brief adds:
 
 - the issue, if there is one
 - an earlier commit or PR to follow as a pattern, if there is one
-- the design checkpoint, unless the change is trivial or mechanical: before editing, write the design to `.agents/plans/<b>.md`, send a summary with the path, and wait for the reply. The design names the files to add or change and where each sits, such as in the [custom tool layout](../../../../README.md#custom-tools), the functions and their data flow, each test and the behaviour it checks, how it will be verified without changing the live install, and what the change leaves out. A UI, mod or interactive workflow change opens its design with a [UX contract](#ux-contract), before the code structure.
+- the design checkpoint, unless the change is trivial or mechanical: before editing, write the design to `.agents/plans/<b>.md`, send a summary with the path, and wait for the reply. The design follows the `coding` skill and names the files to add or change (such as in the [custom tool layout](../../../../README.md#custom-tools)), the models, actions and effects, each test and the behaviour it checks, how it will be verified without changing the live install, and what the change leaves out. For changes you interact with on screen (keys, focus, panels, or sidebars), start the plan by describing how it behaves for the user ([UX contract](#ux-contract)) before describing the code.
 - the commit message
 - to publish by opening the PR in this repository against the default branch with `gh pr create`, never in another repository, titled `type(scope): summary` or `type: summary`
 
