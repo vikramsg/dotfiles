@@ -91,11 +91,14 @@ class FakePane:
         self.closed = True
         self.state = ExitedPane(evidence={})
 
-    def split_pane(self, worktree: Path, argv: list[str], *, replacing: SplitPane | None = None) -> SplitPane:
-        if replacing is not None:
-            self.close_split(replacing)
+    def require_live_anchor(self) -> None:
         if not isinstance(self.state, LivePane):
             raise HandoffError("worker pane is gone")
+
+    def split_pane(self, worktree: Path, argv: list[str], *, replacing: SplitPane | None = None) -> SplitPane:
+        self.require_live_anchor()
+        if replacing is not None:
+            self.close_split(replacing)
         self.calls.append((self.placement.backend, "split_pane", worktree, argv))
         self.split_count += 1
         split = (
@@ -172,6 +175,13 @@ class FakeOpenCode:
 
     def create_session(self, payload: dict[str, object]) -> str:
         self.calls.append(("opencode", "create_session", payload))
+        return self._new_session(payload)
+
+    def create_reviewer_session(self, title: str, directory: Path) -> str:
+        self.calls.append(("opencode", "create_reviewer_session", title, directory))
+        return self._new_session({"title": title, "agent": "reviewer", "location": {"directory": str(directory)}})
+
+    def _new_session(self, payload: dict[str, object]) -> str:
         session_id = f"ses_{len(self.sessions) + 1}"
         self.sessions[session_id] = {"id": session_id, "time": {}, **payload}
         return session_id
@@ -326,6 +336,7 @@ class ScriptedCommands(Commands):
 
     reply: Callable[[list[str], str | None], subprocess.CompletedProcess[str]]
     calls: list[tuple[list[str], Path | None, str | None]] = Field(default_factory=list)
+    missing_executables: set[str] = Field(default_factory=set)
 
     @override
     def capture(
@@ -336,4 +347,6 @@ class ScriptedCommands(Commands):
 
     @override
     def executable(self, name: str) -> str:
+        if name in self.missing_executables:
+            raise HandoffError(f"{name} is not on PATH")
         return f"/opt/bin/{name}"

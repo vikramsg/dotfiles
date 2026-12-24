@@ -269,14 +269,34 @@ def test_herdr_missing_anchor_does_not_start_a_split_in_another_space(
     row = hc.value["spaces"][1]["tabs"][0]["root"]["children"][0]["children"][0]
     anchor = row["children"].pop(0)
     hc.value["spaces"][0]["tabs"].append({"root": anchor})
+    before = json.loads(json.dumps(hc.value))
     hc_commands.calls.clear()
 
     with pytest.raises(HandoffError, match="not live in Herdr space"):
         worker.split_pane(worktree, ["opencode-native"], replacing=split)
 
-    assert not any(argv[1] == "run" for argv, _, _ in hc_commands.calls)
+    assert hc.value == before
+    assert not any(argv[1] in ("run", "kill", "rm") for argv, _, _ in hc_commands.calls)
     assert hc.terminals[space.terminal] == "live"
-    assert split.terminal not in hc.terminals
+    assert hc.terminals[split.terminal] == "live"
+
+
+def test_herdr_missing_executable_leaves_the_previous_split_alive(
+    hc: Hc, hc_commands: ScriptedCommands, space: HerdrPlacement
+) -> None:
+    worker = HerdrPane(commands=hc_commands, placement=space)
+    worktree = Path("/work/task")
+    split = worker.split_pane(worktree, ["opencode-native"])
+    before = json.loads(json.dumps(hc.value))
+    hc_commands.missing_executables.add("missing")
+    hc_commands.calls.clear()
+
+    with pytest.raises(HandoffError, match="missing is not on PATH"):
+        worker.split_pane(worktree, ["missing"], replacing=split)
+
+    assert hc.value == before
+    assert hc.terminals[split.terminal] == "live"
+    assert not any(argv[1] in ("run", "kill", "rm") for argv, _, _ in hc_commands.calls)
 
 
 def test_herdr_reaps_new_terminal_when_a_concurrent_edit_removes_the_worker(
@@ -434,18 +454,35 @@ def test_rex_split_replaces_only_its_block_and_runs_to_the_right_without_focus(
     assert splits == [expected, expected]
 
 
-def test_rex_refuses_to_split_after_the_worker_disappears_and_closes_the_old_split(
+def test_rex_missing_anchor_leaves_the_previous_split_alive(
     rex_worker: RexPane, rex_blocks: RexBlocks, rex_commands: ScriptedCommands
 ) -> None:
     worktree = Path("/work/task")
     first = rex_worker.split_pane(worktree, ["opencode-native"])
     del rex_blocks.windows["block:worker"]
+    before = dict(rex_blocks.windows)
     rex_commands.calls.clear()
 
     with pytest.raises(HandoffError, match="not live in Rex window"):
         rex_worker.split_pane(worktree, ["opencode-native"], replacing=first)
 
-    assert rex_blocks.windows == {"block:other": "window:other"}
+    assert rex_blocks.windows == before
+    assert not any(argv[1] == "split" for argv, _, _ in rex_commands.calls)
+
+
+def test_rex_missing_executable_leaves_the_previous_split_alive(
+    rex_worker: RexPane, rex_blocks: RexBlocks, rex_commands: ScriptedCommands
+) -> None:
+    worktree = Path("/work/task")
+    split = rex_worker.split_pane(worktree, ["opencode-native"])
+    before = dict(rex_blocks.windows)
+    rex_commands.missing_executables.add("missing")
+    rex_commands.calls.clear()
+
+    with pytest.raises(HandoffError, match="missing is not on PATH"):
+        rex_worker.split_pane(worktree, ["missing"], replacing=split)
+
+    assert rex_blocks.windows == before
     assert not any(argv[1] == "split" for argv, _, _ in rex_commands.calls)
 
 

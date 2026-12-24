@@ -32,8 +32,15 @@ class AppRuntime(Protocol):
     def process_state(self) -> PaneState: ...
     def diagnostic_fields(self) -> dict[str, Any]: ...
     def close(self) -> None: ...
+    def require_live_anchor(self) -> None:
+        """Refuse if the worker is no longer live in its saved space or tab."""
+        ...
+
     def split_pane(self, worktree: Path, argv: list[str], *, replacing: SplitPane | None = None) -> SplitPane:
-        """Start a command to the worker's right without focusing it; close the previous split first."""
+        """Start a command to the worker's right without changing focus.
+
+        Keep the previous split if the worker or executable is unavailable.
+        """
         ...
 
     def split_is_live(self, split: SplitPane) -> bool:
@@ -120,12 +127,16 @@ class HerdrPane(FrozenModel):
     def diagnostic_fields(self) -> dict[str, Any]:
         return {"terminal_live": isinstance(self.process_state(), LivePane)}
 
-    def split_pane(self, worktree: Path, argv: list[str], *, replacing: SplitPane | None = None) -> HerdrSplit:
-        if replacing is not None:
-            self.close_split(replacing)
+    def require_live_anchor(self) -> None:
         document, _ = read_herdr_document(self.commands)
         self._require_anchor(document["spaces"])
-        terminal = start_herdr_terminal(self.commands, worktree, argv)
+
+    def split_pane(self, worktree: Path, argv: list[str], *, replacing: SplitPane | None = None) -> HerdrSplit:
+        self.require_live_anchor()
+        executable = self.commands.executable(argv[0])
+        if replacing is not None:
+            self.close_split(replacing)
+        terminal = start_herdr_terminal(self.commands, worktree, [executable, *argv[1:]])
         split = HerdrSplit(pane_id="p" + secrets.token_hex(16), terminal=terminal)
         block = {
             "id": split.pane_id,
@@ -295,14 +306,21 @@ class RexPane(FrozenModel):
         # Either OpenCode TUI can exit while its service session keeps running.
         return {}
 
-    def split_pane(self, worktree: Path, argv: list[str], *, replacing: SplitPane | None = None) -> RexSplit:
-        if replacing is not None:
-            self.close_split(replacing)
+    def require_live_anchor(self) -> None:
+        self._require_anchor_session()
+
+    def _require_anchor_session(self) -> str:
         worker = self.placement.block_id
         session = self._placed_session(worker)
         if session is None or not isinstance(self.process_state(), LivePane):
             raise HandoffError(f"worker block {worker} is not live in Rex window {self.placement.window_id}")
+        return session
+
+    def split_pane(self, worktree: Path, argv: list[str], *, replacing: SplitPane | None = None) -> RexSplit:
+        session = self._require_anchor_session()
         executable = self.commands.executable(argv[0])
+        if replacing is not None:
+            self.close_split(replacing)
         result = json.loads(
             self.commands.run(
                 [
@@ -311,7 +329,7 @@ class RexPane(FrozenModel):
                     "-s",
                     session,
                     "-b",
-                    worker,
+                    self.placement.block_id,
                     "--split=right",
                     "--focus=false",
                     "--keep-open",

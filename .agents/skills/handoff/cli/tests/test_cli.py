@@ -23,7 +23,7 @@ def cli_env(repo: Repo, git: Commands) -> dict[str, str]:
     (state / "opencode.json").write_text(json.dumps({"sessions": {"ses_coordinator": {"id": "ses_coordinator"}}}))
     return {
         **git.environment,
-        "PATH": f"{Path(__file__).parent / 'fakes'}:{os.environ['PATH']}",
+        "PATH": f"{Path(__file__).parent / 'fakes'}:{git.environment['PATH']}",
         "HOME": str(repo.root),
         "FAKE_STATE": str(state),
         "HC_TERMINAL_ID": "t1",
@@ -156,7 +156,7 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     assert reviewer["location"] == {"directory": str(worktree)}
     assert "parentID" not in reviewer
     hc = json.loads((state / "hc.json").read_text())
-    assert hc["terminals"]["t101"]["argv"] == ["opencode-native", "--session", reviewer["id"]]
+    assert hc["terminals"]["t101"]["argv"] == [cli.executable("opencode-native"), "--session", reviewer["id"]]
     assert hc["terminals"]["t101"]["cwd"] == str(worktree)
     prompt = sent["text"]
     assert scope in prompt and str(worktree) in prompt

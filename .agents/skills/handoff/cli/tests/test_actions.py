@@ -3,6 +3,7 @@
 import json
 import shlex
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from models import (
     AgyWorkerRef,
     BranchTarget,
     Environment,
+    ExitedPane,
     FormCancel,
     FormSubmit,
     Handle,
@@ -1825,11 +1827,7 @@ def test_review_uses_the_requested_commits_even_when_head_advanced(
     [(session_id, prompt)] = opencode.prompts
     assert prompt == request.prompt(worktree)
     assert calls == [
-        (
-            "opencode",
-            "create_session",
-            {"title": "Review task", "agent": "reviewer", "location": {"directory": str(worktree)}},
-        ),
+        ("opencode", "create_reviewer_session", "Review task", worktree),
         ("herdr", "split_pane", worktree, ["opencode-native", "--session", session_id]),
         ("opencode", "wait_until_idle", session_id),
     ]
@@ -1943,6 +1941,62 @@ def test_fresh_review_cancels_queued_input_interrupts_and_replaces_the_split(
     assert calls.index(("opencode", "interrupt", previous_id)) < calls.index(
         ("herdr", "close_split", saved_reviewer.split)
     )
+
+
+@pytest.mark.parametrize("run_review", [actions.review, actions.continue_review])
+def test_dead_worker_refuses_review_without_touching_previous_reviewer(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    herdr: FakeApp,
+    review_request: ReviewRequest,
+    review_path: Path,
+    saved_reviewer: ReviewSession,
+    calls: Calls,
+    run_review: Callable[[Environment, Services, WaitTiming, str, ReviewRequest], dict[str, Any]],
+) -> None:
+    [worker] = herdr.panes
+    worker.state = ExitedPane(evidence={})
+    opencode.steer(saved_reviewer.session_id, "older review")
+    calls.clear()
+    session_ids = set(opencode.sessions)
+    record = review_path.read_bytes()
+
+    with pytest.raises(HandoffError, match="worker pane is gone"):
+        run_review(env, services, timing, "task", review_request)
+
+    assert calls == []
+    assert set(opencode.sessions) == session_ids
+    assert saved_reviewer.session_id in opencode.active()
+    assert worker.live_splits == {saved_reviewer.split}
+    assert review_path.read_bytes() == record
+
+
+def test_missing_reviewer_executable_refuses_fresh_review_before_open_code_changes(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    git: Commands,
+    herdr: FakeApp,
+    review_request: ReviewRequest,
+    review_path: Path,
+    saved_reviewer: ReviewSession,
+    tmp_path: Path,
+    calls: Calls,
+) -> None:
+    bin_dir = tmp_path / "without-reviewer"
+    bin_dir.mkdir()
+    (bin_dir / "git").symlink_to(git.executable("git"))
+    commands = Commands(environment={**git.environment, "PATH": str(bin_dir)})
+    calls.clear()
+
+    with pytest.raises(HandoffError, match="opencode-native is not on PATH"):
+        actions.review(env, replace(services, commands=commands), timing, "task", review_request)
+
+    assert calls == []
+    assert git_ops.load_review(review_path) == saved_reviewer
+    assert herdr.panes[0].live_splits == {saved_reviewer.split}
 
 
 def test_continue_reattaches_the_same_session_when_the_split_was_closed(

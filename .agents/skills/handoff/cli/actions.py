@@ -241,15 +241,17 @@ def review(
 ) -> dict[str, Any]:
     handle = _review_handle(env, services, branch, request)
     app = services.app(handle.placement)
+    app.require_live_anchor()
+    services.commands.executable("opencode-native")
     opencode = services.opencode
     path = HandoffFiles(handle_path=env.handle_path(branch)).review_path
     previous = git_ops.load_review(path)
+    replacing = None
     if previous is not None:
         _interrupt_reviewer(opencode, previous.session_id)
-    session_id = opencode.create_session(
-        {"title": f"Review {branch}", "agent": "reviewer", "location": {"directory": str(handle.worktree)}}
-    )
-    _attach_reviewer(app, handle.worktree, path, session_id, previous.split if previous is not None else None)
+        replacing = previous.split
+    session_id = opencode.create_reviewer_session(f"Review {branch}", handle.worktree)
+    _attach_reviewer(app, handle.worktree, path, session_id, replacing)
     return _review_report(opencode, timing, handle, session_id, request)
 
 
@@ -270,6 +272,8 @@ def continue_review(
     opencode.session(session_id)
     app = services.app(handle.placement)
     if not app.split_is_live(previous.split):
+        app.require_live_anchor()
+        services.commands.executable("opencode-native")
         _attach_reviewer(app, handle.worktree, path, session_id, previous.split)
     return _review_report(opencode, timing, handle, session_id, request)
 
