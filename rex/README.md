@@ -55,7 +55,7 @@ In the Leaf or rexdiff float:
 | `q` | Quit the tool; the float closes and the cursor is back in Neovim. The next key press starts the tool again. |
 | `Ctrl+W` or the tool's key again | Hide the float; the tool keeps running. |
 
-- Hiding keeps Neovim running, with its unsaved buffers and its hidden floats. Rex picks the column's width.
+- Hiding keeps Neovim running, with its unsaved buffers and its hidden floats. Showing it restores the column's last share of the tab width.
 - Leaf and rexdiff run in Neovim's working directory, not in the directory of the pane you pressed the key in. After `:cd` in Neovim, the key starts a second instance for the new directory.
 - rexdiff has no agent attached, so its send-to-agent key has nowhere to send.
 - Neovim as a tab's only pane is not hidden, as that would close the tab; quit it instead.

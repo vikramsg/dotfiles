@@ -32,7 +32,7 @@ local function detached(session_id, label)
 end
 
 local function hidden(session_id, window_id)
-  return detached(session_id, "sidebar:nvim:" .. window_id)
+  return detached(session_id, "sidebar:nvim:" .. window_id .. " 0.73")
 end
 
 local function blocks(session_id)
@@ -78,6 +78,16 @@ local function focused(session_id, window_id)
   assert(view.active_window_id == window_id, "the clicked tab should be active")
   for _, window in ipairs(view.windows) do
     if window.window_id == window_id then return window.focused_block_id end
+  end
+end
+
+local function root_split(session_id, window_id)
+  for _, window in ipairs(must(rex.session.view{ session_id = session_id }).windows) do
+    if window.window_id == window_id then
+      for _, layer in ipairs(window.layers) do
+        if layer.kind == "tiled" then return layer.layout.split end
+      end
+    end
   end
 end
 
@@ -180,10 +190,17 @@ local ok, err = pcall(function()
   assert(focused(links, tab) == editor)
   eventually("the open command should leave no extra blocks", function() return #blocks(links) == 3 end)
 
+  must(rex.session.resize_pane{
+    session_id = links, direction = "horizontal", before_block_id = pane, after_block_id = editor, ratio = 0.73,
+  })
+  local ratio = root_split(links, tab).ratio
+  assert(math.abs(ratio - 0.73) < 0.00001)
   assert(action("nvim_toggle", links, pane).hidden == editor)
   click(links, pane, 2)
   eventually("a relative link should open in the hidden editor", function() return opened(editor, second, 3) end)
   assert(focused(links, tab) == editor)
+  local restored = root_split(links, tab)
+  assert(restored.after.block_id == editor and math.abs(restored.ratio - ratio) < 0.00001)
   eventually("the hidden editor should be reused", function() return #blocks(links) == 3 end)
 
   must(rex.session.focus_block{ session_id = links, block_id = pane })
@@ -236,4 +253,4 @@ end)
 for _, id in ipairs(sessions) do rex.call("session.destroy", { session_id = id }) end
 for _, path in ipairs({ first, second, third, cwd }) do os.remove(path) end
 if not ok then error(err, 0) end
-return "watch: singleton, startup and cross-session reaping, and clicks in absent, hidden and shown sidebars passed"
+return "watch: singleton, startup and cross-session reaping, file links, and sidebar width restoration passed"
