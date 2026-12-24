@@ -216,52 +216,49 @@ async function runSession(request: SessionRequest): Promise<void> {
   if (request.claudeCode) {
     signInClaudeCode(request.claudeCode, process.env.TMPDIR);
   }
+  await using resources = new AsyncDisposableStack();
   // SRT's proxy is the only route out of the sandbox, and OpenCode's embedded host does not read proxy variables.
-  const dispatcher = new ProxyAgent(z.string().parse(process.env.HTTPS_PROXY));
-  try {
-    // Loaded here, not at the top, so importing `runToStop` does not load OpenCode.
-    const sdk = await import("@opencode/sdk");
-    await using opencode = await sdk.OpenCode.create({
-      database: { path: join(request.state, "opencode.db") },
-      config: { directory: join(request.state, "config"), content: JSON.stringify(request.config), claude: false },
-      instructions: { claude: false },
-      models: { fetch: false },
-      fs: { filewatcher: false },
-      fetch: (input, init) => undiciFetch(input, { ...init, dispatcher }),
-    });
-    if (request.claudeCode) {
-      await connectClaudeAgent(opencode, request.model, request.workspace);
-    }
-    const created = await opencode.sessions.create({
-      location: { directory: request.workspace },
-      agent: request.agent,
-      model: request.model,
-      permissions: request.permissions,
-    });
-    let sessionID = created.id;
-    if (request.seed.length > 0) {
-      // An imported session needs the project and settings OpenCode gave the created one; the created one is then dropped.
-      const seeded = await opencode.experimental.session.import({
-        info: { ...created, id: `ses_0000seed${created.id.slice("ses_".length)}` },
-        messages: seedMessages(request, Date.now()),
-        location: { directory: request.workspace },
-      });
-      await opencode.sessions.remove({ sessionID: created.id });
-      sessionID = seeded.id;
-    }
-    const stop = await runToStop(request.stopCondition, request.workspace, {
-      prompt: async () => void (await opencode.sessions.prompt({ sessionID, text: request.prompt })),
-      idle: () => opencode.experimental.session.wait({ sessionID }),
-      interrupt: async () => (await opencode.sessions.interrupt({ sessionID })).interrupted,
-      questions: async () => (await opencode.sessions.form.list({ sessionID })).map(questionsOf).find((questions) => questions !== null) ?? null,
-    });
-    const messages = await opencode.sessions.context({ sessionID });
-    const stats = await opencode.experimental.session.stats();
-    await writeFile(join(request.state, "report.json"), JSON.stringify(report(messages, request.workspace, stats, stop)));
-  } finally {
-    // After `opencode` is disposed at the end of the block, so no request still uses the proxy.
-    await dispatcher.close();
+  // Register the proxy first so OpenCode is disposed before it closes and no request still uses it.
+  const dispatcher = resources.adopt(new ProxyAgent(z.string().parse(process.env.HTTPS_PROXY)), (agent) => agent.close());
+  // Loaded here, not at the top, so importing `runToStop` does not load OpenCode.
+  const sdk = await import("@opencode/sdk");
+  const opencode = resources.use(await sdk.OpenCode.create({
+    database: { path: join(request.state, "opencode.db") },
+    config: { directory: join(request.state, "config"), content: JSON.stringify(request.config), claude: false },
+    instructions: { claude: false },
+    models: { fetch: false },
+    fs: { filewatcher: false },
+    fetch: (input, init) => undiciFetch(input, { ...init, dispatcher }),
+  }));
+  if (request.claudeCode) {
+    await connectClaudeAgent(opencode, request.model, request.workspace);
   }
+  const created = await opencode.sessions.create({
+    location: { directory: request.workspace },
+    agent: request.agent,
+    model: request.model,
+    permissions: request.permissions,
+  });
+  let sessionID = created.id;
+  if (request.seed.length > 0) {
+    // An imported session needs the project and settings OpenCode gave the created one; the created one is then dropped.
+    const seeded = await opencode.experimental.session.import({
+      info: { ...created, id: `ses_0000seed${created.id.slice("ses_".length)}` },
+      messages: seedMessages(request, Date.now()),
+      location: { directory: request.workspace },
+    });
+    await opencode.sessions.remove({ sessionID: created.id });
+    sessionID = seeded.id;
+  }
+  const stop = await runToStop(request.stopCondition, request.workspace, {
+    prompt: async () => void (await opencode.sessions.prompt({ sessionID, text: request.prompt })),
+    idle: () => opencode.experimental.session.wait({ sessionID }),
+    interrupt: async () => (await opencode.sessions.interrupt({ sessionID })).interrupted,
+    questions: async () => (await opencode.sessions.form.list({ sessionID })).map(questionsOf).find((questions) => questions !== null) ?? null,
+  });
+  const messages = await opencode.sessions.context({ sessionID });
+  const stats = await opencode.experimental.session.stats();
+  await writeFile(join(request.state, "report.json"), JSON.stringify(report(messages, request.workspace, stats, stop)));
 }
 
 if (import.meta.main) {
