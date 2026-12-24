@@ -320,8 +320,12 @@ def _stop_review(opencode: OpenCode, app: AppRuntime, path: Path) -> None:
     review_session = git_ops.load_review(path)
     if review_session is not None:
         _interrupt_reviewer(opencode, review_session.session_id)
-        app.close_split(review_session.split)
-        path.unlink(missing_ok=True)
+        _close_review(app, path, review_session)
+
+
+def _close_review(app: AppRuntime, path: Path, review_session: ReviewSession) -> None:
+    app.close_split(review_session.split)
+    path.unlink(missing_ok=True)
 
 
 def send(env: Environment, services: Services, timing: WaitTiming, branch: str, text: str) -> dict[str, Any]:
@@ -453,7 +457,9 @@ def _remove_worker(env: Environment, services: Services, timing: WaitTiming, han
     path = env.handle_path(handle.branch)
     files = HandoffFiles(handle_path=path)
     app = services.app(handle.placement)
-    _stop_review(services.opencode, app, files.review_path)
+    review_session = git_ops.load_review(files.review_path)
+    if review_session is not None:
+        _interrupt_reviewer(services.opencode, review_session.session_id)
     runtime = workers.for_ref(handle.worker, services.opencode, env.home, app, timing)
     receipt = files.receipt_path if isinstance(handle.ownership, ExternalWorker) else None
     deleted = delete_watches(services, path) if isinstance(handle.ownership, NativeWorker) else []
@@ -462,6 +468,8 @@ def _remove_worker(env: Environment, services: Services, timing: WaitTiming, han
     if isinstance(runtime, workers.OpenCodeWorker):
         runtime.relocate(env.checkout)
     notes = git_ops.copy_notes(services.commands, handle.worktree, env.checkout, handle.branch)
+    if review_session is not None:
+        _close_review(app, files.review_path, review_session)
     app.close()
     dropped = _delete_worktree(env, services, handle, on_origin)
     if receipt is not None:

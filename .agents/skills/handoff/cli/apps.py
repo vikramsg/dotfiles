@@ -219,10 +219,7 @@ class HerdrPane(FrozenModel):
 
         update_spaces(self.commands, without_space)
         for terminal in dict.fromkeys(closing):
-            for command in ("kill", "rm"):
-                result = self.commands.capture(["hc", command, terminal])
-                if result.returncode != 0 and not hc_not_found(result.stderr):
-                    raise HandoffError(f"hc {command} {terminal}: {result.stderr.strip()}")
+            reap_herdr_terminal(self.commands, terminal)
 
 
 class RexApp(FrozenModel):

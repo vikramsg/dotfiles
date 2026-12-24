@@ -2060,3 +2060,23 @@ def test_remove_interrupts_the_reviewer_and_closes_its_split_with_the_worker(
     assert opencode.session(saved_reviewer.session_id)["outcome"] == "interrupted"
     assert not review_path.parent.exists()
     assert not herdr.panes[0].live_splits and herdr.panes[0].closed
+
+
+def test_refused_remove_interrupts_the_reviewer_but_keeps_its_split_and_record(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    herdr: FakeApp,
+    saved_reviewer: ReviewSession,
+    review_path: Path,
+) -> None:
+    opencode.steer(saved_reviewer.session_id, "pending")
+
+    with pytest.raises(HandoffError, match="not on origin/main"):
+        actions.remove(env, services, timing, "task")
+
+    assert opencode.session(saved_reviewer.session_id)["outcome"] == "interrupted"
+    assert git_ops.load_review(review_path) == saved_reviewer
+    assert herdr.panes[0].live_splits == {saved_reviewer.split}
+    assert not herdr.panes[0].closed
