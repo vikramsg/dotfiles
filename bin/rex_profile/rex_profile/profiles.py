@@ -2,14 +2,13 @@
 
 A profile <name> is the directory <root>/<name> and the Rex server that runs from it: its socket is
 <root>/<name>/server.sock and its saved sessions are in <root>/<name>/state. Every server reads the same
-config file, so keys and actions are shared. Nothing here stops a server or reaches the main one.
+config file, so keys and actions are shared. Server operations are scoped to the named profile.
 """
 
 import fcntl
 import json
 import os
 import re
-import shlex
 import shutil
 import socket
 import stat
@@ -171,6 +170,13 @@ class Rex:
             raise ProfileError(f"rex server start reported PID {pid}, but {profile.endpoint} answers with {status}")
         return status
 
+    def stop(self, profile: Profile) -> None:
+        result = self._run(["-S", profile.endpoint, "server", "stop"], REX_RUNTIME_DIR=str(profile.dir))
+        if result.returncode != 0:
+            raise ProfileError(f"rex server stop failed for {profile.name}: {result.stderr.strip()}")
+        if self.probe(profile) is not None:
+            raise ProfileError(f"rex server stop succeeded, but {profile.endpoint} still answers")
+
     def _run(self, args: list[str], **extra_env: str) -> subprocess.CompletedProcess[str]:
         env = {key: value for key, value in self.environ.items() if key not in ("REX_SERVER", "REX_HOME")}
         return subprocess.run(
@@ -180,7 +186,7 @@ class Rex:
 
 @contextmanager
 def profiles_lock(root: Path) -> Iterator[None]:
-    """Hold the lock that setup and remove take, so checking a socket and acting on it happen together.
+    """Serialize changes so checking a socket and acting on it happen together.
 
     It is one file for every profile, outside their directories, so removing a profile never deletes a held lock.
     """
@@ -210,18 +216,34 @@ def open_profile(profile: Profile, rex: Rex, config: Path, opener: list[str], ap
     subprocess.run([*opener, "-n", "-a", str(app), "--env", f"REX_SERVER={profile.endpoint}"], check=True)
 
 
+def stop_profile(profile: Profile, rex: Rex) -> bool:
+    """Return whether a running server was stopped. A missing profile counts as stopped."""
+    with profiles_lock(profile.root):
+        if not profile.has_dir() or rex.probe(profile) is None:
+            return False
+        rex.stop(profile)
+        return True
+
+
+def restart_profile(profile: Profile, rex: Rex, config: Path) -> ServerStatus:
+    """Start an existing profile's server, stopping it first if it is running."""
+    with profiles_lock(profile.root):
+        if not profile.has_dir():
+            raise ProfileError(f"profile {profile.name} does not exist; run rex-profile setup {profile.name}")
+        if rex.probe(profile) is not None:
+            rex.stop(profile)
+        return rex.start(profile, config)
+
+
 def remove_profile(profile: Profile, rex: Rex) -> None:
     """Delete the profile's directory and saved sessions; refuse while anything listens on its socket."""
     with profiles_lock(profile.root):
         if not profile.has_dir():
             return
         if rex.probe(profile) is not None:
-            # The endpoint this tool dialed, not the one the server reported, so the printed target is always local.
-            # `server stop` finds the server's runtime record under REX_RUNTIME_DIR, not under --state-dir.
             raise ProfileError(
                 f"{profile.name}'s server is running; stopping it ends its programs. Stop it with\n"
-                f"  REX_RUNTIME_DIR={shlex.quote(str(profile.dir))} rex --autostart=false "
-                f"-S {shlex.quote(profile.endpoint)} server stop\n"
+                f"  rex-profile stop {profile.name}\n"
                 "then remove the profile again."
             )
         shutil.rmtree(profile.dir)

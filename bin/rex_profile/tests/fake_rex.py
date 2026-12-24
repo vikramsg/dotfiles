@@ -8,10 +8,12 @@ appends its PID to $FAKE_REX_PIDS, so the tests can end them.
   prints the start reply. A socket that already has a status is reported as not started.
   $FAKE_REX_START_PID replaces the PID it prints.
 - `-S unix://<socket> server status`: prints `<socket>.status`, or fails as an unanswered call when there is none.
+- `-S unix://<socket> server stop`: finds the listener through its runtime record and waits for it to clean up.
 """
 
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -20,12 +22,24 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 LISTENER = """
-import socket, sys, time
-server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-server.bind(sys.argv[1])
-server.listen()
-while True:
-    time.sleep(60)
+import signal, socket, sys, time
+from pathlib import Path
+
+def terminate(signum, frame):
+    raise SystemExit
+
+sock = Path(sys.argv[1])
+signal.signal(signal.SIGTERM, terminate)
+try:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        server.bind(str(sock))
+        server.listen()
+        while True:
+            time.sleep(60)
+finally:
+    sock.with_name(sock.name + ".status").unlink()
+    (sock.parent / "servers/fake/runtime.json").unlink()
+    sock.unlink()
 """
 
 
@@ -35,6 +49,8 @@ def main(args: list[str]) -> int:
         log.write(json.dumps({"args": args, "env": env}) + "\n")
     if "start" in args:
         return start(Path(os.environ["REX_RUNTIME_DIR"]) / "server.sock")
+    if "stop" in args:
+        return stop(args[args.index("-S") + 1], Path(os.environ["REX_RUNTIME_DIR"]))
     if "status" in args:
         endpoint = args[args.index("-S") + 1]
         status = Path(unquote(endpoint.removeprefix("unix://")) + ".status")
@@ -75,6 +91,18 @@ def start(sock: Path) -> int:
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(reply)
     print(json.dumps({"started": True, "pid": int(os.environ.get("FAKE_REX_START_PID", child.pid))}))
+    return 0
+
+
+def stop(endpoint: str, runtime_dir: Path) -> int:
+    record = json.loads((runtime_dir / "servers/fake/runtime.json").read_text())
+    if record["endpoint"] != endpoint:
+        print(f"fake rex: runtime record does not match {endpoint}", file=sys.stderr)
+        return 1
+    os.kill(record["pid"], signal.SIGTERM)
+    sock = Path(unquote(endpoint.removeprefix("unix://")))
+    while sock.exists():
+        time.sleep(0.01)
     return 0
 
 
