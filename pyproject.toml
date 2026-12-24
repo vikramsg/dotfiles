@@ -6,7 +6,7 @@ requires-python = ">=3.14"
 dependencies = []
 
 [tool.uv.workspace]
-members = ["bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile", "bin/rex_profile", "bin/rex_sidebar"]
+members = ["bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile", "bin/rex_profile"]
 
 [tool.uv]
 package = false
@@ -18,5 +18,5 @@ dev = [
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
-pythonpath = ["bin/agy", "bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile", "bin/rex_profile", "bin/rex_sidebar", "bin/macos_codesign"]
-testpaths = ["bin/agy/tests", "bin/lch/tests", "bin/opener_tunnel/tests", "bin/gh_stats/tests", "bin/ocost/tests", "bin/opencode_resume/tests", "bin/herdr_profile/tests", "bin/rex_profile/tests", "bin/rex_sidebar/tests", "bin/macos_codesign/tests", "tests/unit/scripts"]
+pythonpath = ["bin/agy", "bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/opencode_resume", "bin/herdr_profile", "bin/rex_profile", "bin/macos_codesign"]
+testpaths = ["bin/agy/tests", "bin/lch/tests", "bin/opener_tunnel/tests", "bin/gh_stats/tests", "bin/ocost/tests", "bin/opencode_resume/tests", "bin/herdr_profile/tests", "bin/rex_profile/tests", "bin/macos_codesign/tests", "tests/unit/scripts"]

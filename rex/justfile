@@ -33,7 +33,7 @@ app-settings:
     defaults write com.superlogical.rex Workspace.showsProgramActivityNotifications -bool false
     echo "Rex app preferences set: tab bar on top and always shown, New Quick Switcher on, activity sounds and notifications off. Relaunch running Rex apps to apply."
 
-# Check and reload the Rex config on a running server, then ensure its watcher
+# Check and reload the Rex config on a running server
 reload endpoint="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -49,7 +49,6 @@ reload endpoint="":
     fi
     if rex "${args[@]}" whoami >/dev/null 2>&1; then
         rex "${args[@]}" config reload
-        rex "${args[@]}" do sidebar_watch_ensure >/dev/null
     else
         echo "No Rex server is running; it reads the config when it starts."
     fi
@@ -59,6 +58,10 @@ test:
     luajit "{{justfile_directory()}}/tests/sidebar.lua" "{{justfile_directory()}}"
     luajit "{{justfile_directory()}}/tests/keys.lua" "{{justfile_directory()}}"
     luajit "{{justfile_directory()}}/tests/mux_split.lua" "{{justfile_directory()}}"
+
+# Exercise the sidebar on a disposable Rex server with Neovim and the installed diff tools
+test-sidebar-e2e snacks_dir="":
+    bash "{{justfile_directory()}}/tests/sidebar_e2e.sh" {{quote(snacks_dir)}}
 
 # Verify Last Used Tab on an explicitly selected disposable server; creates and removes test sessions
 test-native endpoint:

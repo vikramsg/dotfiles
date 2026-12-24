@@ -1,0 +1,15 @@
+#!/bin/sh
+# Open [+LINE] PATH in the Neovim that owns this terminal.
+set -eu
+cursor=
+if [ "$#" -eq 2 ]; then
+  case $1 in +[0-9]*) line=${1#+};; *) exit 2;; esac
+  case $line in *[!0-9]*) exit 2;; esac
+  cursor=", 'line': max([1, str2nr('$line')])"; shift
+fi
+[ "$#" -eq 1 ] || exit 2
+case $1 in /*) path=$1;; *) path=$PWD/$1;; esac
+# Vim's byte escapes keep the path out of the expression's syntax.
+bytes=$(printf '%s' "$path" | od -An -v -tx1 | tr -s '[:space:]' ' ' | sed 's/ $//; s/ /\\x/g')
+exec nvim --server "${NVIM:?run inside Neovim}" --remote-expr \
+  "luaeval('require(\"config.rex_sidebar\").edit(_A)', {'path': \"$bytes\"$cursor})"

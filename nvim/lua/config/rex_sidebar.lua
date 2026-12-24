@@ -1,6 +1,4 @@
--- Neovim's side of the Rex right sidebar. `rex-sidebar` (bin/rex_sidebar) calls these
--- functions through this Neovim's socket: `tool` to show Leaf or rexdiff in a float,
--- and `edit` or `open` to open a file here. Nothing loads this module at startup.
+-- Socket entry points for the Rex sidebar actions and the diff tools' editor command.
 local M = {}
 
 -- Use the whole of Neovim for the tool because the sidebar column is narrow.

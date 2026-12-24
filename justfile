@@ -228,10 +228,6 @@ rex-profile:
 mux-split-go: mise
     just --justfile "{{justfile_directory()}}/bin/mux_split_go/justfile" install
 
-# Install rex-sidebar, which runs the Rex right sidebar's Neovim, tool floats and server watcher
-rex-sidebar:
-    just --justfile "{{justfile_directory()}}/bin/rex_sidebar/justfile" install
-
 # Install opencode-resume and its lch service, which saves each Herdr terminal's OpenCode session
 opencode-resume: lch
     just --justfile "{{justfile_directory()}}/bin/opencode_resume/justfile" install
@@ -243,8 +239,9 @@ ghostty:
     ln -sfn {{justfile_directory()}}/ghostty/config ~/.config/ghostty/config
     @echo "Ghostty symlink created at ~/.config/ghostty/config -> {{justfile_directory()}}/ghostty/config"
 
-# Link the Rex config, install rexdiff, and reload the local Rex server
-rex: mise mux-split-go rex-sidebar
+# Install the sidebar editor, link the Rex config, and reload the local server
+rex: mise mux-split-go
+    just --justfile "{{justfile_directory()}}/bin/rex_sidebar/justfile" install
     just --justfile "{{justfile_directory()}}/rex/justfile" link
 
 # Set up lch config symlink and install tool
@@ -437,7 +434,7 @@ git-doctor:
         echo "Git identity resolves without printing PII."
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh ziggity pax agy mux-split-go rex-sidebar
+all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh ziggity pax agy mux-split-go
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests
