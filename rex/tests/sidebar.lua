@@ -9,7 +9,7 @@ package.path = dir .. "/?.lua;" .. package.path
 local SESSION = "session:test"
 -- A session with one tab: OpenCode above a shell, both in /repo.
 local function new_session()
-  local s = { blocks = {}, windows = {}, count = 0, fail = {}, execs = {}, actions = {}, starts = 0 }
+  local s = { blocks = {}, windows = {}, count = 0, fail = {}, execs = {}, logs = {}, actions = {}, starts = 0 }
 
   function s.id(kind)
     s.count = s.count + 1
@@ -109,6 +109,7 @@ local function new_session()
 
   s.rex = {
     action = function(a) s.actions[a.name] = a end,
+    log = function(level, text) s.logs[#s.logs + 1] = { level = level, text = text } end,
     layout = { block = function(spec) return { block = spec } end },
     call = function(method, args)
       assert(method == "block.close" and args.session_id == SESSION)
@@ -173,8 +174,10 @@ local function new_session()
       new_split = function(args)
         local err = failing("new_split")
         if err then return nil, err end
-        -- A split that asks for a ratio makes Rex.app's autobalance show a toast.
-        assert(args.ratio == nil, "the column's width is left to Rex")
+        if args.layout.block.label ~= "sidebar" then
+          assert(args.ratio == nil, "a new sidebar uses Rex's default width")
+        end
+        s.last_split_ratio = args.ratio
         local id = create(args.layout.block)
         local w, split_id = beside(args.anchor_id, { block_id = id }, args)
         if not w then s.blocks[id] = nil; return nil, split_id end
@@ -306,22 +309,23 @@ do
   local before, shown = column(s.tab)
   assert(before == left and shown == nvim and s.focused == nvim)
   local b = s.blocks[nvim]
-  local hidden_label = "sidebar:nvim:" .. s.tab.window_id
   assert(b.cwd == "/repo/sub")
   assert(b.command[1] == "/bin/zsh" and b.command[3] == "exec rex-sidebar nvim")
 
+  local ratio = 0.7312345678901234
+  s.tab.root.split.ratio = ratio
   assert(ok_press(s, "nvim_toggle", nvim).hidden == nvim)
   assert(shape(s.tab.root) == left and s.blocks[nvim] and not s.blocks[nvim].window_id)
-  assert(s.blocks[nvim].label == hidden_label)
 
   s.load() -- a config reload keeps nothing in Lua
   assert(ok_press(s, "nvim_toggle", s.opencode).block_id == nvim)
   before, shown = column(s.tab)
   assert(before == left and shown == nvim and s.focused == nvim)
+  assert(s.tab.root.split.ratio == ratio)
   no_placeholder(s)
   s.load() -- shown, it is still found after a reload
   ok_press(s, "nvim_toggle", s.opencode) -- pressed in a left pane, it hides too
-  assert(shape(s.tab.root) == left and s.blocks[nvim].label == hidden_label)
+  assert(shape(s.tab.root) == left and not s.blocks[nvim].window_id)
   assert(s.starts == 1 and #s.execs == 0 and count_blocks(s) == 3)
 end
 
@@ -343,22 +347,54 @@ for _, case in ipairs({ { "leaf_diff_toggle", "leaf" }, { "rexdiff_toggle", "rex
   ok_press(s, name, s.opencode) -- shown, pressed on the left: focus and show
   assert(s.focused == nvim and last_exec(s) == "rex-sidebar tool " .. nvim .. " " .. tool)
 
+  s.tab.root.split.ratio = 0.73
   ok_press(s, "nvim_toggle", nvim)
   ok_press(s, name, s.opencode) -- hidden: show it again
   assert(select(2, column(s.tab)) == nvim and s.focused == nvim)
   assert(select(1, column(s.tab)) == left)
+  assert(s.tab.root.split.ratio == 0.73)
   assert(last_exec(s) == "rex-sidebar tool " .. nvim .. " " .. tool)
   assert(s.starts == 1)
   no_placeholder(s)
 end
 
--- A failed tool shows its output; Neovim stays shown.
+-- A failed tool shows its diagnostic and logs the last breadcrumb; Neovim stays shown.
 do
   local s = new_session()
-  s.exec_result = { ok = false, output = "rex-sidebar: rexdiff is not installed on this machine\r\n" }
-  failed_press(s, "rexdiff_toggle", s.opencode, "rex-sidebar: rexdiff is not installed on this machine")
+  local error_line = "rex-sidebar: rexdiff is not installed on this machine"
+  s.exec_result = {
+    ok = false, code = 1,
+    output = "rex-sidebar progress: mise started\r\nrex-sidebar progress: mise finished in 0.010s\r\n"
+      .. error_line .. "\r\nmore details\r\n",
+  }
+  local ok, err = s.press("rexdiff_toggle", s.opencode)
   local _, shown = column(s.tab)
+  assert(not ok and err == error_line)
   assert(s.blocks[shown].command[3] == "exec rex-sidebar nvim")
+  local log = assert(s.logs[1])
+  assert(log.level == "error")
+  for _, field in ipairs({
+    "action=rexdiff_toggle", "tool=rexdiff", "block_id=" .. shown, "exit_status=1",
+    "last_breadcrumb=mise finished in 0.010s",
+  }) do
+    assert(log.text:find(field, 1, true), log.text)
+  end
+end
+
+-- A timeout reports what it was waiting for, or that no progress was available.
+for _, case in ipairs({
+  { "rex-sidebar progress: mise finished in 0.010s\r\nrex-sidebar progress: rpc started\r\n",
+    "Toggle rexdiff timed out waiting for Neovim to reply.", "rpc started" },
+  { "", "Toggle rexdiff: the helper timed out before reporting progress.", "none" },
+}) do
+  local s = new_session()
+  s.exec_result = { ok = false, timed_out = true, code = -1, output = case[1] }
+  local ok, err = s.press("rexdiff_toggle", s.opencode)
+  assert(not ok and err == case[2], tostring(err))
+  assert(s.focused == select(2, column(s.tab)))
+  local log = assert(s.logs[1])
+  assert(log.level == "error" and log.text:find("exit_status=-1 timed_out=true", 1, true))
+  assert(log.text:find("last_breadcrumb=" .. case[3], 1, true), log.text)
 end
 
 -- A Neovim shown before it kept the default label is still the tab's: hidden, not started again.
@@ -368,9 +404,18 @@ do
   local nvim = ok_press(s, "nvim_toggle", s.opencode).block_id
   s.blocks[nvim].label = hidden_label
   assert(ok_press(s, "nvim_toggle", s.opencode).hidden == nvim)
-  assert(s.blocks[nvim].label == hidden_label)
   assert(ok_press(s, "leaf_diff_toggle", s.opencode).block_id == nvim)
   assert(select(2, column(s.tab)) == nvim and s.starts == 1)
+end
+
+-- Older labels and unusable ratios reveal the same editor at Rex's default.
+for _, suffix in ipairs({ "", ":", ":not a number", ":0", ":1", ":2", ":-0.1" }) do
+  local s = new_session()
+  local nvim = ok_press(s, "nvim_toggle", s.opencode).block_id
+  ok_press(s, "nvim_toggle", nvim)
+  s.blocks[nvim].label = "sidebar:nvim:" .. s.tab.window_id .. suffix
+  assert(ok_press(s, "nvim_toggle", s.opencode).block_id == nvim)
+  assert(s.last_split_ratio == nil and s.tab.root.split.ratio == 0.5 and s.starts == 1)
 end
 
 -- A shell pane in the right slot is not the tab's Neovim.
@@ -411,10 +456,12 @@ do
   local argv = s.execs[1].argv
   assert(argv[3] == nvim and argv[4] == "--line" and argv[5] == "17" and argv[7] == path)
 
+  other.root.split.ratio = 0.67
   ok_press(s, "nvim_toggle", nvim)
   assert(other.root.block_id == pane)
   assert(ok_press(s, "nvim_open", pane, { path = path }).block_id == nvim)
   assert(select(2, column(other)) == nvim and s.focused == nvim)
+  assert(other.root.split.ratio == 0.67)
   argv = s.execs[2].argv
   assert(argv[3] == nvim and argv[4] == "--" and argv[5] == path)
 
@@ -509,13 +556,16 @@ for _, method in ipairs({ "new_split", "set_block_label", "move_block" }) do
   local s = new_session()
   local left = shape(s.tab.root)
   local nvim = ok_press(s, "nvim_toggle", s.opencode).block_id
+  s.tab.root.split.ratio = 0.73
   ok_press(s, "nvim_toggle", nvim)
+  local label = s.blocks[nvim].label
   s.fail[method] = "conflict"
   failed_press(s, "leaf_diff_toggle", s.opencode, "conflict")
   assert(shape(s.tab.root) == left and not s.blocks[nvim].window_id and #s.execs == 0)
-  assert(s.blocks[nvim].label == "sidebar:nvim:" .. s.tab.window_id)
+  assert(s.blocks[nvim].label == label)
   no_placeholder(s)
   assert(ok_press(s, "nvim_toggle", s.opencode).block_id == nvim and s.starts == 1)
+  assert(s.tab.root.split.ratio == 0.73)
 end
 
 print("passed: start/hide/show, reload, tool keys, toggle from Neovim, tool failure, legacy label, shell in slot, failed hide label, file opening, tabs, moves, only pane, floating tab, non-terminal, failed show")
