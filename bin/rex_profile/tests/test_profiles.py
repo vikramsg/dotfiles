@@ -1,14 +1,12 @@
 import contextlib
 import json
 import os
-import shlex
 import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
@@ -23,7 +21,9 @@ from rex_profile.profiles import (
     discover_profiles,
     open_profile,
     remove_profile,
+    restart_profile,
     setup_profile,
+    stop_profile,
 )
 
 FAKE_REX = Path(__file__).with_name("fake_rex.py")
@@ -95,22 +95,6 @@ def listen(path: Path) -> socket.socket:
     return server
 
 
-def stop(profile: Profile) -> None:
-    """Stand in for `rex server stop`: end the fake server and remove its status and runtime record."""
-    status = profile.socket.with_name("server.sock.status")
-    pid = json.loads(status.read_text())["pid"]
-    status.unlink()
-    (profile.dir / "servers/fake/runtime.json").unlink()
-    os.kill(pid, signal.SIGKILL)
-    # Its socket file stays behind, as a stopped server's does; wait until nothing listens on it.
-    while True:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
-        time.sleep(0.01)
-
-
 def test_setup_starts_the_profile_server_on_its_own_socket_and_never_the_callers(base, root, rex):
     work = Profile("work", root)
 
@@ -178,7 +162,7 @@ def test_a_dead_socket_is_started_again_and_can_be_removed(base, root, rex):
     setup_profile(work, rex, CONFIG)
     assert len(starts(base)) == 1
 
-    stop(work)
+    stop_profile(work, rex)
     remove_profile(work, rex)
     assert not work.dir.exists()
 
@@ -231,28 +215,88 @@ def test_endpoint_spellings_of_the_same_socket_match(base):
             ServerStatus.from_json(json.dumps({"endpoint": endpoint, "pid": 7}), work)
 
 
-def test_remove_refuses_a_running_server_and_names_the_stop_command(base, root, rex):
+def test_stop_ends_only_the_named_server_and_keeps_its_state(root, rex):
     work = Profile("work", root)
     other = Profile("other", root)
     setup_profile(work, rex, CONFIG)
-    setup_profile(other, rex, CONFIG)
+    other_status = setup_profile(other, rex, CONFIG)
+    saved_sessions = work.dir / "state/sessions"
+    saved_sessions.parent.mkdir()
+    saved_sessions.write_text("saved")
 
-    with pytest.raises(ProfileError) as refused:
+    assert stop_profile(work, rex)
+
+    assert rex.probe(work) is None
+    assert not work.socket.exists()
+    assert not (work.dir / "servers/fake/runtime.json").exists()
+    assert saved_sessions.read_text() == "saved"
+    assert rex.probe(other) == other_status
+
+
+def test_stop_is_a_no_op_for_a_stopped_profile(base, root, rex):
+    work = Profile("work", root)
+    work.dir.mkdir(parents=True)
+
+    assert not stop_profile(work, rex)
+
+    assert work.dir.is_dir()
+    assert calls(base) == []
+
+
+def test_stop_is_a_no_op_for_a_missing_profile(base, root, rex):
+    work = Profile("work", root)
+
+    assert not stop_profile(work, rex)
+
+    assert not work.dir.exists()
+    assert calls(base) == []
+
+
+def test_restart_replaces_a_running_server(root, rex):
+    work = Profile("work", root)
+    original = setup_profile(work, rex, CONFIG)
+
+    restarted = restart_profile(work, rex, CONFIG)
+
+    assert restarted.pid != original.pid
+    assert restarted.endpoint == original.endpoint
+    assert rex.probe(work) == restarted
+
+
+def test_restart_starts_a_stopped_profile(root, rex):
+    work = Profile("work", root)
+    work.dir.mkdir(parents=True)
+
+    started = restart_profile(work, rex, CONFIG)
+
+    assert started.endpoint == work.endpoint
+    assert rex.probe(work) == started
+
+
+def test_restart_refuses_a_missing_profile(base, root, rex):
+    work = Profile("work", root)
+
+    with pytest.raises(ProfileError):
+        restart_profile(work, rex, CONFIG)
+
+    assert not work.dir.exists()
+    assert calls(base) == []
+
+
+def test_remove_refuses_a_running_server(root, rex):
+    work = Profile("work", root)
+    running = setup_profile(work, rex, CONFIG)
+
+    with pytest.raises(ProfileError):
         remove_profile(work, rex)
 
-    (command,) = [line for line in str(refused.value).splitlines() if "server stop" in line]
-    assert shlex.split(command) == [
-        f"REX_RUNTIME_DIR={work.dir}",
-        *["rex", "--autostart=false", "-S", work.endpoint, "server", "stop"],
-    ]
-    assert " " in str(work.dir)
     assert work.dir.is_dir()
+    assert rex.probe(work) == running
 
-    stop(work)
+    stop_profile(work, rex)
     remove_profile(work, rex)
 
     assert not work.dir.exists()
-    assert other.dir.is_dir()
 
 
 def test_setup_and_remove_leave_a_file_or_symlink_at_the_profile_path(base, root, rex):

@@ -98,6 +98,8 @@ A profile is a second Rex app window whose sessions are kept apart from the main
 rex-profile setup work    # create the profile and start its server
 rex-profile open work     # open a window on it; sets up a missing profile and starts a stopped server
 rex-profile list          # each profile, its endpoint, and whether its server is running
+rex-profile stop work     # stop its server, if running
+rex-profile restart work  # start an existing profile's server, stopping it first if running
 rex-profile remove work   # delete the profile and its saved sessions; its server must be stopped
 ```
 
@@ -117,12 +119,12 @@ Names use lower-case letters, digits, `-` and `_`. A name that would make the so
 - `open` starts the app with `REX_SERVER` set to the profile's endpoint, as a new app instance. The window sees only that server's sessions, and the main window only the main server's.
 - Every `open` starts another app instance, even if the profile already has one.
 - Closing a profile's window leaves its server and the programs in its sessions running. `open` connects to them again.
-- After the server stops (`rex server stop`, logout or a restart), its programs have ended. The saved sessions come back the next time `open` or `setup` starts it.
+- Run `rex-profile restart <name>` from a terminal outside that profile. Stopping the server ends every program in its sessions before `restart` can start the replacement. Saved sessions return when the server starts again.
 - `just rex` reloads only the main server. To reload a running profile and set up its sidebar watcher, run `just --justfile rex/justfile reload <endpoint>`.
 
 ### Removing a profile
 
-`remove` refuses while the profile's server is running, and prints the exact command that stops it. Run that command as printed: `server stop` finds the server through the `REX_RUNTIME_DIR` it sets. Stopping the server ends the programs in its sessions. Run `remove` again afterwards to delete `~/.local/state/rex-profile/<name>`, which holds the saved sessions. `rex-profile` itself never stops a server.
+`remove` refuses while the server is running. Run `rex-profile stop <name>` first, then remove the profile to delete its saved sessions.
 
 ### Limitations
 

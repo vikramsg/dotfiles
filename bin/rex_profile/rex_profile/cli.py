@@ -67,6 +67,20 @@ def list_(ctx: typer.Context) -> None:
 
 
 @app.command()
+def stop(ctx: typer.Context, name: Name) -> None:
+    """Stop a profile's server and end the programs in its sessions."""
+    stopped = profiles.stop_profile(Profile(name, ctx.obj.root), ctx.obj.rex)
+    print(f"profile {name}: {'stopped' if stopped else 'already stopped'}")
+
+
+@app.command()
+def restart(ctx: typer.Context, name: Name) -> None:
+    """Start an existing profile's server, stopping it first if it is running."""
+    status = profiles.restart_profile(Profile(name, ctx.obj.root), ctx.obj.rex, ctx.obj.config)
+    print(f"profile {name}: running on {status.endpoint}")
+
+
+@app.command()
 def remove(ctx: typer.Context, name: Name) -> None:
     """Delete a profile and its saved sessions; its server must be stopped first."""
     profiles.remove_profile(Profile(name, ctx.obj.root), ctx.obj.rex)
