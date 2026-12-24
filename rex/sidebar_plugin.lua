@@ -49,8 +49,9 @@ function M.plan_reap(tabs, blocks, resolutions)
   for _, resolution in ipairs(resolutions) do
     if resolution.status == "not_found" then
       local window_id = resolution.query
-      local block_id = tabs[window_id].block_id
-      orphans[#orphans + 1] = { window_id = window_id, close = detached[block_id] and block_id or nil }
+      local entry = tabs[window_id]
+      local close = entry.ratio ~= nil and detached[entry.block_id] and entry.block_id or nil
+      orphans[#orphans + 1] = { window_id = window_id, close = close }
     end
   end
   return orphans

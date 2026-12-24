@@ -13,16 +13,17 @@ function M.state_block(blocks)
 end
 
 function M.classify_sidebar(root, blocks, entry)
-  if entry then
-    local split = root.split
-    local right = split and split.direction == "horizontal" and split.after.block_id
-    if root.block_id == entry.block_id or right == entry.block_id then
-      return { kind = "shown", block_id = entry.block_id }
-    end
-    for _, block in ipairs(blocks) do
-      if block.block_id == entry.block_id and block.placement == "detached" then
-        return { kind = "hidden", block_id = entry.block_id, ratio = entry.ratio }
-      end
+  if not entry then return { kind = "absent" } end
+  local split = root.split
+  local right = split and split.direction == "horizontal" and split.after.block_id
+  if root.block_id == entry.block_id or right == entry.block_id then
+    return { kind = "shown", block_id = entry.block_id }
+  end
+  -- Only hide() records a ratio for an editor it detaches.
+  if entry.ratio == nil then return { kind = "absent" } end
+  for _, block in ipairs(blocks) do
+    if block.block_id == entry.block_id and block.placement == "detached" then
+      return { kind = "hidden", block_id = entry.block_id, ratio = entry.ratio }
     end
   end
   return { kind = "absent" }
@@ -114,13 +115,12 @@ local function show(ctx, tab)
   }
   must(rex.block(placeholder):close{ session_id = session_id })
   if move_error then error(move_error, 0) end
-  if sidebar.ratio then
-    -- Giving new_split a ratio interferes with Rex.app's Autobalance.
-    must(rex.session.resize_pane{
-      session_id = session_id, direction = "horizontal", before_block_id = first_block(tab.root),
-      after_block_id = sidebar.block_id, ratio = sidebar.ratio,
-    })
-  end
+  remember(session_id, tab, sidebar.block_id)
+  -- Giving new_split a ratio interferes with Rex.app's Autobalance.
+  must(rex.session.resize_pane{
+    session_id = session_id, direction = "horizontal", before_block_id = first_block(tab.root),
+    after_block_id = sidebar.block_id, ratio = sidebar.ratio,
+  })
   must(rex.session.focus_block{ session_id = session_id, block_id = sidebar.block_id })
   return sidebar.block_id
 end
@@ -156,8 +156,8 @@ function M.build_nvim_rpc(method, json)
   return string.format([[luaeval('require("config.rex_sidebar").%s(_A)', json_decode('%s'))]], method, literal)
 end
 
-local function run(argv, block_id, operation)
-  local result = must(rex.exec.session(argv, { block = block_id }))
+local function run(argv, operation)
+  local result = must(rex.exec.session(argv))
   if result.ok then return result.output:match("^%s*(.-)%s*$") end
   rex.log("error", operation .. ": " .. result.output)
   local reason = result.timed_out and "timed out" or result.output:match("%S[^\r\n]*") or "failed"
@@ -173,7 +173,7 @@ for i in $(seq 1 100); do
 done
 echo "Neovim is not listening on $socket; quit it and press Cmd+E." >&2
 exit 1
-]], "sh", block_id, M.build_nvim_rpc(method, rex.json.encode(payload)) }, block_id, "Sidebar Neovim")
+]], "sh", block_id, M.build_nvim_rpc(method, rex.json.encode(payload)) }, "Sidebar Neovim")
 end
 
 local function tool_argv(binary, args)
@@ -190,7 +190,7 @@ local function register_tool(name, title, description, tool)
     run = function(ctx)
       local tab = read_tab(ctx)
       local id = ENSURE_SHOWN[tab.sidebar.kind](ctx, tab)
-      local binary = run({ "mise", "which", tool }, id, "Find " .. tool)
+      local binary = run({ "mise", "which", tool }, "Find " .. tool)
       nvim_rpc(id, "show", { argv = tool_argv(binary, TOOLS[tool]), toggle = ctx.block_id == id })
       return { block_id = id }
     end,

@@ -112,6 +112,7 @@ assert(#blocks == 3)
 root.split.ratio = 0.73123456789
 local ratio = root.split.ratio
 assert(toggle().hidden == nvim.block_id and root == left and focused == ctx.block_id)
+assert(sidebar.classify_sidebar(root, blocks, entry_state.state.tabs[wid]).kind == "hidden")
 
 -- Reload keeps the state block, not the Lua action instance.
 package.loaded.sidebar = nil
@@ -125,8 +126,11 @@ assert(root.split.before == left and root.split.after.block_id == nvim.block_id 
 assert(focused == nvim.block_id and left.split.ratio == 0.7)
 
 local entry = entry_state.state.tabs[wid]
+assert(entry.ratio == nil)
 assert(sidebar.classify_sidebar(left, blocks, entry).kind == "absent") -- moved outside the column
 assert(sidebar.classify_sidebar({ block_id = nvim.block_id }, blocks, entry).kind == "shown")
+rex.session.detach_block{ block_id = nvim.block_id }
+assert(nvim.placement == "detached" and sidebar.classify_sidebar(root, blocks, entry).kind == "absent")
 rex.block(state.block_id):clear_tab{ session_id = sid, window_id = wid }
 assert(next(rex.block(state.block_id):list_tabs{ session_id = sid }.tabs) == nil)
 
@@ -142,16 +146,22 @@ for _, rejected in ipairs({ "", "file://other/tmp/a", "https://example.org/a:2",
   assert(not parse(rejected), rejected)
 end
 local orphans = plugin.plan_reap({
-  closed = { block_id = "hidden" }, transferred = { block_id = "moved" }, placed = { block_id = "elsewhere" },
+  closed = { block_id = "hidden", ratio = ratio },
+  transferred = { block_id = "moved", ratio = ratio },
+  placed = { block_id = "elsewhere", ratio = ratio },
+  manual = { block_id = "manually-detached" },
 }, {
   { block_id = "hidden", placement = "detached" }, { block_id = "moved", placement = "detached" },
   { block_id = "elsewhere", placement = "placed" },
+  { block_id = "manually-detached", placement = "detached" },
 }, {
   { query = "closed", status = "not_found" }, { query = "transferred", status = "resolved" },
   { query = "placed", status = "not_found" },
+  { query = "manual", status = "not_found" },
 })
-assert(#orphans == 2 and orphans[1].window_id == "closed" and orphans[1].close == "hidden")
+assert(#orphans == 3 and orphans[1].window_id == "closed" and orphans[1].close == "hidden")
 assert(orphans[2].window_id == "placed" and not orphans[2].close)
+assert(orphans[3].window_id == "manual" and not orphans[3].close)
 handlers.window_closed()
 handlers.window_closed()
 timers[1]()
