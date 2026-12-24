@@ -119,7 +119,7 @@ Names use lower-case letters, digits, `-` and `_`. A name that would make the so
 - `open` starts the app with `REX_SERVER` set to the profile's endpoint, as a new app instance. The window sees only that server's sessions, and the main window only the main server's.
 - Every `open` starts another app instance, even if the profile already has one.
 - Closing a profile's window leaves its server and the programs in its sessions running. `open` connects to them again.
-- Stopping the server ends the programs in its sessions, including when `rex-profile restart` stops a running server. The saved sessions come back when the server starts again.
+- Run `rex-profile restart <name>` from a terminal outside that profile. Stopping the server ends every program in its sessions before `restart` can start the replacement. Saved sessions return when the server starts again.
 - `just rex` reloads only the main server. To reload a running profile and set up its sidebar watcher, run `just --justfile rex/justfile reload <endpoint>`.
 
 ### Removing a profile
