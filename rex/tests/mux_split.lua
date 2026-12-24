@@ -23,20 +23,19 @@ rex = {
   action = function(action) actions[action.name] = action end,
   bind = function(key, name) bindings[key] = name end,
   call = function() error("the actions call no server method by name") end,
-  -- Rex 1.0.2-preview.1 and later: a callable table with .session.
-  exec = setmetatable({ session = session_exec }, {
-    __call = function() error("the actions run mux-split-go in the pane's session") end,
-  }),
-  block = {
-    call = function(creator, method, args)
-      assert(creator == "com.superlogical.terminal", creator)
-      events[#events + 1] = method .. " " .. args.block_id
+  exec = { session = session_exec },
+  block = function(id)
+    local function read(method, args, value)
+      assert(args.session_id == "session:captured")
+      events[#events + 1] = method .. " " .. id
       if block_errors[method] then return nil, block_errors[method] end
-      if method == "program_resume_records" then return records end
-      if method == "process" then return process end
-      error("unexpected block method " .. method)
-    end,
-  },
+      return value
+    end
+    return {
+      program_resume_records = function(_, args) return read("program_resume_records", args, records) end,
+      process = function(_, args) return read("process", args, process) end,
+    }
+  end,
   session = {
     new_split = function(args)
       events[#events + 1] = "new_split"
@@ -75,7 +74,6 @@ rex = {
 }
 dofile(dir .. "/mux_split.lua")
 dofile(dir .. "/keys.lua")
-local new_runtime = rex.exec
 
 local captured_block = "block:with space 'quote' \"double\" $HOME ; not-a-command"
 local function ctx(server)
@@ -135,15 +133,6 @@ for key, expected in pairs({
   -- Errors are exactly the message: Rex's one-line toast shows them after its own prefix.
   ok, result = run({})
   assert(not ok and result == "Focus a Rex pane." and #events == 0)
-
-  -- Older runtimes have no rex.exec.session: say what is needed and run nothing.
-  for _, old in ipairs({ function() error("legacy rex.exec must not run") end, {} }) do
-    rex.exec = old
-    ok, result = run(ctx())
-    assert(not ok and result:find(expected.title, 1, true) and result:find("1.0.2-preview.1", 1, true), result)
-    assert(#events == 0)
-  end
-  rex.exec = new_runtime
 
   -- A block that cannot be read runs nothing after it.
   for _, method in ipairs({ "program_resume_records", "process" }) do
@@ -215,4 +204,4 @@ for key, expected in pairs({
   assert(not ok and result:find("ses_fork", 1, true) and #splits == 0, result)
   exec_result = { ok = true, code = 0, output = new_launch }
 end
-print("mux_split: bindings, read order, payload, argv, splits, old runtime, JSON lines and failure messages passed")
+print("mux_split: bindings, read order, payload, argv, splits, JSON lines and failure messages passed")

@@ -12,7 +12,6 @@ members = [
     "opencode-resume",
     "opener-tunnel",
     "rex-profile",
-    "rex-sidebar",
 ]
 
 [[package]]
@@ -414,21 +413,6 @@ dev = [
     { name = "ruff" },
     { name = "ty" },
 ]
-
-[[package]]
-name = "rex-sidebar"
-version = "0.1.0"
-source = { editable = "bin/rex_sidebar" }
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest" }]
 
 [[package]]
 name = "rich"
