@@ -19,6 +19,11 @@
     "enabled": true,
     "stack_with_default": false
   },
+  "terminalTitle": [
+    "status",
+    "session",
+    "project"
+  ],
   "toolPermission": "always-proceed",
   "usageIndicators": [
     "context"
