@@ -17,7 +17,8 @@ Written text outlives the conversation that produced it. A reader who has only t
    | READMEs and other files under `docs/` | [references/documentation.md](references/documentation.md) |
    | Skills: `SKILL.md`, its `description` and `references/` | [references/skills.md](references/skills.md) |
    | Docstrings, script and CLI help, code comments | [references/code-comments.md](references/code-comments.md) |
-   | PR descriptions, implementation notes | The shared reference's [Where content goes](../../../docs/writing.md#where-content-goes) table |
+   | PR descriptions | Follow [.github/pull_request_template.md](../../../.github/pull_request_template.md) |
+   | Implementation notes | The shared reference's [Where content goes](../../../docs/writing.md#where-content-goes) table |
 
 3. Inspect the facts before drafting: the code or system being described, and one or two nearby examples whose structure and tone to match. Examples can contain anti-patterns; where an example and a rule disagree, follow the rule.
 4. Draft in the smallest structure that holds every fact the reader needs.
