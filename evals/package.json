@@ -1,7 +1,10 @@
 {
   "name": "evals",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": { "evals": "./dist/cli.js" },
+  "files": ["dist", "docs", "GLOSSARY.md"],
   "engines": { "node": ">=26.8.1", "pnpm": ">=12.29.0" },
   "devEngines": {
     "runtime": {
@@ -11,6 +14,8 @@
     }
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "pnpm build",
     "lint": "oxlint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --project unit",
@@ -21,6 +26,7 @@
     "@anthropic-ai/sandbox-runtime": "0.0.83",
     "@ax-llm/ax": "25.6.6",
     "@opencode/sdk": "2.6.4",
+    "commander": "12.1.0",
     "pino": "10.4.0",
     "undici": "8.12.3",
     "zod": "4.6.7"

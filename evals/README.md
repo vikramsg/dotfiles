@@ -12,6 +12,8 @@ Requires Node.js >= 26.8.1 and pnpm >= 12.29.0 (see [`package.json`](package.jso
 pnpm install
 ```
 
+To use `evals` from outside the source checkout, run `pnpm pack` and install the resulting tarball with a package manager. The installed command needs Node.js on `PATH`; see `engines` in [`package.json`](package.json) for the required version.
+
 - **Linux:** Install `bwrap`, `socat` and `rg` in system tool directories on `PATH`, such as `/usr/bin`. Bubblewrap needs permission to create unprivileged user namespaces.
 - **uv scripts:** The real tests and some fixtures need `uv` and system Python 3.12 or newer. Put Python in a system tool directory such as `/usr/bin` or `/opt/homebrew/bin`. Put the real `uv` executable on `PATH`, not a version manager's shim.
 
@@ -50,8 +52,10 @@ Every candidate of a task is compared with the same baseline trials, and each ge
 Running it calls the paid model for every Azure trial, every judgment and every optimizer model call. Sessions on `claude-agent` run on the Claude subscription and report no cost; judging still calls Azure.
 
 ```sh
-pnpm exec node src/cli.ts ./example/experiment.ts --repo /path/to/worktree --budget-usd 15
+evals run ./example/experiment.ts --repo /path/to/worktree --budget-usd 15
 ```
+
+From the source checkout, use `pnpm exec node src/cli.ts run` in place of `evals run`.
 
 Defaults to the current Git repository (`--repo <path>` to target another) and writes runs to `<repo>/.evals/runs/<run-id>/` (`--out <dir>` writes to `<dir>/<run-id>/` instead). Relative paths, including the definition, resolve from the working directory.
 
