@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { pino } from "pino";
 import type { Logger } from "pino";
 import { z } from "zod";
+import { writeRun } from "./artifacts.ts";
 import { runTrial } from "./execution.ts";
 import { optimizeContext } from "./ax.ts";
 import { evaluateProposal, notCompared, poolHoldout, runExperiment } from "./experiment.ts";
@@ -29,6 +30,7 @@ import type {
   Outcome,
   Rubric,
   RunConfiguration,
+  RunRecord,
   SessionModel,
   Task,
   Trial,
@@ -516,7 +518,7 @@ export async function run(options: RunOptions, overrides: CredentialOverrides, e
   // Created last before the `try` that removes it, so a failed lookup above leaves nothing behind.
   const sessionsRoot = await realpath(await mkdtemp(join(tmpdir(), "evals-sessions-")));
   const host: SessionHost = { provider, maxStepsPerSession, sandbox, runtime, sessionsRoot };
-  const searches: Record<string, OptimizationResult["cost"] & { selected: boolean }> = {};
+  const searches: NonNullable<RunRecord["totals"]["searches"]> = {};
   const interrupt = () => stop.abort();
   process.once("SIGINT", interrupt);
   try {
@@ -652,17 +654,10 @@ export async function run(options: RunOptions, overrides: CredentialOverrides, e
   } finally {
     process.off("SIGINT", interrupt);
     await rm(sessionsRoot, { recursive: true, force: true });
-    await writeFile(
-      join(out, "run.json"),
-      JSON.stringify(
-        {
-          ...configuration,
-          run: { ...configuration.run, finished: new Date().toISOString() },
-          totals: { spentUSD, stopped: stop.signal.aborted, overBudget: spentUSD > budgetUSD, ...(Object.keys(searches).length > 0 && { searches }) },
-        },
-        null,
-        2,
-      ),
-    );
+    await writeRun(out, {
+      ...configuration,
+      run: { ...configuration.run, finished: new Date().toISOString() },
+      totals: { spentUSD, stopped: stop.signal.aborted, overBudget: spentUSD > budgetUSD, ...(Object.keys(searches).length > 0 && { searches }) },
+    });
   }
 }
