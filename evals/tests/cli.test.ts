@@ -98,3 +98,9 @@ test("api forwards a method and path", async () => {
   await cli.parse(["api", "GET", "/api/doc"]);
   expect(cli.apiCalls).toEqual([{ target: "GET", path: "/api/doc", params: [] }]);
 });
+
+test("api forwards the judge's data source for decoding by the API handler", async () => {
+  const cli = program();
+  await cli.parse(["api", "post", "/api/judge", "--data", "@file.json"]);
+  expect(cli.apiCalls).toEqual([{ target: "post", path: "/api/judge", params: [], data: "@file.json" }]);
+});

@@ -132,3 +132,9 @@ evals api GET /api/run/2026-12-26T120000Z/result --param out=/path/to/runs
 ```
 
 Run operations inspect the current worktree's default runs directory unless `--param out=<dir>` selects another one. They read finalized run records. A stopped run can have results for only some tasks, and its holdout result can be absent.
+
+## Calibrate a judge
+
+Run `evals api post /api/judge --data @calibration.json` to judge a known submission against a rubric before running an experiment. See `evals api doc` for the request and response schemas. Pass JSON directly, use `@file` for a path relative to the current directory, or use `-` to read from stdin.
+
+Calibration uses the same [Azure credentials](#credentials) and paid judge calls as a run. A scored judgment includes the answer and reason for each check and reports usage and cost. A failed judgment reports the error and any invalid replies.
