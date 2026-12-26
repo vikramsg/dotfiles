@@ -1,8 +1,11 @@
 #!/usr/bin/env node
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { addAbortSignal } from "node:stream";
+import { text } from "node:stream/consumers";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 import manifest from "../package.json" with { type: "json" };
-import type { ApiOptions } from "./api.ts";
+import type { ApiContext, ApiOptions } from "./api.ts";
 import { Config } from "./models.ts";
 import type { RunOptions } from "./run.ts";
 
@@ -78,11 +81,14 @@ export function createProgram(config: Config, handlers: CliHandlers): Command {
     .action((requestPath: string) => handlers.sessionRunner(requestPath));
 
   program.command("api")
-    .description("Inspect saved evals runs and discover API operations")
+    .description("Inspect saved runs or calibrate a blind judge")
     .argument("<operation-or-method>")
     .argument("[path]")
     .option("--param <key=value>", "set an operation parameter (repeatable)", (value, params: Array<string>) => [...params, value], [])
-    .action((target: string, path: string | undefined, { param }: { param: Array<string> }) => handlers.api({ target, path, params: param }));
+    .option("--data <json|@file|->", "send JSON from the command line, a file, or stdin")
+    .action((target: string, path: string | undefined, { param, data }: { param: Array<string>; data?: string }) =>
+      handlers.api({ target, path, params: param, ...(data !== undefined && { data }) }),
+    );
 
   return program;
 }
@@ -91,7 +97,9 @@ if (import.meta.main) {
   const config = Config.parse({});
   const program = createProgram(config, {
     async run({ repo, out, ...options }) {
-      const [{ run, takeCredentialOverrides }, { repositoryRoot }, { linePrinter }] = await Promise.all([import("./run.ts"), import("./fixture.ts"), import("./print.ts")]);
+      const [{ run }, { takeCredentialOverrides }, { repositoryRoot }, { linePrinter }] = await Promise.all([
+        import("./run.ts"), import("./credentials.ts"), import("./fixture.ts"), import("./print.ts"),
+      ]);
       // Taken before the repository lookup, so no git command inherits the credentials.
       const overrides = takeCredentialOverrides(process.env);
       const cwd = process.cwd();
@@ -107,13 +115,32 @@ if (import.meta.main) {
       await runSessionFile(requestPath);
     },
     async api(options) {
-      const [{ api }, { repositoryRoot }, { linePrinter }] = await Promise.all([import("./api.ts"), import("./fixture.ts"), import("./print.ts")]);
+      const [{ api }, { readOpenCodeAzure, resolveAzureApiKey, takeCredentialOverrides }, { repositoryRoot }, { linePrinter }] = await Promise.all([
+        import("./api.ts"), import("./credentials.ts"), import("./fixture.ts"), import("./print.ts"),
+      ]);
       const cwd = process.cwd();
-      // Resolved only when an operation reads runs, so `api doc` works outside a Git checkout.
-      const runsDir = async (out?: string) => (out === undefined ? resolve(await repositoryRoot(cwd, process.env), config.runsDir) : resolve(cwd, out));
+      const context: ApiContext = {
+        cwd,
+        // Resolved only when an operation reads runs, so `api doc` and `api post /api/judge` work outside a Git checkout.
+        runsDir: async (out) => (out === undefined ? resolve(await repositoryRoot(cwd, process.env), config.runsDir) : resolve(cwd, out)),
+        readDataFile: (file, signal) => readFile(file, { encoding: "utf8", signal }),
+        readStdin: (signal) => text(addAbortSignal(signal, process.stdin)),
+        resolveJudgeKey(signal) {
+          const { azureApiKey } = takeCredentialOverrides(process.env);
+          return resolveAzureApiKey(azureApiKey, () => readOpenCodeAzure(process.env, signal));
+        },
+        fetch,
+      };
       const stdout = linePrinter(process.stdout);
-      stdout.print(JSON.stringify(await api(options, { runsDir })));
-      await stdout.flushed();
+      const stop = new AbortController();
+      const interrupt = () => stop.abort();
+      process.once("SIGINT", interrupt);
+      try {
+        stdout.print(JSON.stringify(await api(options, stop.signal, context)));
+        await stdout.flushed();
+      } finally {
+        process.off("SIGINT", interrupt);
+      }
     },
   });
   try {

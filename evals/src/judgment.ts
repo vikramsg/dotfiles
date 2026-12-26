@@ -4,14 +4,13 @@
  * rubric, the task materials, the judge-only example and the outcome, and nothing about the variant, the context or the
  * session that produced the outcome.
  */
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import type { AskedQuestion, InvalidReply, Judgment, Model, ModelReport, Outcome, OutcomeSpec, Rubric } from "./models.ts";
+import type { AskedQuestion, InvalidReply, Judgment, Model, ModelReport, Outcome, OutcomeSpec, Rubric, Submission } from "./models.ts";
 
-/**
- * What the judge sees of an outcome: no trial ID, variant or session details. `response` is present for a response
- * outcome, `questions` when the session stopped at a question to the user.
- */
-export type Submission = { files: Extract<Outcome, { kind: "captured" }>["files"]; response?: string; questions?: Array<AskedQuestion> };
+export function newBlindId(): string {
+  return randomBytes(6).toString("hex");
+}
 
 /** What the judge is shown of a captured outcome, for a task whose outcome is `spec`. */
 export function submissionOf(spec: OutcomeSpec, outcome: Pick<Extract<Outcome, { kind: "captured" }>, "files" | "session">): Submission {
