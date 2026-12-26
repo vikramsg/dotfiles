@@ -8,6 +8,7 @@ import manifest from "../package.json" with { type: "json" };
 import type { ApiContext, ApiOptions } from "./api.ts";
 import { Config } from "./models.ts";
 import type { RunOptions } from "./run.ts";
+import type { SkillRequest } from "./skill.ts";
 
 /** What `evals run` parsed: the run's options, with the `--repo` and `--out` paths as given instead of resolved. */
 export type RunCommand = Omit<RunOptions, "repository" | "runsDir"> & { repo?: string; out?: string };
@@ -16,6 +17,7 @@ export type CliHandlers = {
   run(command: RunCommand): Promise<void>;
   sessionRunner(requestPath: string): Promise<void>;
   api(options: ApiOptions): Promise<void>;
+  skill(request: SkillRequest): Promise<void>;
 };
 
 function nonempty(value: string): string {
@@ -90,6 +92,20 @@ export function createProgram(config: Config, handlers: CliHandlers): Command {
       handlers.api({ target, path, params: param, ...(data !== undefined && { data }) }),
     );
 
+  const skills = program.command("skill").description("Inspect bundled agent skills");
+  skills.command("list")
+    .description("List bundled skills")
+    .action(() => handlers.skill({ kind: "list" }));
+  skills.command("show")
+    .description("Print a skill file")
+    .argument("<name>")
+    .argument("[file]", "file within the skill", "SKILL.md")
+    .action((name: string, file: string) => handlers.skill({ kind: "show", name, file }));
+  skills.command("path")
+    .description("Print the bundled skill directory")
+    .argument("<name>")
+    .action((name: string) => handlers.skill({ kind: "path", name }));
+
   return program;
 }
 
@@ -141,6 +157,12 @@ if (import.meta.main) {
       } finally {
         process.off("SIGINT", interrupt);
       }
+    },
+    async skill(request) {
+      const [{ skill }, { linePrinter }] = await Promise.all([import("./skill.ts"), import("./print.ts")]);
+      const stdout = linePrinter(process.stdout);
+      stdout.write(await skill(request));
+      await stdout.flushed();
     },
   });
   try {
