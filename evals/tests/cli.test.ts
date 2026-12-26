@@ -3,22 +3,25 @@ import type { ApiOptions } from "../src/api.ts";
 import { createProgram } from "../src/cli.ts";
 import type { CliHandlers } from "../src/cli.ts";
 import type { RunOptions } from "../src/run.ts";
+import type { SkillRequest } from "../src/skill.ts";
 
 function program(overrides: Partial<CliHandlers> = {}) {
   const runs: Array<RunOptions> = [];
   const requests: Array<string> = [];
   const apiCalls: Array<ApiOptions> = [];
+  const skills: Array<SkillRequest> = [];
   const outputs: Array<string> = [];
   const cli = createProgram({
     run: async (options) => { runs.push(options); },
     sessionRunner: async (path) => { requests.push(path); },
     api: async (options) => { apiCalls.push(options); },
+    skill: async (request) => { skills.push(request); },
     ...overrides,
   }).configureOutput({
     writeOut: (text) => { outputs.push(text); },
     writeErr: (text) => { outputs.push(text); },
   });
-  return { runs, requests, apiCalls, outputs, parse: (args: Array<string>) => cli.parseAsync(args, { from: "user" }) };
+  return { runs, requests, apiCalls, skills, outputs, parse: (args: Array<string>) => cli.parseAsync(args, { from: "user" }) };
 }
 
 test.each([[], ["unknown"]])("an absent or unknown command fails with help: %j", async (...args) => {
@@ -103,4 +106,15 @@ test("api forwards the judge's data source for decoding by the API handler", asy
   const cli = program();
   await cli.parse(["api", "post", "/api/judge", "--data", "@file.json"]);
   expect(cli.apiCalls).toEqual([{ target: "post", path: "/api/judge", params: [], data: "@file.json" }]);
+});
+
+test.each([
+  { args: ["list"], request: { kind: "list" } },
+  { args: ["show", "agent-eval"], request: { kind: "show", name: "agent-eval", file: "SKILL.md" } },
+  { args: ["show", "agent-eval", "references/guide.md"], request: { kind: "show", name: "agent-eval", file: "references/guide.md" } },
+  { args: ["path", "agent-eval"], request: { kind: "path", name: "agent-eval" } },
+])("routes skill $args to the injected handler", async ({ args, request }) => {
+  const cli = program();
+  await cli.parse(["skill", ...args]);
+  expect(cli.skills).toEqual([request]);
 });

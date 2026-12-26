@@ -138,3 +138,7 @@ Run operations inspect the current worktree's default runs directory unless `--p
 Run `evals api post /api/judge --data @calibration.json` to judge a known submission against a rubric before running an experiment. See `evals api doc` for the request and response schemas. Pass JSON directly, use `@file` for a path relative to the current directory, or use `-` to read from stdin.
 
 Calibration uses the same [Azure credentials](#credentials) and paid judge calls as a run. A scored judgment includes the answer and reason for each check and reports usage and cost. A failed judgment reports the error and any invalid replies.
+
+## Use the bundled skill
+
+`evals skill list` lists the bundled skills. Read one with `evals skill show agent-eval`, or pass a file path such as `references/experiment-workflow.md` after its name. To install the skill, copy the entire directory printed by `evals skill path agent-eval` into a skill directory that your agent discovers.

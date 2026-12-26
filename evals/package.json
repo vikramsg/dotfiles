@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "bin": { "evals": "./dist/cli.js" },
-  "files": ["dist", "docs", "GLOSSARY.md"],
+  "files": ["dist", "docs", "GLOSSARY.md", "skills", "src/models.ts"],
   "engines": { "node": ">=26.8.1", "pnpm": ">=12.29.0" },
   "devEngines": {
     "runtime": {
