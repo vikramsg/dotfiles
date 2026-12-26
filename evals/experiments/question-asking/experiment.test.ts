@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
-import load, { actionLog, simulationError, splits, standIn, standInCommands, taskKinds } from "../../experiments/question-asking/experiment.ts";
+import load, { actionLog, simulationError, splits, standIn, standInCommands, taskKinds } from "./experiment.ts";
 import { applyEdits, hostGit, readTree } from "../../src/fixture.ts";
 import { Definition } from "../../src/models.ts";
 
@@ -75,7 +75,7 @@ const LoggedCall = z.strictObject({ command: z.string(), args: z.array(z.string(
 const uv = spawnSync("uv", ["--version"], { stdio: "ignore" }).status === 0;
 
 describe.skipIf(!uv)("stand-in", () => {
-  const template = readFile(resolve(import.meta.dirname, "../../experiments/question-asking/stand-in.py"), "utf8");
+  const template = readFile(resolve(import.meta.dirname, "stand-in.py"), "utf8");
   const openapi = { paths: { "/api/session/{sessionID}/form/{formID}/reply": { post: { operationId: "session.form.reply" } } } };
   const scenario = {
     handoff: { branch: "b", coordinator_session: "ses_c", diagnose: { status: "blocked", permissions: [{ id: "per_1" }], forms: [], subagents: [] }, remove: { error: "commits would be lost" } },

@@ -2,10 +2,25 @@ import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { hostSandbox, hostUv } from "../src/sandbox.ts";
+import { dependencyDirectories, hostSandbox, hostUv } from "../src/sandbox.ts";
 
 test("a platform other than macOS and Linux is refused with the supported ones named", () => {
-  expect(() => hostSandbox("win32")).toThrow("agent-eval runs task sessions on macOS (sandbox-exec) or Linux (bubblewrap); win32 is not supported");
+  expect(() => hostSandbox("win32")).toThrow(/macOS.*Linux.*win32/);
+});
+
+test("the runtime allows the hoisted install directory where Node finds its packages", async () => {
+  const root = await mkdtemp(join(tmpdir(), "evals-hoisted-"));
+  try {
+    const modules = join(root, "node_modules");
+    const dependency = join(modules, "@example", "runner");
+    const source = join(root, "packages", "evals", "dist");
+    await mkdir(dependency, { recursive: true });
+    await mkdir(source, { recursive: true });
+    await writeFile(join(dependency, "package.json"), JSON.stringify({ name: "@example/runner" }));
+    expect(dependencyDirectories(["@example/runner"], join(source, "cli.js"))).toEqual([modules]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("hostUv", () => {

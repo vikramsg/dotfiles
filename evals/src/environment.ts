@@ -126,7 +126,7 @@ export async function runSession<T>(
     await writeFile(requestPath, JSON.stringify(request));
     const home = environment.home;
     const run = await host.sandbox.run(
-      sessionPolicy(environment, host.runtime, sessionHosts(provider.model)),
+      sessionPolicy(environment, host.runtime, sessionHosts(provider.model), "executable" in provider ? provider.executable : undefined),
       [host.runtime.node, join(host.runtime.packageRoot, "src", "session-runner.ts"), requestPath],
       {
         HOME: home,

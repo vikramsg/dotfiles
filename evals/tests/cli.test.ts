@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { candidateChange, resolveCredentials, resolveRun, takeCredentialOverrides } from "../src/cli.ts";
+import { candidateChange, resolveCredentials, resolveRun, runsDirectory, takeCredentialOverrides } from "../src/cli.ts";
 import type { CandidateSelection, CredentialSources } from "../src/cli.ts";
 import type { ContextOptimization, Definition, OptimizationResult, Task } from "../src/models.ts";
 
@@ -37,7 +37,12 @@ const definition: Definition = {
 };
 const context = { started: new Date("2026-12-12T17:05:44.587Z"), runtime: { platform: "darwin", node: "26.8.1" } };
 const all: CandidateSelection = { kind: "all" };
-const options = { definitionPath: "evals/experiments/demo/experiment.ts", budgetUSD: 5, only: undefined, trials: undefined, candidates: all, concurrency: undefined };
+const options = { definitionPath: "experiments/demo/experiment.ts", budgetUSD: 5, only: undefined, trials: undefined, candidates: all, concurrency: undefined };
+
+test("default runs go under the fixture repository and explicit output is relative to the caller", () => {
+  expect(runsDirectory("/repository", "/caller")).toBe("/repository/.evals/runs");
+  expect(runsDirectory("/repository", "/caller", "artifacts")).toBe("/caller/artifacts");
+});
 
 describe("resolveRun", () => {
   test("runs and records only the selected task, with the trials override, its checks and no judge materials", () => {
