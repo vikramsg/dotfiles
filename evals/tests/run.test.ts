@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { candidateChange, resolveCredentials, resolveRun, runsDirectory, takeCredentialOverrides } from "../src/run.ts";
+import { runsDirectory } from "../src/artifacts.ts";
+import { candidateChange, resolveCredentials, resolveRun, takeCredentialOverrides } from "../src/run.ts";
 import type { CandidateSelection, CredentialSources } from "../src/run.ts";
 import type { ContextOptimization, Definition, OptimizationResult, Task } from "../src/models.ts";
 

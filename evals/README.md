@@ -120,3 +120,15 @@ A definition's `search` writes the same files to `shared-search/` at the top, an
 - **Files:** Sessions work in a fresh workspace, home and state. They see the fixture's instructions, skills and configuration, permitted runtime files and any pinned read-only upstream. The host checkout and sibling sessions are denied. System paths such as `/usr` and `/etc` remain readable; on Linux, a write into a masked directory can succeed inside the sandbox without persisting on the host.
 - **Network:** Only the session model's API host is reachable through SRT's proxy. Sessions cannot connect directly to host loopback.
 - **Credentials:** Tools inside the session can read the session's own provider credential. A captured outcome or runner error containing that credential becomes an error without the credential text.
+
+## Inspect a run
+
+`evals api doc` lists operations and their JSON Schemas. Use an operation name or a method and concrete path:
+
+```sh
+evals api run.list
+evals api run.get --param id=2026-12-26T120000Z
+evals api GET /api/run/2026-12-26T120000Z/result --param out=/path/to/runs
+```
+
+Run operations inspect the current worktree's default runs directory unless `--param out=<dir>` selects another one. They read finalized run records. A stopped run can have results for only some tasks, and its holdout result can be absent.

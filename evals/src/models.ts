@@ -369,6 +369,8 @@ export const Definition = z
 export type Definition = z.infer<typeof Definition>;
 export type DefinitionInput = z.input<typeof Definition>;
 
+export const RunId = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{6}Z$/);
+
 /**
  * The resolved configuration of one run, written to the run's `run.json`: the definition's shared parts with the
  * limits the run applied, and the selected tasks, with the candidates the run compares, their checks but without the
@@ -376,7 +378,7 @@ export type DefinitionInput = z.input<typeof Definition>;
  * baseline only. Credentials are never part of it.
  */
 export const RunConfiguration = z.object({
-  run: z.object({ id: z.string(), started: z.iso.datetime(), definition: z.object({ path: z.string() }) }),
+  run: z.object({ id: RunId, started: z.iso.datetime(), definition: z.object({ path: z.string() }) }),
   environment: z.object({
     runtime: z.object({ platform: z.string(), node: z.string() }),
     model: Model,
@@ -456,6 +458,18 @@ export const OptimizationResult = z.object({
   cost: z.object({ searchUSD: z.number(), optimizerUSD: z.number(), trials: z.int(), optimizerCalls: z.int() }),
 });
 export type OptimizationResult = z.infer<typeof OptimizationResult>;
+
+/** The finalized run artifact, including its stop status and measured costs. */
+export const RunRecord = RunConfiguration.extend({
+  run: RunConfiguration.shape.run.extend({ finished: z.iso.datetime() }),
+  totals: z.object({
+    spentUSD: z.number(),
+    stopped: z.boolean(),
+    overBudget: z.boolean(),
+    searches: z.record(z.string(), OptimizationResult.shape.cost.extend({ selected: z.boolean() })).optional(),
+  }),
+});
+export type RunRecord = z.infer<typeof RunRecord>;
 
 export const Trial = z.object({ id: z.string(), experimentId: z.string(), variant: Variant, index: z.int().nonnegative() });
 export type Trial = z.infer<typeof Trial>;
