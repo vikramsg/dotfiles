@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import type { ApiOptions } from "../src/api.ts";
 import { createProgram } from "../src/cli.ts";
 import type { CliHandlers } from "../src/cli.ts";
 import type { RunOptions } from "../src/run.ts";
@@ -6,16 +7,18 @@ import type { RunOptions } from "../src/run.ts";
 function program(overrides: Partial<CliHandlers> = {}) {
   const runs: Array<RunOptions> = [];
   const requests: Array<string> = [];
+  const apiCalls: Array<ApiOptions> = [];
   const outputs: Array<string> = [];
   const cli = createProgram({
     run: async (options) => { runs.push(options); },
     sessionRunner: async (path) => { requests.push(path); },
+    api: async (options) => { apiCalls.push(options); },
     ...overrides,
   }).configureOutput({
     writeOut: (text) => { outputs.push(text); },
     writeErr: (text) => { outputs.push(text); },
   });
-  return { runs, requests, outputs, parse: (args: Array<string>) => cli.parseAsync(args, { from: "user" }) };
+  return { runs, requests, apiCalls, outputs, parse: (args: Array<string>) => cli.parseAsync(args, { from: "user" }) };
 }
 
 test.each([[], ["unknown"]])("an absent or unknown command fails with help: %j", async (...args) => {
@@ -82,4 +85,16 @@ test("the internal command dispatches only the request path", async () => {
   await cli.parse(["internal", "session-runner", "/state/request.json"]);
   expect(cli.requests).toEqual(["/state/request.json"]);
   expect(cli.runs).toEqual([]);
+});
+
+test("api forwards an operation and repeated parameters", async () => {
+  const cli = program();
+  await cli.parse(["api", "run.get", "--param", "id=some-id", "--param", "out=a=b"]);
+  expect(cli.apiCalls).toEqual([{ target: "run.get", path: undefined, params: ["id=some-id", "out=a=b"] }]);
+});
+
+test("api forwards a method and path", async () => {
+  const cli = program();
+  await cli.parse(["api", "GET", "/api/doc"]);
+  expect(cli.apiCalls).toEqual([{ target: "GET", path: "/api/doc", params: [] }]);
 });
