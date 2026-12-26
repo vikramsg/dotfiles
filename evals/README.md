@@ -12,6 +12,8 @@ From the directory containing this package's `package.json`, use its declared pn
 pnpm install
 ```
 
+To use `evals` from outside the source checkout, run `pnpm pack` and install the resulting tarball with a package manager. The installed command needs Node.js on `PATH`; see `engines` in [`package.json`](package.json) for the required version.
+
 - **Linux:** Install `bwrap`, `socat` and `rg` in system tool directories on `PATH`, such as `/usr/bin`. Bubblewrap needs permission to create unprivileged user namespaces.
 - **uv scripts:** The real tests and some fixtures need `uv` and system Python 3.12 or newer. Put Python in a system tool directory such as `/usr/bin` or `/opt/homebrew/bin`. Put the `uv` executable on the host's `PATH` rather than a version manager shim.
 
@@ -50,8 +52,10 @@ Every candidate of a task is compared with the same baseline trials, and each ge
 Running it calls the paid model for every Azure trial, every judgment and every optimizer model call. Sessions on `claude-agent` run on the Claude subscription and report no cost; judging still calls Azure.
 
 ```sh
-pnpm exec node src/cli.ts ./example/experiment.ts --repo /path/to/worktree --budget-usd 15
+evals run ./example/experiment.ts --repo /path/to/worktree --budget-usd 15
 ```
+
+From the source checkout, use `pnpm exec node src/cli.ts run` in place of `evals run`.
 
 Without `--repo`, the CLI finds the Git worktree containing the current directory. The definition path is relative to the current directory. Raw output goes to `<worktree>/.evals/runs/<run-id>/` by default; `--out <dir>` selects a different runs directory relative to the current directory.
 

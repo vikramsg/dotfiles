@@ -9,13 +9,13 @@ import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, realpath } from "node:fs/promises";
 import { findPackageJSON } from "node:module";
-import { basename, dirname, join, sep } from "node:path";
+import { basename, dirname, extname, join, sep } from "node:path";
 import type { SandboxEnvironment, SandboxPolicy } from "./models.ts";
 
 /** Host paths the sandbox needs to start the session runner. */
 export type Runtime = {
   node: string;
-  packageRoot: string;
+  entrypoint: string;
   dependencies: ReadonlyArray<string>;
   repository: string;
   runs: string;
@@ -50,12 +50,13 @@ export async function dependencyDirectories(names: ReadonlyArray<string>, from: 
   return [...directories];
 }
 
-export async function sessionRuntime(repository: string, runs: string): Promise<Runtime> {
+export async function sessionRuntime(entrypoint: string, repository: string, runs: string): Promise<Runtime> {
   const uv = await hostUv(process.env.PATH, hostSandbox(process.platform).path);
+  const executable = await realpath(entrypoint);
   return {
     node: await realpath(process.execPath),
-    packageRoot: await realpath(join(import.meta.dirname, "..")),
-    dependencies: await dependencyDirectories(["@anthropic-ai/sandbox-runtime", "@opencode/sdk", "undici", "zod"], import.meta.url),
+    entrypoint: executable,
+    dependencies: await dependencyDirectories(["@anthropic-ai/sandbox-runtime", "@opencode/sdk", "commander", "undici", "zod"], executable),
     repository,
     runs,
     ...(uv && { uv }),
@@ -116,6 +117,8 @@ export function sessionPolicy(
   allowedHosts: ReadonlyArray<string>,
   claude?: string,
 ): SandboxPolicy {
+  const directory = dirname(runtime.entrypoint);
+  const extension = extname(runtime.entrypoint);
   return {
     // Repository, artifacts and sessions may live outside the host's default denied roots.
     denyRead: [...hostSandbox(process.platform).denyRead, runtime.repository, runtime.runs, dirname(environment.root)],
@@ -131,9 +134,10 @@ export function sessionPolicy(
       ...(runtime.uv === undefined ? [] : [runtime.uv]),
       ...runtime.dependencies,
       ...(claude === undefined ? [] : [claude]),
-      join(runtime.packageRoot, "package.json"),
-      join(runtime.packageRoot, "src", "session-runner.ts"),
-      join(runtime.packageRoot, "src", "models.ts"),
+      join(directory, "..", "package.json"),
+      runtime.entrypoint,
+      join(directory, `session-runner${extension}`),
+      join(directory, `models${extension}`),
     ],
     allowWrite: [environment.home, environment.state, environment.workspace],
     allowedHosts: [...allowedHosts],
