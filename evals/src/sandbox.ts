@@ -9,7 +9,7 @@ import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, realpath } from "node:fs/promises";
 import { findPackageJSON } from "node:module";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import type { SandboxEnvironment, SandboxPolicy } from "./models.ts";
 
 /** Host paths the sandbox needs to start the session runner. */
@@ -33,8 +33,21 @@ export function dependencyManifest(name: string, from: string | URL): string {
 }
 
 /** The install directories holding the runner's packages and their transitive dependencies. */
-export function dependencyDirectories(names: ReadonlyArray<string>, from: string | URL): Array<string> {
-  return [...new Set(names.map((name) => name.split("/").reduce((parent) => dirname(parent), dirname(dependencyManifest(name, from)))))];
+export async function dependencyDirectories(names: ReadonlyArray<string>, from: string | URL): Promise<Array<string>> {
+  const directories = new Set<string>();
+  for (const name of names) {
+    const manifest = dependencyManifest(name, from);
+    const parts = name.split("/");
+    const installDirectory = (path: string) => parts.reduce((parent) => dirname(parent), dirname(path));
+    directories.add(installDirectory(manifest));
+
+    const resolved = await realpath(manifest);
+    const segments = resolved.split(sep);
+    const store = segments.lastIndexOf(".pnpm");
+    // pnpm's links can point at sibling packages anywhere in the virtual store, including transitively.
+    directories.add(store === -1 ? installDirectory(resolved) : segments.slice(0, store + 1).join(sep));
+  }
+  return [...directories];
 }
 
 export async function sessionRuntime(repository: string, runs: string): Promise<Runtime> {
@@ -42,7 +55,7 @@ export async function sessionRuntime(repository: string, runs: string): Promise<
   return {
     node: await realpath(process.execPath),
     packageRoot: await realpath(join(import.meta.dirname, "..")),
-    dependencies: dependencyDirectories(["@opencode/sdk", "undici", "zod"], import.meta.url),
+    dependencies: await dependencyDirectories(["@anthropic-ai/sandbox-runtime", "@opencode/sdk", "undici", "zod"], import.meta.url),
     repository,
     runs,
     ...(uv && { uv }),
