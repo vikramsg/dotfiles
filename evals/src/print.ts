@@ -7,7 +7,7 @@ import type { Writable } from "node:stream";
  * are dropped. `flushed` waits for the queued lines and then throws the failure, unless it was EPIPE: the reader closing
  * the pipe early is not an error. A listener stays on `stream` for its lifetime.
  */
-export function linePrinter(stream: Writable): { print: (line: string) => void; flushed: () => Promise<void> } {
+export function linePrinter(stream: Writable): { print: (line: string) => void; write: (text: string) => void; flushed: () => Promise<void> } {
   let failure: NodeJS.ErrnoException | undefined;
   let written = Promise.resolve();
   // Node reports a failed write both to the write's callback and as an 'error' event, which ends the process when
@@ -15,17 +15,19 @@ export function linePrinter(stream: Writable): { print: (line: string) => void; 
   stream.on("error", (error) => {
     failure ??= error;
   });
-  return {
-    print: (line) => {
-      if (!failure) {
-        written = new Promise((resolve) => {
-          stream.write(`${line}\n`, (error) => {
-            failure ??= error ?? undefined;
-            resolve();
-          });
+  const write = (text: string) => {
+    if (!failure) {
+      written = new Promise((resolve) => {
+        stream.write(text, (error) => {
+          failure ??= error ?? undefined;
+          resolve();
         });
-      }
-    },
+      });
+    }
+  };
+  return {
+    print: (line) => write(`${line}\n`),
+    write,
     flushed: async () => {
       // A stream completes writes in order, so the last one settling means all have.
       await written;
