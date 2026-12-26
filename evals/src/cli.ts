@@ -73,11 +73,14 @@ export function createProgram(handlers: CliHandlers): Command {
     .action((requestPath: string) => handlers.sessionRunner(requestPath));
 
   program.command("api")
-    .description("Inspect saved evals runs and discover API operations")
+    .description("Inspect saved runs or calibrate a blind judge")
     .argument("<operation-or-method>")
     .argument("[path]")
     .option("--param <key=value>", "set an operation parameter (repeatable)", (value, params: Array<string>) => [...params, value], [])
-    .action((target: string, path: string | undefined, { param }: { param: Array<string> }) => handlers.api({ target, path, params: param }));
+    .option("--data <json|@file|->", "send JSON from the command line, a file, or stdin")
+    .action((target: string, path: string | undefined, { param, data }: { param: Array<string>; data?: string }) =>
+      handlers.api({ target, path, params: param, ...(data !== undefined && { data }) }),
+    );
 
   return program;
 }
@@ -97,8 +100,15 @@ if (import.meta.main) {
     async api(options) {
       const [{ api }, { linePrinter }] = await Promise.all([import("./api.ts"), import("./print.ts")]);
       const stdout = linePrinter(process.stdout);
-      stdout.print(JSON.stringify(await api(options)));
-      await stdout.flushed();
+      const stop = new AbortController();
+      const interrupt = () => stop.abort();
+      process.once("SIGINT", interrupt);
+      try {
+        stdout.print(JSON.stringify(await api(options, stop.signal)));
+        await stdout.flushed();
+      } finally {
+        process.off("SIGINT", interrupt);
+      }
     },
   });
   try {

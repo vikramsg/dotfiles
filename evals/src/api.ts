@@ -1,48 +1,91 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { addAbortSignal } from "node:stream";
+import { text } from "node:stream/consumers";
 import { z } from "zod";
 import { getRun, listRuns, runResults, runsDirectory } from "./artifacts.ts";
+import { readOpenCodeAzure, resolveAzureApiKey, takeCredentialOverrides } from "./credentials.ts";
 import { repositoryRoot } from "./fixture.ts";
-import { ExperimentResult, HoldoutResult, RunId, RunRecord } from "./models.ts";
+import { judgeOutcome, newBlindId } from "./judgment.ts";
+import { ExperimentResult, HoldoutResult, Judgment, Model, Rubric, RunId, RunRecord, Submission } from "./models.ts";
 
 export type ApiOptions = {
   target: string;
   path: string | undefined;
   params: ReadonlyArray<string>;
+  data?: string;
 };
 
-type ApiContext = {
+export type ApiContext = {
   cwd: string;
   repository(directory: string): Promise<string>;
+  readDataFile(path: string, signal: AbortSignal): Promise<string>;
+  readStdin(signal: AbortSignal): Promise<string>;
+  resolveJudgeKey(signal: AbortSignal): Promise<string>;
+  fetch: typeof fetch;
 };
 
 const RouteCatalog = z.array(z.object({
   operation: z.string(), method: z.string(), path: z.string(),
-  parameters: z.looseObject({}), output: z.looseObject({}),
+  parameters: z.looseObject({}), body: z.looseObject({}).optional(), output: z.looseObject({}),
 }));
 const RunResults = z.object({ tasks: z.record(z.string(), ExperimentResult), holdout: HoldoutResult.nullable() });
-type ApiOutput = z.infer<typeof RouteCatalog> | Array<RunRecord["run"]> | RunRecord | z.infer<typeof RunResults>;
+const JudgeBody = z.strictObject({
+  model: Model,
+  rubric: Rubric,
+  submission: Submission,
+  blindId: z.string().min(1).optional(),
+  // Node's timers cannot wait beyond a signed 32-bit count of milliseconds.
+  timeoutMinutes: z.number().positive().max(2_147_483_647 / 60_000).default(15),
+});
+type ApiOutput = z.infer<typeof RouteCatalog> | Array<RunRecord["run"]> | RunRecord | z.infer<typeof RunResults> | Judgment;
 
 type Route = {
   operation: string;
-  method: "GET";
+  method: "GET" | "POST";
   path: string;
   parameters: z.ZodType;
+  body?: z.ZodType;
   output: z.ZodType;
-  execute(params: Record<string, string>, context: ApiContext): ApiOutput | Promise<ApiOutput>;
+  execute(params: Record<string, string>, data: string | undefined, context: ApiContext, signal: AbortSignal): Promise<ApiOutput>;
 };
 
-function route<Params, Output extends ApiOutput>(definition: {
+async function readBody<T>(schema: z.ZodType<T>, data: string | undefined, context: ApiContext, signal: AbortSignal): Promise<T> {
+  if (data === undefined) {
+    throw new Error("this operation requires --data");
+  }
+  const source = data === "-" ? await context.readStdin(signal)
+    : data.startsWith("@") ? await context.readDataFile(resolve(context.cwd, data.slice(1)), signal) : data;
+  let json: unknown;
+  try {
+    json = JSON.parse(source);
+  } catch {
+    throw new Error("--data must contain valid JSON");
+  }
+  return schema.parse(json);
+}
+
+function route<Params, Output extends ApiOutput, Body = never>(definition: {
   operation: string;
-  method: "GET";
   path: string;
   parameters: z.ZodType<Params>;
   output: z.ZodType<Output>;
-  run: (params: Params, context: ApiContext) => Output | Promise<Output>;
-}): Route {
-  const { run, ...description } = definition;
+} & (
+  | { method: "GET"; run: (params: Params, context: ApiContext) => Output | Promise<Output> }
+  | { method: "POST"; body: z.ZodType<Body>; run: (body: Body, context: ApiContext, signal: AbortSignal) => Output | Promise<Output> }
+)): Route {
+  const { operation, method, path, parameters, output } = definition;
   return {
-    ...description,
-    execute(params: Record<string, string>, context: ApiContext) {
-      return run(definition.parameters.parse(params), context);
+    operation, method, path, parameters, output, ...(definition.method === "POST" && { body: definition.body }),
+    async execute(params, data, context, signal) {
+      const parsed = parameters.parse(params);
+      if (definition.method === "POST") {
+        return definition.run(await readBody(definition.body, data, context, signal), context, signal);
+      }
+      if (data !== undefined) {
+        throw new Error("this operation does not accept --data");
+      }
+      return definition.run(parsed, context);
     },
   };
 }
@@ -59,8 +102,9 @@ function routes() {
       operation: "doc", method: "GET", path: "/api/doc",
       parameters: z.strictObject({}),
       output: RouteCatalog,
-      run: () => catalog.map(({ operation, method, path, parameters, output }) => ({
+      run: () => catalog.map(({ operation, method, path, parameters, body, output }) => ({
         operation, method, path, parameters: z.toJSONSchema(parameters), output: z.toJSONSchema(output),
+        ...(body && { body: z.toJSONSchema(body, { io: "input" }) }),
       })),
     }),
     route({
@@ -78,6 +122,17 @@ function routes() {
       parameters: identified,
       output: RunResults,
       run: async ({ id, out }, context) => runResults(await outputDirectory(context, out), id),
+    }),
+    route({
+      operation: "judge", method: "POST", path: "/api/judge",
+      parameters: z.strictObject({}), body: JudgeBody, output: Judgment,
+      run: async ({ model, rubric, submission, blindId, timeoutMinutes }, context, signal) => {
+        signal.throwIfAborted();
+        const apiKey = await context.resolveJudgeKey(signal);
+        return judgeOutcome({ url: model.upstream, apiKey, model, fetch: context.fetch }, rubric, blindId ?? newBlindId(), submission, {
+          timeoutMs: Math.ceil(timeoutMinutes * 60_000), signal,
+        });
+      },
     }),
   ];
   return catalog;
@@ -102,8 +157,19 @@ function pathParameters(template: string, path: string): Array<[string, string]>
 }
 
 export async function api(
-  { target, path, params }: ApiOptions,
-  context: ApiContext = { cwd: process.cwd(), repository: (directory) => repositoryRoot(directory, process.env) },
+  { target, path, params, data }: ApiOptions,
+  signal: AbortSignal,
+  context: ApiContext = {
+    cwd: process.cwd(),
+    repository: (directory) => repositoryRoot(directory, process.env),
+    readDataFile: (file, signal) => readFile(file, { encoding: "utf8", signal }),
+    readStdin: (signal) => text(addAbortSignal(signal, process.stdin)),
+    resolveJudgeKey(signal) {
+      const { azureApiKey } = takeCredentialOverrides(process.env);
+      return resolveAzureApiKey(azureApiKey, () => readOpenCodeAzure(process.env, signal));
+    },
+    fetch,
+  },
 ): Promise<ApiOutput> {
   const catalog = routes();
   const matches = path === undefined
@@ -128,5 +194,5 @@ export async function api(
     }
     parameters.set(name, param.slice(separator + 1));
   }
-  return match.entry.execute(Object.fromEntries(parameters), context);
+  return match.entry.execute(Object.fromEntries(parameters), data, context, signal);
 }

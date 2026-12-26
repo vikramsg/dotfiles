@@ -24,7 +24,7 @@ export type Runtime = {
 };
 
 /** The manifest through which Node finds a bare package, before following its package link. */
-export function dependencyManifest(name: string, from: string | URL): string {
+function dependencyManifest(name: string, from: string | URL): string {
   const manifest = findPackageJSON(name, from);
   if (manifest === undefined) {
     throw new Error(`cannot resolve package ${name} from ${from}`);

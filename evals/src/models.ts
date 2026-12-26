@@ -532,6 +532,16 @@ export const SessionReport = z.object({
 });
 export type SessionReport = z.infer<typeof SessionReport>;
 
+const CapturedFiles = z.record(FixturePath, z.string().nullable());
+
+/** What the blind judge sees of an outcome, without trial, variant or session metadata. */
+export const Submission = z.strictObject({
+  files: CapturedFiles,
+  response: z.string().optional(),
+  questions: z.array(AskedQuestion).optional(),
+});
+export type Submission = z.infer<typeof Submission>;
+
 /**
  * A trial's result. `captured` holds O even when the agent changed nothing useful; `error` means the harness or the
  * session failed, so there is nothing to score.
@@ -540,7 +550,7 @@ export const Outcome = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("captured"),
     trialId: z.string(),
-    files: z.record(FixturePath, z.string().nullable()),
+    files: CapturedFiles,
     session: SessionReport,
   }),
   /** `costUSD` is the session's cost when it ran to a report but its outcome cannot be judged. */
