@@ -127,7 +127,7 @@ export async function runSession<T>(
     const home = environment.home;
     const run = await host.sandbox.run(
       sessionPolicy(environment, host.runtime, sessionHosts(provider.model), "executable" in provider ? provider.executable : undefined),
-      [host.runtime.node, join(host.runtime.packageRoot, "src", "session-runner.ts"), requestPath],
+      [host.runtime.node, host.runtime.entrypoint, "internal", "session-runner", requestPath],
       {
         HOME: home,
         XDG_CONFIG_HOME: join(home, ".config"),

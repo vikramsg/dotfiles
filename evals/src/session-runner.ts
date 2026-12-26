@@ -1,6 +1,6 @@
 /**
- * Runs one OpenCode session in-process and reports it. This file is the sandbox's entry point: the host starts it
- * inside SRT with the path of a request file, and reads `report.json` from the request's state directory afterwards.
+ * Runs one OpenCode session in-process and reports it. The CLI calls this inside SRT with the path of a request
+ * file; the host reads `report.json` from the request's state directory afterwards.
  * It may import only third-party packages and `models.ts`, which the sandbox policy lets it read.
  */
 import type { OpenCode } from "@opencode/sdk";
@@ -261,7 +261,6 @@ async function runSession(request: SessionRequest): Promise<void> {
   await writeFile(join(request.state, "report.json"), JSON.stringify(report(messages, request.workspace, stats, stop)));
 }
 
-if (import.meta.main) {
-  const path = z.string().parse(process.argv[2]);
-  await runSession(SessionRequest.parse(JSON.parse(await readFile(path, "utf8"))));
+export async function runSessionFile(requestPath: string): Promise<void> {
+  await runSession(SessionRequest.parse(JSON.parse(await readFile(requestPath, "utf8"))));
 }
