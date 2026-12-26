@@ -1,8 +1,4 @@
-/**
- * Runs the experiment of each task an experiment definition declares, with real models, and writes the raw results to
- * `.agents/evals/<run-id>/` at the repository root, which git ignores. `README.md` in this package documents the
- * options, credential resolution, the limits and the output.
- */
+/** Runs the selected tasks of an experiment definition and writes their raw results. */
 import { execFile } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -16,7 +12,7 @@ import { runTrial } from "./execution.ts";
 import { optimizeContext } from "./ax.ts";
 import { evaluateProposal, notCompared, poolHoldout, runExperiment } from "./experiment.ts";
 import type { BlindOutcome, ExperimentSteps } from "./experiment.ts";
-import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
+import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readContext, readTree, repositoryRoot, taskPaths } from "./fixture.ts";
 import type { FixturePlan, Git, Tree } from "./fixture.ts";
 import { judgeOutcome, judgmentCostUSD, passes, submissionOf } from "./judgment.ts";
 import { Definition } from "./models.ts";
@@ -39,8 +35,7 @@ import type {
   TrialExecution,
 } from "./models.ts";
 import { linePrinter } from "./print.ts";
-import { hostSandbox, hostUv, openSandbox } from "./sandbox.ts";
-import type { Runtime } from "./sandbox.ts";
+import { dependencyManifest, openSandbox, sessionRuntime } from "./sandbox.ts";
 import { sessionHosts } from "./environment.ts";
 import type { SessionHost, SessionJob, SessionProvider } from "./environment.ts";
 
@@ -336,9 +331,10 @@ async function searchContext(
 }
 
 /** The Claude Code executable `@anthropic-ai/claude-agent-sdk` ships for this platform, so the lockfile pins its version. */
-async function claudeCodeExecutable(packageRoot: string): Promise<string> {
-  const sdk = await realpath(join(packageRoot, "node_modules", "@anthropic-ai", "claude-agent-sdk"));
-  return realpath(join(dirname(sdk), `claude-agent-sdk-${process.platform}-${process.arch}`, "claude"));
+export async function claudeCodeExecutable(): Promise<string> {
+  const sdk = import.meta.resolve("@anthropic-ai/claude-agent-sdk");
+  const native = dependencyManifest(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}`, sdk);
+  return realpath(join(dirname(native), "claude"));
 }
 
 const execFileAsync = promisify(execFile);
@@ -444,15 +440,15 @@ function claudeCredentialsReader(platform: NodeJS.Platform, env: NodeJS.ProcessE
     case "linux":
       return () => unlessMissing(readFile(join(home, ".claude", ".credentials.json"), "utf8"), "ENOENT");
     default:
-      throw new Error(`agent-eval reads Claude Code's sign-in on macOS or Linux; ${platform} is not supported`);
+      throw new Error(`evals reads Claude Code's sign-in on macOS or Linux; ${platform} is not supported`);
   }
 }
 
-function hostCredentialSources(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, home: string, packageRoot: string): CredentialSources {
+function hostCredentialSources(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, home: string): CredentialSources {
   return {
     readOpenCodeAzure: async () => (await execFileAsync("opencode", ["auth", "export", "azure"], { env, encoding: "utf8" })).stdout,
     readClaudeCredentials: claudeCredentialsReader(platform, env, home),
-    claudeCodeExecutable: () => claudeCodeExecutable(packageRoot),
+    claudeCodeExecutable,
     now: () => Date.now(),
   };
 }
@@ -468,6 +464,11 @@ export function takeCredentialOverrides(env: NodeJS.ProcessEnv): CredentialOverr
   return overrides;
 }
 
+/** Resolves an explicit output directory from the caller, or locates the default in the fixture worktree. */
+export function runsDirectory(repository: string, cwd: string, out?: string): string {
+  return out === undefined ? join(repository, ".evals", "runs") : resolve(cwd, out);
+}
+
 /** Runs each selected task's experiment and prints each result as a line of compact JSON. */
 async function main(print: (line: string) => void): Promise<void> {
   const { positionals, values } = parseArgs({
@@ -479,6 +480,8 @@ async function main(print: (line: string) => void): Promise<void> {
       concurrency: { type: "string" },
       candidate: { type: "string", multiple: true },
       "baseline-only": { type: "boolean" },
+      repo: { type: "string" },
+      out: { type: "string" },
     },
   });
   const overrides = takeCredentialOverrides(process.env);
@@ -491,6 +494,8 @@ async function main(print: (line: string) => void): Promise<void> {
       concurrency: z.coerce.number().int().positive().optional(),
       candidates: z.array(z.string()).optional(),
       baselineOnly: z.boolean().optional(),
+      repo: z.string().optional(),
+      out: z.string().optional(),
     })
     .refine(({ candidates, baselineOnly }) => !(candidates && baselineOnly), "--candidate and --baseline-only exclude each other")
     .parse({
@@ -501,10 +506,12 @@ async function main(print: (line: string) => void): Promise<void> {
       concurrency: values.concurrency,
       candidates: values.candidate,
       baselineOnly: values["baseline-only"],
+      repo: values.repo,
+      out: values.out,
     });
 
-  const packageRoot = await realpath(resolve(import.meta.dirname, ".."));
-  const repository = resolve(packageRoot, "..");
+  const cwd = process.cwd();
+  const repository = await repositoryRoot(resolve(cwd, options.repo ?? "."), process.env);
   // After the credentials are removed from it, so no git command inherits them.
   const git = hostGit(repository, process.env);
   // The real path, so a definition reached through a symlink is still recorded relative to the repository.
@@ -518,9 +525,10 @@ async function main(print: (line: string) => void): Promise<void> {
     { started: new Date(), runtime: { platform: process.platform, node: process.versions.node } },
   );
   const { model: sessionModel, maxStepsPerSession } = configuration.environment.session;
-  const { azureApiKey, provider } = await resolveCredentials(sessionModel, overrides, hostCredentialSources(process.env, process.platform, homedir(), packageRoot));
-  const runs = join(repository, ".agents", "evals");
-  await mkdir(runs, { recursive: true });
+  const { azureApiKey, provider } = await resolveCredentials(sessionModel, overrides, hostCredentialSources(process.env, process.platform, homedir()));
+  const output = runsDirectory(repository, cwd, options.out);
+  await mkdir(output, { recursive: true });
+  const runs = await realpath(output);
   // Not recursive, so a second run started in the same second fails instead of writing into this one's directory.
   const out = join(runs, configuration.run.id);
   await mkdir(out);
@@ -540,8 +548,7 @@ async function main(print: (line: string) => void): Promise<void> {
   // Sessions read their inputs from the resolved configuration, so run.json records what ran; only each task's rubric comes from `tasks`.
   const { execution } = configuration;
   await using sandbox = await openSandbox(sessionHosts(sessionModel));
-  const uv = await hostUv(process.env.PATH, hostSandbox(process.platform).path);
-  const runtime: Runtime = { node: await realpath(join(packageRoot, "node_modules", ".bin", "node")), packageRoot, repository, ...(uv && { uv }) };
+  const runtime = await sessionRuntime(repository, runs);
   // Created last before the `try` that removes it, so a failed lookup above leaves nothing behind.
   const sessionsRoot = await realpath(await mkdtemp(join(tmpdir(), "evals-sessions-")));
   const host: SessionHost = { provider, maxStepsPerSession, sandbox, runtime, sessionsRoot };

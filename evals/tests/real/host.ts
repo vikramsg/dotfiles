@@ -1,11 +1,10 @@
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { sessionHosts } from "../../src/environment.ts";
 import type { SessionHost, SessionProvider } from "../../src/environment.ts";
 import type { ExecutionHarness } from "../../src/models.ts";
-import { hostSandbox, hostUv, openSandbox } from "../../src/sandbox.ts";
-import type { Runtime } from "../../src/sandbox.ts";
+import { openSandbox, sessionRuntime } from "../../src/sandbox.ts";
 import { startFakeUpstream } from "./fake-upstream.ts";
 
 export const fakeRealKey = "fake-real-key-0123456789";
@@ -14,11 +13,15 @@ export const harness: ExecutionHarness = { agent: "build", permissions: [{ actio
 
 /** The real sandbox in front of a fake Azure model endpoint on loopback, its only allowed host. Dispose it to stop them and remove its sessions. */
 export async function startRealHost() {
-  const packageRoot = await realpath(resolve(import.meta.dirname, "../.."));
-  const repository = resolve(packageRoot, "..");
-  const uv = await hostUv(process.env.PATH, hostSandbox(process.platform).path);
-  const runtime: Runtime = { node: await realpath(join(packageRoot, "node_modules/.bin/node")), packageRoot, repository, ...(uv && { uv }) };
-  const sessionsRoot = await realpath(await mkdtemp(join(tmpdir(), "evals-real-")));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "evals-real-")));
+  const repository = join(root, "source");
+  const runs = join(root, "runs");
+  const sessionsRoot = join(root, "sessions");
+  for (const directory of [repository, runs, sessionsRoot]) {
+    await mkdir(directory);
+    await writeFile(join(directory, "canary"), directory);
+  }
+  const runtime = await sessionRuntime(repository, runs);
   const id = "gpt-6.2-sol";
   const upstream = await startFakeUpstream(id);
   const provider: SessionProvider = {
@@ -32,12 +35,12 @@ export async function startRealHost() {
     host,
     allowedHosts,
     upstream,
-    packageRoot,
+    packageRoot: runtime.packageRoot,
     repository,
     async [Symbol.asyncDispose]() {
       await sandbox[Symbol.asyncDispose]();
       await upstream[Symbol.asyncDispose]();
-      await rm(sessionsRoot, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true });
     },
   };
 }

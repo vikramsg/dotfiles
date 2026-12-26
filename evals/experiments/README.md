@@ -20,7 +20,7 @@ A run record is never edited after it is added; a new run gets a new `<run-id>`,
 
 ## Record a run
 
-The CLI writes raw output to `.agents/evals/<run id>/`, which git ignores; see [Run an experiment](../README.md#run-an-experiment). `run.json` does not record which code ran, so before a run that counts:
+See [Run an experiment](../README.md#run-an-experiment) for the raw output location. `run.json` does not record which code ran, so before a run that counts:
 
 - Commit and push the definition and runner, and start the run from that commit with a clean checkout.
 - Note the commit, the definition path, `node --version` and the package versions in `pnpm-lock.yaml`.

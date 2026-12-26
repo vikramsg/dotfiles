@@ -67,7 +67,7 @@ function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>, prov
     },
     async [Symbol.asyncDispose]() {},
   };
-  const host: SessionHost = { provider, maxStepsPerSession: 200, sandbox, runtime: { node: "/node", packageRoot: "/repo/.agents/skills/agent-eval/cli", repository: "/repo" }, sessionsRoot: dir };
+  const host: SessionHost = { provider, maxStepsPerSession: 200, sandbox, runtime: { node: "/node", packageRoot: "/install/evals", dependencies: ["/install/node_modules"], repository: "/repo", runs: "/artifacts" }, sessionsRoot: dir };
   return { host, runs };
 }
 
@@ -143,13 +143,14 @@ describe("runSession", () => {
 
   test("a claude-agent session gets its subscription token and Claude Code, no provider settings, and reaches only Anthropic's API", async () => {
     let sent: SessionRequest | undefined;
-    const claude: SessionProvider = { model: { providerID: "claude-agent", id: "opus", variant: "low" }, oauthToken: "oauth-token", executable: "/evals/node_modules/claude" };
+    const claude: SessionProvider = { model: { providerID: "claude-agent", id: "opus", variant: "low" }, oauthToken: "oauth-token", executable: "/install/claude" };
     const { host, runs } = fakeHost(async (request) => ((sent = request), succeeds(request)), claude);
     await runSession(host, job(), async () => null);
     expect(sent?.config).toEqual({ model: "claude-agent/opus", share: "disabled", agents: { build: { steps: 200 } } });
     expect(sent?.model).toEqual({ providerID: "claude-agent", id: "opus", variant: "low" });
-    expect(sent?.claudeCode).toEqual({ oauthToken: "oauth-token", executable: "/evals/node_modules/claude" });
+    expect(sent?.claudeCode).toEqual({ oauthToken: claude.oauthToken, executable: claude.executable });
     expect(runs.map((run) => run.policy.allowedHosts)).toEqual([["api.anthropic.com"]]);
+    expect(runs[0]?.policy.allowRead).toContain(claude.executable);
   });
 
   test("puts a job's bin directory first on the session's PATH", async () => {
