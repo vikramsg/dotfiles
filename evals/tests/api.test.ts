@@ -179,19 +179,33 @@ test("judge sends the blind submission as structured output and returns the scor
   expect(response).toMatchObject({ kind: "scored", blindId: "calibration", checks, report: { tokens: { input: 200, output: 50, reasoning: 10 }, costUSD: 0.00025 } });
 });
 
-test.each([{ kind: "file", path: "nested/judge.json" }, { kind: "stdin" }] as const)("judge reads $kind and generates an ID", async (data) => {
-  const options = { ...judge, data };
-  const json = JSON.stringify(calibration);
-  const reader = data.kind === "stdin"
-    ? { readStdin: async () => json }
-    : { readDataFile: async (path: string) => {
+test("judge resolves the data file relative to the caller and generates an ID", async () => {
+  const judgment = await api(
+    { ...judge, data: { kind: "file", path: "nested/judge.json" } },
+    new AbortController().signal,
+    context({
+      readDataFile: async (path) => {
         expect(path).toBe(join(cwd, "nested", "judge.json"));
-        return json;
-      } };
-  const judgment = await api(options, new AbortController().signal, context({
-    ...reader, resolveJudgeKey: async () => "fake", fetch: async () => modelReply(JSON.stringify({ checks })),
-  }));
+        return JSON.stringify(calibration);
+      },
+      resolveJudgeKey: async () => "fake",
+      fetch: async () => modelReply(JSON.stringify({ checks })),
+    }),
+  );
   expect(judgment).toMatchObject({ kind: "scored", blindId: expect.stringMatching(/^[0-9a-f]{12}$/) });
+});
+
+test("judge reads calibration data from stdin", async () => {
+  const judgment = await api(
+    { ...judge, data: { kind: "stdin" } },
+    new AbortController().signal,
+    context({
+      readStdin: async () => JSON.stringify(calibration),
+      resolveJudgeKey: async () => "fake",
+      fetch: async () => modelReply(JSON.stringify({ checks })),
+    }),
+  );
+  expect(judgment).toMatchObject({ kind: "scored", checks });
 });
 
 test("judge returns each invalid reply after one retry", async () => {
