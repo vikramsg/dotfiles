@@ -9,7 +9,7 @@ import type { ApiMethod, ApiRequest, DataSource } from "./models.ts";
 export type ApiContext = {
   /** The directory a `--data @<file>` path is relative to. */
   cwd: string;
-  /** The runs directory an operation reads: `out` when given, otherwise the default. */
+  /** Resolves the runs directory only for a validated inspection route. */
   runsDir(out?: string): Promise<string>;
   readDataFile(path: string, signal: AbortSignal): Promise<string>;
   readStdin(signal: AbortSignal): Promise<string>;

@@ -8,7 +8,7 @@ import { Command, CommanderError, Option } from "commander";
 import { z } from "zod";
 import manifest from "../package.json" with { type: "json" };
 import type { ApiContext } from "./api.ts";
-import { ApiRequest, Config, Nonblank, RunSelection, SkillRequest } from "./models.ts";
+import { ApiRequest, Nonblank, RunSelection, SkillRequest } from "./models.ts";
 import type { DataSource } from "./models.ts";
 
 /** What `evals run` parsed: the run's options, with the `--repo` and `--out` paths as given instead of resolved. */
@@ -43,10 +43,11 @@ function dataSource(value: string): DataSource {
   return value.startsWith("@") ? { kind: "file", path: value.slice(1) } : { kind: "inline", text: value };
 }
 
-export function createProgram(config: Config, handlers: CliHandlers, paths = { cwd: () => process.cwd(), home: homedir }): Command {
+export function createProgram(handlers: CliHandlers, paths = { cwd: () => process.cwd(), home: homedir }): Command {
   const program = new Command("evals")
     .description("Evaluate changes to agent context")
     .version(manifest.version, "-v, --version")
+    .option("--config <file>", "read evals settings from this JSON file")
     .showHelpAfterError()
     .allowExcessArguments(false)
     .exitOverride();
@@ -62,7 +63,7 @@ export function createProgram(config: Config, handlers: CliHandlers, paths = { c
     .addOption(new Option("--baseline-only", "run no candidates").conflicts("candidate"))
     .option("--concurrency <count>", "maximum parallel sessions or judgments", Number)
     .option("--repo <path>", "fixture worktree (default: Git root of the current directory)")
-    .option("--out <dir>", `runs directory (default: <worktree>/${config.runsDir})`)
+    .option("--out <dir>", "override the runs directory")
     .action(async (definition: string, flags: RunFlags, command: Command) => {
       const { candidate, baselineOnly, budgetUsd, ...options } = flags;
       await handlers.run(parseCommand(command, RunCommand, {
@@ -120,20 +121,21 @@ export function createProgram(config: Config, handlers: CliHandlers, paths = { c
 }
 
 if (import.meta.main) {
-  const config = Config.parse({});
-  const program = createProgram(config, {
+  const configOptions = (cwd: string) => ({ file: program.opts<{ config?: string }>().config, cwd, home: homedir(), env: process.env });
+  const program = createProgram({
     async run({ repo, out, ...options }) {
-      const [{ run }, { takeCredentialOverrides }, { repositoryRoot }, { linePrinter }] = await Promise.all([
-        import("./run.ts"), import("./credentials.ts"), import("./fixture.ts"), import("./print.ts"),
+      const [{ run }, { takeCredentialOverrides }, { hostGit, repositoryRoot }, { linePrinter }, { loadConfig, resolveRunsDir }] = await Promise.all([
+        import("./run.ts"), import("./credentials.ts"), import("./fixture.ts"), import("./print.ts"), import("./config.ts"),
       ]);
       // Taken before the repository lookup, so no git command inherits the credentials.
       const overrides = takeCredentialOverrides(process.env);
       const cwd = process.cwd();
-      const repository = await repositoryRoot(resolve(cwd, repo ?? "."), process.env);
-      // An explicit runs directory is relative to the caller; the default is relative to the fixture repository.
-      const runsDir = out === undefined ? resolve(repository, config.runsDir) : resolve(cwd, out);
+      const config = await loadConfig(configOptions(cwd));
+      const repository = await repositoryRoot(resolve(cwd, repo ?? config.repo ?? "."), process.env);
+      const git = hostGit(repository, process.env);
+      const runsDir = await resolveRunsDir(config, cwd, out, async () => repository);
       const stdout = linePrinter(process.stdout);
-      await run({ ...options, repository, runsDir }, overrides, import.meta.filename, stdout.print);
+      await run({ ...options, definition: resolve(cwd, options.definition), repository, git, runsDir }, overrides, import.meta.filename, stdout.print);
       await stdout.flushed();
     },
     async sessionRunner(requestPath) {
@@ -148,7 +150,11 @@ if (import.meta.main) {
       const context: ApiContext = {
         cwd,
         // Resolved only for routes that read runs, so documentation and calibration work outside a Git checkout.
-        runsDir: async (out) => (out === undefined ? resolve(await repositoryRoot(cwd, process.env), config.runsDir) : resolve(cwd, out)),
+        async runsDir(out) {
+          const { loadConfig, resolveRunsDir } = await import("./config.ts");
+          const config = await loadConfig(configOptions(cwd));
+          return resolveRunsDir(config, cwd, out, () => repositoryRoot(config.repo ?? cwd, process.env));
+        },
         readDataFile: (file, signal) => readFile(file, { encoding: "utf8", signal }),
         readStdin: (signal) => text(addAbortSignal(signal, process.stdin)),
         resolveJudgeKey(signal) {
