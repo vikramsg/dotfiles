@@ -16,13 +16,13 @@ import type { BlindOutcome, ExperimentSteps } from "./experiment.ts";
 import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
 import type { FixturePlan, Git, Tree } from "./fixture.ts";
 import { judgeOutcome, judgmentCostUSD, newBlindId, passes, submissionOf } from "./judgment.ts";
-import { Definition } from "./models.ts";
+import { Definition, RunId } from "./models.ts";
 import type {
   Candidate,
+  CandidateSelection,
   ContextChange,
   ContextOptimization,
   ContextScore,
-  DefinitionInput,
   ExperimentResult,
   FixtureSource,
   Judgment,
@@ -31,6 +31,7 @@ import type {
   Rubric,
   RunConfiguration,
   RunRecord,
+  RunSelection,
   Task,
   Trial,
   TrialExecution,
@@ -39,21 +40,12 @@ import { openSandbox, sessionRuntime } from "./sandbox.ts";
 import { sessionHosts } from "./environment.ts";
 import type { SessionHost, SessionJob } from "./environment.ts";
 
-/** An experiment definition module; its default export is checked by calling it and parsing the result with `Definition`. */
 const DefinitionModule = z.object({
-  default: z.custom<(git: Git) => Promise<DefinitionInput>>((value) => typeof value === "function"),
+  default: z.function({ input: [z.unknown()], output: z.promise(Definition) }),
 });
 
 /** Which candidates a run compares with the baseline: all of each task's, only the named ones, or none. */
-export type CandidateSelection = { kind: "all" } | { kind: "named"; names: ReadonlyArray<string> } | { kind: "baseline-only" };
-
-export type RunOptions = {
-  definition: string;
-  budgetUSD: number;
-  only?: string;
-  trials?: number;
-  candidates: CandidateSelection;
-  concurrency?: number;
+export type RunOptions = RunSelection & {
   /** The fixture repository's root. */
   repository: string;
   /** The directory each run's directory is created in. */
@@ -100,7 +92,7 @@ export function resolveRun(
   const session = sessionModel ?? modelSettings;
   const configuration: RunConfiguration = {
     // The run ID is the UTC start time to the second, such as 2026-12-12T170544Z.
-    run: { id: `${started.slice(0, 19).replaceAll(":", "")}Z`, started, definition: { path: options.definitionPath } },
+    run: { id: RunId.parse(`${started.slice(0, 19).replaceAll(":", "")}Z`), started, definition: { path: options.definitionPath } },
     environment: {
       runtime: context.runtime,
       model,
@@ -351,7 +343,7 @@ export async function run(options: RunOptions, overrides: CredentialOverrides, e
   // The real path, so a definition reached through a symlink is still recorded relative to the repository.
   const definitionFile = await realpath(resolve(options.definition));
   const { default: load } = DefinitionModule.parse(await import(definitionFile));
-  const definition = Definition.parse(await load(git));
+  const definition = await load(git);
   const { tasks, configuration } = resolveRun(
     definition,
     { definitionPath: relative(repository, definitionFile), budgetUSD: options.budgetUSD, only: options.only, trials: options.trials, candidates: options.candidates, concurrency: options.concurrency },

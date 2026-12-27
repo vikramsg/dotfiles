@@ -50,7 +50,6 @@ const AnswerMessage = z.object({
 const CuratorRequest = z.object({
   text: z.object({ format: z.object({ schema: z.object({ properties: z.object({ operations: z.object({}) }) }) }) }),
 });
-const CuratorReply = z.object({ operations: z.unknown() });
 const curatorTarget = {
   section: z.string().trim().min(1),
   bulletId: z.string().trim().min(1).optional(),
@@ -60,12 +59,27 @@ const CuratorOperations = z.array(z.discriminatedUnion("type", [
   z.object({ ...curatorTarget, type: z.enum(["ADD", "UPDATE"]), content: z.string().trim().min(1) }),
   z.object({ ...curatorTarget, type: z.literal("REMOVE"), content: z.string().optional() }),
 ]));
+const EncodedOperations = z.string().transform((value, context) => {
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(value);
+  } catch {
+    context.addIssue({ code: "custom", message: "expected JSON-encoded operations" });
+    return z.NEVER;
+  }
+  const result = CuratorOperations.safeParse(decoded);
+  if (!result.success) {
+    context.addIssue({ code: "custom", message: "invalid encoded operations" });
+    return z.NEVER;
+  }
+  return result.data;
+});
+// Azure's strict schema carries Ax's JSON fields as JSON-encoded strings.
+const CuratorReply = z.object({ operations: z.union([CuratorOperations, EncodedOperations]) });
 
 function validateCuratorReply(text: string): void {
   try {
-    const { operations } = CuratorReply.parse(JSON.parse(text));
-    // Azure's strict schema carries Ax's JSON fields as JSON-encoded strings.
-    CuratorOperations.parse(typeof operations === "string" ? JSON.parse(operations) : operations);
+    CuratorReply.parse(JSON.parse(text));
   } catch (error) {
     throw new Error("invalid ACE Curator operations", { cause: error });
   }

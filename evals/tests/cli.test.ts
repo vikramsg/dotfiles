@@ -1,14 +1,14 @@
 import { describe, expect, test } from "vitest";
-import type { ApiOptions } from "../src/api.ts";
+import { resolve } from "node:path";
 import { createProgram } from "../src/cli.ts";
 import type { CliHandlers, RunCommand } from "../src/cli.ts";
 import { Config } from "../src/models.ts";
-import type { SkillRequest } from "../src/skill.ts";
+import type { ApiRequest, SkillRequest } from "../src/models.ts";
 
 function program(overrides: Partial<CliHandlers> = {}) {
   const runs: Array<RunCommand> = [];
   const requests: Array<string> = [];
-  const apiCalls: Array<ApiOptions> = [];
+  const apiCalls: Array<ApiRequest> = [];
   const skills: Array<SkillRequest> = [];
   const outputs: Array<string> = [];
   const cli = createProgram(Config.parse({}), {
@@ -17,7 +17,7 @@ function program(overrides: Partial<CliHandlers> = {}) {
     api: async (options) => { apiCalls.push(options); },
     skill: async (request) => { skills.push(request); },
     ...overrides,
-  }).configureOutput({
+  }, { cwd: () => resolve("/project"), home: () => resolve("/home/test") }).configureOutput({
     writeOut: (text) => { outputs.push(text); },
     writeErr: (text) => { outputs.push(text); },
   });
@@ -90,22 +90,26 @@ test("the internal command dispatches only the request path", async () => {
   expect(cli.runs).toEqual([]);
 });
 
-test("api forwards an operation and repeated parameters", async () => {
+test.each(["get", "GET"])("api forwards a normalized %s method, path and output directory", async (method) => {
   const cli = program();
-  await cli.parse(["api", "run.get", "--param", "id=some-id", "--param", "out=a=b"]);
-  expect(cli.apiCalls).toEqual([{ target: "run.get", path: undefined, params: ["id=some-id", "out=a=b"] }]);
+  await cli.parse(["api", method, "/api/run/some-id", "--out", "a=b"]);
+  expect(cli.apiCalls).toEqual([{ method: "GET", path: "/api/run/some-id", out: "a=b" }]);
 });
 
-test("api forwards a method and path", async () => {
+test.each([
+  [["api", "run.get"]],
+  [["api", "get"]],
+  [["api", "get", "/api/run", "--param", "out=a"]],
+])("invalid API arguments do not dispatch: %j", async (args) => {
   const cli = program();
-  await cli.parse(["api", "GET", "/api/doc"]);
-  expect(cli.apiCalls).toEqual([{ target: "GET", path: "/api/doc", params: [] }]);
+  await expect(cli.parse(args)).rejects.toMatchObject({ exitCode: 1 });
+  expect(cli.apiCalls).toEqual([]);
 });
 
 test("api forwards the judge's data source for decoding by the API handler", async () => {
   const cli = program();
   await cli.parse(["api", "post", "/api/judge", "--data", "@file.json"]);
-  expect(cli.apiCalls).toEqual([{ target: "post", path: "/api/judge", params: [], data: "@file.json" }]);
+  expect(cli.apiCalls).toEqual([{ method: "POST", path: "/api/judge", data: { kind: "file", path: "file.json" } }]);
 });
 
 test.each([
@@ -117,4 +121,20 @@ test.each([
   const cli = program();
   await cli.parse(["skill", ...args]);
   expect(cli.skills).toEqual([request]);
+});
+
+test.each([
+  { flags: [], directory: "/project/.agents/skills" },
+  { flags: ["--global"], directory: "/home/test/.agents/skills" },
+  { flags: ["--dir", "custom"], directory: "/project/custom" },
+])("installs a skill in $directory", async ({ flags, directory }) => {
+  const cli = program();
+  await cli.parse(["skill", "install", "agent-eval", ...flags]);
+  expect(cli.skills).toEqual([{ kind: "install", name: "agent-eval", directory, force: false }]);
+});
+
+test("conflicting install targets do not dispatch", async () => {
+  const cli = program();
+  await expect(cli.parse(["skill", "install", "agent-eval", "--global", "--dir", "custom"])).rejects.toMatchObject({ exitCode: 1 });
+  expect(cli.skills).toEqual([]);
 });

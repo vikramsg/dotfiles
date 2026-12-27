@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { resolveCredentials, takeCredentialOverrides } from "../src/credentials.ts";
 import type { CredentialSources } from "../src/credentials.ts";
 import { candidateChange, resolveRun } from "../src/run.ts";
-import type { CandidateSelection } from "../src/run.ts";
+import type { CandidateSelection } from "../src/models.ts";
 import type { ContextOptimization, Definition, OptimizationResult, Task } from "../src/models.ts";
 
 const contextChange = { description: "guidance", edits: [{ kind: "add" as const, path: "GUIDE.md", content: "Write for readers." }] };

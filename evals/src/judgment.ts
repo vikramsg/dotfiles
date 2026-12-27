@@ -108,17 +108,19 @@ export function judgmentCostUSD(judgment: Judgment): number {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The parts of a Responses API reply the judge reads: whether it completed, its output items and its usage. */
+/** An output item of type `message`: the answer text, or the model's refusal. Other items, such as reasoning, are skipped. */
+const Message = z.object({
+  type: z.literal("message"),
+  content: z.array(z.discriminatedUnion("type", [z.object({ type: z.literal("output_text"), text: z.string() }), z.object({ type: z.literal("refusal"), refusal: z.string() })])),
+});
+
+const OtherOutput = z.object({ type: z.string().refine((type) => type !== "message") }).transform(() => null);
+
 const JudgeResponse = z.object({
   status: z.string(),
   incomplete_details: z.object({ reason: z.string() }).nullish(),
-  output: z.array(z.looseObject({ type: z.string() })),
+  output: z.array(z.union([Message, OtherOutput])),
   usage: z.object({ input_tokens: z.int(), output_tokens: z.int(), output_tokens_details: z.object({ reasoning_tokens: z.int() }).optional() }),
-});
-
-/** An output item of type `message`: the answer text, or the model's refusal. Other items, such as reasoning, are skipped. */
-const Message = z.object({
-  content: z.array(z.discriminatedUnion("type", [z.object({ type: z.literal("output_text"), text: z.string() }), z.object({ type: z.literal("refusal"), refusal: z.string() })])),
 });
 
 /**
@@ -153,7 +155,7 @@ async function callJudge(judgeModel: JudgeModel, rubric: Rubric, prompt: string,
     throw new Error(`the judge model call failed with HTTP ${response.status}`);
   }
   const { status, incomplete_details: incomplete, output, usage } = JudgeResponse.parse(await response.json());
-  const content = output.flatMap((item) => (item.type === "message" ? Message.parse(item).content : []));
+  const content = output.flatMap((item) => item?.content ?? []);
   const refusal = content.flatMap((part) => (part.type === "refusal" ? [part.refusal] : []));
   const text = content.flatMap((part) => (part.type === "output_text" ? [part.text] : []));
   const report: ModelReport = {

@@ -4,10 +4,18 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { AskedQuestion, StopCondition } from "../src/models.ts";
-import { runToStop, workspacePath } from "../src/session-runner.ts";
+import { reportedRead, runToStop, workspacePath } from "../src/session-runner.ts";
 import type { DrivenSession } from "../src/session-runner.ts";
 
 let dir: string;
+
+test("reports current and legacy tool arguments, omitting incomplete streamed input", () => {
+  expect(reportedRead("read", { filePath: join(dir, "one") }, dir)).toBe("one");
+  expect(reportedRead("read", { path: "two" }, dir)).toBe("two");
+  expect(reportedRead("skill", { name: "agent-eval" }, dir)).toBe("skill:agent-eval");
+  expect(reportedRead("skill", { id: "legacy" }, dir)).toBe("skill:legacy");
+  expect(reportedRead("read", '{"path":', dir)).toBeUndefined();
+});
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "evals-runner-"));
 });

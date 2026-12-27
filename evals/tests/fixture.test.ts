@@ -109,6 +109,12 @@ describe("readTree", () => {
     expect(text(files.get("docs/a.md"))).toBe("hello\n");
     expect(files.get("bin/run")?.executable).toBe(true);
   });
+
+  test("refuses a truncated blob instead of returning a partial fixture", async () => {
+    const partial = Buffer.from("1111 blob 6\nhel");
+    const git: Git = async (args) => args[0] === "ls-tree" ? Buffer.from("100644 blob 1111\tdocs/a.md\0") : partial;
+    await expect(readTree(git, "c".repeat(40))).rejects.toThrow(/truncated git batch blob/);
+  });
 });
 
 describe("fetchingMissingCommits", () => {

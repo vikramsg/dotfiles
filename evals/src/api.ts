@@ -4,12 +4,7 @@ import { getRun, listRuns, runResults } from "./artifacts.ts";
 import { judgeOutcome, newBlindId } from "./judgment.ts";
 import { ExperimentResult, HoldoutResult, Judgment, Model, Rubric, RunId, RunRecord, Submission } from "./models.ts";
 
-export type ApiOptions = {
-  target: string;
-  path: string | undefined;
-  params: ReadonlyArray<string>;
-  data?: string;
-};
+import type { ApiMethod, ApiRequest, DataSource } from "./models.ts";
 
 export type ApiContext = {
   /** The directory a `--data @<file>` path is relative to. */
@@ -23,7 +18,7 @@ export type ApiContext = {
 };
 
 const RouteCatalog = z.array(z.object({
-  operation: z.string(), method: z.string(), path: z.string(),
+  method: z.string(), path: z.string(),
   parameters: z.looseObject({}), body: z.looseObject({}).optional(), output: z.looseObject({}),
 }));
 const RunResults = z.object({ tasks: z.record(z.string(), ExperimentResult), holdout: HoldoutResult.nullable() });
@@ -38,21 +33,30 @@ const JudgeBody = z.strictObject({
 type ApiOutput = z.infer<typeof RouteCatalog> | Array<RunRecord["run"]> | RunRecord | z.infer<typeof RunResults> | Judgment;
 
 type Route = {
-  operation: string;
-  method: "GET" | "POST";
+  method: ApiMethod;
   path: string;
   parameters: z.ZodType;
   body?: z.ZodType;
   output: z.ZodType;
-  execute(params: Record<string, string>, data: string | undefined, context: ApiContext, signal: AbortSignal): Promise<ApiOutput>;
+  execute(params: Record<string, string>, request: ApiRequest, context: ApiContext, signal: AbortSignal): Promise<ApiOutput>;
 };
 
-async function readBody<T>(schema: z.ZodType<T>, data: string | undefined, context: ApiContext, signal: AbortSignal): Promise<T> {
+async function readData(data: DataSource, context: ApiContext, signal: AbortSignal): Promise<string> {
+  switch (data.kind) {
+    case "inline":
+      return data.text;
+    case "file":
+      return context.readDataFile(resolve(context.cwd, data.path), signal);
+    case "stdin":
+      return context.readStdin(signal);
+  }
+}
+
+async function readBody<T>(schema: z.ZodType<T>, data: DataSource | undefined, context: ApiContext, signal: AbortSignal): Promise<T> {
   if (data === undefined) {
     throw new Error("this operation requires --data");
   }
-  const source = data === "-" ? await context.readStdin(signal)
-    : data.startsWith("@") ? await context.readDataFile(resolve(context.cwd, data.slice(1)), signal) : data;
+  const source = await readData(data, context, signal);
   let json: unknown;
   try {
     json = JSON.parse(source);
@@ -63,61 +67,63 @@ async function readBody<T>(schema: z.ZodType<T>, data: string | undefined, conte
 }
 
 function route<Params, Output extends ApiOutput, Body = never>(definition: {
-  operation: string;
   path: string;
   parameters: z.ZodType<Params>;
   output: z.ZodType<Output>;
 } & (
-  | { method: "GET"; run: (params: Params, context: ApiContext) => Output | Promise<Output> }
+  | { method: "GET"; readsRuns?: true; run: (params: Params, context: ApiContext, out?: string) => Output | Promise<Output> }
   | { method: "POST"; body: z.ZodType<Body>; run: (body: Body, context: ApiContext, signal: AbortSignal) => Output | Promise<Output> }
 )): Route {
-  const { operation, method, path, parameters, output } = definition;
+  const { method, path, parameters, output } = definition;
   return {
-    operation, method, path, parameters, output, ...(definition.method === "POST" && { body: definition.body }),
-    async execute(params, data, context, signal) {
+    method, path, parameters, output, ...(definition.method === "POST" && { body: definition.body }),
+    async execute(params, { data, out }, context, signal) {
       const parsed = parameters.parse(params);
+      if (out !== undefined && !(definition.method === "GET" && definition.readsRuns)) {
+        throw new Error("this route does not accept --out");
+      }
       if (definition.method === "POST") {
         return definition.run(await readBody(definition.body, data, context, signal), context, signal);
       }
       if (data !== undefined) {
         throw new Error("this operation does not accept --data");
       }
-      return definition.run(parsed, context);
+      return definition.run(parsed, context, out);
     },
   };
 }
 
 function routes() {
-  const listed = z.strictObject({ out: z.string().min(1).optional() });
+  const listed = z.strictObject({});
   const identified = listed.extend({ id: RunId });
   const catalog: Array<Route> = [
     route({
-      operation: "doc", method: "GET", path: "/api/doc",
+      method: "GET", path: "/api/doc",
       parameters: z.strictObject({}),
       output: RouteCatalog,
-      run: () => catalog.map(({ operation, method, path, parameters, body, output }) => ({
-        operation, method, path, parameters: z.toJSONSchema(parameters), output: z.toJSONSchema(output),
+      run: () => catalog.map(({ method, path, parameters, body, output }) => ({
+        method, path, parameters: z.toJSONSchema(parameters), output: z.toJSONSchema(output),
         ...(body && { body: z.toJSONSchema(body, { io: "input" }) }),
       })),
     }),
     route({
-      operation: "run.list", method: "GET", path: "/api/run",
+      method: "GET", path: "/api/run", readsRuns: true,
       parameters: listed, output: z.array(RunRecord.shape.run),
-      run: async ({ out }, context) => listRuns(await context.runsDir(out)),
+      run: async (_params, context, out) => listRuns(await context.runsDir(out)),
     }),
     route({
-      operation: "run.get", method: "GET", path: "/api/run/:id",
+      method: "GET", path: "/api/run/:id", readsRuns: true,
       parameters: identified, output: RunRecord,
-      run: async ({ id, out }, context) => getRun(await context.runsDir(out), id),
+      run: async ({ id }, context, out) => getRun(await context.runsDir(out), id),
     }),
     route({
-      operation: "run.result", method: "GET", path: "/api/run/:id/result",
+      method: "GET", path: "/api/run/:id/result", readsRuns: true,
       parameters: identified,
       output: RunResults,
-      run: async ({ id, out }, context) => runResults(await context.runsDir(out), id),
+      run: async ({ id }, context, out) => runResults(await context.runsDir(out), id),
     }),
     route({
-      operation: "judge", method: "POST", path: "/api/judge",
+      method: "POST", path: "/api/judge",
       parameters: z.strictObject({}), body: JudgeBody, output: Judgment,
       run: async ({ model, rubric, submission, blindId, timeoutMinutes }, context, signal) => {
         signal.throwIfAborted();
@@ -149,33 +155,16 @@ function pathParameters(template: string, path: string): Array<[string, string]>
   return params;
 }
 
-export async function api(
-  { target, path, params, data }: ApiOptions,
-  signal: AbortSignal,
-  context: ApiContext,
-): Promise<ApiOutput> {
-  const catalog = routes();
-  const matches = path === undefined
-    ? catalog.filter((entry) => entry.operation === target).map((entry) => ({ entry, pathParams: [] }))
-    : catalog.flatMap((entry) => {
-        const pathParams = entry.method === target.toUpperCase() ? pathParameters(entry.path, path) : undefined;
-        return pathParams === undefined ? [] : [{ entry, pathParams }];
-      });
-  const match = matches[0];
-  if (match === undefined) {
-    throw new Error(`unknown API route: ${path === undefined ? target : `${target} ${path}`}`);
-  }
-  const parameters = new Map<string, string>(match.pathParams);
-  for (const param of params) {
-    const separator = param.indexOf("=");
-    if (separator < 1) {
-      throw new Error("expected --param key=value");
+export async function api(request: ApiRequest, signal: AbortSignal, context: ApiContext): Promise<ApiOutput> {
+  const { method, path } = request;
+  for (const route of routes()) {
+    if (route.method !== method) {
+      continue;
     }
-    const name = param.slice(0, separator);
-    if (parameters.has(name)) {
-      throw new Error(`duplicate parameter: ${name}`);
+    const params = pathParameters(route.path, path);
+    if (params !== undefined) {
+      return route.execute(Object.fromEntries(params), request, context, signal);
     }
-    parameters.set(name, param.slice(separator + 1));
   }
-  return match.entry.execute(Object.fromEntries(parameters), data, context, signal);
+  throw new Error(`unknown API route: ${method} ${path}`);
 }

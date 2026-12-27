@@ -369,7 +369,8 @@ export const Definition = z
 export type Definition = z.infer<typeof Definition>;
 export type DefinitionInput = z.input<typeof Definition>;
 
-export const RunId = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{6}Z$/);
+export const RunId = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{6}Z$/).brand<"RunId">();
+export type RunId = z.infer<typeof RunId>;
 
 /**
  * The resolved configuration of one run, written to the run's `run.json`: the definition's shared parts with the
@@ -631,3 +632,48 @@ export type HoldoutResult = z.infer<typeof HoldoutResult>;
 // TODO: Load `Config` from a config file; until that is implemented every field takes its default.
 export const Config = z.object({ runsDir: z.string().min(1).default(".evals/runs") });
 export type Config = z.infer<typeof Config>;
+
+export const Nonblank = z.string().refine((value) => value.trim() !== "", "must not be empty");
+
+export const CandidateSelection = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("all") }),
+  z.object({ kind: z.literal("named"), names: z.array(Nonblank).min(1).readonly() }),
+  z.object({ kind: z.literal("baseline-only") }),
+]);
+export type CandidateSelection = z.infer<typeof CandidateSelection>;
+
+export const RunSelection = z.object({
+  definition: Nonblank,
+  budgetUSD: z.number().positive(),
+  only: Nonblank.optional(),
+  trials: z.int().positive().optional(),
+  candidates: CandidateSelection,
+  concurrency: z.int().positive().optional(),
+});
+export type RunSelection = z.infer<typeof RunSelection>;
+
+export const ApiMethod = z.enum(["GET", "POST"]);
+export type ApiMethod = z.infer<typeof ApiMethod>;
+
+export const DataSource = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("inline"), text: z.string() }),
+  z.object({ kind: z.literal("file"), path: Nonblank }),
+  z.object({ kind: z.literal("stdin") }),
+]);
+export type DataSource = z.infer<typeof DataSource>;
+
+export const ApiRequest = z.object({
+  method: ApiMethod,
+  path: Nonblank,
+  out: Nonblank.optional(),
+  data: DataSource.optional(),
+});
+export type ApiRequest = z.infer<typeof ApiRequest>;
+
+export const SkillRequest = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("list") }),
+  z.object({ kind: z.literal("show"), name: Nonblank, file: Nonblank }),
+  z.object({ kind: z.literal("path"), name: Nonblank }),
+  z.object({ kind: z.literal("install"), name: Nonblank, directory: Nonblank, force: z.boolean() }),
+]);
+export type SkillRequest = z.infer<typeof SkillRequest>;

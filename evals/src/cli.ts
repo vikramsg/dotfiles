@@ -1,55 +1,49 @@
 #!/usr/bin/env node
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { addAbortSignal } from "node:stream";
 import { text } from "node:stream/consumers";
-import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
+import { Command, CommanderError, Option } from "commander";
+import { z } from "zod";
 import manifest from "../package.json" with { type: "json" };
-import type { ApiContext, ApiOptions } from "./api.ts";
-import { Config } from "./models.ts";
-import type { RunOptions } from "./run.ts";
-import type { SkillRequest } from "./skill.ts";
+import type { ApiContext } from "./api.ts";
+import { ApiRequest, Config, Nonblank, RunSelection, SkillRequest } from "./models.ts";
+import type { DataSource } from "./models.ts";
 
 /** What `evals run` parsed: the run's options, with the `--repo` and `--out` paths as given instead of resolved. */
-export type RunCommand = Omit<RunOptions, "repository" | "runsDir"> & { repo?: string; out?: string };
+const RunCommand = RunSelection.extend({ repo: Nonblank.optional(), out: Nonblank.optional() });
+export type RunCommand = z.infer<typeof RunCommand>;
+type RunFlags = Omit<RunCommand, "definition" | "budgetUSD" | "candidates"> & {
+  budgetUsd: number;
+  baselineOnly?: boolean;
+  candidate?: Array<string>;
+};
+type ApiFlags = Pick<ApiRequest, "out" | "data">;
 
 export type CliHandlers = {
   run(command: RunCommand): Promise<void>;
   sessionRunner(requestPath: string): Promise<void>;
-  api(options: ApiOptions): Promise<void>;
+  api(request: ApiRequest): Promise<void>;
   skill(request: SkillRequest): Promise<void>;
 };
 
-function nonempty(value: string): string {
-  if (value.trim() === "") {
-    throw new InvalidArgumentError("must not be empty");
+function parseCommand<T>(command: Command, schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    command.error(z.prettifyError(result.error));
   }
-  return value;
+  return result.data;
 }
 
-function positiveNumber(value: string): number {
-  const number = Number(value);
-  if (!Number.isFinite(number) || number <= 0) {
-    throw new InvalidArgumentError("must be a positive number");
+function dataSource(value: string): DataSource {
+  if (value === "-") {
+    return { kind: "stdin" };
   }
-  return number;
+  return value.startsWith("@") ? { kind: "file", path: value.slice(1) } : { kind: "inline", text: value };
 }
 
-function positiveInteger(value: string): number {
-  const number = positiveNumber(value);
-  if (!Number.isSafeInteger(number)) {
-    throw new InvalidArgumentError("must be a positive integer");
-  }
-  return number;
-}
-
-type RunFlags = Omit<RunCommand, "definition" | "budgetUSD" | "candidates"> & {
-  budgetUsd: number;
-  candidate?: Array<string>;
-  baselineOnly?: boolean;
-};
-
-export function createProgram(config: Config, handlers: CliHandlers): Command {
+export function createProgram(config: Config, handlers: CliHandlers, paths = { cwd: () => process.cwd(), home: homedir }): Command {
   const program = new Command("evals")
     .description("Evaluate changes to agent context")
     .version(manifest.version, "-v, --version")
@@ -60,39 +54,39 @@ export function createProgram(config: Config, handlers: CliHandlers): Command {
   program
     .command("run")
     .description("Run an experiment and write its artifacts")
-    .argument("<definition>", "path to the experiment definition", nonempty)
-    .requiredOption("--budget-usd <amount>", "stop admitting work after recording this cost in USD", positiveNumber)
-    .option("--only <task>", "run only this task", nonempty)
-    .option("--trials <count>", "trials per variant", positiveInteger)
-    .option("--candidate <name>", "compare this candidate (repeatable)", (value, names: Array<string> = []) => [...names, nonempty(value)])
+    .argument("<definition>", "path to the experiment definition")
+    .requiredOption("--budget-usd <amount>", "stop admitting work after recording this cost in USD", Number)
+    .option("--only <task>", "run only this task")
+    .option("--trials <count>", "trials per variant", Number)
+    .option("--candidate <name>", "compare this candidate (repeatable)", (value, names: Array<string> = []) => [...names, value])
     .addOption(new Option("--baseline-only", "run no candidates").conflicts("candidate"))
-    .option("--concurrency <count>", "maximum parallel sessions or judgments", positiveInteger)
-    .option("--repo <path>", "fixture worktree (default: Git root of the current directory)", nonempty)
-    .option("--out <dir>", `runs directory (default: <worktree>/${config.runsDir})`, nonempty)
-    .action(async (definition: string, flags: RunFlags) => {
+    .option("--concurrency <count>", "maximum parallel sessions or judgments", Number)
+    .option("--repo <path>", "fixture worktree (default: Git root of the current directory)")
+    .option("--out <dir>", `runs directory (default: <worktree>/${config.runsDir})`)
+    .action(async (definition: string, flags: RunFlags, command: Command) => {
       const { candidate, baselineOnly, budgetUsd, ...options } = flags;
-      await handlers.run({
+      await handlers.run(parseCommand(command, RunCommand, {
         ...options, definition, budgetUSD: budgetUsd,
         candidates: baselineOnly ? { kind: "baseline-only" } : candidate ? { kind: "named", names: candidate } : { kind: "all" },
-      });
+      }));
     });
 
   program.command("internal", { hidden: true })
     .command("session-runner")
     .argument("<request-path>")
-    .action((requestPath: string) => handlers.sessionRunner(requestPath));
+    .action((requestPath: string, _flags: unknown, command: Command) => handlers.sessionRunner(parseCommand(command, Nonblank, requestPath)));
 
   program.command("api")
     .description("Inspect saved runs or calibrate a blind judge")
-    .argument("<operation-or-method>")
-    .argument("[path]")
-    .option("--param <key=value>", "set an operation parameter (repeatable)", (value, params: Array<string>) => [...params, value], [])
-    .option("--data <json|@file|->", "send JSON from the command line, a file, or stdin")
-    .action((target: string, path: string | undefined, { param, data }: { param: Array<string>; data?: string }) =>
-      handlers.api({ target, path, params: param, ...(data !== undefined && { data }) }),
+    .argument("<method>")
+    .argument("<path>")
+    .option("--out <dir>", "runs directory for inspection")
+    .option("--data <json|@file|->", "send JSON from the command line, a file, or stdin", dataSource)
+    .action((method: string, path: string, flags: ApiFlags, command: Command) =>
+      handlers.api(parseCommand(command, ApiRequest, { ...flags, method: method.toUpperCase(), path })),
     );
 
-  const skills = program.command("skill").description("Inspect bundled agent skills");
+  const skills = program.command("skill").description("Inspect or install bundled agent skills");
   skills.command("list")
     .description("List bundled skills")
     .action(() => handlers.skill({ kind: "list" }));
@@ -100,11 +94,27 @@ export function createProgram(config: Config, handlers: CliHandlers): Command {
     .description("Print a skill file")
     .argument("<name>")
     .argument("[file]", "file within the skill", "SKILL.md")
-    .action((name: string, file: string) => handlers.skill({ kind: "show", name, file }));
+    .action((name: string, file: string, _flags: unknown, command: Command) =>
+      handlers.skill(parseCommand(command, SkillRequest, { kind: "show", name, file })),
+    );
   skills.command("path")
     .description("Print the bundled skill directory")
     .argument("<name>")
-    .action((name: string) => handlers.skill({ kind: "path", name }));
+    .action((name: string, _flags: unknown, command: Command) =>
+      handlers.skill(parseCommand(command, SkillRequest, { kind: "path", name })),
+    );
+  skills.command("install")
+    .description("Copy a bundled skill and its references")
+    .argument("<name>")
+    .addOption(new Option("--global", "install in ~/.agents/skills").conflicts("dir"))
+    .option("--dir <path>", "install in this skills directory")
+    .option("--force", "replace an existing installation")
+    .action((name: string, flags: { global?: boolean; dir?: string; force?: boolean }, command: Command) => {
+      const directory = flags.dir === undefined
+        ? resolve(flags.global ? paths.home() : paths.cwd(), ".agents", "skills")
+        : resolve(paths.cwd(), parseCommand(command, Nonblank, flags.dir));
+      return handlers.skill(parseCommand(command, SkillRequest, { kind: "install", name, directory, force: flags.force ?? false }));
+    });
 
   return program;
 }
@@ -137,7 +147,7 @@ if (import.meta.main) {
       const cwd = process.cwd();
       const context: ApiContext = {
         cwd,
-        // Resolved only when an operation reads runs, so `api doc` and `api post /api/judge` work outside a Git checkout.
+        // Resolved only for routes that read runs, so documentation and calibration work outside a Git checkout.
         runsDir: async (out) => (out === undefined ? resolve(await repositoryRoot(cwd, process.env), config.runsDir) : resolve(cwd, out)),
         readDataFile: (file, signal) => readFile(file, { encoding: "utf8", signal }),
         readStdin: (signal) => text(addAbortSignal(signal, process.stdin)),

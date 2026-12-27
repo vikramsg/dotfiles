@@ -41,8 +41,9 @@ export async function listRuns(directory: string): Promise<Array<RunRecord["run"
     const entries = await readdir(root, { withFileTypes: true });
     const runs: Array<RunRecord["run"]> = [];
     for (const entry of entries) {
-      if (entry.isDirectory() && RunId.safeParse(entry.name).success) {
-        const artifact = await readArtifact(root, join(entry.name, "run.json"), RunRecord);
+      const id = RunId.safeParse(entry.name);
+      if (entry.isDirectory() && id.success) {
+        const artifact = await readArtifact(root, join(id.data, "run.json"), RunRecord);
         if (artifact !== undefined) {
           runs.push(artifact.run);
         }
@@ -57,7 +58,7 @@ export async function listRuns(directory: string): Promise<Array<RunRecord["run"
   }
 }
 
-async function requireRun(root: string, id: string): Promise<RunRecord> {
+async function requireRun(root: string, id: RunId): Promise<RunRecord> {
   const artifact = await readArtifact(root, join(id, "run.json"), RunRecord);
   if (artifact === undefined) {
     throw new Error(`no recorded run ${id} in ${root}`);
@@ -65,11 +66,11 @@ async function requireRun(root: string, id: string): Promise<RunRecord> {
   return artifact;
 }
 
-export async function getRun(directory: string, id: string): Promise<RunRecord> {
+export async function getRun(directory: string, id: RunId): Promise<RunRecord> {
   return requireRun(await realpath(directory), id);
 }
 
-export async function runResults(directory: string, id: string) {
+export async function runResults(directory: string, id: RunId) {
   const root = await realpath(directory);
   const run = await requireRun(root, id);
   const tasks: Array<[string, ExperimentResult]> = [];

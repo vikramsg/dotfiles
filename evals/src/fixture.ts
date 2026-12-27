@@ -6,6 +6,7 @@
 import { spawn } from "node:child_process";
 import { chmod, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { z } from "zod";
 import type { Context, ContextChange, FileEdit, FixtureSource, TrialExecution, UpstreamRepository } from "./models.ts";
 
 export type FileEntry = { content: Buffer; executable: boolean };
@@ -83,6 +84,28 @@ export function fetchingMissingCommits(git: Git, fetchOrigin: Git): Git {
   };
 }
 
+const GitTreeEntry = z.tuple([z.string(), z.string(), z.string(), z.string().min(1)]);
+const GitBlobHeader = z.tuple([z.string(), z.literal("blob"), z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative())]);
+
+function treeEntry(line: string) {
+  const [mode, type, object, path] = GitTreeEntry.parse(/^(\S+) (\S+) (\S+)\t(.*)$/s.exec(line)?.slice(1));
+  return { mode, type, object, path };
+}
+
+function readBlob(batch: Buffer, offset: number, expected: string) {
+  const headerEnd = batch.indexOf(0x0a, offset);
+  if (headerEnd === -1) {
+    throw new Error(`missing git batch header for ${expected}`);
+  }
+  const [object, , size] = GitBlobHeader.parse(batch.toString("utf8", offset, headerEnd).split(" "));
+  const start = headerEnd + 1;
+  const end = start + size;
+  if (object !== expected || batch[end] !== 0x0a) {
+    throw new Error(`mismatched or truncated git batch blob for ${expected}`);
+  }
+  return { content: batch.subarray(start, end), next: end + 1 };
+}
+
 /**
  * Reads every regular file of a commit. Symlinks and submodules are left out, so a fixture cannot point outside
  * itself.
@@ -92,23 +115,15 @@ export async function readTree(git: Git, commit: string): Promise<Tree> {
     .toString()
     .split("\0")
     .filter(Boolean)
-    .map((line) => {
-      // `<mode> <type> <object>\t<path>`
-      const [, mode, type, object, path] = /^(\S+) (\S+) (\S+)\t(.*)$/s.exec(line) ?? [];
-      if (mode === undefined || type === undefined || object === undefined || path === undefined) {
-        throw new Error(`unexpected git ls-tree line: ${line}`);
-      }
-      return { mode, type, object, path };
-    })
+    .map(treeEntry)
     .filter((entry) => entry.type === "blob" && (entry.mode === "100644" || entry.mode === "100755"));
   const batch = await git(["cat-file", "--batch"], { input: Buffer.from(entries.map((e) => e.object).join("\n") + "\n") });
   const tree = new Map<string, FileEntry>();
   let offset = 0;
   for (const entry of entries) {
-    const headerEnd = batch.indexOf(0x0a, offset);
-    const size = Number(batch.subarray(offset, headerEnd).toString().split(" ")[2]);
-    tree.set(entry.path, { content: batch.subarray(headerEnd + 1, headerEnd + 1 + size), executable: entry.mode === "100755" });
-    offset = headerEnd + 1 + size + 1;
+    const { content, next } = readBlob(batch, offset, entry.object);
+    tree.set(entry.path, { content, executable: entry.mode === "100755" });
+    offset = next;
   }
   return tree;
 }

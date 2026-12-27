@@ -15,16 +15,27 @@ import type { AskedQuestion, SessionEnd, SessionReport, StopCondition } from "./
 type Message = Awaited<ReturnType<OpenCode.Interface["sessions"]["context"]>>[number];
 
 type Assistant = Extract<Message, { type: "assistant" }>;
-type ToolPart = Extract<Assistant["content"][number], { type: "tool" }>;
 type Stats = Awaited<ReturnType<OpenCode.Interface["experimental"]["session"]["stats"]>>;
 type Form = Awaited<ReturnType<OpenCode.Interface["sessions"]["form"]["list"]>>[number];
 
 /** How the runner's interrupt ended a session: for its stop file, or at the agent's first question. */
 type Stop = Extract<SessionEnd, { kind: "stopped" | "asked" }>;
 
-/** A tool call's arguments, or none while they are still streaming as text. */
-function toolInput(part: ToolPart) {
-  return "input" in part.state && typeof part.state.input === "object" ? part.state.input : {};
+const ReadArgument = z.object({ filePath: z.unknown().optional(), path: z.unknown().optional() }).transform(({ filePath, path }) => filePath ?? path).pipe(z.string());
+const SkillArgument = z.object({ name: z.unknown().optional(), id: z.unknown().optional() }).transform(({ name, id }) => name ?? id).pipe(z.string());
+
+/** A completed read or skill argument, if enough of the call has arrived to report what it read. */
+export function reportedRead(name: string, input: unknown, workspace: string): string | undefined {
+  switch (name) {
+    case "read": {
+      const parsed = ReadArgument.safeParse(input);
+      return parsed.success ? workspacePath(workspace, parsed.data) : undefined;
+    }
+    case "skill": {
+      const parsed = SkillArgument.safeParse(input);
+      return parsed.success ? `skill:${parsed.data}` : undefined;
+    }
+  }
 }
 
 /** One running OpenCode session, as {@link runToStop} drives it. */
@@ -142,17 +153,8 @@ function report(messages: ReadonlyArray<Message>, workspace: string, stats: Stat
       if (part.type !== "tool") {
         return [];
       }
-      const input = toolInput(part);
-      if (part.name === "skill") {
-        // A call interrupted while its arguments were streaming has no name yet.
-        const skill = input.name ?? input.id;
-        return typeof skill === "string" ? [`skill:${skill}`] : [];
-      }
-      if (part.name !== "read") {
-        return [];
-      }
-      const path = input.filePath ?? input.path;
-      return typeof path === "string" ? [workspacePath(workspace, path)] : [];
+      const read = reportedRead(part.name, "input" in part.state ? part.state.input : undefined, workspace);
+      return read === undefined ? [] : [read];
     }),
   );
   return {
@@ -219,7 +221,7 @@ async function runSession(request: SessionRequest): Promise<void> {
   await using resources = new AsyncDisposableStack();
   // SRT's proxy is the only route out of the sandbox, and OpenCode's embedded host does not read proxy variables.
   // Register the proxy first so OpenCode is disposed before it closes and no request still uses it.
-  const dispatcher = resources.adopt(new ProxyAgent(z.string().parse(process.env.HTTPS_PROXY)), (agent) => agent.close());
+  const dispatcher = resources.adopt(new ProxyAgent(z.url().parse(process.env.HTTPS_PROXY)), (agent) => agent.close());
   // Loaded here, not at the top, so importing `runToStop` does not load OpenCode.
   const sdk = await import("@opencode/sdk");
   const opencode = resources.use(await sdk.OpenCode.create({
