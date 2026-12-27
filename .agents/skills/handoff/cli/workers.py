@@ -431,6 +431,7 @@ class AgyWorker(FrozenModel):
         )
         path = snapshot.transcript_path
         if path is None or not path.is_file():
+            # agy 1.5.25 can report a path under antigravity/ instead of antigravity-cli/.
             path = fallback
         if not path.is_file():
             return None
