@@ -9,11 +9,9 @@ Run these examples from this directory. Pass `--repo <path>` before the subcomma
 ./handoff.py worktree task
 ./handoff.py open task --recipe new-change
 ./handoff.py send task < brief.md
-opencode api get /api/model
-agy models
 ```
 
-`just mise` installs `opencode-native`.
+List `--model` IDs with `opencode api get /api/model` or `agy models`. `just mise` installs `opencode-native`.
 
 ## Observe and stop
 
