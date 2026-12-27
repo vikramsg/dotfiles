@@ -14,12 +14,11 @@ Maintain implementation notes in a markdown file and at the end add a section fo
 - Write every decision you took that we did not already agree on
     - Separate out each decision as a separate list item with sublist on decision, why and where in code you took it
 - Write every single decision that requires a review. 
-- Also write every change made because of reviewer guidance or because I asked for it during implementation and it is not in the agreed plan
+- Also write every change I asked for during implementation that is not in the agreed plan.
 - Tag every decision with its source:
     - `agent`: you decided it on your own
-    - `reviewer`: you accepted a suggestion from the reviewer agent
     - `user`: I asked for it during implementation
-- At the end of the notes write what should be specifically reviewed by me, and list the reviewer-driven changes separately
+- End the notes with what I should look for in review.
 
 Use this template:
 
@@ -30,8 +29,8 @@ Use this template:
     - Decision: <what was done>
     - Why: <reason>
     - Where: <file:line or module>
-    - Source: agent | reviewer | user
-    - Origin: <only for reviewer/user: one line on what was suggested or asked>
+    - Source: agent | user
+    - Origin: <only for user: one line on what was asked>
 <newline>
 - <Next decision>
 

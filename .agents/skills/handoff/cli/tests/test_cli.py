@@ -152,7 +152,8 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     opencode = json.loads((state / "opencode.json").read_text())
     [sent] = opencode["prompts"]
     reviewer = opencode["sessions"][sent["session"]]
-    assert reviewer["agent"] == "reviewer"
+    assert "agent" not in reviewer
+    assert "permissions" not in reviewer
     assert reviewer["location"] == {"directory": str(worktree)}
     assert "parentID" not in reviewer
     hc = json.loads((state / "hc.json").read_text())
@@ -160,6 +161,7 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     assert hc["terminals"]["t101"]["cwd"] == str(worktree)
     prompt = sent["text"]
     assert scope in prompt and str(worktree) in prompt
+    assert "Read REVIEW.md and base your review on it." in prompt
     verification_values = ("just check", "passed", "git diff --check", "no errors")
     positions = [prompt.index(value) for value in verification_values]
     assert positions == sorted(positions)

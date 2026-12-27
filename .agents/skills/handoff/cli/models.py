@@ -508,6 +508,7 @@ class ReviewRequest(FrozenModel):
         checks = "\n".join(f"- `{check.command}` → {check.result}" for check in self.verifications) or "- None"
         return (
             f"Review `{self.commits}` in {worktree} (run git there).\n\n"
+            "Read REVIEW.md and base your review on it.\n\n"
             f"Verifications already run (do not repeat):\n{checks}"
         )
 

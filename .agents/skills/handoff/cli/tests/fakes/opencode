@@ -47,7 +47,7 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
     wait = re.fullmatch(r"/api/experimental/session/([^/]+)/wait", route)
     if method == "post" and wait is not None:
         session = sessions[wait.group(1)]
-        if session.get("agent") == "reviewer" and session.get("inbox"):
+        if session.get("inbox"):
             message_id = session["inbox"].pop()["id"]
             session["outcome"] = "succeeded"
             session["messages"] = [
@@ -79,7 +79,7 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
         case "post", "/prompt":
             state.setdefault("prompts", []).append({"session": session_id, "text": body["text"]})
             message = {"id": f"msg_{len(state['prompts'])}"}
-            if sessions[session_id].get("agent") == "reviewer":
+            if sessions[session_id].get("title", "").startswith("Review "):
                 sessions[session_id]["inbox"] = [message]
             return {"data": message}
         case "post", "/interrupt":
