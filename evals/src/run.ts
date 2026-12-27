@@ -1,14 +1,12 @@
 /** Runs the selected tasks of an experiment definition and writes their raw results. */
 import { randomInt } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { pino } from "pino";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { writeRun } from "./artifacts.ts";
-import { hostCredentialSources, resolveCredentials } from "./credentials.ts";
-import type { CredentialOverrides } from "./credentials.ts";
 import { runTrial } from "./execution.ts";
 import { optimizeContext } from "./ax.ts";
 import { evaluateProposal, notCompared, poolHoldout, runExperiment } from "./experiment.ts";
@@ -16,6 +14,7 @@ import type { BlindOutcome, ExperimentSteps } from "./experiment.ts";
 import { copyUpstreams, fetchUpstreams, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
 import type { FixturePlan, Git, Tree } from "./fixture.ts";
 import { judgeOutcome, judgmentCostUSD, newBlindId, passes, submissionOf } from "./judgment.ts";
+import type { ResponsesTransport } from "./judgment.ts";
 import { Definition, RunId } from "./models.ts";
 import type {
   Candidate,
@@ -26,9 +25,11 @@ import type {
   ExperimentResult,
   FixtureSource,
   Judgment,
+  Model,
   OptimizationResult,
   Outcome,
   Rubric,
+  SessionModel,
   RunConfiguration,
   RunRecord,
   RunSelection,
@@ -37,8 +38,7 @@ import type {
   TrialExecution,
 } from "./models.ts";
 import { openSandbox, sessionRuntime } from "./sandbox.ts";
-import { sessionHosts } from "./environment.ts";
-import type { SessionHost, SessionJob } from "./environment.ts";
+import type { SessionHost, SessionJob, SessionLaunch } from "./environment.ts";
 
 const DefinitionModule = z.object({
   default: z.function({ input: [z.unknown()], output: z.promise(Definition) }),
@@ -51,6 +51,11 @@ export type RunOptions = RunSelection & {
   git: Git;
   /** The directory each run's directory is created in. */
   runsDir: string;
+};
+
+export type RunAuthentication = {
+  responses(model: Model): Promise<ResponsesTransport>;
+  session(model: SessionModel): Promise<SessionLaunch>;
 };
 
 /**
@@ -125,12 +130,11 @@ export function resolveRun(
   return { tasks: Object.fromEntries(selected), configuration };
 }
 
-/** What every trial, judgment and optimizer call of a run shares: the sandbox host, the Azure key, the stop signal, the budget and the progress log. */
+/** Dependencies shared by a run's trials, judgments and optimizer calls. */
 type RunContext = {
   host: SessionHost;
   git: Git;
-  /** Signs judge and optimizer calls to the Azure model. */
-  azureApiKey: string;
+  transport: ResponsesTransport;
   /** What fills a task session's upstream directory for `fixture`; undefined when it has no upstream repositories. */
   upstreamOf: (fixture: FixtureSource) => SessionJob["upstream"];
   signal: AbortSignal;
@@ -209,7 +213,7 @@ function trialSteps(
       return { kind: "error", blindId, error: notStarted };
     }
     const { model } = configuration.environment;
-    const judgeModel = { url: model.upstream, apiKey: run.azureApiKey, fetch, model };
+    const judgeModel = { transport: run.transport, model };
     return judgeOutcome(judgeModel, task.judgment, blindId, submissionOf(task.execution.outcome, outcome), { timeoutMs: judging.judgmentTimeoutMinutes * 60_000, signal: run.signal });
   };
   return {
@@ -276,11 +280,10 @@ async function searchContext(
   const result = await optimizeContext(optimization, { tasks: tasks.map((task) => ({ id: task.id, prompt: task.execution.prompt })), model }, first, {
     taskPaths: [...new Set(starting.flatMap((start) => taskPaths(start.plan, start.execution, first)))].sort(),
     model: {
-      url: model.upstream,
-      apiKey: run.azureApiKey,
+      url: run.transport.url,
       // Bounded like a judgment, and stopped with the run, so a stalled call cannot hold the search.
       fetch: (input, init) =>
-        fetch(input, {
+        run.transport.fetch(input, {
           ...init,
           signal: AbortSignal.any([run.signal, AbortSignal.timeout(configuration.judgment.judgmentTimeoutMinutes * 60_000), ...(init?.signal ? [init.signal] : [])]),
         }),
@@ -337,7 +340,7 @@ async function searchContext(
 }
 
 /** Runs each selected task's experiment and prints each result as a line of compact JSON. */
-export async function run(options: RunOptions, overrides: CredentialOverrides, entrypoint: string, print: (line: string) => void): Promise<void> {
+export async function run(options: RunOptions, authentication: RunAuthentication, entrypoint: string, print: (line: string) => void): Promise<void> {
   const { repository, git } = options;
   // The real path, so a definition reached through a symlink is still recorded relative to the repository.
   const definitionFile = await realpath(options.definition);
@@ -349,7 +352,8 @@ export async function run(options: RunOptions, overrides: CredentialOverrides, e
     { started: new Date(), runtime: { platform: process.platform, node: process.versions.node } },
   );
   const { model: sessionModel, maxStepsPerSession } = configuration.environment.session;
-  const { azureApiKey, provider } = await resolveCredentials(sessionModel, overrides, hostCredentialSources(process.env, process.platform, homedir()));
+  const transport = await authentication.responses(configuration.environment.model);
+  const launch = await authentication.session(sessionModel);
   await mkdir(options.runsDir, { recursive: true });
   const runs = await realpath(options.runsDir);
   // Not recursive, so a second run started in the same second fails instead of writing into this one's directory.
@@ -369,11 +373,11 @@ export async function run(options: RunOptions, overrides: CredentialOverrides, e
 
   // Sessions read their inputs from the resolved configuration, so run.json records what ran; only each task's rubric comes from `tasks`.
   const { execution } = configuration;
-  await using sandbox = await openSandbox(sessionHosts(sessionModel));
+  await using sandbox = await openSandbox(launch.allowedHosts);
   const runtime = await sessionRuntime(entrypoint, repository, runs);
   // Created last before the `try` that removes it, so a failed lookup above leaves nothing behind.
   const sessionsRoot = await realpath(await mkdtemp(join(tmpdir(), "evals-sessions-")));
-  const host: SessionHost = { provider, maxStepsPerSession, sandbox, runtime, sessionsRoot };
+  const host: SessionHost = { launch, maxStepsPerSession, sandbox, runtime, sessionsRoot };
   const searches: NonNullable<RunRecord["totals"]["searches"]> = {};
   const interrupt = () => stop.abort();
   process.once("SIGINT", interrupt);
@@ -395,7 +399,7 @@ export async function run(options: RunOptions, overrides: CredentialOverrides, e
     const run: RunContext = {
       host,
       git,
-      azureApiKey,
+      transport,
       upstreamOf: (fixture) => {
         const cache = caches.get(JSON.stringify(fixture.upstreamRepositories ?? {}));
         return cache && ((directory: string) => copyUpstreams(git, cache.names, cache.directory, directory));

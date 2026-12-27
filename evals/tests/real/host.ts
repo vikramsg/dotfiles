@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { sessionHosts } from "../../src/environment.ts";
-import type { SessionHost, SessionProvider } from "../../src/environment.ts";
+import { Secret } from "../../src/credentials.ts";
+import type { SessionHost } from "../../src/environment.ts";
 import type { ExecutionHarness } from "../../src/models.ts";
+import { prepareSessionLaunch } from "../../src/provider-auth.ts";
 import { openSandbox, sessionRuntime } from "../../src/sandbox.ts";
 import { startFakeUpstream } from "./fake-upstream.ts";
 
@@ -25,13 +26,13 @@ export async function startRealHost() {
   const runtime = await sessionRuntime(process.env.EVALS_TEST_ENTRYPOINT ?? join(packageRoot, "src", "cli.ts"), repository, runs);
   const id = "gpt-6.2-sol";
   const upstream = await startFakeUpstream(id);
-  const provider: SessionProvider = {
-    model: { providerID: "azure", id, variant: "high", upstream: upstream.url.href, providerSettings: { transport: "http" }, modelSettings: { reasoningSummary: "auto" } },
-    apiKey: fakeRealKey,
-  };
-  const allowedHosts = sessionHosts(provider.model);
+  const launch = await prepareSessionLaunch(
+    { providerID: "azure", id, variant: "high", upstream: upstream.url.href, providerSettings: { transport: "http" }, modelSettings: { reasoningSummary: "auto" } },
+    async () => Secret.parse(fakeRealKey),
+  );
+  const { allowedHosts } = launch;
   const sandbox = await openSandbox(allowedHosts);
-  const host: SessionHost = { provider, maxStepsPerSession: 20, sandbox, runtime, sessionsRoot };
+  const host: SessionHost = { launch, maxStepsPerSession: 20, sandbox, runtime, sessionsRoot };
   return {
     host,
     allowedHosts,

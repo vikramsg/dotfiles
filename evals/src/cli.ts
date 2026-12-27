@@ -124,18 +124,22 @@ if (import.meta.main) {
   const configOptions = (cwd: string) => ({ file: program.opts<{ config?: string }>().config, cwd, home: homedir(), env: process.env });
   const program = createProgram({
     async run({ repo, out, ...options }) {
-      const [{ run }, { takeCredentialOverrides }, { hostGit, repositoryRoot }, { linePrinter }, { loadConfig, resolveRunsDir }] = await Promise.all([
-        import("./run.ts"), import("./credentials.ts"), import("./fixture.ts"), import("./print.ts"), import("./config.ts"),
+      const [{ run }, credentials, { bindResponses, prepareSessionLaunch }, { hostGit, repositoryRoot }, { linePrinter }, { loadConfig, resolveRunsDir }] = await Promise.all([
+        import("./run.ts"), import("./credentials.ts"), import("./provider-auth.ts"), import("./fixture.ts"), import("./print.ts"), import("./config.ts"),
       ]);
       // Taken before the repository lookup, so no git command inherits the credentials.
-      const overrides = takeCredentialOverrides(process.env);
+      const overrides = credentials.takeCredentialOverrides(process.env);
+      const resolveCredential = credentials.credentialResolver(overrides, credentials.hostCredentialSources(process.env, process.platform, homedir()));
       const cwd = process.cwd();
       const config = await loadConfig(configOptions(cwd));
       const repository = await repositoryRoot(resolve(cwd, repo ?? config.repo ?? "."), process.env);
       const git = hostGit(repository, process.env);
       const runsDir = await resolveRunsDir(config, cwd, out, async () => repository);
       const stdout = linePrinter(process.stdout);
-      await run({ ...options, definition: resolve(cwd, options.definition), repository, git, runsDir }, overrides, import.meta.filename, stdout.print);
+      await run({ ...options, definition: resolve(cwd, options.definition), repository, git, runsDir }, {
+        responses: (model) => bindResponses(model, resolveCredential, fetch),
+        session: (model) => prepareSessionLaunch(model, resolveCredential),
+      }, import.meta.filename, stdout.print);
       await stdout.flushed();
     },
     async sessionRunner(requestPath) {
@@ -143,8 +147,8 @@ if (import.meta.main) {
       await runSessionFile(requestPath);
     },
     async api(options) {
-      const [{ api }, { readOpenCodeAzure, resolveAzureApiKey, takeCredentialOverrides }, { repositoryRoot }, { linePrinter }] = await Promise.all([
-        import("./api.ts"), import("./credentials.ts"), import("./fixture.ts"), import("./print.ts"),
+      const [{ api }, { repositoryRoot }, { linePrinter }] = await Promise.all([
+        import("./api.ts"), import("./fixture.ts"), import("./print.ts"),
       ]);
       const cwd = process.cwd();
       const context: ApiContext = {
@@ -157,11 +161,12 @@ if (import.meta.main) {
         },
         readDataFile: (file, signal) => readFile(file, { encoding: "utf8", signal }),
         readStdin: (signal) => text(addAbortSignal(signal, process.stdin)),
-        resolveJudgeKey(signal) {
-          const { azureApiKey } = takeCredentialOverrides(process.env);
-          return resolveAzureApiKey(azureApiKey, () => readOpenCodeAzure(process.env, signal));
+        async judgeTransport(model, signal) {
+          const [credentials, { bindResponses }] = await Promise.all([import("./credentials.ts"), import("./provider-auth.ts")]);
+          const overrides = credentials.takeCredentialOverrides(process.env);
+          const resolveCredential = credentials.credentialResolver(overrides, credentials.hostCredentialSources(process.env, process.platform, homedir()));
+          return bindResponses(model, resolveCredential, fetch, signal);
         },
-        fetch,
       };
       const stdout = linePrinter(process.stdout);
       const stop = new AbortController();

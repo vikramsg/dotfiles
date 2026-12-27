@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
+import { Secret } from "../src/credentials.ts";
 import { judgeOutcome, judgePrompt, judgmentCostUSD, parseVerdict, requiredCheckScore, submissionOf, verdictSchema } from "../src/judgment.ts";
 import type { JudgeModel } from "../src/judgment.ts";
 import type { Judgment, Model, Outcome, Rubric, SessionReport } from "../src/models.ts";
+import { bindResponses } from "../src/provider-auth.ts";
 
 const rubric: Rubric = {
   task: "Grade the README.",
@@ -146,7 +148,7 @@ const replyBody = (reply: Exclude<Reply, { status: number }>) => ({
 });
 
 /** A judge model whose fetch answers each call with the next scripted reply, recording each request. */
-function scriptedJudge(replies: Array<Reply>) {
+async function scriptedJudge(replies: Array<Reply>, upstream = "http://127.0.0.1:1/v1") {
   const requests: Array<{ url: string; headers: Headers; body: unknown; signal: AbortSignal | null | undefined }> = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     requests.push({ url: String(input), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)), signal: init?.signal });
@@ -156,7 +158,8 @@ function scriptedJudge(replies: Array<Reply>) {
     }
     return Response.json(replyBody(reply));
   };
-  const judgeModel: JudgeModel = { url: "http://127.0.0.1:1/v1", apiKey: "azure-key", fetch, model };
+  const transport = await bindResponses({ ...model, upstream }, async () => Secret.parse("azure-key"), fetch);
+  const judgeModel: JudgeModel = { transport, model };
   const judge = (limits = { timeoutMs: 10_000, signal: new AbortController().signal }) =>
     judgeOutcome(judgeModel, rubric, "blind-1", { files: { "README.md": "Docs" }, response: "done" }, limits);
   return { judge, judgeModel, requests };
@@ -172,7 +175,7 @@ const RequestBody = z.object({
 
 describe("judgeOutcome", () => {
   test("posts the prompt to the model with its key and the verdict's strict JSON schema, and bills the call at the model's price", async () => {
-    const { judge, requests } = scriptedJudge([{ text: valid }]);
+    const { judge, requests } = await scriptedJudge([{ text: valid }]);
     const judgment = await judge();
     expect(judgment).toMatchObject({
       kind: "scored",
@@ -197,7 +200,7 @@ describe("judgeOutcome", () => {
   });
 
   test("an invalid reply is judged once more with the same prompt, kept, and counted in the cost", async () => {
-    const { judge, requests } = scriptedJudge([{ text: malformed }, { text: valid }]);
+    const { judge, requests } = await scriptedJudge([{ text: malformed }, { text: valid }]);
     const judgment = await judge();
     expect(judgment).toMatchObject({ kind: "scored", checks: { good: { passed: true } }, invalidReplies: [{ report: { response: malformed } }] });
     expect(JSON.stringify(requests[1]?.body)).toBe(JSON.stringify(requests[0]?.body));
@@ -205,27 +208,32 @@ describe("judgeOutcome", () => {
   });
 
   test("a refusal is an invalid reply and is judged once more", async () => {
-    const { judge } = scriptedJudge([{ refusal: "I cannot grade this." }, { text: valid }]);
+    const { judge } = await scriptedJudge([{ refusal: "I cannot grade this." }, { text: valid }]);
     const judgment = await judge();
     expect(judgment).toMatchObject({ kind: "scored", invalidReplies: [{ error: expect.stringMatching(/refused: I cannot grade this/), report: { response: "I cannot grade this." } }] });
   });
 
+  test("a provider reply that echoes its key is not kept or scored", async () => {
+    const { judge, requests } = await scriptedJudge([{ refusal: "request included azure-key" }]);
+    expect(await judge()).toEqual({ kind: "error", blindId: "blind-1", error: "the model reply holds the model credential" });
+    expect(requests).toHaveLength(1);
+  });
+
   test("a response cut off at its token limit is not scored, even when its text is a valid verdict", async () => {
-    const { judge } = scriptedJudge([{ truncated: valid }, { text: valid }]);
+    const { judge } = await scriptedJudge([{ truncated: valid }, { text: valid }]);
     const judgment = await judge();
     expect(judgment).toMatchObject({ kind: "scored", invalidReplies: [{ error: expect.stringMatching(/incomplete: max_output_tokens/), report: { response: valid } }] });
     expect(judgmentCostUSD(judgment)).toBeCloseTo(0.006);
   });
 
   test("posts to the endpoint's responses path when the endpoint ends with a slash", async () => {
-    const { judge, judgeModel, requests } = scriptedJudge([{ text: valid }]);
-    judgeModel.url = "http://127.0.0.1:1/v1/";
+    const { judge, requests } = await scriptedJudge([{ text: valid }], "http://127.0.0.1:1/v1/");
     expect(await judge()).toMatchObject({ kind: "scored" });
     expect(requests.map((request) => request.url)).toEqual(["http://127.0.0.1:1/v1/responses"]);
   });
 
   test("a second invalid reply gives an error judgment with both replies, and no third call", async () => {
-    const { judge, requests } = scriptedJudge([{ text: malformed }, { text: "no JSON here" }, { text: valid }]);
+    const { judge, requests } = await scriptedJudge([{ text: malformed }, { text: "no JSON here" }, { text: valid }]);
     const judgment = await judge();
     expect(judgment).toMatchObject({ kind: "error", invalidReplies: [{ report: { response: malformed } }, { report: { response: "no JSON here" } }] });
     expect(requests).toHaveLength(2);
@@ -233,7 +241,7 @@ describe("judgeOutcome", () => {
   });
 
   test("a failed call is an error judgment that keeps earlier invalid replies and is not retried", async () => {
-    const { judge, requests } = scriptedJudge([{ text: malformed }, { status: 502 }, { text: valid }]);
+    const { judge, requests } = await scriptedJudge([{ text: malformed }, { status: 502 }, { text: valid }]);
     const judgment = await judge();
     expect(judgment).toMatchObject({ kind: "error", error: expect.stringMatching(/HTTP 502/), invalidReplies: [{ report: { response: malformed } }] });
     expect(requests).toHaveLength(2);
@@ -241,10 +249,10 @@ describe("judgeOutcome", () => {
   });
 
   test("the retry shares the judgment's time limit with the first call", async () => {
-    const { judgeModel } = scriptedJudge([]);
+    const { judgeModel } = await scriptedJudge([]);
     const abortedAtStart: Array<boolean> = [];
     // The first call uses up the time limit, then still answers with an invalid reply.
-    judgeModel.fetch = async (_input, init) => {
+    judgeModel.transport.fetch = async (_input, init) => {
       const signal = init?.signal ?? new AbortController().signal;
       abortedAtStart.push(signal.aborted);
       if (!signal.aborted) {
@@ -259,8 +267,8 @@ describe("judgeOutcome", () => {
   });
 
   test("stopping the run aborts the call and gives an error judgment", async () => {
-    const { judgeModel } = scriptedJudge([]);
-    judgeModel.fetch = async (_input, init) =>
+    const { judgeModel } = await scriptedJudge([]);
+    judgeModel.transport.fetch = async (_input, init) =>
       new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
       });

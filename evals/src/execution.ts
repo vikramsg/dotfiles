@@ -3,12 +3,10 @@
  * and capture the outcome the task names. Nothing here knows how the outcome will be judged.
  */
 import { captureFiles, runSession } from "./environment.ts";
-import type { SessionHost, SessionJob, SessionProvider } from "./environment.ts";
+import type { SessionHost, SessionJob } from "./environment.ts";
 import { writeFixture } from "./fixture.ts";
 import type { FixturePlan, Git } from "./fixture.ts";
 import type { ExecutionHarness, Outcome, StopCondition, Trial, TrialExecution } from "./models.ts";
-
-const credentialOf = (provider: SessionProvider) => ("apiKey" in provider ? provider.apiKey : provider.oauthToken);
 
 /**
  * Runs one trial of a task and returns its outcome. A harness or session failure becomes an `error` outcome, and so
@@ -48,18 +46,18 @@ export async function runTrial(
       const simulationErrors = Object.entries(await captureFiles(workspace, task.simulationErrorPaths ?? [])).flatMap(([path, content]) => (content === null ? [] : [{ path, content }]));
       if (simulationErrors.length > 0) {
         // Checked in full, so a credential the quote would cut in two is still found.
-        if (simulationErrors.some(({ content }) => content.includes(credentialOf(host.provider)))) {
+        if (host.launch.containsCredential(simulationErrors)) {
           return credentialError;
         }
         const quoted = simulationErrors.map(({ path, content }) => `${path}: ${content.slice(0, quotedErrorLength)}`);
         return { kind: "error", trialId: trial.id, error: `a stand-in met a command it does not simulate: ${quoted.join("\n")}`, costUSD: session.costUSD };
       }
       const outcome: Outcome = { kind: "captured", trialId: trial.id, files: await captureFiles(workspace, task.outcome.paths ?? []), session };
-      return JSON.stringify(outcome).includes(credentialOf(host.provider)) ? credentialError : outcome;
+      return host.launch.containsCredential(outcome) || host.launch.containsCredential(JSON.stringify(outcome)) ? credentialError : outcome;
     });
   } catch (error) {
     // The runner's stderr and the start of a report that is not JSON reach the message, and either can hold the credential.
     const message = error instanceof Error ? error.message : String(error);
-    return { kind: "error", trialId: trial.id, error: message.includes(credentialOf(host.provider)) ? "the session's error holds the session's credential" : message };
+    return { kind: "error", trialId: trial.id, error: host.launch.containsCredential(message) ? "the session's error holds the session's credential" : message };
   }
 }

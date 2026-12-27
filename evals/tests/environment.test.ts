@@ -3,11 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { captureFiles, runSession } from "../src/environment.ts";
-import type { SessionHost, SessionJob, SessionProvider } from "../src/environment.ts";
+import { Secret } from "../src/credentials.ts";
+import type { SessionHost, SessionJob, SessionLaunch } from "../src/environment.ts";
 import { runTrial } from "../src/execution.ts";
 import type { SandboxPolicy, SessionReport } from "../src/models.ts";
 import type { Sandbox, SandboxRun } from "../src/sandbox.ts";
 import { SessionRequest } from "../src/models.ts";
+import { prepareSessionLaunch } from "../src/provider-auth.ts";
 
 let dir: string;
 beforeEach(async () => {
@@ -40,10 +42,8 @@ describe("captureFiles", () => {
   });
 });
 
-const azure: SessionProvider = {
-  model: { upstream: "https://azure.example/openai/v1", providerID: "azure", id: "model", variant: "high", providerSettings: { transport: "http" }, modelSettings: { reasoningSummary: "auto" } },
-  apiKey: "azure-key",
-};
+const azureModel = { upstream: "https://azure.example/openai/v1", providerID: "azure", id: "model", variant: "high", providerSettings: { transport: "http" }, modelSettings: { reasoningSummary: "auto" } } as const;
+const azure = await prepareSessionLaunch(azureModel, async () => Secret.parse("azure-key"));
 const report: SessionReport = {
   response: "done",
   end: { kind: "finished", outcome: "succeeded" },
@@ -57,7 +57,7 @@ const report: SessionReport = {
  * A sandbox that runs the session in-process: `behave` sees the request and returns the exit result. Every policy and
  * `PATH` prefix the sandbox is given is recorded.
  */
-function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>, provider: SessionProvider = azure) {
+function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>, launch: SessionLaunch = azure) {
   const runs: Array<{ policy: SandboxPolicy; argv: ReadonlyArray<string>; env: Record<string, string>; pathPrefix: ReadonlyArray<string> }> = [];
   const sandbox: Sandbox = {
     async run(policy, argv, env, _signal, pathPrefix = []) {
@@ -67,7 +67,7 @@ function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>, prov
     },
     async [Symbol.asyncDispose]() {},
   };
-  const host: SessionHost = { provider, maxStepsPerSession: 200, sandbox, runtime: { node: "/node", entrypoint: "/install/evals/dist/cli.js", dependencies: ["/install/node_modules"], repository: "/repo", runs: "/artifacts" }, sessionsRoot: dir };
+  const host: SessionHost = { launch, maxStepsPerSession: 200, sandbox, runtime: { node: "/node", entrypoint: "/install/evals/dist/cli.js", dependencies: ["/install/node_modules"], repository: "/repo", runs: "/artifacts" }, sessionsRoot: dir };
   return { host, runs };
 }
 
@@ -131,29 +131,31 @@ describe("runSession", () => {
     let sent: SessionRequest | undefined;
     const { host, runs } = fakeHost(async (request) => ((sent = request), succeeds(request)));
     await runSession(host, job(), async () => null);
-    expect(sent?.config).toEqual({
+    expect(sent?.launch.config).toEqual({
       model: "azure/model",
       share: "disabled",
       agents: { build: { steps: 200 } },
       providers: { azure: { settings: { transport: "http", baseURL: "https://azure.example/openai/v1", apiKey: "azure-key" }, models: { model: { settings: { reasoningSummary: "auto" } } } } },
     });
-    expect(sent?.claudeCode).toBeUndefined();
+    expect(sent?.launch.kind).toBe("configured");
     expect(runs.map((run) => run.policy.allowedHosts)).toEqual([["azure.example"]]);
     expect(runs[0]?.argv).toEqual(["/node", host.runtime.entrypoint, "internal", "session-runner", join(sent!.state, "request.json")]);
-    expect(JSON.stringify([runs[0]?.argv, runs[0]?.env])).not.toContain(azure.apiKey);
+    expect(JSON.stringify([runs[0]?.argv, runs[0]?.env])).not.toContain("azure-key");
   });
 
   test("a claude-agent session gets its subscription token and Claude Code, no provider settings, and reaches only Anthropic's API", async () => {
     let sent: SessionRequest | undefined;
-    const claude: SessionProvider = { model: { providerID: "claude-agent", id: "opus", variant: "low" }, oauthToken: "oauth-token", executable: "/install/claude" };
+    const claude = await prepareSessionLaunch({ providerID: "claude-agent", id: "opus", variant: "low" }, async () => Secret.parse("oauth-token"), async () => "/install/claude");
     const { host, runs } = fakeHost(async (request) => ((sent = request), succeeds(request)), claude);
     await runSession(host, job(), async () => null);
-    expect(sent?.config).toEqual({ model: "claude-agent/opus", share: "disabled", agents: { build: { steps: 200 } } });
-    expect(sent?.model).toEqual({ providerID: "claude-agent", id: "opus", variant: "low" });
-    expect(sent?.claudeCode).toEqual({ oauthToken: claude.oauthToken, executable: claude.executable });
+    expect(sent?.launch).toEqual({
+      kind: "subscription", model: { providerID: "claude-agent", id: "opus", variant: "low" },
+      config: { model: "claude-agent/opus", share: "disabled", agents: { build: { steps: 200 } } },
+      token: "oauth-token", executable: "/install/claude",
+    });
     expect(runs.map((run) => run.policy.allowedHosts)).toEqual([["api.anthropic.com"]]);
-    expect(runs[0]?.policy.allowRead).toContain(claude.executable);
-    expect(JSON.stringify([runs[0]?.argv, runs[0]?.env])).not.toContain(claude.oauthToken);
+    expect(runs[0]?.policy.allowRead).toContain("/install/claude");
+    expect(JSON.stringify([runs[0]?.argv, runs[0]?.env])).not.toContain("oauth-token");
   });
 
   test("puts a job's bin directory first on the session's PATH", async () => {
@@ -215,6 +217,17 @@ describe("runTrial", () => {
     const outcome = await runTrial(writing({ "env.txt": "AZURE_KEY=azure-key\n" }), git, trial, { ...task, outcome: { kind: "files", paths: ["env.txt"] } }, new AbortController().signal);
     expect(outcome).toMatchObject({ kind: "error", costUSD: 0.25 });
     expect(JSON.stringify(outcome)).not.toContain("azure-key");
+  });
+
+  test("discards a captured value containing a credential that JSON would escape", async () => {
+    const key = String.raw`key"with\bytes`;
+    const launch = await prepareSessionLaunch(azureModel, async () => Secret.parse(key));
+    const { host } = fakeHost(async (request) => {
+      await writeFile(join(request.workspace, "out.md"), key);
+      return succeeds(request);
+    }, launch);
+    const outcome = await runTrial(host, git, trial, { ...task, outcome: { kind: "files", paths: ["out.md"] } }, new AbortController().signal);
+    expect(outcome).toEqual({ kind: "error", trialId: trial.id, costUSD: 0.25, error: "the outcome holds the session's credential" });
   });
 
   test("a failed session whose error holds the session's credential is an error that does not quote it", async () => {

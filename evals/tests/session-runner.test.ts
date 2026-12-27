@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { AskedQuestion, StopCondition } from "../src/models.ts";
-import { reportedRead, runToStop, workspacePath } from "../src/session-runner.ts";
+import { reportedRead, runSessionFile, runToStop, workspacePath } from "../src/session-runner.ts";
 import type { DrivenSession } from "../src/session-runner.ts";
+import { prepareSessionAuth } from "../src/session-auth.ts";
 
 let dir: string;
 
@@ -15,6 +16,32 @@ test("reports current and legacy tool arguments, omitting incomplete streamed in
   expect(reportedRead("skill", { name: "agent-eval" }, dir)).toBe("skill:agent-eval");
   expect(reportedRead("skill", { id: "legacy" }, dir)).toBe("skill:legacy");
   expect(reportedRead("read", '{"path":', dir)).toBeUndefined();
+});
+
+test("rejects a request that pairs a subscription token with the wrong model without echoing it", async () => {
+  const request = join(dir, "request.json");
+  await writeFile(request, JSON.stringify({
+    workspace: dir, state: dir, agent: "build", permissions: [], seed: [], prompt: "",
+    stopCondition: { kind: "completion" },
+    launch: { kind: "subscription", model: { providerID: "azure", id: "m", variant: "low" }, config: {}, token: "secret-token", executable: "/claude" },
+  }));
+  const run = runSessionFile(request);
+  await expect(run).rejects.toThrow("invalid session request");
+  await expect(run).rejects.not.toThrow("secret-token");
+});
+
+test("sets the subscription environment only for a subscription session", () => {
+  const env: NodeJS.ProcessEnv = {};
+  prepareSessionAuth({ kind: "configured", model: { providerID: "azure", id: "m", variant: "low" }, config: {} }, env, dir);
+  expect(env).toEqual({});
+  prepareSessionAuth({
+    kind: "subscription", model: { providerID: "claude-agent", id: "opus", variant: "low" },
+    config: {}, token: "fake-token", executable: "/claude",
+  }, env, dir);
+  expect(env).toEqual({
+    CLAUDE_CODE_OAUTH_TOKEN: "fake-token", OPENCODE_CLAUDE_PATH: "/claude",
+    CLAUDE_CODE_TMPDIR: dir, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+  });
 });
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "evals-runner-"));
