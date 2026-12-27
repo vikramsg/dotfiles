@@ -24,7 +24,7 @@ When the user names a command to run, such as "do herdr profile refresh", run it
         - `herdr-app/justfile` or `herdr-app/patches/`: first `just herdr-app` with the Herdr app open.
     - `rex/`: `just --justfile rex/justfile reload` on each machine that has Rex, then `just --justfile rex/justfile reload <endpoint>` for each running profile endpoint in `rex-profile list`.
         - The `app-settings` recipe in `rex/justfile`, on the Mac: first `just --justfile rex/justfile app-settings`, which writes the Rex app's preferences, then ask the user to relaunch the running Rex apps, which read them only at launch.
-5. Clean up, below.
+5. Run [Cleanup](#cleanup) for anything the change moved or removed.
 6. Check the running program, not just the file: `mise which`, `lch list` with `launchctl print`, OpenCode's `/api/config` or `/api/skill`. If OpenCode still has the old config, `POST /api/location/reload`.
 7. If something fails because of the repo, fix it in a new PR.
 
