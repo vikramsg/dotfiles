@@ -427,7 +427,7 @@ export type RunEffects = {
 
 function processRunEffects(): RunEffects {
   return {
-    openSandbox, sessionRuntime, optimize: optimizeContext, now: () => new Date(), progress: process.stderr,
+    openSandbox, sessionRuntime, optimize: optimizeContext, now: () => new Date(), progress: pino.destination(2),
     random: () => randomInt(2 ** 32) / 2 ** 32,
     onInterrupt: (interrupt) => {
       process.once("SIGINT", interrupt);
