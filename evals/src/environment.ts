@@ -50,17 +50,7 @@ export type SessionJob = {
   signal: AbortSignal;
 };
 
-/**
- * Runs one session until its stop condition and passes its workspace and report to `capture` before the session's
- * directories are removed. Rejects when the sandboxed runner fails, writes no valid report, or the session ended by
- * itself without succeeding; the directories are removed either way.
- */
-export async function runSession<T>(
-  host: SessionHost,
-  job: SessionJob,
-  capture: (workspace: string, report: SessionReport) => Promise<T>,
-): Promise<T> {
-  const root = await realpath(await mkdtemp(join(host.sessionsRoot, "session-")));
+async function prepareSessionEnvironment(root: string, job: SessionJob): Promise<SandboxEnvironment> {
   const environment: SandboxEnvironment = {
     root,
     workspace: join(root, "workspace"),
@@ -68,58 +58,73 @@ export async function runSession<T>(
     state: join(root, "state"),
     ...(job.upstream && { upstream: join(root, "upstream") }),
   };
+  for (const dir of [environment.workspace, environment.home, environment.state]) {
+    await mkdir(dir);
+  }
+  await job.prepare(environment.workspace);
+  if (job.upstream && environment.upstream) {
+    // The sandbox policy lets the session read it but not write it.
+    await mkdir(environment.upstream);
+    await job.upstream(environment.upstream);
+  }
+  return environment;
+}
+
+async function launchSession(host: SessionHost, job: SessionJob, environment: SandboxEnvironment): Promise<void> {
+  const { launch, runtime } = host;
+  const request: SessionRequest = {
+    workspace: environment.workspace,
+    state: environment.state,
+    launch: launch.request(job.agent, host.maxStepsPerSession),
+    agent: job.agent,
+    permissions: job.permissions,
+    seed: [...job.seed],
+    prompt: job.prompt,
+    stopCondition: job.stopCondition,
+  };
+  const requestPath = join(environment.state, "request.json");
+  await writeFile(requestPath, JSON.stringify(request), { mode: 0o600 });
+  const home = environment.home;
+  const run = await host.sandbox.run(
+    sessionPolicy(environment, runtime, launch.allowedHosts, launch.extraReadPaths),
+    [runtime.node, runtime.entrypoint, "internal", "session-runner", requestPath],
+    {
+      HOME: home,
+      XDG_CONFIG_HOME: join(home, ".config"),
+      XDG_DATA_HOME: join(home, ".local", "share"),
+      XDG_STATE_HOME: join(home, ".local", "state"),
+      XDG_CACHE_HOME: join(home, ".cache"),
+      LANG: "en_US.UTF-8",
+    },
+    AbortSignal.any([job.signal, AbortSignal.timeout(job.timeoutMs)]),
+    job.bin === undefined ? [] : [join(environment.workspace, job.bin)],
+    runtime.uv,
+  );
+  if (run.exitCode !== 0) {
+    throw new Error(`session runner exited with ${run.exitCode}: ${run.stderr.trim()}`);
+  }
+}
+
+async function readSessionReport(state: string): Promise<SessionReport> {
+  // The session can write its state directory, so read the report without following links.
+  const reportText = (await captureFiles(state, ["report.json"]))["report.json"];
+  if (reportText === undefined || reportText === null) {
+    throw new Error("the session wrote no report");
+  }
+  const report = SessionReport.parse(JSON.parse(reportText));
+  if (report.end.kind === "finished" && report.end.outcome !== "succeeded") {
+    throw new Error(`session ended ${report.end.outcome}`);
+  }
+  return report;
+}
+
+/** Captures the workspace and report of one session before removing its directories. */
+export async function runSession<T>(host: SessionHost, job: SessionJob, capture: (workspace: string, report: SessionReport) => Promise<T>): Promise<T> {
+  const root = await mkdtemp(join(host.sessionsRoot, "session-"));
   try {
-    for (const dir of [environment.workspace, environment.home, environment.state]) {
-      await mkdir(dir);
-    }
-    await job.prepare(environment.workspace);
-    if (job.upstream && environment.upstream) {
-      // The sandbox policy lets the session read it but not write it.
-      await mkdir(environment.upstream);
-      await job.upstream(environment.upstream);
-    }
-    const { launch } = host;
-    const request: SessionRequest = {
-      workspace: environment.workspace,
-      state: environment.state,
-      launch: launch.request(job.agent, host.maxStepsPerSession),
-      agent: job.agent,
-      permissions: job.permissions,
-      seed: [...job.seed],
-      prompt: job.prompt,
-      stopCondition: job.stopCondition,
-    };
-    const requestPath = join(environment.state, "request.json");
-    await writeFile(requestPath, JSON.stringify(request), { mode: 0o600 });
-    const home = environment.home;
-    const run = await host.sandbox.run(
-      sessionPolicy(environment, host.runtime, launch.allowedHosts, launch.extraReadPaths),
-      [host.runtime.node, host.runtime.entrypoint, "internal", "session-runner", requestPath],
-      {
-        HOME: home,
-        XDG_CONFIG_HOME: join(home, ".config"),
-        XDG_DATA_HOME: join(home, ".local", "share"),
-        XDG_STATE_HOME: join(home, ".local", "state"),
-        XDG_CACHE_HOME: join(home, ".cache"),
-        LANG: "en_US.UTF-8",
-      },
-      AbortSignal.any([job.signal, AbortSignal.timeout(job.timeoutMs)]),
-      job.bin === undefined ? [] : [join(environment.workspace, job.bin)],
-      host.runtime.uv,
-    );
-    if (run.exitCode !== 0) {
-      throw new Error(`session runner exited with ${run.exitCode}: ${run.stderr.trim()}`);
-    }
-    // The session can write its state directory, so the report is read without following links.
-    const reportText = (await captureFiles(environment.state, ["report.json"]))["report.json"];
-    if (reportText === undefined || reportText === null) {
-      throw new Error("the session wrote no report");
-    }
-    const report = SessionReport.parse(JSON.parse(reportText));
-    // A session the runner stopped for its stop condition is a result; one that ended by itself must have succeeded.
-    if (report.end.kind === "finished" && report.end.outcome !== "succeeded") {
-      throw new Error(`session ended ${report.end.outcome}`);
-    }
+    const environment = await prepareSessionEnvironment(await realpath(root), job);
+    await launchSession(host, job, environment);
+    const report = await readSessionReport(environment.state);
     return await capture(environment.workspace, report);
   } finally {
     await rm(root, { recursive: true, force: true });
