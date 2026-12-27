@@ -46,18 +46,6 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
             return {"data": []}
     wait = re.fullmatch(r"/api/experimental/session/([^/]+)/wait", route)
     if method == "post" and wait is not None:
-        session = sessions[wait.group(1)]
-        if session.get("agent") == "reviewer" and session.get("inbox"):
-            message_id = session["inbox"].pop()["id"]
-            session["outcome"] = "succeeded"
-            session["messages"] = [
-                {
-                    "id": f"reply-{message_id}",
-                    "time": {"completed": 1},
-                    "finish": "stop",
-                    "content": [{"type": "text", "text": "Review complete"}],
-                }
-            ]
         return None
     reply = re.fullmatch(r"/api/session/([^/]+)/form/([^/]+)/reply", route)
     if method == "post" and reply is not None:
@@ -79,8 +67,6 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
         case "post", "/prompt":
             state.setdefault("prompts", []).append({"session": session_id, "text": body["text"]})
             message = {"id": f"msg_{len(state['prompts'])}"}
-            if sessions[session_id].get("agent") == "reviewer":
-                sessions[session_id]["inbox"] = [message]
             return {"data": message}
         case "post", "/interrupt":
             return {"interrupted": False}

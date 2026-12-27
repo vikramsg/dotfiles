@@ -3,7 +3,7 @@
 # requires-python = ">=3.14"
 # dependencies = ["pydantic"]
 # ///
-"""Prepare a handoff worktree, run a worker in Herdr or Rex, or review its commits.
+"""Prepare a handoff worktree and optionally run a worker in Herdr or Rex.
 
 Run from the coordinator's repository checkout. Worktree creates a branch and worktree; open starts a worker and a
 pane, adopting a worktree already prepared for that target. Remove preserves notes, refuses loss of commits and
@@ -12,7 +12,6 @@ OpenCode coordinators use child sessions, native replies and a five-minute watch
 OpenCode or interactive agy workers and run wait as a background command.
 
 Worktree, open, track and remove keep one row per handoff in the tracking issue, when one is configured.
-Review opens or resumes a reviewer beside the worker on two exact commit SHAs and prints its report.
 
 Usage: uv run --no-project --script handoff.py open task --recipe new-change [--worker opencode|agy] [--model <id>]
 
@@ -44,7 +43,6 @@ from models import (
     PermissionReject,
     PullRequestTarget,
     RequestReply,
-    ReviewRequest,
 )
 from processes import Commands
 from services import Services
@@ -75,25 +73,6 @@ def main() -> None:
     track_parser.add_argument("--pr", type=int)
     track_parser.add_argument("--issue", type=int)
     track_parser.add_argument("--stage", choices=get_args(HandoffStage.__value__))
-    review_parser = commands_parser.add_parser(
-        "review", help="run a reviewer beside the worker and wait for its report"
-    )
-    review_parser.add_argument("branch")
-    review_parser.add_argument("--continue", dest="resume", action="store_true", help="reuse the last reviewer session")
-    review_parser.add_argument(
-        "--range",
-        required=True,
-        metavar="MERGE_BASE..HEAD",
-        help="two full 40-character commit SHAs from git merge-base origin/<base> HEAD and git rev-parse HEAD",
-    )
-    review_parser.add_argument(
-        "--verification",
-        nargs=2,
-        action="append",
-        default=[],
-        metavar=("COMMAND", "RESULT"),
-        help="a check already run and its result; repeat for each",
-    )
     for name, help_text in (
         ("send", "send the markdown message on stdin"),
         ("watch", "OpenCode: watch blocked or persistently queued workers every five minutes"),
@@ -155,11 +134,6 @@ def main() -> None:
                 result = actions.open_worktree(env, services, handoff_target(args.branch, args.pr), today)
             case "track":
                 result = actions.track(env, services, today, args.branch, args.recipe, args.pr, args.issue, args.stage)
-            case "review":
-                run_review = actions.continue_review if args.resume else actions.review
-                result = run_review(
-                    env, services, timing, args.branch, ReviewRequest.from_cli(args.range, args.verification)
-                )
             case "send":
                 result = actions.send(env, services, timing, args.branch, sys.stdin.read())
             case "answer":

@@ -3,7 +3,7 @@
 3. next 
     - PR description add or update 
     - Implementation notes in .agents/implementation
-    - prefer using background agents for implementation and review but note they do not have full context so review their output before accepting
+    - prefer using background agents for implementation but note they do not have full context so review their output before accepting
 4. Always keep a plan doc handy so that through a PR we always know what we agreed to as well as what implementation decisions were taken 
 
 ## 5.6
@@ -30,8 +30,7 @@
 
 ## Agent requirements
 
-1. For each project, the reviewer has to be much stronger.
-2. Maybe the structure should be
+1. Maybe the structure should be
     a. What is business logic
     b. What are the layers
     c. What existing patterns and interfaces are we using
