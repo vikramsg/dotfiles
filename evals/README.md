@@ -6,14 +6,14 @@ Task sessions use [Anthropic's sandbox runtime](https://github.com/anthropics/sa
 
 ## Set up
 
-From the directory containing this package's `package.json`, use its declared pnpm version to install dependencies. pnpm installs the package's pinned Node runtime alongside them.
+Requires Node.js >= 26.8.1 and pnpm >= 12.29.0 (see [`package.json`](package.json)).
 
 ```sh
 pnpm install
 ```
 
 - **Linux:** Install `bwrap`, `socat` and `rg` in system tool directories on `PATH`, such as `/usr/bin`. Bubblewrap needs permission to create unprivileged user namespaces.
-- **uv scripts:** The real tests and some fixtures need `uv` and system Python 3.12 or newer. Put Python in a system tool directory such as `/usr/bin` or `/opt/homebrew/bin`. Put the `uv` executable on the host's `PATH` rather than a version manager shim.
+- **uv scripts:** The real tests and some fixtures need `uv` and system Python 3.12 or newer. Put Python in a system tool directory such as `/usr/bin` or `/opt/homebrew/bin`. Put the real `uv` executable on `PATH`, not a version manager's shim.
 
 ### Credentials
 
@@ -53,7 +53,7 @@ Running it calls the paid model for every Azure trial, every judgment and every 
 pnpm exec node src/cli.ts ./example/experiment.ts --repo /path/to/worktree --budget-usd 15
 ```
 
-Without `--repo`, the CLI finds the Git worktree containing the current directory. The definition path is relative to the current directory. Raw output goes to `<worktree>/.evals/runs/<run-id>/` by default; `--out <dir>` selects a different runs directory relative to the current directory.
+Defaults to the current Git repository (`--repo <path>` to target another) and writes runs to `<repo>/.evals/runs/<run-id>/` (`--out <dir>` writes to `<dir>/<run-id>/` instead). Relative paths, including the definition, resolve from the working directory.
 
 - `--only <task id>` runs one task. If a selected candidate needs a shared search whose tasks are missing, use `--baseline-only` or select a candidate that does not need it. A holdout is pooled only when all of its tasks run.
 - `--trials <n>` overrides the trials per variant for a pilot.
