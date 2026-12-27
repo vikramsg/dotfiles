@@ -68,7 +68,8 @@ describe("sandbox isolation", () => {
       source: join(packageRoot, "src/execution.ts"),
       example: join(packageRoot, "tests/real/session.test.ts"),
       userConfig: join(homedir(), ".config/opencode/opencode.json"),
-      repository: join(repository, "README.md"),
+      repository: join(repository, "canary"),
+      runs: join(host.runtime.runs, "canary"),
     };
     const writes = { workspace: join(environment.workspace, "new"), upstream: join(environment.upstream, "new"), package: join(packageRoot, "probe-write") };
     const run = await host.sandbox.run(
@@ -80,7 +81,7 @@ describe("sandbox isolation", () => {
     );
     expect(run.exitCode).toBe(0);
     const result = JSON.parse(await readFile(join(environment.state, "probe.json"), "utf8"));
-    expect(result.reads).toEqual({ own: true, upstream: true, sibling: false, source: false, example: false, userConfig: false, repository: false });
+    expect(result.reads).toEqual({ own: true, upstream: true, sibling: false, source: false, example: false, userConfig: false, repository: false, runs: false });
     expect(result.writes.workspace).toBe(true);
     expect(existsSync(writes.workspace)).toBe(true);
     // The read-only upstream directory refuses the write. On Linux the denied directories are an in-memory tmpfs inside
@@ -116,12 +117,12 @@ describe("trial", () => {
         "AGENTS.md": "# Agents\n\nLoad the `writing` skill before you edit docs.\n\n## Config\n\nNothing to configure.\n",
         "src/app.py": "print('one')\n",
         "docs/README.md": "# App\n\nPrints one.\n",
-        ".agents/plans/note.md": "Plan\n",
+        "private/note.md": "Plan\n",
       },
       "base",
     );
     const changeCommit = await commitFiles(git, source, { "src/app.py": "print('two')\n", "docs/README.md": "# App\n\nPrints two.\n" }, "change");
-    const fixture: FixtureSource = { baseCommit, changeCommit, exclude: [".agents/plans"], baseEdits: [] };
+    const fixture: FixtureSource = { baseCommit, changeCommit, exclude: ["private"], baseEdits: [] };
     const [base, change] = await Promise.all([readTree(git, fixture.baseCommit), readTree(git, fixture.changeCommit)]);
     for (const variant of ["candidate", "baseline"] as const) {
       upstream.setScript([
@@ -146,7 +147,7 @@ describe("trial", () => {
       const status = input.find((item) => item.type === "function_call_output")?.output ?? "";
       expect(status).toContain("src/app.py");
       expect(status).not.toContain("AGENTS.md");
-      expect(status).not.toContain(".agents");
+      expect(status).not.toContain("private");
       expect(requests.every((request) => request.headers["api-key"] === fakeRealKey && !request.headers.authorization)).toBe(true);
     }
   });

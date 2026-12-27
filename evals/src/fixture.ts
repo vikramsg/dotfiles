@@ -4,7 +4,7 @@
  * it and runs git on it before any agent starts, and never runs anything from it.
  */
 import { spawn } from "node:child_process";
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Context, ContextChange, FileEdit, FixtureSource, TrialExecution, UpstreamRepository } from "./models.ts";
 
@@ -33,6 +33,12 @@ function gitIn(repository: string, env: NodeJS.ProcessEnv): Git {
       child.stdin.on("error", () => {});
       child.stdin.end(options.input);
     });
+}
+
+/** The canonical root of the Git worktree containing `directory`. */
+export async function repositoryRoot(directory: string, env: NodeJS.ProcessEnv): Promise<string> {
+  const root = await gitIn(directory, { PATH: env.PATH })(["rev-parse", "--show-toplevel"]);
+  return realpath(root.toString().replace(/\r?\n$/, ""));
 }
 
 /**
