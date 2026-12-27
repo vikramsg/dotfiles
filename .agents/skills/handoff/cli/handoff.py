@@ -8,7 +8,8 @@
 Commands can create or remove branches and worktrees, manage worker sessions and panes, and update a configured GitHub
 tracking issue. Requires uv, git, gh, and for worker commands the selected worker CLI and hc or rex.
 
-From the dotfiles root: .agents/skills/handoff/cli/handoff.py --repo . check
+From the primary dotfiles checkout:
+    .agents/skills/handoff/cli/handoff.py --repo ../evals open update-evals --recipe new-change
 """
 
 import argparse
@@ -113,6 +114,7 @@ def main() -> None:
     answer_parser.add_argument("--message", help="with reject or cancel: a note passed on to the asker")
     args = parser.parse_args()
     try:
+        cwd = Path.cwd()
         variables = dict(os.environ)
         commands = Commands(environment=variables)
         checkout = Path(commands.run(["git", "-C", str(args.repo), "rev-parse", "--show-toplevel"]))
@@ -120,7 +122,9 @@ def main() -> None:
             commands.run(["git", "-C", str(checkout), "rev-parse", "--path-format=absolute", "--git-common-dir"])
         )
         tracker_file = checkout / ".agents" / "skills" / "handoff" / "tracker.json"
-        env = Environment.from_values(checkout, common, Path.home(), Path(__file__).resolve(), variables, tracker_file)
+        env = Environment.from_values(
+            checkout, common, Path.home(), Path(__file__).resolve(), variables, tracker_file, cwd=cwd
+        )
         services = Services.from_environment(commands, env)
         today = datetime.now(UTC).date()
         timing = WaitTiming(pause=time.sleep, now=time.monotonic)

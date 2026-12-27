@@ -139,7 +139,7 @@ An agy worker with queued input, active or unverified background work, or an unr
 
 ## Remove
 
-`remove <branch>` refuses to run from the worktree it would remove. From the coordinator's checkout it:
+Run `remove <branch>` outside the worktree it would remove. The command:
 
 1. If there is a worker, deletes its native watch and interrupts its work. For OpenCode, this interrupts subagents deepest first, then the worker.
 2. Refuses lost commits.

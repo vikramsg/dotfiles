@@ -280,7 +280,7 @@ def continue_review(
 
 def _review_handle(env: Environment, services: Services, branch: str, request: ReviewRequest) -> Handle:
     handle = git_ops.load_handle(env, branch)
-    if env.checkout.resolve().is_relative_to(handle.worktree.resolve()):
+    if env.is_inside_worktree(handle.worktree):
         raise HandoffError(f"review {branch} from the coordinator's checkout, outside {handle.worktree}")
     git_ops.check_review_range(services.commands, handle.worktree, request.commits)
     return handle
@@ -466,7 +466,7 @@ def stop(env: Environment, services: Services, timing: WaitTiming, branch: str) 
 
 def remove(env: Environment, services: Services, timing: WaitTiming, branch: str) -> dict[str, Any]:
     handle = git_ops.load_saved_handle(env, branch)
-    if env.checkout.resolve().is_relative_to(handle.worktree.resolve()):
+    if env.is_inside_worktree(handle.worktree):
         raise HandoffError(f"remove {branch} from the coordinator's checkout, outside {handle.worktree}")
     match handle:
         case Handle():

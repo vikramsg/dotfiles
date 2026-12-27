@@ -133,6 +133,33 @@ def test_repo_selects_the_target_checkout_from_outside_it(repo: Repo, cli_env: d
     assert (repo.common_dir / "handoff/task.json").is_file()
 
 
+def test_repo_does_not_bypass_refusal_to_review_or_remove_from_inside_the_worktree(
+    repo: Repo, cli_env: dict[str, str], git: Commands
+) -> None:
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "change"], cwd=repo.checkout)
+    git.run(["git", "push", "--quiet", "origin", "main"], cwd=repo.checkout)
+    cli = Commands(environment=cli_env)
+    argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py"), "--repo", str(repo.checkout)]
+    opened = json.loads(cli.run([*argv, "open", "task", "--recipe", "new-change"], cwd=repo.checkout))
+    worktree = Path(opened["worktree"])
+    caller = worktree / "subdir"
+    caller.mkdir()
+    base = git.run(["git", "rev-parse", "HEAD^"], cwd=worktree)
+    scope = f"{base}..{opened['start_sha']}"
+    state_file = Path(cli_env["FAKE_STATE"]) / "opencode.json"
+    state_before = state_file.read_text()
+
+    reviewed = cli.capture([*argv, "review", "task", "--range", scope], cwd=caller)
+    removed = cli.capture([*argv, "remove", "task"], cwd=caller)
+
+    assert (reviewed.returncode, removed.returncode) == (1, 1)
+    assert f"outside {worktree}" in json.loads(reviewed.stderr)["error"]
+    assert f"outside {worktree}" in json.loads(removed.stderr)["error"]
+    assert caller.is_dir()
+    assert (repo.common_dir / "handoff/task.json").is_file()
+    assert state_file.read_text() == state_before
+
+
 def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: dict[str, str], git: Commands) -> None:
     cli = Commands(environment=cli_env)
     argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py")]
