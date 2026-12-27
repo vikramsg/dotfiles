@@ -39,7 +39,9 @@ Both commands report `worktree`, `start_sha`, `base` and `review.merge_base`. On
 
 ## Review
 
-Run `./handoff.py review task --range "$base..$head"` as a background command outside the worker's worktree. The reviewer opens beside the worker without taking focus, stays visible, and returns `branch`, `range` and `report`. It uses the worker checkout's `REVIEW.md` or falls back to this repository's [`REVIEW.md`](../../../../REVIEW.md).
+Run `./handoff.py review task --range "$base..$head" --verification '<command>' '<result>'` as a background command outside the worker's worktree. Use `--verification` for checks already run; the reviewer is told not to repeat them.
+
+The reviewer opens beside the worker without taking focus, stays visible, and returns `branch`, `range` and `report`. It uses the worker checkout's `REVIEW.md` or falls back to this repository's [`REVIEW.md`](../../../../REVIEW.md).
 
 In the worker worktree, fetch the PR base branch, set `base` to the result of `git merge-base origin/<base-branch> HEAD` and `head` to the result of `git rev-parse HEAD`. Review covers those commits even if the branch moves; a run without a final text reply fails.
 
@@ -49,7 +51,7 @@ Use `--continue` to review a new range with the same reviewer. A fresh review re
 
 Set `HANDOFF_TRACKER_ISSUE` to the issue number in the target checkout's `origin` repository, or put `{"issue": <n>}` in that checkout's `.agents/skills/handoff/tracker.json`. The environment variable takes precedence. With neither setting, tracking is disabled.
 
-The issue gets one row per handoff, with its branch, recipe, PR, issue, stage and UTC update date. Other issue text is kept. Invalid tracker tables are refused.
+The issue gets one row per handoff, with its branch, recipe, PR, issue, stage and UTC update date. Other issue text is kept. Invalid tracker tables are refused. Concurrent updates can overwrite each other; the last write wins.
 
 | Stage | Means |
 | --- | --- |
@@ -62,6 +64,8 @@ The issue gets one row per handoff, with its branch, recipe, PR, issue, stage an
 `worktree` and `open` record the handoff. Worktree-only handoffs start with `new-change` for a branch or `continue-pr` for a PR. Adoption keeps a recorded issue or PR when omitted. `remove` clears the row. These commands report `tracker.kind` as `synced` (with `issue`), `disabled` or `failed` (with `error`); failure to update the issue does not undo local work.
 
 Use `./handoff.py track task --stage in-review --pr 42` to update a row. If a failed update left no row, include `--recipe` to add it. `track` reports `disabled` when tracking is off and exits 1 on a tracker error.
+
+If `remove` reports `tracker.kind: failed`, clear the stale row manually in the issue. The local handoff is already gone, so neither `track` nor retrying `remove` can clear it.
 
 ## Message and observe
 
@@ -98,7 +102,9 @@ For agy, clear queued input and end any outstanding background work in the pane 
 
 ## Remove
 
-Run `remove <branch>` outside the worktree. It closes any worker pane, deletes the worktree and local branch, and clears its [tracking row](#tracking-issue). It discards uncommitted changes and untracked files except gitignored files under `.agents/` outside `.agents/skills/`. Those files are copied to the target checkout; identical files are skipped and differing files at the same path are kept under a branch-tagged name such as `plan.task.md`. See `copied_notes`, `identical_notes` and `renamed_notes` in the result.
+Run `remove <branch>` outside the worktree. If there is a worker, it closes the entire Herdr space or Rex tab and all its panes, including any extra shells. It deletes the worktree and local branch and clears its [tracking row](#tracking-issue).
+
+It discards uncommitted changes and untracked files except gitignored files under `.agents/` outside `.agents/skills/`. Those files are copied to the target checkout; identical files are skipped and differing files at the same path are kept under a branch-tagged name such as `plan.task.md`. See `copied_notes`, `identical_notes` and `renamed_notes` in the result.
 
 OpenCode sessions are kept in the target checkout; the result gives the worker ID in `session_kept` and the destination in `session_directory`. Agy conversation archives remain.
 
