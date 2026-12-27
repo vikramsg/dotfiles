@@ -4,7 +4,9 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { api } from "../src/api.ts";
 import type { ApiContext } from "../src/api.ts";
+import { Secret } from "../src/credentials.ts";
 import { RunRecord } from "../src/models.ts";
+import { bindResponses } from "../src/provider-auth.ts";
 
 const id = "2026-12-26T120000Z";
 const task = {
@@ -47,8 +49,7 @@ function context(overrides: Partial<ApiContext> = {}): ApiContext {
     runsDir: async (out) => join(cwd, out ?? "default"),
     readStdin: unexpected,
     readDataFile: unexpected,
-    resolveJudgeKey: unexpected,
-    fetch: unexpected,
+    judgeTransport: unexpected,
     ...overrides,
   };
 }
@@ -147,6 +148,8 @@ const calibration = {
 const checks = { clear: { passed: true, reason: "The note is clear." } };
 const judge = { method: "POST", path: "/api/judge" } as const;
 const inline = (text: string) => ({ kind: "inline", text }) as const;
+const testTransport = (fetchModel: typeof fetch, key = "fake"): ApiContext["judgeTransport"] =>
+  (model, signal) => bindResponses(model, async () => Secret.parse(key), fetchModel, signal);
 
 function modelReply(reply: string) {
   return Response.json({
@@ -162,8 +165,7 @@ test("judge sends the blind submission as structured output and returns the scor
     { ...judge, data: inline(JSON.stringify({ ...calibration, blindId: "calibration", timeoutMinutes: 1 })) },
     new AbortController().signal,
     context({
-      resolveJudgeKey: async () => key,
-      fetch: async (url, init) => {
+      judgeTransport: testTransport(async (url, init) => {
         expect(url).toBe(`${model.upstream}/responses`);
         expect(new Headers(init?.headers).get("api-key")).toBe(key);
         expect(JSON.parse(String(init?.body))).toMatchObject({
@@ -173,7 +175,7 @@ test("judge sends the blind submission as structured output and returns the scor
         });
         expect(String(init?.body)).not.toContain("calibration");
         return modelReply(JSON.stringify({ checks }));
-      },
+      }, key),
     }),
   );
   expect(response).toMatchObject({ kind: "scored", blindId: "calibration", checks, report: { tokens: { input: 200, output: 50, reasoning: 10 }, costUSD: 0.00025 } });
@@ -188,8 +190,7 @@ test("judge resolves the data file relative to the caller and generates an ID", 
         expect(path).toBe(join(cwd, "nested", "judge.json"));
         return JSON.stringify(calibration);
       },
-      resolveJudgeKey: async () => "fake",
-      fetch: async () => modelReply(JSON.stringify({ checks })),
+      judgeTransport: testTransport(async () => modelReply(JSON.stringify({ checks }))),
     }),
   );
   expect(judgment).toMatchObject({ kind: "scored", blindId: expect.stringMatching(/^[0-9a-f]{12}$/) });
@@ -201,8 +202,7 @@ test("judge reads calibration data from stdin", async () => {
     new AbortController().signal,
     context({
       readStdin: async () => JSON.stringify(calibration),
-      resolveJudgeKey: async () => "fake",
-      fetch: async () => modelReply(JSON.stringify({ checks })),
+      judgeTransport: testTransport(async () => modelReply(JSON.stringify({ checks }))),
     }),
   );
   expect(judgment).toMatchObject({ kind: "scored", checks });
@@ -212,7 +212,7 @@ test("judge returns each invalid reply after one retry", async () => {
   const judgment = await api(
     { ...judge, data: inline(JSON.stringify(calibration)) },
     new AbortController().signal,
-    context({ resolveJudgeKey: async () => "fake", fetch: async () => modelReply("not a verdict") }),
+    context({ judgeTransport: testTransport(async () => modelReply("not a verdict")) }),
   );
   expect(judgment).toMatchObject({
     kind: "error",
@@ -240,13 +240,12 @@ test("cancellation aborts an in-flight judge request", async () => {
     { ...judge, data: inline(JSON.stringify(calibration)) },
     stop.signal,
     context({
-      resolveJudgeKey: async () => "fake",
-      fetch: async (_url, init) => {
+      judgeTransport: testTransport(async (_url, init) => {
         started.resolve();
         return new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () => reject(new Error("cancelled request")), { once: true });
         });
-      },
+      }),
     }),
   );
   await started.promise;

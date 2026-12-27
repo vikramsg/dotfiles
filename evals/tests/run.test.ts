@@ -1,6 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { resolveCredentials, takeCredentialOverrides } from "../src/credentials.ts";
-import type { CredentialSources } from "../src/credentials.ts";
 import { candidateChange, resolveRun } from "../src/run.ts";
 import type { CandidateSelection } from "../src/models.ts";
 import type { ContextOptimization, Definition, OptimizationResult, Task } from "../src/models.ts";
@@ -134,82 +132,5 @@ describe("candidateChange", () => {
     expect(await candidateChange({ search: "definition" }, noSearch, selected)).toEqual(selected);
     expect(await candidateChange({ search: "definition" }, noSearch, null)).toBeNull();
     expect(await candidateChange({ contextChange }, noSearch, null)).toBe(contextChange);
-  });
-});
-
-/** Claude Code's stored sign-in with a token that expires at `expiresAt`. */
-const signIn = (expiresAt: number) => JSON.stringify({ claudeAiOauth: { accessToken: "claude-token", expiresAt } });
-
-describe("resolveCredentials", () => {
-  const now = 1_800_000_000_000;
-  const claude = { providerID: "claude-agent" as const, id: "opus", variant: "medium" as const };
-  const { price: _, ...azure } = model;
-  const unset = { azureApiKey: undefined, claudeToken: undefined };
-  const azureExport = JSON.stringify([
-    { active: false, value: { type: "key", key: "stale-key" } },
-    { active: true, value: { type: "key", key: "active-azure-key" } },
-  ]);
-  const fakeSources = (stores: { azure?: string; claude?: string | null }): { sources: CredentialSources; read: Array<string> } => {
-    const read: Array<string> = [];
-    return {
-      read,
-      sources: {
-        readOpenCodeAzure: async () => {
-          read.push("opencode");
-          return stores.azure ?? "[]";
-        },
-        readClaudeCredentials: async () => {
-          read.push("claude");
-          return stores.claude ?? null;
-        },
-        claudeCodeExecutable: async () => "/evals/node_modules/claude",
-        now: () => now,
-      },
-    };
-  };
-
-  test("uses the overrides without reading the host's stores", async () => {
-    const { sources, read } = fakeSources({});
-    expect(await resolveCredentials(claude, { azureApiKey: "env-azure", claudeToken: "env-claude" }, sources)).toEqual({
-      azureApiKey: "env-azure",
-      provider: { model: claude, oauthToken: "env-claude", executable: "/evals/node_modules/claude" },
-    });
-    expect(read).toEqual([]);
-  });
-
-  test("takes the overrides out of the environment trimmed, and falls back to the host's stores for blank ones", async () => {
-    const env = { EVALS_AZURE_API_KEY: "  env-azure\n", EVALS_CLAUDE_CODE_OAUTH_TOKEN: "env-claude\n", PATH: "/usr/bin" };
-    expect(takeCredentialOverrides(env)).toEqual({ azureApiKey: "env-azure", claudeToken: "env-claude" });
-    expect(env).toEqual({ PATH: "/usr/bin" });
-
-    const blank = takeCredentialOverrides({ EVALS_AZURE_API_KEY: " \n", EVALS_CLAUDE_CODE_OAUTH_TOKEN: "" });
-    const { sources } = fakeSources({ azure: azureExport, claude: signIn(now + 30 * 60_000) });
-    expect(await resolveCredentials(claude, blank, sources)).toEqual({
-      azureApiKey: "active-azure-key",
-      provider: { model: claude, oauthToken: "claude-token", executable: "/evals/node_modules/claude" },
-    });
-  });
-
-  test("signs Azure sessions with the key active in OpenCode, without reading Claude Code's sign-in", async () => {
-    const { sources, read } = fakeSources({ azure: azureExport });
-    expect(await resolveCredentials(azure, unset, sources)).toEqual({ azureApiKey: "active-azure-key", provider: { model: azure, apiKey: "active-azure-key" } });
-    expect(read).toEqual(["opencode"]);
-  });
-
-  test("signs claude-agent sessions with Claude Code's stored sign-in", async () => {
-    const { sources } = fakeSources({ azure: azureExport, claude: signIn(now + 30 * 60_000) });
-    expect(await resolveCredentials(claude, unset, sources)).toEqual({
-      azureApiKey: "active-azure-key",
-      provider: { model: claude, oauthToken: "claude-token", executable: "/evals/node_modules/claude" },
-    });
-  });
-
-  test("refuses a missing Azure key, a missing or expiring Claude Code sign-in, and a malformed store, without quoting it", async () => {
-    await expect(resolveCredentials(azure, unset, fakeSources({ azure: "[]" }).sources)).rejects.toThrow(/no active Azure API key/);
-    await expect(resolveCredentials(claude, unset, fakeSources({ azure: azureExport, claude: null }).sources)).rejects.toThrow(/not signed in/);
-    await expect(resolveCredentials(claude, unset, fakeSources({ azure: azureExport, claude: signIn(now + 60_000) }).sources)).rejects.toThrow(/expires within 5 minutes/);
-    const malformed = resolveCredentials(azure, unset, fakeSources({ azure: '[{"active":true,"value":{"type":"oauth","access":"secret-token"}}]' }).sources);
-    await expect(malformed).rejects.toThrow(/unexpected format in `opencode auth export azure`/);
-    await expect(malformed).rejects.not.toThrow(/secret-token/);
   });
 });

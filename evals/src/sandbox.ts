@@ -115,7 +115,7 @@ export function sessionPolicy(
   environment: SandboxEnvironment,
   runtime: Runtime,
   allowedHosts: ReadonlyArray<string>,
-  claude?: string,
+  extraReadPaths: ReadonlyArray<string> = [],
 ): SandboxPolicy {
   const directory = dirname(runtime.entrypoint);
   const extension = extname(runtime.entrypoint);
@@ -133,10 +133,11 @@ export function sessionPolicy(
       runtime.node,
       ...(runtime.uv === undefined ? [] : [runtime.uv]),
       ...runtime.dependencies,
-      ...(claude === undefined ? [] : [claude]),
+      ...extraReadPaths,
       join(directory, "..", "package.json"),
       runtime.entrypoint,
       join(directory, `session-runner${extension}`),
+      join(directory, `session-auth${extension}`),
       join(directory, `models${extension}`),
     ],
     allowWrite: [environment.home, environment.state, environment.workspace],

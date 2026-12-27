@@ -1,7 +1,7 @@
 /**
  * Runs one OpenCode session in-process and reports it. The CLI calls this inside SRT with the path of a request
  * file; the host reads `report.json` from the request's state directory afterwards.
- * It may import only third-party packages and `models.ts`, which the sandbox policy lets it read.
+ * The sandbox policy allows the runner to read its models and sign-in adapter.
  */
 import type { OpenCode } from "@opencode/sdk";
 import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -11,6 +11,7 @@ import { fetch as undiciFetch, ProxyAgent } from "undici";
 import { z } from "zod";
 import { SessionRequest } from "./models.ts";
 import type { AskedQuestion, SessionEnd, SessionReport, StopCondition } from "./models.ts";
+import { connectSessionAuth, prepareSessionAuth } from "./session-auth.ts";
 
 type Message = Awaited<ReturnType<OpenCode.Interface["sessions"]["context"]>>[number];
 
@@ -170,31 +171,6 @@ function report(messages: ReadonlyArray<Message>, workspace: string, stats: Stat
 }
 
 /**
- * Points OpenCode's `claude-agent` provider at Claude Code and its subscription token. Claude Code keeps its temporary
- * files under `/tmp/claude-<uid>` unless told otherwise, which the sandbox does not let it write, and needs no traffic
- * beyond the model's API.
- */
-function signInClaudeCode(claudeCode: NonNullable<SessionRequest["claudeCode"]>, tmp: string): void {
-  process.env.CLAUDE_CODE_OAUTH_TOKEN = claudeCode.oauthToken;
-  process.env.OPENCODE_CLAUDE_PATH = claudeCode.executable;
-  process.env.CLAUDE_CODE_TMPDIR = tmp;
-  process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
-}
-
-/**
- * Connects the `claude-agent` provider and waits until it lists `model`. A fresh database has no connection, and the
- * provider lists its models only after Claude Code has signed in. A sign-in that never succeeds leaves the model
- * missing until the host's session timeout ends the runner.
- */
-async function connectClaudeAgent(opencode: OpenCode.Interface, model: SessionRequest["model"], directory: string): Promise<void> {
-  await opencode.credential.create({ integrationID: "claude-agent", value: { type: "external", methodID: "claude-login" }, activate: true });
-  const listed = async () => (await opencode.model.list({ location: { directory } })).data.some((info) => info.providerID === model.providerID && info.id === model.id);
-  while (!(await listed())) {
-    await sleep(250);
-  }
-}
-
-/**
  * The seed turns as OpenCode session messages. Their IDs sort before any ID OpenCode generates, so the prompt follows
  * them, and each assistant turn names the session's model.
  */
@@ -204,7 +180,7 @@ function seedMessages(request: SessionRequest, now: number) {
     const created = now - (request.seed.length - index) * 1000;
     return turn.role === "user"
       ? { id, type: "user", text: turn.text, time: { created } }
-      : { id, type: "assistant", agent: request.agent, model: request.model, content: [{ type: "text", text: turn.text }], time: { created, completed: created }, finish: "stop" };
+      : { id, type: "assistant", agent: request.agent, model: request.launch.model, content: [{ type: "text", text: turn.text }], time: { created, completed: created }, finish: "stop" };
   });
 }
 
@@ -215,9 +191,7 @@ async function runSession(request: SessionRequest): Promise<void> {
   await mkdir(process.env.TMPDIR);
   // Claude Code does not start in a directory it cannot read, and the host's, which the runner inherits, is denied.
   process.chdir(request.workspace);
-  if (request.claudeCode) {
-    signInClaudeCode(request.claudeCode, process.env.TMPDIR);
-  }
+  prepareSessionAuth(request.launch, process.env, process.env.TMPDIR);
   await using resources = new AsyncDisposableStack();
   // SRT's proxy is the only route out of the sandbox, and OpenCode's embedded host does not read proxy variables.
   // Register the proxy first so OpenCode is disposed before it closes and no request still uses it.
@@ -226,19 +200,17 @@ async function runSession(request: SessionRequest): Promise<void> {
   const sdk = await import("@opencode/sdk");
   const opencode = resources.use(await sdk.OpenCode.create({
     database: { path: join(request.state, "opencode.db") },
-    config: { directory: join(request.state, "config"), content: JSON.stringify(request.config), claude: false },
+    config: { directory: join(request.state, "config"), content: JSON.stringify(request.launch.config), claude: false },
     instructions: { claude: false },
     models: { fetch: false },
     fs: { filewatcher: false },
     fetch: (input, init) => undiciFetch(input, { ...init, dispatcher }),
   }));
-  if (request.claudeCode) {
-    await connectClaudeAgent(opencode, request.model, request.workspace);
-  }
+  await connectSessionAuth(request.launch, opencode, request.workspace);
   const created = await opencode.sessions.create({
     location: { directory: request.workspace },
     agent: request.agent,
-    model: request.model,
+    model: request.launch.model,
     permissions: request.permissions,
   });
   let sessionID = created.id;
@@ -264,5 +236,16 @@ async function runSession(request: SessionRequest): Promise<void> {
 }
 
 export async function runSessionFile(requestPath: string): Promise<void> {
-  await runSession(SessionRequest.parse(JSON.parse(await readFile(requestPath, "utf8"))));
+  const text = await readFile(requestPath, "utf8");
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error("the session request is not valid JSON");
+  }
+  const request = SessionRequest.safeParse(raw);
+  if (!request.success) {
+    throw new Error("invalid session request");
+  }
+  await runSession(request.data);
 }

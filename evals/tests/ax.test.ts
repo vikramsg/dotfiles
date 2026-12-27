@@ -1,11 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 import { optimizeContext } from "../src/ax.ts";
+import { Secret } from "../src/credentials.ts";
 import { applyEdits } from "../src/fixture.ts";
 import { startFakeUpstream } from "./real/fake-upstream.ts";
 import type { SearchDeps } from "../src/ax.ts";
 import { ContextChange, ContextOptimization } from "../src/models.ts";
 import type { ContextScore, Model, Proposal } from "../src/models.ts";
+import { bindResponses } from "../src/provider-auth.ts";
 
 const model: Pick<Model, "id" | "variant" | "price"> = { id: "gpt-6.2-sol", variant: "high", price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 } };
 const search = { tasks: [{ id: "review", prompt: "Review this change." }], model };
@@ -46,7 +48,7 @@ function fakeResponses(reply: (body: string) => object, status: (call: number) =
 function fakeDeps(model: ReturnType<typeof fakeModel>, score: (proposal: Proposal | null, slot: number) => number | boolean, overrides: Partial<SearchDeps> = {}) {
   const seen = { evaluated: [] as Array<{ id: string; slots: Array<number>; tasks: Array<string> }>, spent: [] as Array<number> };
   const deps: SearchDeps = {
-    model: { url: "http://azure.invalid/v1", apiKey: "azure-key", fetch: model.fetch },
+    model: { url: "http://azure.invalid/v1", fetch: model.fetch },
     admit: () => true,
     spend: (costUSD) => seen.spent.push(costUSD),
     taskPaths: ["bin/tool"],
@@ -245,7 +247,6 @@ describe("optimizeContext", () => {
     const throwing = fakeDeps(fakeModel([]), () => false, {
       model: {
         url: "http://azure.invalid/v1",
-        apiKey: "azure-key",
         fetch: async () => {
           calls += 1;
           throw new Error("connection reset");
@@ -276,7 +277,12 @@ describe("optimizeContext", () => {
   test("optimizer model calls reach the model with its key in `api-key`, a parsed answer and no sampling settings", async () => {
     await using upstream = await startFakeUpstream(model.id);
     upstream.setScript([{ text: JSON.stringify({ feedbackSummary: "Reviews miss the point." }) }, { text: JSON.stringify({ newValue: "- Coding\n- Name what to cut." }) }]);
-    const { deps } = fakeDeps(fakeModel([]), () => false, { model: { url: upstream.url.href, apiKey: "real-key", fetch } });
+    const transport = await bindResponses(
+      { ...model, providerID: "azure", upstream: upstream.url.href, providerSettings: {}, modelSettings: {} },
+      async () => Secret.parse("real-key"),
+      fetch,
+    );
+    const { deps } = fakeDeps(fakeModel([]), () => false, { model: transport });
     const result = await optimizeContext({ ...optimization, maxProposals: 1 }, search, contexts, deps);
 
     expect(result.proposals.map(({ proposal }) => textOf(proposal))).toEqual(["- Coding\n- Name what to cut."]);

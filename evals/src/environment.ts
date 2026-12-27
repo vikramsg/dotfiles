@@ -7,35 +7,22 @@ import { constants } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionReport } from "./models.ts";
-import type { PermissionRule, SandboxEnvironment, SeedTurn, SessionModel, SessionRequest, StopCondition } from "./models.ts";
+import type { PermissionRule, SandboxEnvironment, SeedTurn, SessionLaunchRequest, SessionRequest, StopCondition } from "./models.ts";
 import { sessionPolicy } from "./sandbox.ts";
 import type { Runtime, Sandbox } from "./sandbox.ts";
 
-/**
- * The model every task session runs on, with what its provider signs in with inside the sandbox: the API key for Azure,
- * or for `claude-agent` a Claude subscription token and the Claude Code executable OpenCode starts.
- */
-export type SessionProvider =
-  | { model: Extract<SessionModel, { providerID: "azure" }>; apiKey: string }
-  | { model: Extract<SessionModel, { providerID: "claude-agent" }>; oauthToken: string; executable: string };
-
-/** The hosts a session on `model` must reach: its provider's API, and nothing else. */
-export function sessionHosts(model: SessionModel): Array<string> {
-  switch (model.providerID) {
-    case "azure":
-      return [new URL(model.upstream).host];
-    case "claude-agent":
-      return ["api.anthropic.com"];
-    default:
-      return model satisfies never;
-  }
-}
+export type SessionLaunch = {
+  allowedHosts: ReadonlyArray<string>;
+  extraReadPaths: ReadonlyArray<string>;
+  containsCredential(value: unknown): boolean;
+  request(agent: string, maxSteps: number): SessionLaunchRequest;
+};
 
 export type SessionHost = {
-  provider: SessionProvider;
+  launch: SessionLaunch;
   /** Caps the harness agent's model steps per prompt, so a looping session cannot run up cost without bound. */
   maxStepsPerSession: number;
-  /** A sandbox opened for {@link sessionHosts} of the provider's model. */
+  /** A sandbox opened for the launch's allowed hosts. */
   sandbox: Sandbox;
   runtime: Runtime;
   /** Directory that holds one fresh subdirectory per session, removed when the session ends. */
@@ -62,23 +49,6 @@ export type SessionJob = {
   timeoutMs: number;
   signal: AbortSignal;
 };
-
-/**
- * OpenCode config for one session: the model, its agent's step cap, and for Azure the provider's endpoint and key.
- * `claude-agent` needs no provider settings: the runner signs Claude Code in.
- */
-function openCodeConfig(provider: SessionProvider, agent: string, maxSteps: number): SessionRequest["config"] {
-  const { model } = provider;
-  const common = { model: `${model.providerID}/${model.id}`, share: "disabled", agents: { [agent]: { steps: maxSteps } } };
-  if (!("apiKey" in provider)) {
-    return common;
-  }
-  const { upstream, providerSettings, modelSettings, id } = provider.model;
-  return {
-    ...common,
-    providers: { azure: { settings: { ...providerSettings, baseURL: upstream, apiKey: provider.apiKey }, models: { [id]: { settings: modelSettings } } } },
-  };
-}
 
 /**
  * Runs one session until its stop condition and passes its workspace and report to `capture` before the session's
@@ -108,25 +78,22 @@ export async function runSession<T>(
       await mkdir(environment.upstream);
       await job.upstream(environment.upstream);
     }
-    const { provider } = host;
+    const { launch } = host;
     const request: SessionRequest = {
       workspace: environment.workspace,
       state: environment.state,
-      config: openCodeConfig(provider, job.agent, host.maxStepsPerSession),
+      launch: launch.request(job.agent, host.maxStepsPerSession),
       agent: job.agent,
-      // Only the reference: an Azure model's endpoint, key and settings reach the session through `config`.
-      model: { providerID: provider.model.providerID, id: provider.model.id, variant: provider.model.variant },
-      ...("oauthToken" in provider && { claudeCode: { oauthToken: provider.oauthToken, executable: provider.executable } }),
       permissions: job.permissions,
       seed: [...job.seed],
       prompt: job.prompt,
       stopCondition: job.stopCondition,
     };
     const requestPath = join(environment.state, "request.json");
-    await writeFile(requestPath, JSON.stringify(request));
+    await writeFile(requestPath, JSON.stringify(request), { mode: 0o600 });
     const home = environment.home;
     const run = await host.sandbox.run(
-      sessionPolicy(environment, host.runtime, sessionHosts(provider.model), "executable" in provider ? provider.executable : undefined),
+      sessionPolicy(environment, host.runtime, launch.allowedHosts, launch.extraReadPaths),
       [host.runtime.node, host.runtime.entrypoint, "internal", "session-runner", requestPath],
       {
         HOME: home,

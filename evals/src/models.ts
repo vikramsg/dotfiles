@@ -475,25 +475,24 @@ export type RunRecord = z.infer<typeof RunRecord>;
 export const Trial = z.object({ id: z.string(), experimentId: z.string(), variant: Variant, index: z.int().nonnegative() });
 export type Trial = z.infer<typeof Trial>;
 
-/**
- * What the host asks the session runner to do, written to a file the sandbox reads. A `claude-agent` session also gets
- * `claudeCode`: the subscription token Claude Code signs in with, and the Claude Code executable to run.
- */
-export const SessionRequest = z
-  .object({
-    workspace: z.string(),
-    state: z.string(),
-    /** OpenCode config, passed as content so no config file outside the fixture is read. */
-    config: z.record(z.string(), z.json()),
-    agent: z.string(),
-    model: ModelRef,
-    claudeCode: z.object({ oauthToken: z.string().min(1), executable: z.string() }).optional(),
-    permissions: z.array(PermissionRule),
-    seed: z.array(SeedTurn),
-    prompt: z.string(),
-    stopCondition: StopCondition,
-  })
-  .refine(({ model, claudeCode }) => (model.providerID === "claude-agent") === (claudeCode !== undefined), "Claude Code settings go with a `claude-agent` model only");
+const LaunchConfig = z.record(z.string(), z.json());
+export const SessionLaunchRequest = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("configured"), model: ModelRef.extend({ providerID: z.literal("azure") }), config: LaunchConfig }),
+  z.strictObject({ kind: z.literal("subscription"), model: ClaudeAgentModel, config: LaunchConfig, token: z.string().min(1), executable: z.string().min(1) }),
+]);
+export type SessionLaunchRequest = z.infer<typeof SessionLaunchRequest>;
+
+/** Private request file sent from the host to one sandboxed session runner. */
+export const SessionRequest = z.strictObject({
+  workspace: z.string(),
+  state: z.string(),
+  launch: SessionLaunchRequest,
+  agent: z.string(),
+  permissions: z.array(PermissionRule),
+  seed: z.array(SeedTurn),
+  prompt: z.string(),
+  stopCondition: StopCondition,
+});
 export type SessionRequest = z.infer<typeof SessionRequest>;
 
 /** One question the agent put to the user, with the answers it offered. */

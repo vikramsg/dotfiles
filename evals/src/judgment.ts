@@ -18,8 +18,8 @@ export function submissionOf(spec: OutcomeSpec, outcome: Pick<Extract<Outcome, {
   return { files: outcome.files, ...(spec.kind === "response" && { response }), ...(end.kind === "asked" && { questions: end.questions }) };
 }
 
-/** The judge model's Responses API root, its API key, the fetch to call it with, and the model and its price. */
-export type JudgeModel = { url: string; apiKey: string; fetch: typeof fetch; model: Model };
+export type ResponsesTransport = { url: string; fetch: typeof fetch };
+export type JudgeModel = { transport: ResponsesTransport; model: Model };
 
 const renderQuestion = (question: AskedQuestion) =>
   [
@@ -135,10 +135,10 @@ type JudgeReply = { kind: "answered"; report: ModelReport } | { kind: "unanswere
  */
 async function callJudge(judgeModel: JudgeModel, rubric: Rubric, prompt: string, signal: AbortSignal): Promise<JudgeReply> {
   const { model } = judgeModel;
-  // The endpoint may be written with a trailing slash, which would otherwise make the path `//responses`.
-  const response = await judgeModel.fetch(`${judgeModel.url.replace(/\/+$/, "")}/responses`, {
+  const { url, fetch } = judgeModel.transport;
+  const response = await fetch(`${url}/responses`, {
     method: "POST",
-    headers: { "content-type": "application/json", "api-key": judgeModel.apiKey },
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({
       model: model.id,
       reasoning: { effort: model.variant },

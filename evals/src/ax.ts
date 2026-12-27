@@ -14,6 +14,7 @@
 import { AxACE, AxAIOpenAIResponsesBase, AxGEPA, AxGen, AxSignature, axAIOpenAIResponsesDefaultConfig } from "@ax-llm/ax";
 import type { AxACEPlaybook, AxAIFeatures, AxAIOpenAIResponsesRequest, AxAIService, AxGEPAAdapter, AxOptimizableComponent, AxProgrammable } from "@ax-llm/ax";
 import { z } from "zod";
+import type { ResponsesTransport } from "./judgment.ts";
 import type { Context, ContextChange, ContextOptimization, ContextScore, FileEdit, Model, OptimizationResult, Proposal, ProposalResult, TrialFeedback } from "./models.ts";
 
 export type SearchDeps = {
@@ -22,8 +23,8 @@ export type SearchDeps = {
    * them blind. A scored result lists its feedback in the order of `examples`.
    */
   evaluate(proposal: Proposal | null, examples: ReadonlyArray<Example>): Promise<ContextScore>;
-  /** The optimizer model's Responses API root, its Azure API key, and the fetch to call it with. */
-  model: { url: string; apiKey: string; fetch: typeof fetch };
+  /** The authenticated transport for optimizer calls. */
+  model: ResponsesTransport;
   /** False once no more paid work may start: the run was stopped or its budget is spent. */
   admit(): boolean;
   /** Records the cost of one optimizer model call. */
@@ -205,11 +206,7 @@ export async function optimizeContext(
     cost.optimizerCalls += 1;
     let response: Response | undefined;
     try {
-      // Azure takes its key in `api-key`; Ax sends it as a bearer token.
-      const headers = new Headers(init?.headers);
-      headers.delete("authorization");
-      headers.set("api-key", deps.model.apiKey);
-      response = await deps.model.fetch(input, { ...init, headers });
+      response = await deps.model.fetch(input, init);
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
@@ -280,7 +277,8 @@ export async function optimizeContext(
   };
   // The base class, because Ax's ready-made Responses client accepts only the OpenAI model names Ax knows.
   const model = new AxAIOpenAIResponsesBase<string, string, string, AxAIOpenAIResponsesRequest<string>>({
-    apiKey: deps.model.apiKey,
+    // Ax requires a key. The bound transport supplies authentication.
+    apiKey: "evals-transport",
     apiURL: deps.model.url,
     config: { ...axAIOpenAIResponsesDefaultConfig(), model: search.model.id, reasoningEffort: search.model.variant, stream: false },
     options: { fetch: meteredFetch },
