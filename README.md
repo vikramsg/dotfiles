@@ -34,7 +34,7 @@ Configuration and custom tools for the Mac and the Linux VM `vm-us`. Each tool's
 | `leaf/`, `reviewr/`, `ziggity/`, `lsd/`, `mise/` | Config files only, linked by the recipe of the same name |
 | [bin/](bin/README.md) | Custom tools and scripts |
 | [docs/](docs/writing.md) | Writing rules and coding anti-patterns |
-| [evals/](evals/README.md) | Experiments that test whether changing an agent's context makes its sessions succeed |
+| [.agents/evals/](.agents/evals/experiments/README.md) | Experiments that use [@vikramsg/evals](https://github.com/vikramsg/evals) to test whether changing an agent's context makes its sessions succeed |
 
 ## Custom tools
 

@@ -27,7 +27,7 @@ azure-cli = { version = "2.94.0", os = ["linux"] }
 uv = "latest"
 # Go toolchain that builds and tests bin/mux_split_go and builds rexdiff.
 go = "1.27.5"
-# pnpm installs and runs the evals package (evals/), which pins its own Node runtime.
+# pnpm installs and runs the evals package (.agents/evals/), which pins its own Node runtime.
 pnpm = "12.29.0"
 "pypi:pydantic-ai-pax" = { version = "latest", auto_update = true }
 # Rust OpenCode client. The repo has other releases, so pin the full tag and bump it to upgrade
