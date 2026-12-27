@@ -47,7 +47,7 @@ export async function bindResponses(
         }
         return response;
       } catch (error) {
-        await response?.body?.cancel();
+        await response?.body?.cancel().catch(() => {});
         const message = error instanceof Error ? error.message : String(error);
         if (secret.occursIn(message)) {
           // The original exception may contain the key in its message or cause.
