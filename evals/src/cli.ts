@@ -2,6 +2,7 @@
 import { resolve } from "node:path";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 import manifest from "../package.json" with { type: "json" };
+import type { ApiOptions } from "./api.ts";
 import { Config } from "./models.ts";
 import type { RunOptions } from "./run.ts";
 
@@ -11,6 +12,7 @@ export type RunCommand = Omit<RunOptions, "repository" | "runsDir"> & { repo?: s
 export type CliHandlers = {
   run(command: RunCommand): Promise<void>;
   sessionRunner(requestPath: string): Promise<void>;
+  api(options: ApiOptions): Promise<void>;
 };
 
 function nonempty(value: string): string {
@@ -47,6 +49,7 @@ export function createProgram(config: Config, handlers: CliHandlers): Command {
     .description("Evaluate changes to agent context")
     .version(manifest.version, "-v, --version")
     .showHelpAfterError()
+    .allowExcessArguments(false)
     .exitOverride();
 
   program
@@ -74,6 +77,13 @@ export function createProgram(config: Config, handlers: CliHandlers): Command {
     .argument("<request-path>")
     .action((requestPath: string) => handlers.sessionRunner(requestPath));
 
+  program.command("api")
+    .description("Inspect saved evals runs and discover API operations")
+    .argument("<operation-or-method>")
+    .argument("[path]")
+    .option("--param <key=value>", "set an operation parameter (repeatable)", (value, params: Array<string>) => [...params, value], [])
+    .action((target: string, path: string | undefined, { param }: { param: Array<string> }) => handlers.api({ target, path, params: param }));
+
   return program;
 }
 
@@ -95,6 +105,15 @@ if (import.meta.main) {
     async sessionRunner(requestPath) {
       const { runSessionFile } = await import("./session-runner.ts");
       await runSessionFile(requestPath);
+    },
+    async api(options) {
+      const [{ api }, { repositoryRoot }, { linePrinter }] = await Promise.all([import("./api.ts"), import("./fixture.ts"), import("./print.ts")]);
+      const cwd = process.cwd();
+      // Resolved only when an operation reads runs, so `api doc` works outside a Git checkout.
+      const runsDir = async (out?: string) => (out === undefined ? resolve(await repositoryRoot(cwd, process.env), config.runsDir) : resolve(cwd, out));
+      const stdout = linePrinter(process.stdout);
+      stdout.print(JSON.stringify(await api(options, { runsDir })));
+      await stdout.flushed();
     },
   });
   try {
