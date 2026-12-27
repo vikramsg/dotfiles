@@ -126,7 +126,7 @@ def env(repo: Repo) -> Environment:
         repo.checkout,
         repo.common_dir,
         repo.root,
-        Path("/cli/handoff.py"),
+        repo.root / "cli-owner/.agents/skills/handoff/cli/handoff.py",
         {"HC_TERMINAL_ID": "t0", "OPENCODE_SESSION_ID": "ses_coordinator"},
         repo.tracker_file,
     )

@@ -1,7 +1,7 @@
 ---
 name: handoff
 description: >-
-  Use whenever you make changes to files in this repository, such as code, config or docs unless the user asks otherwise.
+  Use whenever you make changes to files in this repository or a managed companion repository (such as ../evals), unless the user asks otherwise.
   For research, read-only questions and discussion, use it only when asked.
 ---
 
@@ -10,6 +10,8 @@ description: >-
 ## CLI
 
 Run `.agents/skills/handoff/cli/handoff.py` (called `handoff` below) from your checkout. See the [CLI README](cli/README.md) for JSON output, options, statuses and refusals.
+
+For a managed companion repository, pass `--repo <path>` before the subcommand on each invocation, for example `handoff --repo ../evals open task --recipe new-change`.
 
 1. Run `handoff check` and choose the recipe:
    - [New change](references/new-change.md#brief): `open <b> --recipe new-change [--issue <n>]`
@@ -23,6 +25,7 @@ Run `.agents/skills/handoff/cli/handoff.py` (called `handoff` below) from your c
 
 - Only the worker edits, commits and pushes in its worktree. Stay in your checkout and inspect with `git -C <worktree>` and file paths.
 - Send the brief with `handoff send <b>` on stdin (use a quoted heredoc). Include the goal, relevant issue/PR/files, branch and worktree, recipe instructions and task-specific permissions. The worker does not inherit your conversation.
+- For a companion repository, include absolute paths to this repository's `coding` and `writing` skills in the brief. If the target repository has no PR template, include the absolute path to this repository's [PR template](../../../.github/pull_request_template.md).
 - Ask for a few lines per reply, with longer output under uncommitted `.agents/plans/` or `.agents/research/`. For changes, give the worker the `review.merge_base` from `open` and ask for [implementation notes](references/implementation-notes.md) at `.agents/implementation-notes/<b>.md`.
 - After design approval or a skipped checkpoint, the worker runs the requested checks, publishes as the recipe says and reports the PR, checks, conflicts and unverified items. It ends its turn with its design, a blocker or the result. A material scope or UX change needs approval before proceeding.
 - Ask the worker for the commands it ran and their results.
@@ -46,4 +49,4 @@ For research, verify the evidence using the [PR recipe](references/research-pr.m
 
 - If asked to stop, or told the work is done without a merge, use `handoff stop <b>` for a worker and leave the worktree in place.
 - Once merged or when cleanup is requested, run [`handoff remove <b>`](cli/README.md#remove). It preserves ignored notes and OpenCode sessions, discards uncommitted worktree changes, and refuses lost commits. Report `session_kept`, any `renamed_notes`, and tracking failures. On refusal, use the error to decide what needs resolving before retrying.
-- Once merged, use the `deploy` skill.
+- Use the `deploy` skill after a merge in this repository. Skip it for companion repositories; for example, `vikramsg/evals` releases through GitHub Actions.

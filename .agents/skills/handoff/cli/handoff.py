@@ -5,9 +5,9 @@
 # ///
 """Prepare a handoff worktree, run a worker in Herdr or Rex, or review its commits.
 
-Run from the coordinator's repository checkout. Worktree creates a branch and worktree; open starts a worker and a
-pane, adopting a worktree already prepared for that target. Remove preserves notes, refuses loss of commits and
-discards uncommitted changes and untracked files. Handles live in the git common dir.
+Select a repository checkout with --repo before the command, or run from that checkout. Worktree creates a branch and
+worktree; open starts a worker and a pane, adopting a worktree already prepared for that target. Remove preserves notes,
+refuses loss of commits and discards uncommitted changes and untracked files. Handles live in the git common dir.
 OpenCode coordinators use child sessions, native replies and a five-minute watch. Agy coordinators use top-level
 OpenCode or interactive agy workers and run wait as a background command.
 
@@ -53,6 +53,7 @@ from workers import WaitTiming
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    parser.add_argument("--repo", type=Path, default=Path("."), metavar="PATH", help="target checkout (default: .)")
     commands_parser = parser.add_subparsers(dest="command", required=True)
     check_parser = commands_parser.add_parser("check", help="detect app and coordinator; changes nothing")
     open_parser = commands_parser.add_parser("open", help="prepare a branch and open its worker")
@@ -123,7 +124,7 @@ def main() -> None:
     try:
         variables = dict(os.environ)
         commands = Commands(environment=variables)
-        checkout = Path(commands.run(["git", "rev-parse", "--show-toplevel"]))
+        checkout = Path(commands.run(["git", "-C", str(args.repo), "rev-parse", "--show-toplevel"]))
         common = Path(
             commands.run(["git", "-C", str(checkout), "rev-parse", "--path-format=absolute", "--git-common-dir"])
         )

@@ -252,7 +252,7 @@ def review(
         replacing = previous.split
     session_id = opencode.create_session({"title": f"Review {branch}", "location": {"directory": str(handle.worktree)}})
     _attach_reviewer(app, handle.worktree, path, session_id, replacing)
-    return _review_report(opencode, timing, handle, session_id, request)
+    return _review_report(opencode, timing, handle, session_id, request, env.fallback_review_file)
 
 
 def continue_review(
@@ -275,7 +275,7 @@ def continue_review(
         app.require_live_anchor()
         services.commands.executable("opencode-native")
         _attach_reviewer(app, handle.worktree, path, session_id, previous.split)
-    return _review_report(opencode, timing, handle, session_id, request)
+    return _review_report(opencode, timing, handle, session_id, request, env.fallback_review_file)
 
 
 def _review_handle(env: Environment, services: Services, branch: str, request: ReviewRequest) -> Handle:
@@ -296,10 +296,19 @@ def _attach_reviewer(app: AppRuntime, worktree: Path, path: Path, session_id: st
 
 
 def _review_report(
-    opencode: OpenCode, timing: WaitTiming, handle: Handle, session_id: str, request: ReviewRequest
+    opencode: OpenCode,
+    timing: WaitTiming,
+    handle: Handle,
+    session_id: str,
+    request: ReviewRequest,
+    fallback_review_file: Path | None,
 ) -> dict[str, Any]:
+    review_file = next(
+        (path for path in (handle.worktree / "REVIEW.md", fallback_review_file) if path is not None and path.is_file()),
+        None,
+    )
     previous = opencode.latest_assistant_message(session_id)
-    message_id = opencode.steer(session_id, request.prompt(handle.worktree))
+    message_id = opencode.steer(session_id, request.prompt(handle.worktree, review_file))
     while True:
         opencode.wait_until_idle(session_id)
         if not any(item["id"] == message_id for item in opencode.inbox(session_id)):

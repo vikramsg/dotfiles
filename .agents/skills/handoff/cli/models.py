@@ -175,6 +175,12 @@ class Environment(FrozenModel):
     def handle_path(self, branch: str) -> Path:
         return self.common_dir / "handoff" / f"{branch}.json"
 
+    @property
+    def fallback_review_file(self) -> Path | None:
+        # The CLI lives at .agents/skills/handoff/cli/handoff.py in its owning checkout.
+        parents = self.cli_path.parents
+        return parents[4] / "REVIEW.md" if len(parents) > 4 else None
+
 
 class ChildSession(FrozenModel):
     parent_id: str
@@ -504,11 +510,12 @@ class ReviewRequest(FrozenModel):
         except ValidationError:
             raise HandoffError("--verification requires a non-blank command and result") from None
 
-    def prompt(self, worktree: Path) -> str:
+    def prompt(self, worktree: Path, review_file: Path | None) -> str:
         checks = "\n".join(f"- `{check.command}` → {check.result}" for check in self.verifications) or "- None"
+        guidance = f"Read `{review_file}` and base your review on it.\n\n" if review_file is not None else ""
         return (
             f"Review `{self.commits}` in {worktree} (run git there).\n\n"
-            "Read REVIEW.md and base your review on it.\n\n"
+            f"{guidance}"
             f"Verifications already run (do not repeat):\n{checks}"
         )
 

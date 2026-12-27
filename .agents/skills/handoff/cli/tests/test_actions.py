@@ -810,7 +810,7 @@ def test_watch_twice_keeps_one_automation_that_notifies_from_the_checkout(
     assert automation["sessionID"] == "ses_coordinator"
     command = shlex.split(automation["action"]["command"])
     assert command[:3] == ["cd", str(repo.checkout), "&&"]
-    assert command[3:] == ["uv", "run", "--no-project", "--script", "/cli/handoff.py", "notify", "task"]
+    assert command[3:] == ["uv", "run", "--no-project", "--script", str(env.cli_path), "notify", "task"]
 
 
 @pytest.mark.parametrize(
@@ -1825,7 +1825,9 @@ def test_review_uses_the_requested_commits_even_when_head_advanced(
     result = actions.review(env, services, timing, "task", request)
 
     [(session_id, prompt)] = opencode.prompts
-    assert prompt == request.prompt(worktree)
+    assert scope in prompt
+    assert "just check" in prompt and "passed" in prompt
+    assert "REVIEW.md" not in prompt
     assert calls == [
         ("opencode", "create_session", {"title": "Review task", "location": {"directory": str(worktree)}}),
         ("herdr", "split_pane", worktree, ["opencode-native", "--session", session_id]),
