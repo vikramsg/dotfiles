@@ -3,9 +3,6 @@ name: handoff
 description: >-
   Use whenever you make changes to files in this repository, such as code, config or docs unless the user asks otherwise.
   For research, read-only questions and discussion, use it only when asked.
-  Hands a task in this repository to an agent in its own git worktree, opened in a Herdr space or a Rex tab, and supervises it:
-  research an existing PR, research an issue or question, implement a new change, or continue an existing PR.
-  Also cleans up or removes a handoff worktree.
 ---
 
 # Hand a task to a worker
