@@ -159,6 +159,33 @@ export type Sandbox = {
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
+async function runProcess(command: string, args: ReadonlyArray<string>, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<SandboxRun> {
+  const child = spawn(command, args, { env, stdio: ["ignore", "ignore", "pipe"], detached: true });
+  let stderr = "";
+  child.stderr.on("data", (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-4000)));
+  const kill = () => {
+    try {
+      if (child.pid) {
+        process.kill(-child.pid, "SIGKILL");
+      }
+    } catch {
+      // The process group has already exited.
+    }
+  };
+  signal.addEventListener("abort", kill, { once: true });
+  try {
+    const exitCode = await new Promise<number | null>((resolve, reject) => {
+      child.on("error", reject);
+      child.on("close", resolve);
+    });
+    return { exitCode, stderr };
+  } finally {
+    signal.removeEventListener("abort", kill);
+    // Stop descendants before the host starts reading what they wrote.
+    kill();
+  }
+}
+
 /**
  * Starts SRT's proxies for `allowedHosts`. Every policy passed to `run` must allow the same hosts. Throws on a platform
  * other than macOS and Linux, and, from SRT, when Linux lacks `bwrap`, `socat` or `rg`.
@@ -197,34 +224,7 @@ export async function openSandbox(allowedHosts: ReadonlyArray<string>): Promise<
           throw new Error("the sandbox returned no command");
         }
         // SRT's returned env is the host's whole environment, so it is not passed on; its proxy settings travel in argv.
-        const child = spawn(command, args, {
-          env: { ...env, PATH: host.path.join(":") },
-          stdio: ["ignore", "ignore", "pipe"],
-          detached: true,
-        });
-        let stderr = "";
-        child.stderr.on("data", (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-4000)));
-        const kill = () => {
-          try {
-            if (child.pid) {
-              process.kill(-child.pid, "SIGKILL");
-            }
-          } catch {
-            // The process group has already exited.
-          }
-        };
-        signal.addEventListener("abort", kill, { once: true });
-        try {
-          const exitCode = await new Promise<number | null>((resolve, reject) => {
-            child.on("error", reject);
-            child.on("close", resolve);
-          });
-          return { exitCode, stderr };
-        } finally {
-          signal.removeEventListener("abort", kill);
-          // Stops anything the session left running, so nothing changes its files while the host reads them.
-          kill();
-        }
+        return await runProcess(command, args, { ...env, PATH: host.path.join(":") }, signal);
       } finally {
         SandboxManager.cleanupAfterCommand();
       }

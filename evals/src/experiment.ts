@@ -5,7 +5,7 @@
  * `freeze` before any judgment is matched to its trial.
  */
 import { judgmentCostUSD, passes, requiredCheckScore } from "./judgment.ts";
-import type { CandidateResult, ContextScore, ExperimentResult, HoldoutResult, Judgment, Outcome, Rubric, Task, Trial, Variant, VariantSummary } from "./models.ts";
+import type { CandidateResult, ContextScore, ExperimentResult, HoldoutResult, Judgment, Outcome, Rubric, Task, Trial, TrialFeedback, Variant, VariantSummary } from "./models.ts";
 
 /** A captured outcome without its trial ID, as the judge gets it. */
 export type BlindOutcome = Omit<Extract<Outcome, { kind: "captured" }>, "trialId">;
@@ -102,16 +102,18 @@ function summarize(
   const candidates = Object.fromEntries(
     names.map((name): [string, CandidateResult] => {
       const candidate = summary(name);
-      const decision =
-        baseline.passRate === null || candidate.passRate === null
-          ? "incomplete"
-          : candidate.passRate > baseline.passRate && candidate.passRate >= target
-            ? "accepted"
-            : "not-accepted";
+      const decision = comparePassRates(baseline.passRate, candidate.passRate, target);
       return [name, { ...candidate, decision }];
     }),
   );
   return { experimentId, target, baseline, candidates };
+}
+
+function comparePassRates(baseline: number | null, candidate: number | null, target: number): CandidateResult["decision"] {
+  if (baseline === null || candidate === null) {
+    return "incomplete";
+  }
+  return candidate > baseline && candidate >= target ? "accepted" : "not-accepted";
 }
 
 /** The trials and passes of `summaries` together; a missing summary adds none. */
@@ -135,13 +137,22 @@ export function poolHoldout(tasks: ReadonlyArray<string>, results: ReadonlyMap<s
     names.map((name) => {
       const entries = ran.map((result) => result?.candidates[name]);
       const pooled = pool(entries);
-      // Only `notCompared` has no trials: every experiment runs at least one per variant.
-      const compared = entries.filter((entry) => entry?.trials !== 0).length;
-      const complete = entries.every((entry) => entry !== undefined && entry.decision !== "incomplete") && (compared === 0 || compared === entries.length);
-      return [name, { ...pooled, decision: !complete ? "incomplete" : pooled.passes > baseline.passes ? "accepted" : "not-accepted" }] as const;
+      return [name, { ...pooled, decision: holdoutDecision(entries, pooled.passes, baseline.passes) }] as const;
     }),
   );
   return { tasks: [...tasks], baseline, candidates };
+}
+
+function holdoutDecision(entries: ReadonlyArray<CandidateResult | undefined>, passes: number, baseline: number): CandidateResult["decision"] {
+  if (entries.some((entry) => entry === undefined || entry.decision === "incomplete")) {
+    return "incomplete";
+  }
+  // Only `notCompared` has no trials: every experiment runs at least one per variant.
+  const compared = entries.filter((entry) => entry?.trials !== 0).length;
+  if (compared > 0 && compared < entries.length) {
+    return "incomplete";
+  }
+  return passes > baseline ? "accepted" : "not-accepted";
 }
 
 type Judged = { assignment: Record<string, string>; judgments: Array<Judgment> };
@@ -192,34 +203,37 @@ function scoreProposal(rubric: Rubric, outcomes: ReadonlyArray<Outcome>, judged:
   const costUSD =
     outcomes.reduce((sum, outcome) => sum + (outcome.kind === "captured" ? outcome.session.costUSD : (outcome.costUSD ?? 0)), 0) +
     judged.judgments.reduce((sum, judgment) => sum + judgmentCostUSD(judgment), 0);
-  const errors = outcomes.flatMap((outcome) => {
-    if (outcome.kind === "error") {
-      return [`${outcome.trialId}: ${outcome.error}`];
-    }
+  const errors: Array<string> = [];
+  const feedback: Array<TrialFeedback> = [];
+  for (const outcome of outcomes) {
     const judgment = byTrial.get(outcome.trialId);
-    return judgment?.kind === "scored" ? [] : [`${outcome.trialId}: ${judgment?.error ?? "not judged"}`];
-  });
+    if (outcome.kind === "error") {
+      errors.push(`${outcome.trialId}: ${outcome.error}`);
+    } else if (judgment?.kind === "scored") {
+      feedback.push(trialFeedback(rubric, outcome, judgment));
+    } else {
+      errors.push(`${outcome.trialId}: ${judgment?.error ?? "not judged"}`);
+    }
+  }
   if (errors.length > 0) {
     return { kind: "incomplete", errors, costUSD };
   }
-  const feedback = outcomes.flatMap((outcome) => {
-    const judgment = byTrial.get(outcome.trialId);
-    return outcome.kind === "captured" && judgment?.kind === "scored"
-      ? [
-          {
-            trialId: outcome.trialId,
-            passed: passes(rubric, judgment),
-            score: requiredCheckScore(rubric, judgment),
-            response: outcome.session.response,
-            reasons: rubric.checks.flatMap((check) => {
-              const verdict = judgment.checks[check.id];
-              return check.required && verdict && !verdict.passed ? [verdict.reason] : [];
-            }),
-          },
-        ]
-      : [];
-  });
   return { kind: "scored", feedback, costUSD };
+}
+
+function trialFeedback(
+  rubric: Rubric,
+  outcome: Extract<Outcome, { kind: "captured" }>,
+  judgment: Extract<Judgment, { kind: "scored" }>,
+): TrialFeedback {
+  const reasons = rubric.checks.flatMap((check) => {
+    const verdict = judgment.checks[check.id];
+    return check.required && verdict && !verdict.passed ? [verdict.reason] : [];
+  });
+  return {
+    trialId: outcome.trialId, response: outcome.session.response, reasons,
+    passed: passes(rubric, judgment), score: requiredCheckScore(rubric, judgment),
+  };
 }
 
 /**

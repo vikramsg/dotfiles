@@ -69,6 +69,20 @@ async function found<T>(check: () => Promise<T | null>, signal: AbortSignal): Pr
   return new Promise<never>(() => {});
 }
 
+async function stopWatcher(stop: Exclude<StopCondition, { kind: "completion" }>, workspace: string, session: DrivenSession): Promise<() => Promise<Stop | null>> {
+  if (stop.kind === "file-created") {
+    const path = join(workspace, stop.path);
+    if (await exists(path)) {
+      throw new Error(`the stop file ${stop.path} exists before the session started`);
+    }
+    return async () => ((await isFile(path)) ? { kind: "stopped", path: stop.path } : null);
+  }
+  return async () => {
+    const questions = await session.questions();
+    return questions && { kind: "asked", questions };
+  };
+}
+
 /**
  * Runs the session's prompt until it stops. Returns how the runner's interrupt ended the run: for the stop file once it
  * is a regular file, whose content is not frozen when it appears, or at the first question form the agent raised.
@@ -78,29 +92,12 @@ async function found<T>(check: () => Promise<T | null>, signal: AbortSignal): Pr
  * so the agent cannot move on before the check sees its question.
  */
 export async function runToStop(stopCondition: StopCondition, workspace: string, session: DrivenSession): Promise<Stop | null> {
-  let check: () => Promise<Stop | null>;
-  switch (stopCondition.kind) {
-    case "completion":
-      await session.prompt();
-      await session.idle();
-      return null;
-    case "file-created": {
-      const path = join(workspace, stopCondition.path);
-      if (await exists(path)) {
-        throw new Error(`the stop file ${stopCondition.path} exists before the session started`);
-      }
-      check = async () => ((await isFile(path)) ? { kind: "stopped", path: stopCondition.path } : null);
-      break;
-    }
-    case "question":
-      check = async () => {
-        const questions = await session.questions();
-        return questions && { kind: "asked", questions };
-      };
-      break;
-    default:
-      return stopCondition satisfies never;
+  if (stopCondition.kind === "completion") {
+    await session.prompt();
+    await session.idle();
+    return null;
   }
+  const check = await stopWatcher(stopCondition, workspace, session);
   const watching = new AbortController();
   try {
     const stop = found(check, watching.signal);
@@ -149,22 +146,22 @@ function report(messages: ReadonlyArray<Message>, workspace: string, stats: Stat
   const last = assistant.at(-1);
   const idle = messages.findLast((message) => message.type === "idle");
   const outcome = idle?.type === "idle" ? idle.outcome : "unknown";
-  const filesRead = assistant.flatMap((message) =>
-    message.content.flatMap((part) => {
-      if (part.type !== "tool") {
-        return [];
-      }
+  const filesRead = new Set<string>();
+  for (const part of assistant.flatMap(({ content }) => content)) {
+    if (part.type === "tool") {
       const read = reportedRead(part.name, "input" in part.state ? part.state.input : undefined, workspace);
-      return read === undefined ? [] : [read];
-    }),
-  );
+      if (read !== undefined) {
+        filesRead.add(read);
+      }
+    }
+  }
   return {
     response: (last?.content ?? []).flatMap((part) => (part.type === "text" && part.text ? [part.text] : [])).join("\n"),
     end: stop !== null && outcome === "interrupted" ? stop : { kind: "finished", outcome },
     models: [...new Map(assistant.map((message) => [JSON.stringify(message.model), message.model])).values()].map(
       (model) => ({ providerID: model.providerID, id: model.id, variant: model.variant ?? "default" }),
     ),
-    filesRead: [...new Set(filesRead)],
+    filesRead: [...filesRead],
     costUSD: stats.cost,
     tokens: { input: stats.tokens.input, output: stats.tokens.output, reasoning: stats.tokens.reasoning },
   };
@@ -184,21 +181,13 @@ function seedMessages(request: SessionRequest, now: number) {
   });
 }
 
-/** Runs the request's prompt until its stop condition and writes `report.json` into its state directory. */
-async function runSession(request: SessionRequest): Promise<void> {
-  // SRT points TMPDIR at a directory every sandboxed process shares; tools started by the agent inherit this one.
-  process.env.TMPDIR = join(request.state, "tmp");
-  await mkdir(process.env.TMPDIR);
-  // Claude Code does not start in a directory it cannot read, and the host's, which the runner inherits, is denied.
-  process.chdir(request.workspace);
-  prepareSessionAuth(request.launch, process.env, process.env.TMPDIR);
-  await using resources = new AsyncDisposableStack();
+async function openSessionSdk(request: SessionRequest, resources: AsyncDisposableStack) {
   // SRT's proxy is the only route out of the sandbox, and OpenCode's embedded host does not read proxy variables.
   // Register the proxy first so OpenCode is disposed before it closes and no request still uses it.
   const dispatcher = resources.adopt(new ProxyAgent(z.url().parse(process.env.HTTPS_PROXY)), (agent) => agent.close());
   // Loaded here, not at the top, so importing `runToStop` does not load OpenCode.
   const sdk = await import("@opencode/sdk");
-  const opencode = resources.use(await sdk.OpenCode.create({
+  return resources.use(await sdk.OpenCode.create({
     database: { path: join(request.state, "opencode.db") },
     config: { directory: join(request.state, "config"), content: JSON.stringify(request.launch.config), claude: false },
     instructions: { claude: false },
@@ -206,24 +195,41 @@ async function runSession(request: SessionRequest): Promise<void> {
     fs: { filewatcher: false },
     fetch: (input, init) => undiciFetch(input, { ...init, dispatcher }),
   }));
-  await connectSessionAuth(request.launch, opencode, request.workspace);
+}
+
+async function createSession(opencode: OpenCode.Interface, request: SessionRequest): Promise<string> {
+  const location = { directory: request.workspace };
   const created = await opencode.sessions.create({
-    location: { directory: request.workspace },
+    location,
     agent: request.agent,
     model: request.launch.model,
     permissions: request.permissions,
   });
-  let sessionID = created.id;
-  if (request.seed.length > 0) {
-    // An imported session needs the project and settings OpenCode gave the created one; the created one is then dropped.
-    const seeded = await opencode.experimental.session.import({
-      info: { ...created, id: `ses_0000seed${created.id.slice("ses_".length)}` },
-      messages: seedMessages(request, Date.now()),
-      location: { directory: request.workspace },
-    });
-    await opencode.sessions.remove({ sessionID: created.id });
-    sessionID = seeded.id;
+  if (request.seed.length === 0) {
+    return created.id;
   }
+  // The seed needs the project and settings OpenCode assigned to the empty session.
+  const seeded = await opencode.experimental.session.import({
+    info: { ...created, id: `ses_0000seed${created.id.slice("ses_".length)}` },
+    messages: seedMessages(request, Date.now()),
+    location,
+  });
+  await opencode.sessions.remove({ sessionID: created.id });
+  return seeded.id;
+}
+
+/** Runs the request's prompt until its stop condition and writes `report.json` into its state directory. */
+async function runSession(request: SessionRequest): Promise<void> {
+  // SRT points TMPDIR at a directory every sandboxed process shares; tools started by the agent inherit this one.
+  process.env.TMPDIR = join(request.state, "tmp");
+  await mkdir(process.env.TMPDIR);
+  // Claude Code cannot start in the inherited host directory, which the sandbox denies.
+  process.chdir(request.workspace);
+  prepareSessionAuth(request.launch, process.env, process.env.TMPDIR);
+  await using resources = new AsyncDisposableStack();
+  const opencode = await openSessionSdk(request, resources);
+  await connectSessionAuth(request.launch, opencode, request.workspace);
+  const sessionID = await createSession(opencode, request);
   const stop = await runToStop(request.stopCondition, request.workspace, {
     prompt: async () => void (await opencode.sessions.prompt({ sessionID, text: request.prompt })),
     idle: () => opencode.experimental.session.wait({ sessionID }),

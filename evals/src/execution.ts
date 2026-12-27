@@ -6,7 +6,26 @@ import { captureFiles, runSession } from "./environment.ts";
 import type { SessionHost, SessionJob } from "./environment.ts";
 import { writeFixture } from "./fixture.ts";
 import type { FixturePlan, Git } from "./fixture.ts";
-import type { ExecutionHarness, Outcome, StopCondition, Trial, TrialExecution } from "./models.ts";
+import type { ExecutionHarness, Outcome, SessionReport, StopCondition, Trial, TrialExecution } from "./models.ts";
+
+type CaptureSpec = Pick<TrialExecution, "outcome" | "simulationErrorPaths">;
+
+async function captureOutcome(
+  trial: Trial, task: CaptureSpec, workspace: string, session: SessionReport, containsCredential: SessionHost["launch"]["containsCredential"],
+): Promise<Outcome> {
+  const credentialError: Outcome = { kind: "error", trialId: trial.id, error: "the outcome holds the session's credential", costUSD: session.costUSD };
+  const simulationErrors = Object.entries(await captureFiles(workspace, task.simulationErrorPaths ?? [])).flatMap(([path, content]) => (content === null ? [] : [{ path, content }]));
+  if (simulationErrors.length > 0) {
+    // Check the whole file before shortening the quote.
+    if (containsCredential(simulationErrors)) {
+      return credentialError;
+    }
+    const quoted = simulationErrors.map(({ path, content }) => `${path}: ${content.slice(0, 2000)}`);
+    return { kind: "error", trialId: trial.id, error: `a stand-in met a command it does not simulate: ${quoted.join("\n")}`, costUSD: session.costUSD };
+  }
+  const outcome: Outcome = { kind: "captured", trialId: trial.id, files: await captureFiles(workspace, task.outcome.paths ?? []), session };
+  return containsCredential(outcome) || containsCredential(JSON.stringify(outcome)) ? credentialError : outcome;
+}
 
 /**
  * Runs one trial of a task and returns its outcome. A harness or session failure becomes an `error` outcome, and so
@@ -26,8 +45,6 @@ export async function runTrial(
   },
   signal: AbortSignal,
 ): Promise<Outcome> {
-  /** The longest part of a simulation error file an error outcome quotes. */
-  const quotedErrorLength = 2000;
   const job: SessionJob = {
     agent: task.harness.agent,
     permissions: task.harness.permissions,
@@ -41,20 +58,9 @@ export async function runTrial(
     signal,
   };
   try {
-    return await runSession(host, job, async (workspace, session): Promise<Outcome> => {
-      const credentialError: Outcome = { kind: "error", trialId: trial.id, error: "the outcome holds the session's credential", costUSD: session.costUSD };
-      const simulationErrors = Object.entries(await captureFiles(workspace, task.simulationErrorPaths ?? [])).flatMap(([path, content]) => (content === null ? [] : [{ path, content }]));
-      if (simulationErrors.length > 0) {
-        // Checked in full, so a credential the quote would cut in two is still found.
-        if (host.launch.containsCredential(simulationErrors)) {
-          return credentialError;
-        }
-        const quoted = simulationErrors.map(({ path, content }) => `${path}: ${content.slice(0, quotedErrorLength)}`);
-        return { kind: "error", trialId: trial.id, error: `a stand-in met a command it does not simulate: ${quoted.join("\n")}`, costUSD: session.costUSD };
-      }
-      const outcome: Outcome = { kind: "captured", trialId: trial.id, files: await captureFiles(workspace, task.outcome.paths ?? []), session };
-      return host.launch.containsCredential(outcome) || host.launch.containsCredential(JSON.stringify(outcome)) ? credentialError : outcome;
-    });
+    return await runSession(host, job, (workspace, session) =>
+      captureOutcome(trial, task, workspace, session, (value) => host.launch.containsCredential(value)),
+    );
   } catch (error) {
     // The runner's stderr and the start of a report that is not JSON reach the message, and either can hold the credential.
     const message = error instanceof Error ? error.message : String(error);

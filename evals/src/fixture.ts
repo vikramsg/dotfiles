@@ -160,6 +160,19 @@ export function applyEdits(tree: Tree, edits: ReadonlyArray<FileEdit>): Tree {
 /** The fixture's committed files and its uncommitted change: new content, or null for a deleted file. */
 export type FixturePlan = { committed: Tree; uncommitted: ReadonlyMap<string, FileEntry | null> };
 
+export type FixturePlanner = (fixture: FixtureSource, task: { withheld: ReadonlyArray<string>; contextChange: ContextChange | null }) => Promise<FixturePlan>;
+
+/** Shares each commit read across the fixture plans of one run. */
+export function fixturePlanner(git: Git): FixturePlanner {
+  const trees = new Map<string, Promise<Tree>>();
+  const treeOf = (commit: string) => {
+    const read = trees.get(commit) ?? readTree(git, commit);
+    trees.set(commit, read);
+    return read;
+  };
+  return async (fixture, task) => planFixture(fixture, task, await treeOf(fixture.baseCommit), await treeOf(fixture.changeCommit));
+}
+
 const isExcluded = (path: string, prefixes: ReadonlyArray<string>) =>
   prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 
@@ -279,4 +292,26 @@ export async function copyUpstreams(git: Git, names: ReadonlyArray<string>, cach
     await git(["clone", "--quiet", "--bare", "--no-hardlinks", "--template=", join(cache, name), copy], { cwd: directory });
     await git(["remote", "remove", "origin"], { cwd: copy });
   }
+}
+
+/** Fetches each distinct fixture's upstreams once and supplies fresh copies to its sessions. */
+export async function prepareUpstreamCopies(git: Git, fixtures: ReadonlyArray<FixtureSource>, root: string) {
+  const caches = new Map<string, { directory: string; names: Array<string> }>();
+  for (const { upstreamRepositories } of fixtures) {
+    if (upstreamRepositories === undefined || Object.keys(upstreamRepositories).length === 0) {
+      continue;
+    }
+    const key = JSON.stringify(upstreamRepositories);
+    if (caches.has(key)) {
+      continue;
+    }
+    const directory = join(root, `upstream-cache-${caches.size}`);
+    await mkdir(directory);
+    await fetchUpstreams(git, upstreamRepositories, directory);
+    caches.set(key, { directory, names: Object.keys(upstreamRepositories) });
+  }
+  return (fixture: FixtureSource): ((directory: string) => Promise<void>) | undefined => {
+    const cache = caches.get(JSON.stringify(fixture.upstreamRepositories ?? {}));
+    return cache === undefined ? undefined : (directory) => copyUpstreams(git, cache.names, cache.directory, directory);
+  };
 }
