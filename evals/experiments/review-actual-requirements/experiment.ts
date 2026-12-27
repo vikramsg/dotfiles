@@ -16,7 +16,7 @@ import { commits, defectRubric, fencedDiff, sharedFor } from "../rex-review-inco
 
 /** The files a search may change, and the commit whose content they start from in both definitions. */
 export const editablePaths = ["REVIEW.md", "docs/anti-patterns.md", "rex/AGENTS.md"];
-export const startingCommit = "7ff90eddb006102304f16b3f7646323e344c2065";
+export const startingCommit = "25b53702b137f60052b7d41daa43207e64ad12ab";
 
 /** Base edits that give each editable file of `commit` its content at `startingCommit`; none when they already match. */
 export async function startingEdits(git: Git, commit: string): Promise<Array<FileEdit>> {

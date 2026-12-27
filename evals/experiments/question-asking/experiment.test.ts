@@ -29,8 +29,8 @@ describe("question-asking definition", () => {
   });
 
   test("manual-688 turns the base commit's handoff skill into #688's", async () => {
-    const base = await readTree(git, "7a79477ad33b5b93c8d442546572f0f864ba7c8a");
-    const merged = await readTree(git, "e4b246dff5fc288414e9f0b85f36d5d67db881c3");
+    const base = await readTree(git, "be5f9ed67ec6d995ac97d3778fb84ca39ab40fb7");
+    const merged = await readTree(git, "52a1ac10a1a8dc2dfcab5b7d7a89317d8fce5052");
     for (const task of Object.values(definition.tasks)) {
       const candidate = task.execution.candidates["manual-688"];
       expect(candidate && "contextChange" in candidate).toBe(true);
@@ -44,7 +44,7 @@ describe("question-asking definition", () => {
   });
 
   test("manual-broad's blocked status links to a section of session diagnostics that exists", async () => {
-    const base = await readTree(git, "7a79477ad33b5b93c8d442546572f0f864ba7c8a");
+    const base = await readTree(git, "be5f9ed67ec6d995ac97d3778fb84ca39ab40fb7");
     const candidate = Object.values(definition.tasks)[0]?.execution.candidates["manual-broad"];
     expect(candidate && "contextChange" in candidate).toBe(true);
     if (candidate && "contextChange" in candidate) {

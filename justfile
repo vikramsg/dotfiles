@@ -366,47 +366,51 @@ ssh:
     ln -sfn {{justfile_directory()}}/ssh/config.vm.shared ~/.ssh/config.vm.shared
     @echo "SSH shared config symlink created at ~/.ssh/config.vm.shared -> {{justfile_directory()}}/ssh/config.vm.shared"
 
-# Set up Git config symlink without storing identity in the repo
+# Install Git config and GitHub noreply identity
 git:
-    @echo "Setting up Git config symlink..."
     mkdir -p ~/.config/git
     @CONFIG_FILE="{{justfile_directory()}}/git/config"; \
-        TARGET="$HOME/.gitconfig"; \
+        PERSONAL_FILE="{{justfile_directory()}}/git/identity.personal"; \
         IDENTITY_FILE="$HOME/.config/git/identity.local"; \
-        if [ -L "$TARGET" ]; then \
-            CURRENT_TARGET="$(readlink "$TARGET")"; \
-            if [ "$CURRENT_TARGET" != "$CONFIG_FILE" ]; then \
-                echo "ERROR: $TARGET is a symlink to $CURRENT_TARGET"; \
-                echo "Update it manually before running this recipe."; \
+        set -- "$HOME/.gitconfig" "$CONFIG_FILE" "$HOME/.config/git/identity.personal" "$PERSONAL_FILE"; \
+        while [ "$#" -gt 0 ]; do \
+            TARGET="$1"; SOURCE="$2"; shift 2; \
+            if [ -L "$TARGET" ]; then \
+                CURRENT_TARGET="$(readlink "$TARGET")"; \
+                if [ "$CURRENT_TARGET" != "$SOURCE" ]; then \
+                    echo "ERROR: $TARGET points to $CURRENT_TARGET; expected $SOURCE"; \
+                    exit 1; \
+                fi; \
+            elif [ -e "$TARGET" ]; then \
+                echo "ERROR: $TARGET exists and is not the managed symlink to $SOURCE."; \
                 exit 1; \
             fi; \
-        elif [ -e "$TARGET" ]; then \
-            echo "ERROR: $TARGET exists and is not the managed symlink."; \
-            echo "Move private identity values to $IDENTITY_FILE, then replace $TARGET with a symlink to $CONFIG_FILE."; \
-            exit 1; \
-        fi; \
-        ln -sfn "$CONFIG_FILE" "$TARGET"; \
-        echo "Git config symlink created at $TARGET -> $CONFIG_FILE"; \
+        done; \
+        ln -sfn "$CONFIG_FILE" "$HOME/.gitconfig" || exit 1; \
+        ln -sfn "$PERSONAL_FILE" "$HOME/.config/git/identity.personal" || exit 1; \
+        echo "Git config and noreply identity symlinks installed."; \
         if [ ! -f "$IDENTITY_FILE" ]; then \
             echo "WARNING: Missing private Git identity file at $IDENTITY_FILE"; \
             echo "Create it from {{justfile_directory()}}/git/identity.local.example without committing it."; \
         fi
 
-# Verify Git config symlink and non-PII behavior
+# Verify Git symlinks and identity setup
 git-doctor:
-    @CONFIG_FILE="{{justfile_directory()}}/git/config"; \
-        TARGET="$HOME/.gitconfig"; \
+    @set -- "$HOME/.gitconfig" "{{justfile_directory()}}/git/config" \
+            "$HOME/.config/git/identity.personal" "{{justfile_directory()}}/git/identity.personal"; \
         IDENTITY_FILE="$HOME/.config/git/identity.local"; \
-        if [ ! -L "$TARGET" ]; then \
-            echo "ERROR: $TARGET is not a symlink."; \
-            exit 1; \
-        fi; \
-        CURRENT_TARGET="$(readlink "$TARGET")"; \
-        if [ "$CURRENT_TARGET" != "$CONFIG_FILE" ]; then \
-            echo "ERROR: $TARGET points to $CURRENT_TARGET"; \
-            echo "Expected: $CONFIG_FILE"; \
-            exit 1; \
-        fi; \
+        while [ "$#" -gt 0 ]; do \
+            TARGET="$1"; SOURCE="$2"; shift 2; \
+            if [ ! -L "$TARGET" ]; then \
+                echo "ERROR: $TARGET is not a symlink."; \
+                exit 1; \
+            fi; \
+            CURRENT_TARGET="$(readlink "$TARGET")"; \
+            if [ "$CURRENT_TARGET" != "$SOURCE" ]; then \
+                echo "ERROR: $TARGET points to $CURRENT_TARGET; expected $SOURCE"; \
+                exit 1; \
+            fi; \
+        done; \
         PUSH_DEFAULT="$(git config --global --get push.default || true)"; \
         AUTO_SETUP_MERGE="$(git config --global --get branch.autoSetupMerge || true)"; \
         if [ "$PUSH_DEFAULT" != "current" ]; then \
@@ -429,7 +433,7 @@ git-doctor:
             echo "ERROR: Git user.email is not configured."; \
             exit 1; \
         fi; \
-        echo "Git config symlink is correct."; \
+        echo "Git config and noreply identity symlinks are correct."; \
         echo "Git push.default and branch.autoSetupMerge are correct."; \
         echo "Git identity resolves without printing PII."
 

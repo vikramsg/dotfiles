@@ -6,3 +6,9 @@
 
 [include]
 	path = ~/.config/git/identity.local
+
+[includeIf "hasconfig:remote.*.url:git@github.com:vikramsg/**"]
+	path = ~/.config/git/identity.personal
+
+[includeIf "hasconfig:remote.*.url:https://github.com/vikramsg/**"]
+	path = ~/.config/git/identity.personal
