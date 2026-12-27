@@ -1,9 +1,9 @@
 [tools]
 # GitHub CLI for repository and pull-request workflows, on its latest release.
 gh = { version = "latest", auto_update = true }
-# gh runs extensions only from its own extensions directory, not from PATH, so the hook links
-# each installed release there as the `stack` extension.
+# gh discovers extensions in its extensions directory. The hooks link each mise install there.
 "github:github/gh-stack" = { version = "latest", auto_update = true, bin = "gh-stack", postinstall = 'mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions" && ln -sfn "$MISE_TOOL_INSTALL_PATH" "${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions/gh-stack"' }
+"github:github/gh-pr-artifact" = { version = "latest", auto_update = true, bin = "gh-pr-artifact", postinstall = 'mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions" && ln -sfn "$MISE_TOOL_INSTALL_PATH" "${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions/gh-pr-artifact"' }
 # Rex plugin manager, loaded by rex/init.lua. Releases ship bare binaries and the Lua library as a
 # separate source tarball, so the hook unpacks amber.lua and amber/ into lib/, links lib/bin/amber
 # to the binary, where amber.lua looks for its CLI, and links lib/ to the one path init.lua loads
