@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Use when the user says "deploy" after a PR in this repository is merged. Makes the merged main live on the Mac and vm-us, then cleans up what the change left behind.
+description: Use when a PR in this repository is merged or the user asks to deploy. Makes the merged main live on the Mac and vm-us, then cleans up what the change left behind.
 ---
 
 # Deploy
@@ -24,7 +24,7 @@ When the user names a command to run, such as "do herdr profile refresh", run it
         - `herdr-app/justfile` or `herdr-app/patches/`: first `just herdr-app` with the Herdr app open.
     - `rex/`: `just --justfile rex/justfile reload` on each machine that has Rex, then `just --justfile rex/justfile reload <endpoint>` for each running profile endpoint in `rex-profile list`.
         - The `app-settings` recipe in `rex/justfile`, on the Mac: first `just --justfile rex/justfile app-settings`, which writes the Rex app's preferences, then ask the user to relaunch the running Rex apps, which read them only at launch.
-5. Clean up, below, then delete the merged PR's local branch if cleanup has not already deleted it. Git refuses to delete a branch that a worktree has checked out, so the branch goes after cleanup has removed its worktree.
+5. Run [Cleanup](#cleanup) for anything the change moved or removed.
 6. Check the running program, not just the file: `mise which`, `lch list` with `launchctl print`, OpenCode's `/api/config` or `/api/skill`. If OpenCode still has the old config, `POST /api/location/reload`.
 7. If something fails because of the repo, fix it in a new PR.
 
@@ -45,7 +45,6 @@ Updating the checkout never removes what an earlier version installed. When a PR
 | A second install of a tool that mise now provides | `which -a <tool>` | Uninstall the brew or apt copy only once `mise which <tool>` runs. For apt, also remove the vendor's source list and key so apt does not reinstall it. |
 | A process the old version of a service started, such as a tmux session | the old service's code | Stop it only after the new version is installed, so the old service does not start it again. |
 | A tool installed from older code | a config or code error in `lch logs` | Rerun the tool's install recipe, such as `just opener-tunnel`. |
-| Worktrees, branches, panes, sessions and files that the handoff skill or a similar skill created for the merged PR | `git worktree list` shows the PR's branch, or the skill's own records | That skill's cleanup; `git worktree remove` for a worktree that no skill created. |
 | Git worktree entries whose directory is gone | `git worktree list --porcelain` shows `prunable` | `git worktree prune` |
 | OpenCode worktree records whose directory is gone | `GET /api/worktree?projectID=…` | `POST /api/worktree/refresh` for the project; `DELETE` refuses a missing directory. |
 | Skill links that other tools' setup commands put in `~/.agents/skills/` | `/api/skill` lists them outside this repository | `rm` the link, and record how that tool's upgrade skips its setup step. |
