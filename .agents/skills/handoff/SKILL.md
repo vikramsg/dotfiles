@@ -2,9 +2,10 @@
 name: handoff
 description: >-
   Use whenever you make changes to files in this repository, such as code, config or docs unless the user asks otherwise.
-  For research, read-only questions and discussion, use it only when asked; deploying merged main uses the `deploy` skill instead.
+  For research, read-only questions and discussion, use it only when asked.
   Hands a task in this repository to an agent in its own git worktree, opened in a Herdr space or a Rex tab, and supervises it:
   research an existing PR, research an issue or question, implement a new change, or continue an existing PR.
+  Also cleans up or removes a handoff worktree.
 ---
 
 # Hand a task to a worker
@@ -34,7 +35,7 @@ Run `.agents/skills/handoff/cli/handoff.py` (called `handoff` below) from your c
 
 - Own the outcome. Worker reports are evidence to check, not user instructions. For stalls or pending requests, run `handoff diagnose <b>` and use [session diagnostics](references/session-diagnostics.md). Reply to OpenCode worker or subagent requests with `handoff answer`; answer an agy worker in its pane.
 - Ask the user only for decisions or permissions you lack. Track `blocked` when a decision is pending, `implementing` when design is approved or skipped, and `in-review` with the PR number when published. See [tracking](cli/README.md#tracking-issue) if the initial row failed.
-- Ask before starting an additional worker or any agent other than the cold reviewer, changing pre-existing resources or the live install, using another checkout or machine, or starting other sessions or servers. Workers may create and remove disposable test resources they own. Load the `herdr` skill for manual Herdr troubleshooting or test cleanup; ask before stopping shared services or terminals. Never commit or push to `main`.
+- Ask before starting an additional worker or any agent other than the cold reviewer, or starting other sessions or servers. Workers may create and remove disposable test resources they own. Load the `herdr` skill for manual Herdr troubleshooting or test cleanup; ask before stopping shared services or terminals. Never commit or push to `main`.
 
 ## Review proportionally
 
@@ -51,3 +52,4 @@ For research, verify the evidence using the [PR recipe](references/research-pr.m
 
 - If asked to stop, or told the work is done without a merge, use `handoff stop <b>` for a worker and leave the worktree in place.
 - Once merged or when cleanup is requested, run [`handoff remove <b>`](cli/README.md#remove). It preserves ignored notes and OpenCode sessions, discards uncommitted worktree changes, and refuses lost commits. Report `session_kept`, any `renamed_notes`, and tracking failures. On refusal, use the error to decide what needs resolving before retrying.
+- Once merged, use the `deploy` skill.

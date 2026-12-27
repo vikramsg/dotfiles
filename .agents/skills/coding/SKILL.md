@@ -22,7 +22,6 @@ metadata:
 - Applies to new and changed code, even where the surrounding code breaks it; unrelated files are not swept.
 - When following it makes a change differ from its surroundings, cite the principle or anti-pattern ID in the PR description.
 - When ownership or the right type is unclear, raise it before writing code instead of picking a fix.
-- Loading this skill grants no authority to deploy, install or edit the live configuration.
 
 ## Anti-patterns
 
