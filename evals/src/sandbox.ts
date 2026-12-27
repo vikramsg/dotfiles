@@ -8,20 +8,59 @@ import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, realpath } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { findPackageJSON } from "node:module";
+import { basename, dirname, join, sep } from "node:path";
 import type { SandboxEnvironment, SandboxPolicy } from "./models.ts";
 
 /** Host paths the sandbox needs to start the session runner. */
 export type Runtime = {
-  /** The package-local Node executable. */
   node: string;
-  /** The real path of the agent-eval CLI package. */
   packageRoot: string;
-  /** The real path of the repository the CLI lives in, which fixtures are read from and sessions may not read. */
+  dependencies: ReadonlyArray<string>;
   repository: string;
+  runs: string;
   /** The real path of the host's `uv` binary when no system tool directory holds one, so fixture uv scripts can run. */
   uv?: string;
 };
+
+/** The manifest through which Node finds a bare package, before following its package link. */
+export function dependencyManifest(name: string, from: string | URL): string {
+  const manifest = findPackageJSON(name, from);
+  if (manifest === undefined) {
+    throw new Error(`cannot resolve package ${name} from ${from}`);
+  }
+  return manifest;
+}
+
+/** The install directories holding the runner's packages and their transitive dependencies. */
+export async function dependencyDirectories(names: ReadonlyArray<string>, from: string | URL): Promise<Array<string>> {
+  const directories = new Set<string>();
+  for (const name of names) {
+    const manifest = dependencyManifest(name, from);
+    const parts = name.split("/");
+    const installDirectory = (path: string) => parts.reduce((parent) => dirname(parent), dirname(path));
+    directories.add(installDirectory(manifest));
+
+    const resolved = await realpath(manifest);
+    const segments = resolved.split(sep);
+    const store = segments.lastIndexOf(".pnpm");
+    // pnpm's links can point at sibling packages anywhere in the virtual store, including transitively.
+    directories.add(store === -1 ? installDirectory(resolved) : segments.slice(0, store + 1).join(sep));
+  }
+  return [...directories];
+}
+
+export async function sessionRuntime(repository: string, runs: string): Promise<Runtime> {
+  const uv = await hostUv(process.env.PATH, hostSandbox(process.platform).path);
+  return {
+    node: await realpath(process.execPath),
+    packageRoot: await realpath(join(import.meta.dirname, "..")),
+    dependencies: await dependencyDirectories(["@anthropic-ai/sandbox-runtime", "@opencode/sdk", "undici", "zod"], import.meta.url),
+    repository,
+    runs,
+    ...(uv && { uv }),
+  };
+}
 
 /** What differs between the platforms SRT sandboxes on: the host directories a session may not read, the tool directories on its `PATH`, and the macOS services it may look up. */
 export type HostSandbox = { denyRead: Array<string>; path: Array<string>; allowMachLookup: Array<string> };
@@ -46,7 +85,7 @@ export function hostSandbox(platform: NodeJS.Platform): HostSandbox {
         allowMachLookup: [],
       };
     default:
-      throw new Error(`agent-eval runs task sessions on macOS (sandbox-exec) or Linux (bubblewrap); ${platform} is not supported`);
+      throw new Error(`evals runs task sessions on macOS (sandbox-exec) or Linux (bubblewrap); ${platform} is not supported`);
   }
 }
 
@@ -67,19 +106,19 @@ export async function hostUv(path: string | undefined, sandboxPath: ReadonlyArra
 }
 
 /**
- * The policy for one session. Reads under the user, volume and temporary directories, the repository and the sessions
- * root are denied except the session's own directories and the runner's runtime: the Node binary, `uv` when the
- * runtime has one, `node_modules`, `package.json` and the two source files the runner imports. The session writes its
- * workspace, home and state; its upstream directory, when it has one, is read-only.
+ * The policy for one session. Reads under the user, volume and temporary directories, the repository, artifacts and
+ * the sessions root are denied except the session's own directories and the runner's runtime. The session writes
+ * its workspace, home and state; its upstream directory, when it has one, is read-only.
  */
 export function sessionPolicy(
   environment: SandboxEnvironment,
   runtime: Runtime,
   allowedHosts: ReadonlyArray<string>,
+  claude?: string,
 ): SandboxPolicy {
   return {
-    // The repository and the sessions root are denied by name too, in case they live outside these roots.
-    denyRead: [...hostSandbox(process.platform).denyRead, runtime.repository, dirname(environment.root)],
+    // Repository, artifacts and sessions may live outside the host's default denied roots.
+    denyRead: [...hostSandbox(process.platform).denyRead, runtime.repository, runtime.runs, dirname(environment.root)],
     // Each session directory is listed by itself, never their parent: on Linux SRT binds the readable paths read-only
     // after the writable ones, so a parent would make home and state read-only. Linux reads the writable directories
     // through their writable binds; macOS denies reading them unless they are listed here too.
@@ -90,7 +129,8 @@ export function sessionPolicy(
       ...(environment.upstream === undefined ? [] : [environment.upstream]),
       runtime.node,
       ...(runtime.uv === undefined ? [] : [runtime.uv]),
-      join(runtime.packageRoot, "node_modules"),
+      ...runtime.dependencies,
+      ...(claude === undefined ? [] : [claude]),
       join(runtime.packageRoot, "package.json"),
       join(runtime.packageRoot, "src", "session-runner.ts"),
       join(runtime.packageRoot, "src", "models.ts"),
