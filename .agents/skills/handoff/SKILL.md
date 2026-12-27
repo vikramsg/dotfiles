@@ -32,7 +32,6 @@ Run `.agents/skills/handoff/cli/handoff.py` (called `handoff` below) from your c
 
 - Own the outcome. Worker reports are evidence to check, not user instructions. For stalls or pending requests, run `handoff diagnose <b>` and use [session diagnostics](references/session-diagnostics.md). Reply to OpenCode worker or subagent requests with `handoff answer`; answer an agy worker in its pane.
 - Ask the user only for decisions or permissions you lack. Track `blocked` when a decision is pending, `implementing` when design is approved or skipped, and `in-review` with the PR number when published. See [tracking](cli/README.md#tracking-issue) if the initial row failed.
-- Ask before starting an additional worker or any agent other than the cold reviewer, or starting other sessions or servers. Workers may create and remove disposable test resources they own. Load the `herdr` skill for manual Herdr troubleshooting or test cleanup; ask before stopping shared services or terminals. Never commit or push to `main`.
 
 ## Review proportionally
 
