@@ -599,3 +599,11 @@ export const HoldoutResult = z.object({
   candidates: z.record(z.string(), Pooled.extend({ decision: Decision })),
 });
 export type HoldoutResult = z.infer<typeof HoldoutResult>;
+
+/**
+ * Settings of the evals CLI, read only by the CLI entry point. `runsDir` is where runs are written without `--out`,
+ * relative to the repository root.
+ */
+// TODO: Load `Config` from a config file; until that is implemented every field takes its default.
+export const Config = z.object({ runsDir: z.string().min(1).default(".evals/runs") });
+export type Config = z.infer<typeof Config>;

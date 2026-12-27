@@ -15,7 +15,7 @@ import type { BlindOutcome, ExperimentSteps } from "./experiment.ts";
 import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readContext, readTree, repositoryRoot, taskPaths } from "./fixture.ts";
 import type { FixturePlan, Git, Tree } from "./fixture.ts";
 import { judgeOutcome, judgmentCostUSD, passes, submissionOf } from "./judgment.ts";
-import { Definition } from "./models.ts";
+import { Config, Definition } from "./models.ts";
 import type {
   Candidate,
   ContextChange,
@@ -464,11 +464,6 @@ export function takeCredentialOverrides(env: NodeJS.ProcessEnv): CredentialOverr
   return overrides;
 }
 
-/** Resolves an explicit output directory from the caller, or locates the default in the fixture worktree. */
-export function runsDirectory(repository: string, cwd: string, out?: string): string {
-  return out === undefined ? join(repository, ".evals", "runs") : resolve(cwd, out);
-}
-
 /** Runs each selected task's experiment and prints each result as a line of compact JSON. */
 async function main(print: (line: string) => void): Promise<void> {
   const { positionals, values } = parseArgs({
@@ -510,8 +505,11 @@ async function main(print: (line: string) => void): Promise<void> {
       out: values.out,
     });
 
+  const config = Config.parse({});
   const cwd = process.cwd();
   const repository = await repositoryRoot(resolve(cwd, options.repo ?? "."), process.env);
+  // An explicit output directory is relative to the caller; the default is relative to the fixture repository.
+  const runsDir = options.out === undefined ? resolve(repository, config.runsDir) : resolve(cwd, options.out);
   // After the credentials are removed from it, so no git command inherits them.
   const git = hostGit(repository, process.env);
   // The real path, so a definition reached through a symlink is still recorded relative to the repository.
@@ -526,9 +524,8 @@ async function main(print: (line: string) => void): Promise<void> {
   );
   const { model: sessionModel, maxStepsPerSession } = configuration.environment.session;
   const { azureApiKey, provider } = await resolveCredentials(sessionModel, overrides, hostCredentialSources(process.env, process.platform, homedir()));
-  const output = runsDirectory(repository, cwd, options.out);
-  await mkdir(output, { recursive: true });
-  const runs = await realpath(output);
+  await mkdir(runsDir, { recursive: true });
+  const runs = await realpath(runsDir);
   // Not recursive, so a second run started in the same second fails instead of writing into this one's directory.
   const out = join(runs, configuration.run.id);
   await mkdir(out);
