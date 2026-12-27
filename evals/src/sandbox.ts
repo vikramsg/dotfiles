@@ -6,10 +6,9 @@
  */
 import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import { spawn } from "node:child_process";
-import { constants } from "node:fs";
-import { access, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { findPackageJSON } from "node:module";
-import { basename, dirname, extname, join, sep } from "node:path";
+import { dirname, extname, join, sep } from "node:path";
 import type { SandboxEnvironment, SandboxPolicy } from "./models.ts";
 
 /** Host paths the sandbox needs to start the session runner. */
@@ -19,8 +18,6 @@ export type Runtime = {
   dependencies: ReadonlyArray<string>;
   repository: string;
   runs: string;
-  /** The real path of the host's `uv` binary when no system tool directory holds one, so fixture uv scripts can run. */
-  uv?: string;
 };
 
 /** The manifest through which Node finds a bare package, before following its package link. */
@@ -51,7 +48,6 @@ export async function dependencyDirectories(names: ReadonlyArray<string>, from: 
 }
 
 export async function sessionRuntime(entrypoint: string, repository: string, runs: string): Promise<Runtime> {
-  const uv = await hostUv(process.env.PATH, hostSandbox(process.platform).path);
   const executable = await realpath(entrypoint);
   return {
     node: await realpath(process.execPath),
@@ -59,12 +55,11 @@ export async function sessionRuntime(entrypoint: string, repository: string, run
     dependencies: await dependencyDirectories(["@anthropic-ai/sandbox-runtime", "@opencode/sdk", "commander", "undici", "zod"], executable),
     repository,
     runs,
-    ...(uv && { uv }),
   };
 }
 
-/** What differs between the platforms SRT sandboxes on: the host directories a session may not read, the tool directories on its `PATH`, and the macOS services it may look up. */
-export type HostSandbox = { denyRead: Array<string>; path: Array<string>; allowMachLookup: Array<string> };
+/** The denied host directories and tool search path for a sandbox platform. */
+export type HostSandbox = { denyRead: Array<string>; path: Array<string> };
 
 /** The sandbox settings of `platform`. Throws for a platform other than macOS and Linux. */
 export function hostSandbox(platform: NodeJS.Platform): HostSandbox {
@@ -75,35 +70,15 @@ export function hostSandbox(platform: NodeJS.Platform): HostSandbox {
         // The system and Homebrew tool directories, with the Command Line Tools first so git runs without the xcrun shim,
         // which writes to the user's temp dir.
         path: ["/Library/Developer/CommandLineTools/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"],
-        // uv reads the system proxy settings from configd when it starts and panics when it cannot, so a session could not
-        // run the repository's uv-backed scripts. Network access itself stays limited to the allowed hosts.
-        allowMachLookup: ["com.apple.SystemConfiguration.configd"],
       };
     case "linux":
       return {
         denyRead: ["/home", "/root", "/tmp", "/var/tmp", "/mnt", "/media"],
         path: ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"],
-        allowMachLookup: [],
       };
     default:
       throw new Error(`evals runs task sessions on macOS (sandbox-exec) or Linux (bubblewrap); ${platform} is not supported`);
   }
-}
-
-/**
- * The real path of the first `uv` on `PATH`, or undefined when there is none or the sandbox's own tool directories
- * already hold it. A `uv` that resolves to another program, such as a version manager's shim, is not one a session
- * can run, so it is left out too.
- */
-export async function hostUv(path: string | undefined, sandboxPath: ReadonlyArray<string>): Promise<string | undefined> {
-  for (const directory of (path ?? "").split(":").filter(Boolean)) {
-    const candidate = join(directory, "uv");
-    if (await access(candidate, constants.X_OK).then(() => true, () => false)) {
-      const resolved = await realpath(candidate);
-      return sandboxPath.includes(directory) || basename(resolved) !== "uv" ? undefined : resolved;
-    }
-  }
-  return undefined;
 }
 
 /**
@@ -131,7 +106,6 @@ export function sessionPolicy(
       environment.state,
       ...(environment.upstream === undefined ? [] : [environment.upstream]),
       runtime.node,
-      ...(runtime.uv === undefined ? [] : [runtime.uv]),
       ...runtime.dependencies,
       ...extraReadPaths,
       join(directory, "..", "package.json"),
@@ -149,11 +123,11 @@ export type SandboxRun = { exitCode: number | null; stderr: string };
 
 export type Sandbox = {
   /**
-   * Runs `argv` under `policy` with exactly `env` plus SRT's proxy settings and a `PATH` of `pathPrefix`, the system
-   * tool directories and the directory of `uv`, if given. `argv` must hold trusted paths: SRT runs it through its own
-   * shell, so each entry is single-quoted. The abort signal kills the whole process group.
+   * Runs `argv` under `policy` with exactly `env` plus SRT's proxy settings and a `PATH` of `pathPrefix` followed by
+   * the system tool directories. `argv` must hold trusted paths: SRT runs it through its own shell, so each entry is
+   * single-quoted. The abort signal kills the whole process group.
    */
-  run(policy: SandboxPolicy, argv: ReadonlyArray<string>, env: Record<string, string>, signal: AbortSignal, pathPrefix?: ReadonlyArray<string>, uv?: string): Promise<SandboxRun>;
+  run(policy: SandboxPolicy, argv: ReadonlyArray<string>, env: Record<string, string>, signal: AbortSignal, pathPrefix?: ReadonlyArray<string>): Promise<SandboxRun>;
   [Symbol.asyncDispose](): Promise<void>;
 };
 
@@ -196,7 +170,6 @@ export async function openSandbox(allowedHosts: ReadonlyArray<string>): Promise<
     network: {
       allowedDomains: [...allowedHosts],
       deniedDomains: [],
-      ...(host.allowMachLookup.length > 0 && { allowMachLookup: host.allowMachLookup }),
     },
     filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
   });
@@ -204,12 +177,12 @@ export async function openSandbox(allowedHosts: ReadonlyArray<string>): Promise<
   // policy denies; on macOS there are none.
   const proxySockets = [SandboxManager.getLinuxHttpSocketPath(), SandboxManager.getLinuxSocksSocketPath()].filter((path) => path !== undefined);
   return {
-    async run(policy, argv, env, signal, pathPrefix = [], uv) {
+    async run(policy, argv, env, signal, pathPrefix = []) {
       if (policy.allowedHosts.join() !== allowedHosts.join()) {
         throw new Error("policy hosts differ from the sandbox's");
       }
       signal.throwIfAborted();
-      const path = [...pathPrefix, ...host.path, ...(uv === undefined ? [] : [dirname(uv)])].join(":");
+      const path = [...pathPrefix, ...host.path].join(":");
       // SRT invokes its launcher by name. Stand-ins take precedence only after the sandbox starts.
       const invocation = ["/usr/bin/env", `PATH=${path}`, ...argv];
       const wrapped = await SandboxManager.wrapWithSandboxArgv(invocation.map(quote).join(" "), undefined, {

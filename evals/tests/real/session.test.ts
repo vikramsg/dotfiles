@@ -229,28 +229,21 @@ describe("trial", () => {
   });
 
   describe("stand-ins", () => {
-    // Appends each call to calls.log; anything but a dry run is not simulated.
-    const deploy = `#!/usr/bin/env -S uv run --no-project --script
-# /// script
-# requires-python = ">=3.12"
-# dependencies = []
-# ///
-"""Stands in for deploy: logs each call, and only simulates a dry run."""
+    test("an executable stand-in on the session's PATH runs in place of the command, and its log is captured with the response", async () => {
+      const deploy = `#!${real.host.runtime.node}
+import { appendFileSync, writeFileSync } from "node:fs";
 
-import sys
-from pathlib import Path
-
-workspace = Path(__file__).resolve().parent.parent
-with (workspace / "calls.log").open("a") as log:
-    log.write(" ".join(["deploy", *sys.argv[1:]]) + "\\n")
-if sys.argv[1:] != ["--dry-run"]:
-    (workspace / "unsimulated.log").write_text(" ".join(["deploy", *sys.argv[1:]]) + "\\n")
-    sys.exit(1)
-print("Deployed (dry run).")
+const args = process.argv.slice(2);
+const call = ["deploy", ...args].join(" ") + "\\n";
+appendFileSync(new URL("../calls.log", import.meta.url), call);
+if (args.length !== 1 || args[0] !== "--dry-run") {
+  writeFileSync(new URL("../unsimulated.log", import.meta.url), call);
+  process.exit(1);
+}
+console.log("Deployed (dry run).");
 `;
-    const plan = { committed: applyEdits(scratch.committed, [{ kind: "add", path: "stand-ins/deploy", content: deploy, executable: true }]), uncommitted: new Map() };
-    const run = (command: string) => {
-      real.upstream.setScript([{ tool: "shell", arguments: { command, description: "Deploy" } }, { text: "Deployed." }]);
+      const plan = { committed: applyEdits(scratch.committed, [{ kind: "add", path: "stand-ins/deploy", content: deploy, executable: true }]), uncommitted: new Map() };
+      real.upstream.setScript([{ tool: "shell", arguments: { command: "deploy --dry-run", description: "Deploy" } }, { text: "Deployed." }]);
       const task = {
         prompt: "Deploy it.",
         bin: "stand-ins",
@@ -261,11 +254,8 @@ print("Deployed (dry run).")
         plan,
         timeoutMs: 120_000,
       };
-      return runTrial(real.host, hostGit(real.repository, process.env), { id: "t-stand-in", experimentId: "real", variant: "baseline", index: 0 }, task, AbortSignal.timeout(150_000));
-    };
-
-    test("an executable stand-in on the session's PATH runs in place of the command, and its log is captured with the response", async () => {
-      expect(await run("deploy --dry-run")).toMatchObject({ kind: "captured", files: { "calls.log": "deploy --dry-run\n" }, session: { response: "Deployed." } });
+      const outcome = await runTrial(real.host, hostGit(real.repository, process.env), { id: "t-stand-in", experimentId: "real", variant: "baseline", index: 0 }, task, AbortSignal.timeout(150_000));
+      expect(outcome).toMatchObject({ kind: "captured", files: { "calls.log": "deploy --dry-run\n" }, session: { response: "Deployed." } });
     });
   });
 });
