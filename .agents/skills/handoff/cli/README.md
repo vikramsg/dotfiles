@@ -40,8 +40,6 @@ OpenCode workers run in `opencode-native`, which `just mise` installs. A worker 
 
 `review <branch> --range <merge_base>..<head> [--verification '<command>' '<result>']…` opens a live OpenCode reviewer to the right of the worker without changing focus. Run it from the coordinator's checkout as a background command; it waits for the reviewer and returns `branch`, `range` and `report`. The reviewer uses the worker's worktree and stays visible after the report.
 
-A fresh review session uses OpenCode's default agent. Its session permissions deny edits, starting subagents and common Git mutations such as commit, rebase and push.
-
 Pass two full 40-character commit SHAs, with the base an ancestor of the head. Fetch the PR base first, then use the output of `git merge-base origin/<base> HEAD` and `git rev-parse HEAD` in the worker worktree. The reviewer receives the fixed range and any checks already run, as repeated `--verification` command/result pairs. The range stays fixed if the branch moves. An invalid range or a run that ends without a final text reply fails.
 
 For a follow-up round, pass `--continue` with the new `--range` and any updated verification pairs. It sends those inputs to the last reviewer session, reusing its pane or reopening it if closed. Without `--continue`, the command interrupts the previous reviewer and replaces its pane with a fresh session. Both modes require a live worker pane.

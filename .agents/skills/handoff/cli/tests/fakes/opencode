@@ -79,7 +79,7 @@ def _answer(state: dict[str, Any], method: str, path: str, body: Any) -> Any:
         case "post", "/prompt":
             state.setdefault("prompts", []).append({"session": session_id, "text": body["text"]})
             message = {"id": f"msg_{len(state['prompts'])}"}
-            if "permissions" in sessions[session_id]:
+            if sessions[session_id].get("title", "").startswith("Review "):
                 sessions[session_id]["inbox"] = [message]
             return {"data": message}
         case "post", "/interrupt":

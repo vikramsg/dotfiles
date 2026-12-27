@@ -153,19 +153,7 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     [sent] = opencode["prompts"]
     reviewer = opencode["sessions"][sent["session"]]
     assert "agent" not in reviewer
-    assert {(rule["action"], rule["resource"], rule["effect"]) for rule in reviewer["permissions"]} == {
-        ("edit", "*", "deny"),
-        ("subagent", "*", "deny"),
-        ("shell", "*git checkout*", "deny"),
-        ("shell", "*git switch*", "deny"),
-        ("shell", "*git stash*", "deny"),
-        ("shell", "*git commit*", "deny"),
-        ("shell", "*git restore*", "deny"),
-        ("shell", "*git clean*", "deny"),
-        ("shell", "*git reset*", "deny"),
-        ("shell", "*git rebase*", "deny"),
-        ("shell", "*git push*", "deny"),
-    }
+    assert "permissions" not in reviewer
     assert reviewer["location"] == {"directory": str(worktree)}
     assert "parentID" not in reviewer
     hc = json.loads((state / "hc.json").read_text())
@@ -173,7 +161,7 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     assert hc["terminals"]["t101"]["cwd"] == str(worktree)
     prompt = sent["text"]
     assert scope in prompt and str(worktree) in prompt
-    assert "`REVIEW.md`" in prompt
+    assert "Read REVIEW.md and base your review on it." in prompt
     verification_values = ("just check", "passed", "git diff --check", "no errors")
     positions = [prompt.index(value) for value in verification_values]
     assert positions == sorted(positions)

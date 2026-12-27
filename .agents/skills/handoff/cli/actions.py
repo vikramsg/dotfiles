@@ -250,7 +250,7 @@ def review(
     if previous is not None:
         _interrupt_reviewer(opencode, previous.session_id)
         replacing = previous.split
-    session_id = opencode.create_reviewer_session(f"Review {branch}", handle.worktree)
+    session_id = opencode.create_session({"title": f"Review {branch}", "location": {"directory": str(handle.worktree)}})
     _attach_reviewer(app, handle.worktree, path, session_id, replacing)
     return _review_report(opencode, timing, handle, session_id, request)
 

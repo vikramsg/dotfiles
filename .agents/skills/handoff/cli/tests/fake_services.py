@@ -177,10 +177,6 @@ class FakeOpenCode:
         self.calls.append(("opencode", "create_session", payload))
         return self._new_session(payload)
 
-    def create_reviewer_session(self, title: str, directory: Path) -> str:
-        self.calls.append(("opencode", "create_reviewer_session", title, directory))
-        return self._new_session({"title": title, "location": {"directory": str(directory)}})
-
     def _new_session(self, payload: dict[str, object]) -> str:
         session_id = f"ses_{len(self.sessions) + 1}"
         self.sessions[session_id] = {"id": session_id, "time": {}, **payload}

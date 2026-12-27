@@ -507,15 +507,8 @@ class ReviewRequest(FrozenModel):
     def prompt(self, worktree: Path) -> str:
         checks = "\n".join(f"- `{check.command}` → {check.result}" for check in self.verifications) or "- None"
         return (
-            f"Review the exact commit range `{self.commits}` in {worktree} (run git there). "
-            "Use the supplied SHAs even if the branch has moved. Do not change files or Git state.\n\n"
-            "Read `REVIEW.md` and every file it links, using the reviewed head for repository files. "
-            "Read the full diff and changed docs, help text and new or rewritten files in full. "
-            "If the branch has an open PR, read its body in full. "
-            "Judge the work as a colleague seeing it for the first time; verify claims against the code "
-            "and repository rules rather than trusting the author's narrative.\n\n"
-            "Report a verdict, findings ordered by severity (defect, file:line, trigger, and what goes wrong), "
-            "suggestions separately, and any checks you ran with their results.\n\n"
+            f"Review `{self.commits}` in {worktree} (run git there).\n\n"
+            "Read REVIEW.md and base your review on it.\n\n"
             f"Verifications already run (do not repeat):\n{checks}"
         )
 

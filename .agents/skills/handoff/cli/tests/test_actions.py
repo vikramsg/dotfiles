@@ -1827,7 +1827,7 @@ def test_review_uses_the_requested_commits_even_when_head_advanced(
     [(session_id, prompt)] = opencode.prompts
     assert prompt == request.prompt(worktree)
     assert calls == [
-        ("opencode", "create_reviewer_session", "Review task", worktree),
+        ("opencode", "create_session", {"title": "Review task", "location": {"directory": str(worktree)}}),
         ("herdr", "split_pane", worktree, ["opencode-native", "--session", session_id]),
         ("opencode", "wait_until_idle", session_id),
     ]
