@@ -1,11 +1,7 @@
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-
-export type SkillRequest =
-  | { kind: "list" }
-  | { kind: "show"; name: string; file: string }
-  | { kind: "path"; name: string };
+import type { SkillRequest } from "./models.ts";
 
 /** Returns the CLI text for a bundled skill, with `show` preserving the file's own newline. */
 export async function skill(request: SkillRequest, root = fileURLToPath(new URL("../skills/", import.meta.url))): Promise<string> {

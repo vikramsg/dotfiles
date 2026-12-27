@@ -21,9 +21,9 @@ Use the definition format in the evals package's README. Put the definition in a
 
 Obtain the user's approval of the definition, models and budget before a paid call. Keep credentials out of definitions, calibration JSON, run records and messages.
 
-- **Judge calibration:** Build a known good submission from the accepted files, response or question and combine it with the experiment's judge model and rubric. Use `evals api doc` to get the body schema for `judge`. Send the JSON with `evals api post /api/judge --data @calibration.json`. Check that every required check passes for reasons supported by the submission. If one fails, correct the rubric or judge-only materials before comparing candidates.
+- **Judge calibration:** Build a known good submission from the accepted files, response or question and combine it with the experiment's judge model and rubric. Use `evals api get /api/doc` to get the body schema for `POST /api/judge`. Send the JSON with `evals api post /api/judge --data @calibration.json`. Check that every required check passes for reasons supported by the submission. If one fails, correct the rubric or judge-only materials before comparing candidates.
 - **Baseline pilot:** Use `evals run <definition> --baseline-only --trials 3 --budget-usd <approved-budget>`. Inspect the raw outcomes and judgments in the run directory. Check that the trial saw the intended fixture, that the reasons are supported by the outcomes, and that the baseline leaves room to improve.
-- **Full comparison:** Run the approved candidates with the approved budget. Inspect the result with `evals api run.result --param id=<run-id>`; add `--param out=<dir>` if the run used a custom output directory. Report task pass rates, decisions, cost, and what the outcomes show the agents did differently. Report the holdout separately when there is one. An incomplete comparison cannot establish an improvement.
+- **Full comparison:** Run the approved candidates with the approved budget. Inspect the result with `evals api get /api/run/<id>/result`; add `--out <dir>` if the run used a custom output directory. Report task pass rates, decisions, cost, and what the outcomes show the agents did differently. Report the holdout separately when there is one. An incomplete comparison cannot establish an improvement.
 
 ## Record
 

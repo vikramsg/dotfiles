@@ -120,19 +120,19 @@ A definition's `search` writes the same files to `shared-search/` at the top, an
 
 ## Inspect a run
 
-`evals api doc` lists operations and their JSON Schemas. Use an operation name or a method and concrete path:
+`evals api get /api/doc` lists the routes and their JSON Schemas.
 
 ```sh
-evals api run.list
-evals api run.get --param id=2026-12-26T120000Z
-evals api GET /api/run/2026-12-26T120000Z/result --param out=/path/to/runs
+evals api get /api/run
+evals api get /api/run/2026-12-26T120000Z
+evals api get /api/run/2026-12-26T120000Z/result --out /path/to/runs
 ```
 
-Run operations inspect the current worktree's default runs directory unless `--param out=<dir>` selects another one. They read finalized run records. A stopped run can have results for only some tasks, and its holdout result can be absent.
+Inspection reads finalized records from the current worktree's runs directory. Use `--out <dir>` to read another directory. A stopped run may have only some task results and no holdout result.
 
 ## Calibrate a judge
 
-Run `evals api post /api/judge --data @calibration.json` to judge a known submission against a rubric before running an experiment. See `evals api doc` for the request and response schemas. Pass JSON directly, use `@file` for a path relative to the current directory, or use `-` to read from stdin.
+Run `evals api post /api/judge --data @calibration.json` to judge a known submission against a rubric before running an experiment. See `evals api get /api/doc` for the schemas. Pass JSON directly, use `@file` for a path relative to the current directory, or use `-` to read from stdin.
 
 Calibration uses the same [Azure credentials](#credentials) and paid judge calls as a run. A scored judgment includes the answer and reason for each check and reports usage and cost. A failed judgment reports the error and any invalid replies.
 

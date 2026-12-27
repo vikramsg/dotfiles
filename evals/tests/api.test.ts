@@ -53,8 +53,8 @@ function context(overrides: Partial<ApiContext> = {}): ApiContext {
   };
 }
 
-function request(target: string, params: Array<string> = [], path?: string) {
-  return api({ target, path, params }, new AbortController().signal, context());
+function request(path: string, out?: string) {
+  return api({ method: "GET", path, out }, new AbortController().signal, context());
 }
 
 async function artifact(path: string, value: unknown) {
@@ -64,14 +64,14 @@ async function artifact(path: string, value: unknown) {
 }
 
 test("documents all registered methods, paths, and their generated schemas without resolving the runs directory", async () => {
-  const document = await api({ target: "doc", path: undefined, params: [] }, new AbortController().signal, context({ runsDir: unexpected }));
+  const document = await api({ method: "GET", path: "/api/doc" }, new AbortController().signal, context({ runsDir: unexpected }));
   expect(document).toMatchObject([
-    { operation: "doc", method: "GET", path: "/api/doc", output: { type: "array" } },
-    { operation: "run.list", method: "GET", path: "/api/run", output: { type: "array" } },
-    { operation: "run.get", method: "GET", path: "/api/run/:id", parameters: { required: ["id"] }, output: { type: "object", properties: { environment: {} } } },
-    { operation: "run.result", method: "GET", path: "/api/run/:id/result", output: { type: "object", properties: { tasks: {}, holdout: {} } } },
+    { method: "GET", path: "/api/doc", output: { type: "array" } },
+    { method: "GET", path: "/api/run", output: { type: "array" } },
+    { method: "GET", path: "/api/run/:id", parameters: { required: ["id"] }, output: { type: "object", properties: { environment: {} } } },
+    { method: "GET", path: "/api/run/:id/result", output: { type: "object", properties: { tasks: {}, holdout: {} } } },
     {
-      operation: "judge", method: "POST", path: "/api/judge",
+      method: "POST", path: "/api/judge",
       body: { required: ["model", "rubric", "submission"], properties: { timeoutMinutes: { default: 15 } } },
       output: { oneOf: expect.arrayContaining([expect.objectContaining({ properties: expect.objectContaining({ checks: expect.anything(), report: expect.anything() }) })]) },
     },
@@ -84,63 +84,59 @@ test("lists finalized runs newest first in the default runs directory and omits 
   await artifact(`default/${older}/run.json`, olderRun);
   await artifact(`default/${id}/run.json`, record);
   await artifact("default/2026-12-27T120000Z/first/result.json", {});
-  expect(await request("run.list")).toEqual([record.run, olderRun.run]);
+  expect(await request("/api/run")).toEqual([record.run, olderRun.run]);
 });
 
 test("a missing or empty runs directory lists no runs", async () => {
-  expect(await request("run.list", ["out=custom"])).toEqual([]);
+  expect(await request("/api/run", "custom")).toEqual([]);
   await mkdir(join(cwd, "custom"));
-  expect(await request("run.list", ["out=custom"])).toEqual([]);
+  expect(await request("/api/run", "custom")).toEqual([]);
 });
 
-test("operation and concrete path resolve the same recorded environment and totals in an explicit runs directory", async () => {
+test("a concrete path selects the recorded environment and totals in an explicit runs directory", async () => {
   await artifact(`custom=path/${id}/run.json`, record);
-  expect(await request("run.get", [`id=${id}`, "out=custom=path"])).toEqual(record);
-  expect(await request("get", ["out=custom=path"], `/api/run/${id}`)).toEqual(record);
+  expect(await request(`/api/run/${id}`, "custom=path")).toEqual(record);
 });
 
 test("returns only recorded tasks and the holdout if present", async () => {
   await artifact(`custom/${id}/run.json`, record);
   const result = { experimentId: "first", target: 1, baseline: { trials: 1, scored: 1, passes: 1, passRate: 1 }, candidates: {} };
   await artifact(`custom/${id}/first/result.json`, result);
-  const get = () => request("run.result", [`id=${id}`, "out=custom"]);
+  const get = () => request(`/api/run/${id}/result`, "custom");
   expect(await get()).toEqual({ tasks: { first: result }, holdout: null });
   const holdout = { tasks: ["first"], baseline: { trials: 1, passes: 1 }, candidates: {} };
   await artifact(`custom/${id}/holdout.json`, holdout);
   expect(await get()).toEqual({ tasks: { first: result }, holdout });
 });
 
-test("rejects an unknown operation or method", async () => {
-  await expect(request("definition.resolve")).rejects.toThrow(/unknown API route/);
-  await expect(request("POST", [], "/api/doc")).rejects.toThrow(/unknown API route/);
+test("rejects an unknown path or a method that does not apply to it", async () => {
+  await expect(request("/api/unknown")).rejects.toThrow(/unknown API route/);
+  await expect(api({ method: "POST", path: "/api/doc" }, new AbortController().signal, context())).rejects.toThrow(/unknown API route/);
 });
 
-test("rejects malformed, unknown, and duplicate parameters", async () => {
-  await expect(request("run.list", ["out"])).rejects.toThrow(/key=value/);
-  await expect(request("doc", ["unknown=1"])).rejects.toThrow(/unknown/);
-  await expect(request("run.list", ["out=one", "out=two"])).rejects.toThrow(/duplicate/);
-  await expect(request("GET", [`id=${id}`], `/api/run/${id}`)).rejects.toThrow(/duplicate/);
+test("rejects --out on routes that do not read runs", async () => {
+  await expect(request("/api/doc", "custom")).rejects.toThrow(/does not accept --out/);
 });
 
 test("rejects an ID that is not a run identifier", async () => {
-  await expect(request("run.get", ["id=../other"])).rejects.toThrow(/id/);
+  await expect(request("/api/run/not-a-run-id")).rejects.toThrow(/id/);
 });
 
 test("rejects a linked artifact outside the selected runs directory", async () => {
   await artifact("outside.json", record);
   await mkdir(join(cwd, "custom", id), { recursive: true });
   await symlink(join(cwd, "outside.json"), join(cwd, "custom", id, "run.json"));
-  await expect(request("run.get", [`id=${id}`, "out=custom"])).rejects.toThrow(/outside the runs directory/);
+  await expect(request(`/api/run/${id}`, "custom")).rejects.toThrow(/outside the runs directory/);
 });
 
 test("a missing recorded run fails", async () => {
   await mkdir(join(cwd, "custom"));
-  await expect(request("run.get", [`id=${id}`, "out=custom"])).rejects.toThrow(/no recorded run/);
+  await expect(request(`/api/run/${id}`, "custom")).rejects.toThrow(/no recorded run/);
 });
 
 test("an invalid run artifact fails instead of appearing in the list", async () => {
   await artifact(`custom/${id}/run.json`, { run: record.run });
-  await expect(request("run.list", ["out=custom"])).rejects.toThrow(/environment/);
+  await expect(request("/api/run", "custom")).rejects.toThrow(/environment/);
 });
 
 const calibration = {
@@ -149,6 +145,8 @@ const calibration = {
   submission: { files: { "note.md": "The known note." }, response: "Done." },
 };
 const checks = { clear: { passed: true, reason: "The note is clear." } };
+const judge = { method: "POST", path: "/api/judge" } as const;
+const inline = (text: string) => ({ kind: "inline", text }) as const;
 
 function modelReply(reply: string) {
   return Response.json({
@@ -161,7 +159,7 @@ function modelReply(reply: string) {
 test("judge sends the blind submission as structured output and returns the scored judgment and usage", async () => {
   const key = "fake-key";
   const response = await api(
-    { target: "judge", path: undefined, params: [], data: JSON.stringify({ ...calibration, blindId: "calibration", timeoutMinutes: 1 }) },
+    { ...judge, data: inline(JSON.stringify({ ...calibration, blindId: "calibration", timeoutMinutes: 1 })) },
     new AbortController().signal,
     context({
       resolveJudgeKey: async () => key,
@@ -181,10 +179,10 @@ test("judge sends the blind submission as structured output and returns the scor
   expect(response).toMatchObject({ kind: "scored", blindId: "calibration", checks, report: { tokens: { input: 200, output: 50, reasoning: 10 }, costUSD: 0.00025 } });
 });
 
-test.each(["@nested/judge.json", "-"])("judge reads %s through the selected data reader and generates an ID", async (data) => {
-  const options = { target: "POST", path: "/api/judge", params: [], data };
+test.each([{ kind: "file", path: "nested/judge.json" }, { kind: "stdin" }] as const)("judge reads $kind and generates an ID", async (data) => {
+  const options = { ...judge, data };
   const json = JSON.stringify(calibration);
-  const reader = data === "-"
+  const reader = data.kind === "stdin"
     ? { readStdin: async () => json }
     : { readDataFile: async (path: string) => {
         expect(path).toBe(join(cwd, "nested", "judge.json"));
@@ -198,7 +196,7 @@ test.each(["@nested/judge.json", "-"])("judge reads %s through the selected data
 
 test("judge returns each invalid reply after one retry", async () => {
   const judgment = await api(
-    { target: "judge", path: undefined, params: [], data: JSON.stringify(calibration) },
+    { ...judge, data: inline(JSON.stringify(calibration)) },
     new AbortController().signal,
     context({ resolveJudgeKey: async () => "fake", fetch: async () => modelReply("not a verdict") }),
   );
@@ -209,16 +207,15 @@ test("judge returns each invalid reply after one retry", async () => {
 });
 
 test("invalid or missing data fails before resolving credentials", async () => {
-  const options = { target: "judge", path: undefined, params: [] };
   const signal = new AbortController().signal;
-  await expect(api(options, signal, context())).rejects.toThrow(/requires --data/);
-  await expect(api({ ...options, data: "not JSON" }, signal, context())).rejects.toThrow(/valid JSON/);
-  await expect(api({ ...options, data: JSON.stringify({ ...calibration, submission: { files: {}, trialId: "would unblind" } }) }, signal, context()))
+  await expect(api(judge, signal, context())).rejects.toThrow(/requires --data/);
+  await expect(api({ ...judge, data: inline("not JSON") }, signal, context())).rejects.toThrow(/valid JSON/);
+  await expect(api({ ...judge, data: inline(JSON.stringify({ ...calibration, submission: { files: {}, trialId: "would unblind" } })) }, signal, context()))
     .rejects.toThrow(/trialId/);
 });
 
 test("GET rejects data before reading the file", async () => {
-  await expect(api({ target: "GET", path: "/api/doc", params: [], data: "@file" }, new AbortController().signal, context()))
+  await expect(api({ method: "GET", path: "/api/doc", data: { kind: "file", path: "file" } }, new AbortController().signal, context()))
     .rejects.toThrow(/does not accept --data/);
 });
 
@@ -226,7 +223,7 @@ test("cancellation aborts an in-flight judge request", async () => {
   const stop = new AbortController();
   const started = Promise.withResolvers<void>();
   const judgment = api(
-    { target: "judge", path: undefined, params: [], data: JSON.stringify(calibration) },
+    { ...judge, data: inline(JSON.stringify(calibration)) },
     stop.signal,
     context({
       resolveJudgeKey: async () => "fake",
