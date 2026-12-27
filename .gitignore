@@ -8,7 +8,7 @@ ToDo.md
 # Python
 __pycache__
 
-# Node packages, such as evals/
+# Node packages, such as .agents/evals/
 node_modules
 
 # Worktree
@@ -18,7 +18,6 @@ node_modules
 .agents/tasks
 .agents/data
 .agents/reviews
-.agents/evals
 /.evals/runs/
 
 # Local Harlequin database client config may contain secrets. Harlequin is
