@@ -11,7 +11,7 @@ description: >-
 
 Run `.agents/skills/handoff/cli/handoff.py` (called `handoff` below) from your checkout. See the [CLI README](cli/README.md) for JSON output, options, statuses and refusals.
 
-For a managed companion repository, pass `--repo <path>` before the subcommand on each invocation, for example `handoff --repo ../evals open task --recipe new-change`.
+For a managed companion repository, pass `--repo <path>` before the subcommand on each invocation. From the primary dotfiles checkout, use `handoff --repo ../evals open task --recipe new-change`. From a linked worktree, pass the absolute path to that `evals` checkout.
 
 1. Run `handoff check` and choose the recipe:
    - [New change](references/new-change.md#brief): `open <b> --recipe new-change [--issue <n>]`
@@ -43,7 +43,7 @@ For research, verify the evidence using the [PR recipe](references/research-pr.m
 1. Judge designs and diffs cold against the user's request, `REVIEW.md`, `coding`, and `writing`—not merely conformance with your own brief or approved plan. Cut any guard, lock, fallback or abstraction that does not serve a stated requirement or observed failure; a worker must check with you before expanding scope or adding guards after design approval.
 2. Read the full diff (past truncated output) plus changed user-facing docs, new/rewritten files, and open PR bodies in full as a first-time reader. Never substitute worker summaries or notes for reading the work yourself; if unread, report the PR as **not yet reviewed**. For a follow-up or rebase also check the [changes since handoff](references/continue-pr.md#follow-up-diff).
 3. Run [`handoff review`](cli/README.md#review) before reporting a PR ready—you planned the work and cannot self-certify it. Batch accepted findings into one message.
-4. Verify the worktree `HEAD` matches the PR head, the worktree is clean, `gh pr checks <n>` passes for that head, and `gh pr view <n> --json mergeable --jq .mergeable` returns `MERGEABLE`. Report what you verified directly, what you took on the worker's word, and worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls). Keep tool failures out of the PR body.
+4. Verify the worktree `HEAD` matches the PR head, the worktree is clean, `gh pr checks <pr-url>` passes for that head, and `gh pr view <pr-url> --json mergeable --jq .mergeable` returns `MERGEABLE`. For a companion repository, pass its PR URL or use the PR number with `-R <owner>/<repo>` on both commands. Report what you verified directly, what you took on the worker's word, and worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls). Keep tool failures out of the PR body.
 
 ## Clean up after merge
 

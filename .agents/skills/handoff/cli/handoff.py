@@ -5,19 +5,10 @@
 # ///
 """Prepare a handoff worktree, run a worker in Herdr or Rex, or review its commits.
 
-Select a repository checkout with --repo before the command, or run from that checkout. Worktree creates a branch and
-worktree; open starts a worker and a pane, adopting a worktree already prepared for that target. Remove preserves notes,
-refuses loss of commits and discards uncommitted changes and untracked files. Handles live in the git common dir.
-OpenCode coordinators use child sessions, native replies and a five-minute watch. Agy coordinators use top-level
-OpenCode or interactive agy workers and run wait as a background command.
+Commands can create or remove branches and worktrees, manage worker sessions and panes, and update a configured GitHub
+tracking issue. Requires uv, git, gh, and for worker commands the selected worker CLI and hc or rex.
 
-Worktree, open, track and remove keep one row per handoff in the tracking issue, when one is configured.
-Review opens or resumes a reviewer beside the worker on two exact commit SHAs and prints its report.
-
-Usage: uv run --no-project --script handoff.py open task --recipe new-change [--worker opencode|agy] [--model <id>]
-
-Every command prints JSON. Refusals and command failures print {"error": ...} on stderr and exit 1.
-Requires git, gh, the selected worker CLI and hc or rex; starts no servers and changes no installed configuration.
+From the dotfiles root: .agents/skills/handoff/cli/handoff.py --repo . check
 """
 
 import argparse

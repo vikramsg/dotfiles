@@ -138,8 +138,6 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py")]
     opened = json.loads(cli.run([*argv, "open", "task", "--recipe", "new-change"], cwd=repo.checkout))
     worktree = Path(opened["worktree"])
-    review_file = worktree / "REVIEW.md"
-    review_file.write_text("# Worktree review guidance\n")
     git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "change"], cwd=worktree)
     head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
     scope = f"{opened['review']['merge_base']}..{head}"
@@ -178,7 +176,6 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     assert hc["terminals"]["t101"]["cwd"] == str(worktree)
     prompt = sent["text"]
     assert scope in prompt and str(worktree) in prompt
-    assert str(review_file) in prompt
     verification_values = ("just check", "passed", "git diff --check", "no errors")
     positions = [prompt.index(value) for value in verification_values]
     assert positions == sorted(positions)
@@ -198,11 +195,10 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     _, follow_up = opencode["prompts"]
     assert follow_up["session"] == reviewer["id"]
     assert new_scope in follow_up["text"] and "`just check` → reran" in follow_up["text"]
-    assert str(review_file) in follow_up["text"]
     assert json.loads((state / "hc.json").read_text())["terminals"] == hc["terminals"]
 
 
-def test_review_uses_the_script_repositorys_review_file_as_fallback(
+def test_review_prefers_worktree_guidance_and_falls_back_to_the_script_repository(
     repo: Repo, cli_env: dict[str, str], git: Commands
 ) -> None:
     cli = Commands(environment=cli_env)
@@ -214,13 +210,20 @@ def test_review_uses_the_script_repositorys_review_file_as_fallback(
     git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "change"], cwd=worktree)
     head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
     scope = f"{opened['review']['merge_base']}..{head}"
+    fallback = Path(__file__).resolve().parents[5] / "REVIEW.md"
 
     cli.run([*argv, "review", "task", "--range", scope], cwd=repo.root)
+    worktree_review = worktree / "REVIEW.md"
+    worktree_review.write_text("# Worktree review guidance\n")
+    cli.run([*argv, "review", "task", "--continue", "--range", scope], cwd=repo.root)
 
     state = json.loads((Path(cli_env["FAKE_STATE"]) / "opencode.json").read_text())
-    [sent] = state["prompts"]
-    assert str(Path(__file__).resolve().parents[5] / "REVIEW.md") in sent["text"]
-    assert str(checkout_review) not in sent["text"]
+    first, follow_up = state["prompts"]
+    assert str(fallback) in first["text"]
+    assert str(checkout_review) not in first["text"]
+    assert str(worktree_review) in follow_up["text"]
+    assert str(fallback) not in follow_up["text"]
+    assert str(checkout_review) not in follow_up["text"]
 
 
 @pytest.mark.parametrize(

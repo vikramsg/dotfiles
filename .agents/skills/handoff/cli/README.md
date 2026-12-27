@@ -2,7 +2,7 @@
 
 `handoff.py` prepares an isolated Git worktree, optionally with an OpenCode or Antigravity CLI (`agy`) worker in Herdr or Rex. Run it directly or with `uv run --no-project --script handoff.py`. It changes no installed configuration. Commands print JSON; an operational refusal prints `{"error": …}` on stderr and exits 1. Use `<command> --help` for syntax.
 
-The target defaults to the Git checkout containing the current directory. To select another checkout, pass `--repo <path>` before the subcommand. For example, from the dotfiles root, run `.agents/skills/handoff/cli/handoff.py --repo ../evals check`. The path can be the checkout root or a directory inside it; relative paths are resolved from the current directory. Keep targeting the same checkout for follow-up commands.
+To target a different checkout, pass `--repo <path>` before the subcommand.
 
 ## Select a worker
 
@@ -40,11 +40,11 @@ OpenCode workers run in `opencode-native`, which `just mise` installs. A worker 
 
 ## Review
 
-`review <branch> --range <merge_base>..<head> [--verification '<command>' '<result>']…` opens a live OpenCode reviewer to the right of the worker without changing focus. Target a checkout outside the worker's worktree and run the command in the background; it waits for the reviewer and returns `branch`, `range` and `report`. The reviewer uses the worker's worktree and stays visible after the report.
+`review <branch> --range <merge_base>..<head> [--verification '<command>' '<result>']…` opens a live OpenCode reviewer to the right of the worker without changing focus. Run it outside the worker's worktree as a background command; it waits for the reviewer and returns `branch`, `range` and `report`. The reviewer uses the worker's worktree and stays visible after the report.
 
 Pass two full 40-character commit SHAs, with the base an ancestor of the head. Fetch the PR base first, then use the output of `git merge-base origin/<base> HEAD` and `git rev-parse HEAD` in the worker worktree. The reviewer receives the fixed range and any checks already run, as repeated `--verification` command/result pairs. The range stays fixed if the branch moves. An invalid range or a run that ends without a final text reply fails.
 
-The reviewer reads `REVIEW.md` from the worker's worktree. If it is absent, the reviewer uses `REVIEW.md` at the root of the repository containing `handoff.py`. If neither file exists, the prompt omits the instruction.
+The reviewer uses the worker worktree's `REVIEW.md`, falling back to this repository's [`REVIEW.md`](../../../../REVIEW.md) when absent.
 
 For a follow-up round, pass `--continue` with the new `--range` and any updated verification pairs. It sends those inputs to the last reviewer session, reusing its pane or reopening it if closed. Without `--continue`, the command interrupts the previous reviewer and replaces its pane with a fresh session. Both modes require a live worker pane.
 

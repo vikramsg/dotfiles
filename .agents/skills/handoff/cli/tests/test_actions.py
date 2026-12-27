@@ -810,7 +810,7 @@ def test_watch_twice_keeps_one_automation_that_notifies_from_the_checkout(
     assert automation["sessionID"] == "ses_coordinator"
     command = shlex.split(automation["action"]["command"])
     assert command[:3] == ["cd", str(repo.checkout), "&&"]
-    assert command[3:] == ["uv", "run", "--no-project", "--script", str(env.cli_path), "notify", "task"]
+    assert command[3:] == ["uv", "run", "--no-project", "--script", "/cli/handoff.py", "notify", "task"]
 
 
 @pytest.mark.parametrize(
@@ -1827,13 +1827,30 @@ def test_review_uses_the_requested_commits_even_when_head_advanced(
     [(session_id, prompt)] = opencode.prompts
     assert scope in prompt
     assert "just check" in prompt and "passed" in prompt
-    assert "REVIEW.md" not in prompt
     assert calls == [
         ("opencode", "create_session", {"title": "Review task", "location": {"directory": str(worktree)}}),
         ("herdr", "split_pane", worktree, ["opencode-native", "--session", session_id]),
         ("opencode", "wait_until_idle", session_id),
     ]
     assert result == {"branch": "task", "range": scope, "report": "Review complete"}
+
+
+def test_review_omits_guidance_when_both_review_files_are_absent(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    review_request: ReviewRequest,
+    opencode: FakeOpenCode,
+    tmp_path: Path,
+) -> None:
+    script = tmp_path / "cli-owner/.agents/skills/handoff/cli/handoff.py"
+    review_env = env.model_copy(update={"cli_path": script})
+    opencode.on_wait = lambda session_id: opencode.complete(session_id, "Review complete")
+
+    actions.review(review_env, services, timing, "task", review_request)
+
+    [(_, prompt)] = opencode.prompts
+    assert "REVIEW.md" not in prompt
 
 
 def test_review_refuses_a_missing_commit_or_blob_and_a_nonancestor_base(
