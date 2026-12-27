@@ -8,9 +8,10 @@ Task sessions use [Anthropic's sandbox runtime](https://github.com/anthropics/sa
 
 Requires Node.js >= 26.8.1 and pnpm >= 12.29.0 (see [`package.json`](package.json)).
 
-```sh
-pnpm install
-```
+- **From a clone of this package:** Run `pnpm install`, then `pnpm exec node src/cli.ts <command>` wherever this page says `evals <command>`.
+- **In another project, before npm publication:** Run `pnpm pack`, then install the resulting `.tgz` with your package manager, for example `pnpm add -D ./evals-0.1.0.tgz`, to get the `evals` command.
+
+Task sessions and the real tests also need host tools:
 
 - **Linux:** Install `bwrap`, `socat` and `rg` in system tool directories on `PATH`, such as `/usr/bin`. Bubblewrap needs permission to create unprivileged user namespaces.
 - **uv scripts:** The real tests and some fixtures need `uv` and system Python 3.12 or newer. Put Python in a system tool directory such as `/usr/bin` or `/opt/homebrew/bin`. Put the real `uv` executable on `PATH`, not a version manager's shim.
@@ -50,7 +51,7 @@ Every candidate of a task is compared with the same baseline trials, and each ge
 Running it calls the paid model for every Azure trial, every judgment and every optimizer model call. Sessions on `claude-agent` run on the Claude subscription and report no cost; judging still calls Azure.
 
 ```sh
-pnpm exec node src/cli.ts ./example/experiment.ts --repo /path/to/worktree --budget-usd 15
+evals run ./example/experiment.ts --repo /path/to/worktree --budget-usd 15
 ```
 
 Defaults to the current Git repository (`--repo <path>` to target another) and writes runs to `<repo>/.evals/runs/<run-id>/` (`--out <dir>` writes to `<dir>/<run-id>/` instead). Relative paths, including the definition, resolve from the working directory.

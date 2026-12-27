@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { sessionHosts } from "../../src/environment.ts";
 import type { SessionHost, SessionProvider } from "../../src/environment.ts";
 import type { ExecutionHarness } from "../../src/models.ts";
@@ -21,7 +21,8 @@ export async function startRealHost() {
     await mkdir(directory);
     await writeFile(join(directory, "canary"), directory);
   }
-  const runtime = await sessionRuntime(repository, runs);
+  const packageRoot = resolve(import.meta.dirname, "../..");
+  const runtime = await sessionRuntime(process.env.EVALS_TEST_ENTRYPOINT ?? join(packageRoot, "src", "cli.ts"), repository, runs);
   const id = "gpt-6.2-sol";
   const upstream = await startFakeUpstream(id);
   const provider: SessionProvider = {
@@ -35,7 +36,7 @@ export async function startRealHost() {
     host,
     allowedHosts,
     upstream,
-    packageRoot: runtime.packageRoot,
+    packageRoot,
     repository,
     async [Symbol.asyncDispose]() {
       await sandbox[Symbol.asyncDispose]();

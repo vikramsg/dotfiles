@@ -58,16 +58,16 @@ const report: SessionReport = {
  * `PATH` prefix the sandbox is given is recorded.
  */
 function fakeHost(behave: (request: SessionRequest) => Promise<SandboxRun>, provider: SessionProvider = azure) {
-  const runs: Array<{ policy: SandboxPolicy; pathPrefix: ReadonlyArray<string> }> = [];
+  const runs: Array<{ policy: SandboxPolicy; argv: ReadonlyArray<string>; env: Record<string, string>; pathPrefix: ReadonlyArray<string> }> = [];
   const sandbox: Sandbox = {
-    async run(policy, argv, _env, _signal, pathPrefix = []) {
-      runs.push({ policy, pathPrefix });
+    async run(policy, argv, env, _signal, pathPrefix = []) {
+      runs.push({ policy, argv, env, pathPrefix });
       const { readFile } = await import("node:fs/promises");
       return behave(SessionRequest.parse(JSON.parse(await readFile(argv.at(-1)!, "utf8"))));
     },
     async [Symbol.asyncDispose]() {},
   };
-  const host: SessionHost = { provider, maxStepsPerSession: 200, sandbox, runtime: { node: "/node", packageRoot: "/install/evals", dependencies: ["/install/node_modules"], repository: "/repo", runs: "/artifacts" }, sessionsRoot: dir };
+  const host: SessionHost = { provider, maxStepsPerSession: 200, sandbox, runtime: { node: "/node", entrypoint: "/install/evals/dist/cli.js", dependencies: ["/install/node_modules"], repository: "/repo", runs: "/artifacts" }, sessionsRoot: dir };
   return { host, runs };
 }
 
@@ -139,6 +139,8 @@ describe("runSession", () => {
     });
     expect(sent?.claudeCode).toBeUndefined();
     expect(runs.map((run) => run.policy.allowedHosts)).toEqual([["azure.example"]]);
+    expect(runs[0]?.argv).toEqual(["/node", host.runtime.entrypoint, "internal", "session-runner", join(sent!.state, "request.json")]);
+    expect(JSON.stringify([runs[0]?.argv, runs[0]?.env])).not.toContain(azure.apiKey);
   });
 
   test("a claude-agent session gets its subscription token and Claude Code, no provider settings, and reaches only Anthropic's API", async () => {
@@ -151,6 +153,7 @@ describe("runSession", () => {
     expect(sent?.claudeCode).toEqual({ oauthToken: claude.oauthToken, executable: claude.executable });
     expect(runs.map((run) => run.policy.allowedHosts)).toEqual([["api.anthropic.com"]]);
     expect(runs[0]?.policy.allowRead).toContain(claude.executable);
+    expect(JSON.stringify([runs[0]?.argv, runs[0]?.env])).not.toContain(claude.oauthToken);
   });
 
   test("puts a job's bin directory first on the session's PATH", async () => {
