@@ -138,4 +138,6 @@ Calibration uses the same [Azure credentials](#credentials) and paid judge calls
 
 ## Use the bundled skill
 
-`evals skill list` lists the bundled skills. Read one with `evals skill show agent-eval`, or pass a file path such as `references/experiment-workflow.md` after its name. To install the skill, copy the entire directory printed by `evals skill path agent-eval` into a skill directory that your agent discovers.
+Run `evals skill install agent-eval` to install the skill and its references in `.agents/skills` in the current directory. Use `--global` for `~/.agents/skills` or `--dir <path>` for another skills directory. Replacing an existing install requires `--force`.
+
+Use `evals skill list` to see what's bundled, `evals skill show agent-eval` to read the skill, or `evals skill path agent-eval` to find the bundled directory.

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { resolve } from "node:path";
 import { createProgram } from "../src/cli.ts";
 import type { CliHandlers, RunCommand } from "../src/cli.ts";
 import { Config } from "../src/models.ts";
@@ -16,7 +17,7 @@ function program(overrides: Partial<CliHandlers> = {}) {
     api: async (options) => { apiCalls.push(options); },
     skill: async (request) => { skills.push(request); },
     ...overrides,
-  }).configureOutput({
+  }, { cwd: () => resolve("/project"), home: () => resolve("/home/test") }).configureOutput({
     writeOut: (text) => { outputs.push(text); },
     writeErr: (text) => { outputs.push(text); },
   });
@@ -120,4 +121,20 @@ test.each([
   const cli = program();
   await cli.parse(["skill", ...args]);
   expect(cli.skills).toEqual([request]);
+});
+
+test.each([
+  { flags: [], directory: "/project/.agents/skills" },
+  { flags: ["--global"], directory: "/home/test/.agents/skills" },
+  { flags: ["--dir", "custom"], directory: "/project/custom" },
+])("installs a skill in $directory", async ({ flags, directory }) => {
+  const cli = program();
+  await cli.parse(["skill", "install", "agent-eval", ...flags]);
+  expect(cli.skills).toEqual([{ kind: "install", name: "agent-eval", directory, force: false }]);
+});
+
+test("conflicting install targets do not dispatch", async () => {
+  const cli = program();
+  await expect(cli.parse(["skill", "install", "agent-eval", "--global", "--dir", "custom"])).rejects.toMatchObject({ exitCode: 1 });
+  expect(cli.skills).toEqual([]);
 });

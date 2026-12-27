@@ -674,5 +674,6 @@ export const SkillRequest = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("list") }),
   z.object({ kind: z.literal("show"), name: Nonblank, file: Nonblank }),
   z.object({ kind: z.literal("path"), name: Nonblank }),
+  z.object({ kind: z.literal("install"), name: Nonblank, directory: Nonblank, force: z.boolean() }),
 ]);
 export type SkillRequest = z.infer<typeof SkillRequest>;

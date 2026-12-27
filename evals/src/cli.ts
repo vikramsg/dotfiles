@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { addAbortSignal } from "node:stream";
 import { text } from "node:stream/consumers";
@@ -42,7 +43,7 @@ function dataSource(value: string): DataSource {
   return value.startsWith("@") ? { kind: "file", path: value.slice(1) } : { kind: "inline", text: value };
 }
 
-export function createProgram(config: Config, handlers: CliHandlers): Command {
+export function createProgram(config: Config, handlers: CliHandlers, paths = { cwd: () => process.cwd(), home: homedir }): Command {
   const program = new Command("evals")
     .description("Evaluate changes to agent context")
     .version(manifest.version, "-v, --version")
@@ -85,7 +86,7 @@ export function createProgram(config: Config, handlers: CliHandlers): Command {
       handlers.api(parseCommand(command, ApiRequest, { ...flags, method: method.toUpperCase(), path })),
     );
 
-  const skills = program.command("skill").description("Inspect bundled agent skills");
+  const skills = program.command("skill").description("Inspect or install bundled agent skills");
   skills.command("list")
     .description("List bundled skills")
     .action(() => handlers.skill({ kind: "list" }));
@@ -102,6 +103,18 @@ export function createProgram(config: Config, handlers: CliHandlers): Command {
     .action((name: string, _flags: unknown, command: Command) =>
       handlers.skill(parseCommand(command, SkillRequest, { kind: "path", name })),
     );
+  skills.command("install")
+    .description("Copy a bundled skill and its references")
+    .argument("<name>")
+    .addOption(new Option("--global", "install in ~/.agents/skills").conflicts("dir"))
+    .option("--dir <path>", "install in this skills directory")
+    .option("--force", "replace an existing installation")
+    .action((name: string, flags: { global?: boolean; dir?: string; force?: boolean }, command: Command) => {
+      const directory = flags.dir === undefined
+        ? resolve(flags.global ? paths.home() : paths.cwd(), ".agents", "skills")
+        : resolve(paths.cwd(), parseCommand(command, Nonblank, flags.dir));
+      return handlers.skill(parseCommand(command, SkillRequest, { kind: "install", name, directory, force: flags.force ?? false }));
+    });
 
   return program;
 }
