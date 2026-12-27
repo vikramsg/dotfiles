@@ -54,7 +54,7 @@ Running it calls the paid model for every Azure trial, every judgment and every 
 evals run ./example/experiment.ts --repo /path/to/worktree --budget-usd 15
 ```
 
-Defaults to the current Git repository (`--repo <path>` to target another) and writes runs to `<repo>/.evals/runs/<run-id>/` (`--out <dir>` writes to `<dir>/<run-id>/` instead). Relative paths, including the definition, resolve from the working directory.
+By default, `run` uses the current Git worktree and writes to `.evals/runs/<run-id>` inside it. Use `--repo <path>` to select a worktree or `--out <dir>` to select a runs directory. The definition path is relative to the working directory.
 
 - `--only <task id>` runs one task. If a selected candidate needs a shared search whose tasks are missing, use `--baseline-only` or select a candidate that does not need it. A holdout is pooled only when all of its tasks run.
 - `--trials <n>` overrides the trials per variant for a pilot.
@@ -128,7 +128,17 @@ evals api get /api/run/2026-12-26T120000Z
 evals api get /api/run/2026-12-26T120000Z/result --out /path/to/runs
 ```
 
-Inspection reads finalized records from the current worktree's runs directory. Use `--out <dir>` to read another directory. A stopped run may have only some task results and no holdout result.
+Inspection uses the same [runs directory settings](#set-a-default-worktree-or-runs-directory) as `run`. Use `--out <dir>` to read another directory. A stopped run may have only some task results and no holdout result.
+
+### Set a default worktree or runs directory
+
+Both `run` and inspection read `~/.config/evals/config.json` (under `$XDG_CONFIG_HOME` if it is set to an absolute path). Add either or both settings:
+
+```json
+{ "repo": "/path/to/worktree", "runsDir": "artifacts" }
+```
+
+Paths in the file are relative to its directory. Select a different file with `evals --config <file> …` or `EVALS_CONFIG`. `EVALS_REPO` and `EVALS_RUNS_DIR` override file values; command flags take precedence. Relative paths in flags and environment variables use the working directory.
 
 ## Calibrate a judge
 

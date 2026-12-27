@@ -44,7 +44,7 @@ async function unexpected(): Promise<never> {
 function context(overrides: Partial<ApiContext> = {}): ApiContext {
   return {
     cwd,
-    runsDir: async (out) => join(cwd, out ?? "default"),
+    runsDir: async () => join(cwd, "default"),
     readStdin: unexpected,
     readDataFile: unexpected,
     resolveJudgeKey: unexpected,
@@ -54,7 +54,8 @@ function context(overrides: Partial<ApiContext> = {}): ApiContext {
 }
 
 function request(path: string, out?: string) {
-  return api({ method: "GET", path, out }, new AbortController().signal, context());
+  const effects = out === undefined ? context() : context({ runsDir: async () => join(cwd, out) });
+  return api({ method: "GET", path, out }, new AbortController().signal, effects);
 }
 
 async function artifact(path: string, value: unknown) {

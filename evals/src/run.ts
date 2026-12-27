@@ -2,7 +2,7 @@
 import { randomInt } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 import { pino } from "pino";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -13,7 +13,7 @@ import { runTrial } from "./execution.ts";
 import { optimizeContext } from "./ax.ts";
 import { evaluateProposal, notCompared, poolHoldout, runExperiment } from "./experiment.ts";
 import type { BlindOutcome, ExperimentSteps } from "./experiment.ts";
-import { copyUpstreams, fetchUpstreams, hostGit, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
+import { copyUpstreams, fetchUpstreams, planFixture, readContext, readTree, taskPaths } from "./fixture.ts";
 import type { FixturePlan, Git, Tree } from "./fixture.ts";
 import { judgeOutcome, judgmentCostUSD, newBlindId, passes, submissionOf } from "./judgment.ts";
 import { Definition, RunId } from "./models.ts";
@@ -48,6 +48,7 @@ const DefinitionModule = z.object({
 export type RunOptions = RunSelection & {
   /** The fixture repository's root. */
   repository: string;
+  git: Git;
   /** The directory each run's directory is created in. */
   runsDir: string;
 };
@@ -337,11 +338,9 @@ async function searchContext(
 
 /** Runs each selected task's experiment and prints each result as a line of compact JSON. */
 export async function run(options: RunOptions, overrides: CredentialOverrides, entrypoint: string, print: (line: string) => void): Promise<void> {
-  const { repository } = options;
-  // After the credentials are removed from it, so no git command inherits them.
-  const git = hostGit(repository, process.env);
+  const { repository, git } = options;
   // The real path, so a definition reached through a symlink is still recorded relative to the repository.
-  const definitionFile = await realpath(resolve(options.definition));
+  const definitionFile = await realpath(options.definition);
   const { default: load } = DefinitionModule.parse(await import(definitionFile));
   const definition = await load(git);
   const { tasks, configuration } = resolveRun(

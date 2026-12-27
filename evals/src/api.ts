@@ -9,8 +9,8 @@ import type { ApiMethod, ApiRequest, DataSource } from "./models.ts";
 export type ApiContext = {
   /** The directory a `--data @<file>` path is relative to. */
   cwd: string;
-  /** The runs directory an operation reads: `out` when given, otherwise the default. */
-  runsDir(out?: string): Promise<string>;
+  /** Resolves the runs directory only for a validated inspection route. */
+  runsDir(): Promise<string>;
   readDataFile(path: string, signal: AbortSignal): Promise<string>;
   readStdin(signal: AbortSignal): Promise<string>;
   resolveJudgeKey(signal: AbortSignal): Promise<string>;
@@ -71,7 +71,7 @@ function route<Params, Output extends ApiOutput, Body = never>(definition: {
   parameters: z.ZodType<Params>;
   output: z.ZodType<Output>;
 } & (
-  | { method: "GET"; readsRuns?: true; run: (params: Params, context: ApiContext, out?: string) => Output | Promise<Output> }
+  | { method: "GET"; readsRuns?: true; run: (params: Params, context: ApiContext) => Output | Promise<Output> }
   | { method: "POST"; body: z.ZodType<Body>; run: (body: Body, context: ApiContext, signal: AbortSignal) => Output | Promise<Output> }
 )): Route {
   const { method, path, parameters, output } = definition;
@@ -88,7 +88,7 @@ function route<Params, Output extends ApiOutput, Body = never>(definition: {
       if (data !== undefined) {
         throw new Error("this operation does not accept --data");
       }
-      return definition.run(parsed, context, out);
+      return definition.run(parsed, context);
     },
   };
 }
@@ -109,18 +109,18 @@ function routes() {
     route({
       method: "GET", path: "/api/run", readsRuns: true,
       parameters: listed, output: z.array(RunRecord.shape.run),
-      run: async (_params, context, out) => listRuns(await context.runsDir(out)),
+      run: async (_params, context) => listRuns(await context.runsDir()),
     }),
     route({
       method: "GET", path: "/api/run/:id", readsRuns: true,
       parameters: identified, output: RunRecord,
-      run: async ({ id }, context, out) => getRun(await context.runsDir(out), id),
+      run: async ({ id }, context) => getRun(await context.runsDir(), id),
     }),
     route({
       method: "GET", path: "/api/run/:id/result", readsRuns: true,
       parameters: identified,
       output: RunResults,
-      run: async ({ id }, context, out) => runResults(await context.runsDir(out), id),
+      run: async ({ id }, context) => runResults(await context.runsDir(), id),
     }),
     route({
       method: "POST", path: "/api/judge",

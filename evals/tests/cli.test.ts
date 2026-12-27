@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import { resolve } from "node:path";
 import { createProgram } from "../src/cli.ts";
 import type { CliHandlers, RunCommand } from "../src/cli.ts";
-import { Config } from "../src/models.ts";
 import type { ApiRequest, SkillRequest } from "../src/models.ts";
 
 function program(overrides: Partial<CliHandlers> = {}) {
@@ -11,7 +10,7 @@ function program(overrides: Partial<CliHandlers> = {}) {
   const apiCalls: Array<ApiRequest> = [];
   const skills: Array<SkillRequest> = [];
   const outputs: Array<string> = [];
-  const cli = createProgram(Config.parse({}), {
+  const cli = createProgram({
     run: async (options) => { runs.push(options); },
     sessionRunner: async (path) => { requests.push(path); },
     api: async (options) => { apiCalls.push(options); },
