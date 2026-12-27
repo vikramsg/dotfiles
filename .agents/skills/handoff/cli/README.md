@@ -21,6 +21,7 @@ agy models
 ./handoff.py watch task  # OpenCode coordinator
 ./handoff.py wait task   # agy coordinator; run in the background
 ./handoff.py diagnose task
+./handoff.py answer task "$request_id" once  # or reject, submit, cancel
 ./handoff.py stop task
 ```
 
@@ -44,7 +45,7 @@ Run `review` in the background outside the worker worktree. It uses that worktre
 HANDOFF_TRACKER_ISSUE=12 ./handoff.py track task --stage in-review --pr 42
 ```
 
-Set `HANDOFF_TRACKER_ISSUE=<n>` or put `{"issue": <n>}` in the target checkout's `.agents/skills/handoff/tracker.json`. Stages: `design`, `implementing`, `in-review`, `blocked`, `research`. Concurrent edits overwrite each other; the last write wins. If `remove` reports a tracker failure, clear the stale row manually.
+Set `HANDOFF_TRACKER_ISSUE=<n>` or put `{"issue": <n>}` in the target checkout's `.agents/skills/handoff/tracker.json`. Stages: `design`, `implementing`, `in-review`, `blocked`, `research`. Include `--recipe` when adding a missing row. Concurrent edits overwrite each other; the last write wins. If `remove` reports a tracker failure, clear the stale row manually.
 
 ## Remove
 
