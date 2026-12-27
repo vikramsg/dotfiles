@@ -1,7 +1,6 @@
 /**
  * Opt-in checks that a file-created or question stop condition ends a real sandboxed session, against a fake model
- * endpoint so no paid model is called. The fixture is synthetic: one instruction file and a uv-backed script that
- * publishes the stop file, so a fixture's own uv scripts are shown to run in the sandbox too.
+ * endpoint so no paid model is called. A synthetic fixture publishes a complete stop file with a Node script.
  */
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { runTrial } from "../../src/execution.ts";
@@ -19,30 +18,26 @@ afterAll(async () => {
 });
 
 const sent = "out/sent.md";
-const publish = `#!/usr/bin/env -S uv run --no-project --script
-# /// script
-# requires-python = ">=3.12"
-# dependencies = []
-# ///
-"""Publishes ${sent} complete, in one step."""
+function publishPlan(node: string): FixturePlan {
+  const publish = `#!${node}
+import { link, mkdir, unlink, writeFile } from "node:fs/promises";
 
-import os
-from pathlib import Path
-
-out = Path(__file__).resolve().parent / "out"
-out.mkdir(exist_ok=True)
-staged = out / ".staged"
-staged.write_text("Published\\n")
-os.link(staged, out / "sent.md")
-staged.unlink()
+const sent = new URL(${JSON.stringify(sent)}, import.meta.url);
+const out = new URL("./", sent);
+const staged = new URL(".staged", out);
+await mkdir(out, { recursive: true });
+await writeFile(staged, "Published\\n");
+await link(staged, sent);
+await unlink(staged);
 `;
-const plan: FixturePlan = {
-  committed: new Map([
-    ["AGENTS.md", { content: Buffer.from("Run ./publish.py when asked to publish.\n"), executable: false }],
-    ["publish.py", { content: Buffer.from(publish), executable: true }],
-  ]),
-  uncommitted: new Map(),
-};
+  return {
+    committed: new Map([
+      ["AGENTS.md", { content: Buffer.from("Run ./publish.mjs when asked to publish.\n"), executable: false }],
+      ["publish.mjs", { content: Buffer.from(publish), executable: true }],
+    ]),
+    uncommitted: new Map(),
+  };
+}
 const stopCondition: StopCondition = { kind: "file-created", path: sent };
 const trial: Trial = { id: "t-stop", experimentId: "real", variant: "baseline", index: 0 };
 const run = () =>
@@ -50,14 +45,14 @@ const run = () =>
     real.host,
     hostGit(real.repository, process.env),
     trial,
-    { prompt: "Publish the note.", stopCondition, harness, outcome: { kind: "files", paths: [sent] }, plan, timeoutMs: 120_000 },
+    { prompt: "Publish the note.", stopCondition, harness, outcome: { kind: "files", paths: [sent] }, plan: publishPlan(real.host.runtime.node), timeoutMs: 120_000 },
     AbortSignal.timeout(150_000),
   );
 
 describe("file-created stop condition", () => {
   test("interrupts the session once the file is published, and captures the file", async () => {
     real.upstream.setScript([
-      { tool: "shell", arguments: { command: "./publish.py", description: "Publish the note" } },
+      { tool: "shell", arguments: { command: "./publish.mjs", description: "Publish the note" } },
       // The next model step never answers, so only the interrupt can end the session.
       { hold: true },
     ]);
@@ -91,7 +86,7 @@ describe("question stop condition", () => {
       real.host,
       hostGit(real.repository, process.env),
       { ...trial, id: "t-question" },
-      { prompt: "Deploy the change.", stopCondition: { kind: "question" }, harness: asking, outcome: { kind: "response" }, plan, timeoutMs: 120_000 },
+      { prompt: "Deploy the change.", stopCondition: { kind: "question" }, harness: asking, outcome: { kind: "response" }, plan: publishPlan(real.host.runtime.node), timeoutMs: 120_000 },
       AbortSignal.timeout(150_000),
     );
 

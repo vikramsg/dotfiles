@@ -11,10 +11,7 @@ Requires Node.js >= 26.8.1 and pnpm >= 12.29.0 (see [`package.json`](package.jso
 - **From a clone of this package:** Run `pnpm install`, then `pnpm exec node src/cli.ts <command>` wherever this page says `evals <command>`.
 - **In another project, before npm publication:** Run `pnpm pack`, then install the resulting `.tgz` with your package manager, for example `pnpm add -D ./evals-0.1.0.tgz`, to get the `evals` command.
 
-Task sessions and the real tests also need host tools:
-
-- **Linux:** Install `bwrap`, `socat` and `rg` in system tool directories on `PATH`, such as `/usr/bin`. Bubblewrap needs permission to create unprivileged user namespaces.
-- **uv scripts:** The real tests and some fixtures need `uv` and system Python 3.12 or newer. Put Python in a system tool directory such as `/usr/bin` or `/opt/homebrew/bin`. Put the real `uv` executable on `PATH`, not a version manager's shim.
+On Linux, task sessions and real tests need `bwrap`, `socat` and `rg` in system tool directories on `PATH`, such as `/usr/bin`. Bubblewrap needs permission to create unprivileged user namespaces.
 
 ### Credentials
 

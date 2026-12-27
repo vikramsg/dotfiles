@@ -98,7 +98,6 @@ async function launchSession(host: SessionHost, job: SessionJob, environment: Sa
     },
     AbortSignal.any([job.signal, AbortSignal.timeout(job.timeoutMs)]),
     job.bin === undefined ? [] : [join(environment.workspace, job.bin)],
-    runtime.uv,
   );
   if (run.exitCode !== 0) {
     throw new Error(`session runner exited with ${run.exitCode}: ${run.stderr.trim()}`);
