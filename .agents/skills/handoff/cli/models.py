@@ -41,6 +41,7 @@ class FrozenModel(BaseModel):
 
 
 class AssistantMessage(FrozenModel):
+    id: str
     finish: str | None
     completed: bool
     text: str
@@ -48,10 +49,10 @@ class AssistantMessage(FrozenModel):
     @classmethod
     def from_opencode(cls, raw: dict[str, Any]) -> AssistantMessage:
         match raw:
-            case {"time": dict(time), "content": list(content)}:
+            case {"id": str(message_id), "time": dict(time), "content": list(content)}:
                 pass
             case _:
-                raise HandoffError("invalid OpenCode assistant message: expected time and content")
+                raise HandoffError("invalid OpenCode assistant message: expected id, time, and content")
         finish = raw.get("finish")
         if finish is not None and not isinstance(finish, str):
             raise HandoffError("invalid OpenCode assistant message: finish is not a string")
@@ -66,7 +67,7 @@ class AssistantMessage(FrozenModel):
                     pass
                 case _:
                     raise HandoffError("invalid OpenCode assistant message content")
-        return cls(finish=finish, completed=time.get("completed") is not None, text="\n".join(parts))
+        return cls(id=message_id, finish=finish, completed=time.get("completed") is not None, text="\n".join(parts))
 
 
 class LivePane(FrozenModel):
@@ -251,6 +252,25 @@ class RexPlacement(FrozenModel):
 type Placement = HerdrPlacement | RexPlacement
 
 
+class HerdrSplit(FrozenModel):
+    kind: Literal["herdr"] = "herdr"
+    pane_id: str
+    terminal: str
+
+
+class RexSplit(FrozenModel):
+    kind: Literal["rex"] = "rex"
+    block_id: str
+
+
+type SplitPane = Annotated[HerdrSplit | RexSplit, Field(discriminator="kind")]
+
+
+class ReviewSession(FrozenModel):
+    session_id: str
+    split: SplitPane
+
+
 class OpenCodeWorkerRef(FrozenModel):
     session_id: str
     kind: Literal["opencode"] = "opencode"
@@ -270,6 +290,10 @@ class HandoffFiles(FrozenModel):
     @property
     def receipt_path(self) -> Path:
         return self.directory / f"{self.handle_path.stem}.wait.json"
+
+    @property
+    def review_path(self) -> Path:
+        return self.directory / f"{self.handle_path.stem}.review.json"
 
 
 class AgyWorkerRef(FrozenModel):
@@ -432,6 +456,68 @@ class BranchStart(FrozenModel):
             "base": {"branch": self.base_branch, "sha": self.base_sha},
             "review": {"merge_base": self.merge_base},
         }
+
+
+class ReviewRange(FrozenModel):
+    merge_base: str = Field(pattern=r"^[0-9a-f]{40}$")
+    head: str = Field(pattern=r"^[0-9a-f]{40}$")
+
+    @classmethod
+    def from_cli(cls, value: str) -> ReviewRange:
+        base, _, head = value.partition("..")
+        try:
+            return cls(merge_base=base, head=head)
+        except ValidationError:
+            raise HandoffError(
+                "--range requires two full 40-character commit SHAs: "
+                "<git merge-base origin/<base> HEAD>..<git rev-parse HEAD>"
+            ) from None
+
+    @model_validator(mode="after")
+    def _nonempty(self) -> ReviewRange:
+        if self.merge_base == self.head:
+            raise ValueError("the two commits must differ")
+        return self
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.merge_base}..{self.head}"
+
+
+class Verification(FrozenModel):
+    command: str = Field(pattern=r"\S")
+    result: str = Field(pattern=r"\S")
+
+
+class ReviewRequest(FrozenModel):
+    commits: ReviewRange
+    verifications: tuple[Verification, ...]
+
+    @classmethod
+    def from_cli(cls, raw_range: str, verifications: list[list[str]]) -> ReviewRequest:
+        commits = ReviewRange.from_cli(raw_range)
+        try:
+            return cls(
+                commits=commits,
+                verifications=tuple(Verification(command=command, result=result) for command, result in verifications),
+            )
+        except ValidationError:
+            raise HandoffError("--verification requires a non-blank command and result") from None
+
+    def prompt(self, worktree: Path) -> str:
+        checks = "\n".join(f"- `{check.command}` → {check.result}" for check in self.verifications) or "- None"
+        return (
+            f"Review the exact commit range `{self.commits}` in {worktree} (run git there). "
+            "Use the supplied SHAs even if the branch has moved. Do not change files or Git state.\n\n"
+            "Read `REVIEW.md` and every file it links, using the reviewed head for repository files. "
+            "Read the full diff and changed docs, help text and new or rewritten files in full. "
+            "If the branch has an open PR, read its body in full. "
+            "Judge the work as a colleague seeing it for the first time; verify claims against the code "
+            "and repository rules rather than trusting the author's narrative.\n\n"
+            "Report a verdict, findings ordered by severity (defect, file:line, trigger, and what goes wrong), "
+            "suggestions separately, and any checks you ran with their results.\n\n"
+            f"Verifications already run (do not repeat):\n{checks}"
+        )
 
 
 class TrackerEntry(FrozenModel):

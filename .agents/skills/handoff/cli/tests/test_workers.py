@@ -843,14 +843,14 @@ def test_agy_stop_refuses_unconfirmed_background_work(tmp_path: Path) -> None:
     world = WorkerWorld.create(tmp_path)
     world.state()
     world.worker.send("A", world.receipt)
-    world.state("idle", subagents=[{"name": "explorer"}])
+    world.state("idle", subagents=[{"name": "reviewer"}])
 
     with pytest.raises(HandoffError, match="subagents/background tasks"):
         world.worker.stop(world.receipt)
 
     assert world.app.interrupts == 0
     assert not isinstance(world.worker.current_receipt(world.receipt), AgyResolvedReceipt)
-    world.state("working", subagents=[{"name": "explorer", "status": "completed"}], task_count=0)
+    world.state("working", subagents=[{"name": "reviewer", "status": "completed"}], task_count=0)
     world.app.on_interrupt = lambda: world.state("idle", subagents=[{"status": "completed"}])
     assert world.worker.stop(world.receipt)["interrupted"] is True
 

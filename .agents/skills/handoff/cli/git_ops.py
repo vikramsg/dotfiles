@@ -6,6 +6,9 @@ import json
 import re
 import shutil
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from pydantic import ValidationError
 
 from models import (
     BranchStart,
@@ -14,6 +17,8 @@ from models import (
     Handle,
     HandoffError,
     PrHead,
+    ReviewRange,
+    ReviewSession,
     SavedHandle,
     WorktreeHandle,
 )
@@ -46,6 +51,23 @@ def save_handle(env: Environment, handle: SavedHandle) -> None:
     path = env.handle_path(handle.branch)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(handle.to_json(), indent=2) + "\n")
+
+
+def load_review(path: Path) -> ReviewSession | None:
+    try:
+        return ReviewSession.model_validate_json(path.read_bytes())
+    except FileNotFoundError:
+        return None
+    except ValidationError as error:
+        raise HandoffError.from_validation(f"review session {path}", error) from error
+
+
+def save_review(path: Path, review: ReviewSession) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode="w", dir=path.parent, delete_on_close=False) as stream:
+        stream.write(review.model_dump_json() + "\n")
+        stream.close()
+        Path(stream.name).replace(path)
 
 
 def validate_branch(commands: Commands, branch: str) -> None:
@@ -100,6 +122,15 @@ def existing_worktree_start(commands: Commands, checkout: Path, handle: Worktree
     base_oid = fetch_branch(commands, checkout, base)
     merge_base = commands.run(["git", "merge-base", base_oid, head], cwd=worktree)
     return BranchStart(source=handle.branch, start_sha=head, base_branch=base, base_sha=base_oid, merge_base=merge_base)
+
+
+def check_review_range(commands: Commands, worktree: Path, commits: ReviewRange) -> None:
+    for sha in (commits.merge_base, commits.head):
+        result = commands.capture(["git", "cat-file", "-t", sha], cwd=worktree)
+        if result.returncode != 0 or result.stdout.strip() != "commit":
+            raise HandoffError(f"{sha} is not a commit in {worktree}")
+    if commands.run(["git", "merge-base", commits.merge_base, commits.head], cwd=worktree) != commits.merge_base:
+        raise HandoffError(f"{commits.merge_base} is not an ancestor of {commits.head}")
 
 
 def check_nothing_lost(commands: Commands, github: GitHub, checkout: Path, branch: str) -> bool:

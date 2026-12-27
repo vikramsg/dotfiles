@@ -28,6 +28,7 @@ class OpenCode(Protocol):
     def session(self, session_id: str) -> dict[str, Any]: ...
     def models(self) -> list[dict[str, Any]]: ...
     def create_session(self, payload: dict[str, object]) -> str: ...
+    def create_reviewer_session(self, title: str, directory: Path) -> str: ...
     def move_session(self, session_id: str, directory: Path) -> None: ...
     def select_model(self, session_id: str, model: dict[str, str]) -> None: ...
     def active(self) -> dict[str, Any]: ...
@@ -90,6 +91,23 @@ class OpenCodeCli(FrozenModel):
 
     def create_session(self, payload: dict[str, object]) -> str:
         return str(self.call("post", "/api/session", payload)["data"]["id"])
+
+    def create_reviewer_session(self, title: str, directory: Path) -> str:
+        mutating_git_commands = ("checkout", "switch", "stash", "commit", "restore", "clean", "reset", "rebase", "push")
+        return self.create_session(
+            {
+                "title": title,
+                "location": {"directory": str(directory)},
+                "permissions": [
+                    {"action": "edit", "resource": "*", "effect": "deny"},
+                    {"action": "subagent", "resource": "*", "effect": "deny"},
+                    *[
+                        {"action": "shell", "resource": f"*git {command}*", "effect": "deny"}
+                        for command in mutating_git_commands
+                    ],
+                ],
+            }
+        )
 
     def move_session(self, session_id: str, directory: Path) -> None:
         self.call("post", f"/api/session/{session_id}/move", {"directory": str(directory)})

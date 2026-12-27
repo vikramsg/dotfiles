@@ -45,11 +45,11 @@ def test_opencode_calls_the_api_through_the_cli() -> None:
                     ],
                 }
             ],
-            AssistantMessage(finish="stop", completed=True, text="First\nLast"),
+            AssistantMessage(id="msg_1", finish="stop", completed=True, text="First\nLast"),
         ),
         (
             [{"id": "msg_2", "time": {}, "content": [{"type": "text", "text": "Streaming"}]}],
-            AssistantMessage(finish=None, completed=False, text="Streaming"),
+            AssistantMessage(id="msg_2", finish=None, completed=False, text="Streaming"),
         ),
     ],
 )

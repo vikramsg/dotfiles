@@ -39,7 +39,7 @@ For research, verify the evidence using the [PR recipe](references/research-pr.m
 
 1. Judge designs and diffs cold against the user's request, `REVIEW.md`, `coding`, and `writing`—not merely conformance with your own brief or approved plan. Cut any guard, lock, fallback or abstraction that does not serve a stated requirement or observed failure; a worker must check with you before expanding scope or adding guards after design approval.
 2. Read the full diff (past truncated output) plus changed user-facing docs, new/rewritten files, and open PR bodies in full as a first-time reader. Never substitute worker summaries or notes for reading the work yourself; if unread, report the PR as **not yet reviewed**. For a follow-up or rebase also check the [changes since handoff](references/continue-pr.md#follow-up-diff).
-3. Choose when and how to review—including when to step back with fresh context if your own conversation is anchored to the plan. Batch findings into one message.
+3. Choose when and how to review—including when to step back with fresh context if your own conversation is anchored to the plan. Use [`handoff review`](cli/README.md#review) when you want a fresh review session. Batch findings into one message.
 4. Verify the worktree `HEAD` matches the PR head, the worktree is clean, `gh pr checks <n>` passes for that head, and `gh pr view <n> --json mergeable --jq .mergeable` returns `MERGEABLE`. Report what you verified directly, what you took on the worker's word, and worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls). Keep tool failures out of the PR body.
 
 ## Clean up after merge

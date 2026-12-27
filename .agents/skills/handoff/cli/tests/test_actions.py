@@ -3,13 +3,14 @@
 import json
 import shlex
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 from conftest import Repo
-from fake_services import Calls, FakeApp, FakeGitHub, FakeOpenCode
+from fake_services import Calls, Clock, FakeApp, FakeGitHub, FakeOpenCode
 
 import actions
 import git_ops
@@ -18,6 +19,7 @@ from models import (
     AgyWorkerRef,
     BranchTarget,
     Environment,
+    ExitedPane,
     FormCancel,
     FormSubmit,
     Handle,
@@ -32,6 +34,8 @@ from models import (
     PermissionReject,
     PullRequestTarget,
     RequestReply,
+    ReviewRequest,
+    ReviewSession,
     TrackerBoard,
     TrackerEntry,
     WorktreeHandle,
@@ -585,9 +589,9 @@ def test_agy_send_writes_the_message_and_types_one_line(
 def test_diagnose_shows_a_subagents_pending_question(
     env: Environment, services: Services, timing: WaitTiming, opencode: FakeOpenCode, handle: Handle
 ) -> None:
-    opencode.sessions["ses_explorer"] = {
-        "id": "ses_explorer",
-        "title": "explorer",
+    opencode.sessions["ses_reviewer"] = {
+        "id": "ses_reviewer",
+        "title": "reviewer",
         "parentID": "ses_worker",
         "time": {},
         "form": [{"id": "frm_1", "title": "Which?"}],
@@ -597,7 +601,7 @@ def test_diagnose_shows_a_subagents_pending_question(
 
     assert diagnosed["status"] == "blocked"
     [subagent] = diagnosed["subagents"]
-    assert subagent["session_id"] == "ses_explorer"
+    assert subagent["session_id"] == "ses_reviewer"
     assert subagent["forms"] == [{"id": "frm_1", "title": "Which?"}]
 
 
@@ -623,8 +627,8 @@ def test_answer_replies_to_a_permission_of_the_worker(
 @pytest.mark.parametrize(
     ("reply", "call"),
     [
-        (FormSubmit(answer={"choice": "a"}), ("opencode", "reply_form", "ses_explorer", "frm_1", {"choice": "a"})),
-        (FormCancel(message="not needed"), ("opencode", "cancel_form", "ses_explorer", "frm_1", "not needed")),
+        (FormSubmit(answer={"choice": "a"}), ("opencode", "reply_form", "ses_reviewer", "frm_1", {"choice": "a"})),
+        (FormCancel(message="not needed"), ("opencode", "cancel_form", "ses_reviewer", "frm_1", "not needed")),
     ],
 )
 def test_answer_replies_to_a_form_of_a_nested_subagent(
@@ -637,8 +641,8 @@ def test_answer_replies_to_a_form_of_a_nested_subagent(
     call: tuple[Any, ...],
 ) -> None:
     opencode.sessions["ses_sub"] = {"id": "ses_sub", "parentID": "ses_worker", "time": {}}
-    opencode.sessions["ses_explorer"] = {
-        "id": "ses_explorer",
+    opencode.sessions["ses_reviewer"] = {
+        "id": "ses_reviewer",
         "parentID": "ses_sub",
         "time": {},
         "form": [{"id": "frm_1", "title": "Which?"}],
@@ -646,17 +650,17 @@ def test_answer_replies_to_a_form_of_a_nested_subagent(
 
     answered = actions.answer(env, services, timing, "task", "frm_1", reply)
 
-    assert (answered["session_id"], answered["kind"]) == ("ses_explorer", "form")
+    assert (answered["session_id"], answered["kind"]) == ("ses_reviewer", "form")
     assert call in opencode.calls
-    assert opencode.forms("ses_explorer") == []
+    assert opencode.forms("ses_reviewer") == []
 
 
 def test_answer_skips_a_subagent_deleted_between_list_and_read(
     env: Environment, services: Services, timing: WaitTiming, opencode: FakeOpenCode, handle: Handle
 ) -> None:
     opencode.sessions["ses_gone"] = {"id": "ses_gone", "parentID": "ses_worker", "time": {}, "vanished": True}
-    opencode.sessions["ses_explorer"] = {
-        "id": "ses_explorer",
+    opencode.sessions["ses_reviewer"] = {
+        "id": "ses_reviewer",
         "parentID": "ses_worker",
         "time": {},
         "permission": [{"id": "per_1"}],
@@ -664,8 +668,8 @@ def test_answer_skips_a_subagent_deleted_between_list_and_read(
 
     answered = actions.answer(env, services, timing, "task", "per_1", PermissionOnce())
 
-    assert answered["session_id"] == "ses_explorer"
-    assert opencode.permissions("ses_explorer") == []
+    assert answered["session_id"] == "ses_reviewer"
+    assert opencode.permissions("ses_reviewer") == []
 
 
 def test_answer_refuses_a_request_of_a_session_outside_the_handoff(
@@ -748,9 +752,9 @@ def test_watch_reports_a_blocked_subagent_of_an_idle_worker(
     env: Environment, services: Services, timing: WaitTiming, opencode: FakeOpenCode, handle: Handle
 ) -> None:
     actions.watch(env, services, "task")
-    opencode.sessions["ses_explorer"] = {
-        "id": "ses_explorer",
-        "title": "explorer",
+    opencode.sessions["ses_reviewer"] = {
+        "id": "ses_reviewer",
+        "title": "reviewer",
         "parentID": "ses_worker",
         "time": {},
         "permission": [{"id": "per_1"}],
@@ -760,15 +764,15 @@ def test_watch_reports_a_blocked_subagent_of_an_idle_worker(
     actions.notify(env, services, timing, "task")
 
     [(_, text)] = opencode.prompts
-    assert "its subagent ses_explorer (explorer)" in text
+    assert "its subagent ses_reviewer (reviewer)" in text
 
 
 def test_watch_skips_a_subagent_deleted_between_list_and_read(
     env: Environment, services: Services, timing: WaitTiming, opencode: FakeOpenCode, handle: Handle
 ) -> None:
     actions.watch(env, services, "task")
-    opencode.sessions["ses_explorer"] = {
-        "id": "ses_explorer",
+    opencode.sessions["ses_reviewer"] = {
+        "id": "ses_reviewer",
         "parentID": "ses_worker",
         "vanished": True,
     }
@@ -1019,16 +1023,16 @@ def test_remove_interrupts_subagents_deepest_first_then_the_worker_before_the_lo
     for session_id, parent, running in [
         ("ses_idle", worker, False),
         # An idle subagent that its running subagent's cancellation report wakes.
-        ("ses_explorer", worker, False),
-        ("ses_nested", "ses_explorer", True),
+        ("ses_reviewer", worker, False),
+        ("ses_nested", "ses_reviewer", True),
     ]:
         opencode.sessions[session_id] = {"id": session_id, "parentID": parent, "time": {}, "running": running}
 
     removed = actions.remove(env, services, timing, "task")
 
-    assert removed["interrupted"] == ["ses_nested", "ses_explorer", worker]
+    assert removed["interrupted"] == ["ses_nested", "ses_reviewer", worker]
     stops = [call for call in calls if call[1] in ("interrupt", "wait_until_idle", "pull_requests_for_head")]
-    order = ["ses_nested", "ses_idle", "ses_explorer", worker]
+    order = ["ses_nested", "ses_idle", "ses_reviewer", worker]
     assert stops == [
         *[("opencode", step, session_id) for session_id in order for step in ("interrupt", "wait_until_idle")],
         ("github", "pull_requests_for_head", "task"),
@@ -1075,14 +1079,14 @@ def test_remove_refused_after_the_interrupt_leaves_the_worker_stopped(
     worker = opened["worker_session_id"]
     actions.watch(env, services, "task")
     # An idle worker whose subagent's cancellation report wakes it.
-    opencode.sessions["ses_explorer"] = {"id": "ses_explorer", "parentID": worker, "time": {}, "running": True}
+    opencode.sessions["ses_reviewer"] = {"id": "ses_reviewer", "parentID": worker, "time": {}, "running": True}
     git.run(["git", "-C", opened["worktree"], "commit", "--quiet", "--allow-empty", "-m", "unpushed"])
 
     with pytest.raises(HandoffError, match="not on origin/main"):
         actions.remove(env, services, timing, "task")
 
     assert not opencode.sessions[worker]["running"]
-    assert not opencode.sessions["ses_explorer"]["running"]
+    assert not opencode.sessions["ses_reviewer"]["running"]
     assert opencode.automation_list == {}
     assert Path(opened["worktree"]).is_dir()
     assert not herdr.panes[0].closed
@@ -1798,3 +1802,331 @@ def test_remove_from_the_target_worktree_keeps_it_and_its_notes(
     assert note.read_text() == "keep this note"
     assert git_ops.load_saved_handle(env, "task") == bare
     assert calls == []
+
+
+def test_review_uses_the_requested_commits_even_when_head_advanced(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    git: Commands,
+    opened: dict[str, Any],
+    calls: Calls,
+    opencode: FakeOpenCode,
+) -> None:
+    worktree = Path(opened["worktree"])
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "review me"], cwd=worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "later"], cwd=worktree)
+    scope = f"{opened['start_sha']}..{head}"
+    request = ReviewRequest.from_cli(scope, [["just check", "passed"]])
+    calls.clear()
+    opencode.on_wait = lambda session_id: opencode.complete(session_id, "Review complete")
+
+    result = actions.review(env, services, timing, "task", request)
+
+    [(session_id, prompt)] = opencode.prompts
+    assert prompt == request.prompt(worktree)
+    assert calls == [
+        ("opencode", "create_reviewer_session", "Review task", worktree),
+        ("herdr", "split_pane", worktree, ["opencode-native", "--session", session_id]),
+        ("opencode", "wait_until_idle", session_id),
+    ]
+    assert result == {"branch": "task", "range": scope, "report": "Review complete"}
+
+
+def test_review_refuses_a_missing_commit_or_blob_and_a_nonancestor_base(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    git: Commands,
+    opened: dict[str, Any],
+    calls: Calls,
+) -> None:
+    worktree = Path(opened["worktree"])
+    base = opened["start_sha"]
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "review me"], cwd=worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    blob = git.run(["git", "rev-parse", "HEAD:README.md"], cwd=worktree)
+    calls.clear()
+
+    for invalid_head in ("0" * 40, blob):
+        with pytest.raises(HandoffError, match="is not a commit"):
+            actions.review(env, services, timing, "task", ReviewRequest.from_cli(f"{base}..{invalid_head}", []))
+    with pytest.raises(HandoffError, match="is not an ancestor"):
+        actions.review(env, services, timing, "task", ReviewRequest.from_cli(f"{head}..{base}", []))
+
+    assert calls == []
+
+
+def test_review_refuses_to_run_from_inside_the_worker_worktree(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opened: dict[str, Any],
+    calls: Calls,
+) -> None:
+    source = env.model_copy(update={"checkout": Path(opened["worktree"])})
+    request = ReviewRequest.from_cli(f"{'a' * 40}..{'b' * 40}", [])
+    calls.clear()
+
+    with pytest.raises(HandoffError, match="from the coordinator's checkout"):
+        actions.review(source, services, timing, "task", request)
+
+    assert calls == []
+
+
+def test_review_refuses_a_worktree_without_a_worker(
+    env: Environment, services: Services, timing: WaitTiming, bare: WorktreeHandle, calls: Calls
+) -> None:
+    calls.clear()
+    with pytest.raises(HandoffError, match="has no worker"):
+        actions.review(env, services, timing, bare.branch, ReviewRequest.from_cli(f"{'a' * 40}..{'b' * 40}", []))
+    assert calls == []
+
+
+@pytest.fixture
+def review_request(opened: dict[str, Any], git: Commands) -> ReviewRequest:
+    worktree = Path(opened["worktree"])
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "review me"], cwd=worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    return ReviewRequest.from_cli(f"{opened['start_sha']}..{head}", [])
+
+
+@pytest.fixture
+def review_path(env: Environment) -> Path:
+    return HandoffFiles(handle_path=env.handle_path("task")).review_path
+
+
+@pytest.fixture
+def saved_reviewer(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    review_request: ReviewRequest,
+    review_path: Path,
+) -> ReviewSession:
+    def finish_review(session_id: str) -> None:
+        if session_id in opencode.active():
+            opencode.complete(session_id, "Review complete")
+
+    opencode.on_wait = finish_review
+    actions.review(env, services, timing, "task", review_request)
+    saved = git_ops.load_review(review_path)
+    assert saved is not None
+    return saved
+
+
+def test_fresh_review_cancels_queued_input_interrupts_and_replaces_the_split(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    herdr: FakeApp,
+    review_request: ReviewRequest,
+    review_path: Path,
+    saved_reviewer: ReviewSession,
+    calls: Calls,
+) -> None:
+    previous_id = saved_reviewer.session_id
+    opencode.steer(previous_id, "older review")
+
+    actions.review(env, services, timing, "task", review_request)
+
+    updated = git_ops.load_review(review_path)
+    assert updated is not None and updated.session_id != previous_id
+    assert opencode.inbox(previous_id) == []
+    assert opencode.session(previous_id)["outcome"] == "interrupted"
+    assert herdr.panes[0].live_splits == {updated.split}
+    assert calls.index(("opencode", "interrupt", previous_id)) < calls.index(
+        ("herdr", "close_split", saved_reviewer.split)
+    )
+
+
+@pytest.mark.parametrize("run_review", [actions.review, actions.continue_review])
+def test_dead_worker_refuses_review_without_touching_previous_reviewer(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    herdr: FakeApp,
+    review_request: ReviewRequest,
+    review_path: Path,
+    saved_reviewer: ReviewSession,
+    calls: Calls,
+    run_review: Callable[[Environment, Services, WaitTiming, str, ReviewRequest], dict[str, Any]],
+) -> None:
+    [worker] = herdr.panes
+    worker.state = ExitedPane(evidence={})
+    opencode.steer(saved_reviewer.session_id, "older review")
+    calls.clear()
+    session_ids = set(opencode.sessions)
+    record = review_path.read_bytes()
+
+    with pytest.raises(HandoffError, match="worker pane is gone"):
+        run_review(env, services, timing, "task", review_request)
+
+    assert calls == []
+    assert set(opencode.sessions) == session_ids
+    assert saved_reviewer.session_id in opencode.active()
+    assert worker.live_splits == {saved_reviewer.split}
+    assert review_path.read_bytes() == record
+
+
+def test_missing_reviewer_executable_refuses_fresh_review_before_open_code_changes(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    git: Commands,
+    herdr: FakeApp,
+    review_request: ReviewRequest,
+    review_path: Path,
+    saved_reviewer: ReviewSession,
+    tmp_path: Path,
+    calls: Calls,
+) -> None:
+    bin_dir = tmp_path / "without-reviewer"
+    bin_dir.mkdir()
+    (bin_dir / "git").symlink_to(git.executable("git"))
+    commands = Commands(environment={**git.environment, "PATH": str(bin_dir)})
+    calls.clear()
+
+    with pytest.raises(HandoffError, match="opencode-native is not on PATH"):
+        actions.review(env, replace(services, commands=commands), timing, "task", review_request)
+
+    assert calls == []
+    assert git_ops.load_review(review_path) == saved_reviewer
+    assert herdr.panes[0].live_splits == {saved_reviewer.split}
+
+
+def test_continue_reattaches_the_same_session_when_the_split_was_closed(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    herdr: FakeApp,
+    review_request: ReviewRequest,
+    review_path: Path,
+    saved_reviewer: ReviewSession,
+) -> None:
+    herdr.panes[0].live_splits.clear()
+
+    actions.continue_review(env, services, timing, "task", review_request)
+
+    updated = git_ops.load_review(review_path)
+    assert updated is not None and updated.session_id == saved_reviewer.session_id
+    assert updated.split != saved_reviewer.split and herdr.panes[0].live_splits == {updated.split}
+    assert opencode.prompts[-1][0] == updated.session_id
+
+
+def test_continue_without_a_saved_reviewer_does_not_create_one(
+    env: Environment, services: Services, timing: WaitTiming, review_request: ReviewRequest, calls: Calls
+) -> None:
+    calls.clear()
+    with pytest.raises(HandoffError, match="no saved reviewer"):
+        actions.continue_review(env, services, timing, "task", review_request)
+    assert calls == []
+
+
+def test_review_waits_while_its_input_is_queued(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    clock: Clock,
+    review_request: ReviewRequest,
+) -> None:
+    clock.events.append(lambda: opencode.complete(opencode.prompts[-1][0], "Review complete"))
+
+    assert actions.review(env, services, timing, "task", review_request)["report"] == "Review complete"
+    assert clock.pauses == 1
+
+
+def test_continue_refuses_to_return_an_older_report(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    review_request: ReviewRequest,
+    saved_reviewer: ReviewSession,
+) -> None:
+    opencode.on_wait = lambda session_id: opencode.session(session_id).update(running=False, inbox=[])
+
+    with pytest.raises(HandoffError, match="without a final text reply"):
+        actions.continue_review(env, services, timing, "task", review_request)
+
+    assert opencode.prompts[-1][0] == saved_reviewer.session_id
+
+
+@pytest.mark.parametrize(("finish", "text"), [("tool-calls", "Checking"), ("stop", " ")])
+def test_review_requires_final_nonempty_text(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    review_request: ReviewRequest,
+    finish: str,
+    text: str,
+) -> None:
+    opencode.on_wait = lambda session_id: opencode.complete(session_id, text, finish=finish)
+    with pytest.raises(HandoffError, match="without a final text reply"):
+        actions.review(env, services, timing, "task", review_request)
+
+
+def test_stop_interrupts_the_reviewer_and_clears_its_split_and_record(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    herdr: FakeApp,
+    saved_reviewer: ReviewSession,
+    review_path: Path,
+) -> None:
+    opencode.steer(saved_reviewer.session_id, "pending")
+
+    actions.stop(env, services, timing, "task")
+
+    assert opencode.inbox(saved_reviewer.session_id) == []
+    assert opencode.session(saved_reviewer.session_id)["outcome"] == "interrupted"
+    assert not review_path.exists()
+    assert not herdr.panes[0].live_splits and not herdr.panes[0].closed
+
+
+def test_remove_interrupts_the_reviewer_and_closes_its_split_with_the_worker(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    herdr: FakeApp,
+    git: Commands,
+    saved_reviewer: ReviewSession,
+    review_path: Path,
+) -> None:
+    git.run(["git", "push", "--quiet", "origin", "task"], cwd=env.checkout)
+    opencode.steer(saved_reviewer.session_id, "pending")
+
+    actions.remove(env, services, timing, "task")
+
+    assert opencode.session(saved_reviewer.session_id)["outcome"] == "interrupted"
+    assert not review_path.parent.exists()
+    assert not herdr.panes[0].live_splits and herdr.panes[0].closed
+
+
+def test_refused_remove_interrupts_the_reviewer_but_keeps_its_split_and_record(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    herdr: FakeApp,
+    saved_reviewer: ReviewSession,
+    review_path: Path,
+) -> None:
+    opencode.steer(saved_reviewer.session_id, "pending")
+
+    with pytest.raises(HandoffError, match="not on origin/main"):
+        actions.remove(env, services, timing, "task")
+
+    assert opencode.session(saved_reviewer.session_id)["outcome"] == "interrupted"
+    assert git_ops.load_review(review_path) == saved_reviewer
+    assert herdr.panes[0].live_splits == {saved_reviewer.split}
+    assert not herdr.panes[0].closed
