@@ -19,6 +19,18 @@ test("anchors config file settings beside the explicitly selected file", async (
   expect(config).toEqual({ repo: join(cwd, "worktree"), runsDir: join(cwd, "settings/results") });
 });
 
+test("an explicit config file takes precedence over a blank EVALS_CONFIG", async () => {
+  const config = await loadConfig({ cwd, home, file: "config.json", env: { EVALS_CONFIG: "" } }, async (file) => {
+    expect(file).toBe(join(cwd, "config.json"));
+    return '{"runsDir":"results"}';
+  });
+  expect(config.runsDir).toBe(join(cwd, "results"));
+});
+
+test("rejects a blank EVALS_CONFIG when no file is selected explicitly", async () => {
+  await expect(loadConfig({ cwd, home, env: { EVALS_CONFIG: "" } })).rejects.toThrow(/EVALS_CONFIG/);
+});
+
 test.each([
   { xdg: "/xdg", file: "/xdg/evals/config.json" },
   { xdg: "relative", file: `${home}/.config/evals/config.json` },

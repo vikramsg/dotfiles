@@ -150,10 +150,10 @@ if (import.meta.main) {
       const context: ApiContext = {
         cwd,
         // Resolved only for routes that read runs, so documentation and calibration work outside a Git checkout.
-        async runsDir() {
+        async runsDir(out) {
           const { loadConfig, resolveRunsDir } = await import("./config.ts");
           const config = await loadConfig(configOptions(cwd));
-          return resolveRunsDir(config, cwd, options.out, () => repositoryRoot(config.repo ?? cwd, process.env));
+          return resolveRunsDir(config, cwd, out, () => repositoryRoot(config.repo ?? cwd, process.env));
         },
         readDataFile: (file, signal) => readFile(file, { encoding: "utf8", signal }),
         readStdin: (signal) => text(addAbortSignal(signal, process.stdin)),

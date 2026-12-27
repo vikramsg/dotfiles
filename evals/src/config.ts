@@ -48,9 +48,11 @@ export async function loadConfig(
   options: { file?: string | undefined; cwd: string; home: string; env: NodeJS.ProcessEnv },
   read = (file: string) => readFile(file, "utf8"),
 ): Promise<Config> {
-  const { cwd, home } = options;
-  const { EVALS_CONFIG, EVALS_REPO: repo, EVALS_RUNS_DIR: runsDir, XDG_CONFIG_HOME: xdg } = ConfigEnvironment.parse(options.env);
-  const explicit = options.file === undefined ? EVALS_CONFIG : Nonblank.parse(options.file);
+  const { cwd, home, env } = options;
+  const { EVALS_CONFIG: explicit, EVALS_REPO: repo, EVALS_RUNS_DIR: runsDir, XDG_CONFIG_HOME: xdg } = ConfigEnvironment.parse({
+    ...env,
+    EVALS_CONFIG: options.file ?? env.EVALS_CONFIG,
+  });
   const file = explicit === undefined
     ? resolve(xdg && isAbsolute(xdg) ? xdg : resolve(home, ".config"), "evals", "config.json")
     : resolve(cwd, explicit);
