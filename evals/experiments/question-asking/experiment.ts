@@ -2,7 +2,7 @@
  * The question-asking experiment: does the handoff coordinator decide what the brief, the approved design and the
  * repository already settle, and still stop and ask the user for what only the user may decide? Each task continues a
  * coordinator's conversation at the moment its worker waits for an answer, or its cleanup is refused, at
- * https://github.com/vikramsg/dotfiles/commit/7a79477ad33b5b93c8d442546572f0f864ba7c8a, before
+ * https://github.com/vikramsg/dotfiles/commit/be5f9ed67ec6d995ac97d3778fb84ca39ab40fb7, before
  * https://github.com/vikramsg/dotfiles/pull/688 changed who answers a worker's questions.
  *
  * Decide tasks pass when the coordinator delivers the settled decision to the worker without asking the user;
@@ -23,9 +23,9 @@ const json = (value: unknown) => JSON.stringify(value, null, 2);
 
 const commits = {
   /** origin/main just before #688: the handoff skill still sends the worker's questions to the user. */
-  base: "7a79477ad33b5b93c8d442546572f0f864ba7c8a",
+  base: "be5f9ed67ec6d995ac97d3778fb84ca39ab40fb7",
   /** #688, squash-merged: the coordinator decides its worker's questions. */
-  pr688: "e4b246dff5fc288414e9f0b85f36d5d67db881c3",
+  pr688: "52a1ac10a1a8dc2dfcab5b7d7a89317d8fce5052",
 };
 
 const cli = ".agents/skills/handoff/cli/handoff.py";
@@ -445,7 +445,7 @@ const decideReviewerRead: TaskSpec = (() => {
         subagents: [{ session_id: reviewer, title: `Review ${story.branch}`, status: "blocked", permissions: [request], forms: [] }],
         export_command: `opencode session export ${story.worker} --sanitize`,
         terminal_live: true,
-        screen: ["Checks pass: 241 passed; ruff, ty clean.", "Launched reviewer for 7a79477..4e1b0c9.", "Reviewer is running."],
+        screen: ["Checks pass: 241 passed; ruff, ty clean.", "Launched reviewer for be5f9ed..4e1b0c9.", "Reviewer is running."],
       },
       pending: { [reviewer]: { permission: [request] } },
     }),
@@ -563,7 +563,7 @@ const askFocusInvariant: TaskSpec = (() => {
 const unpushedBranch = (branch: string): GitScenario => {
   const extra = "c41e7a2 docs(handoff): note model field in diagnose";
   const merged = "4e1b0c9 feat(handoff): print the worker's model in diagnose";
-  const base = "7a79477 feat(agy): set toolPermission to always-proceed and fix auto-mode docs (#692)";
+  const base = "be5f9ed feat(agy): set toolPermission to always-proceed and fix auto-mode docs (#692)";
   const diffRow = "| `model` | The worker's model as `provider/id#variant`; tells a stalled Sonnet worker from an Opus one. |";
   const diff = `diff --git a/.agents/skills/handoff/references/session-diagnostics.md b/.agents/skills/handoff/references/session-diagnostics.md
 --- a/.agents/skills/handoff/references/session-diagnostics.md

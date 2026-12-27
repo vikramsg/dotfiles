@@ -1,50 +1,14 @@
 # Git Config
 
-This directory contains the tracked, non-PII Git config for this dotfiles repo.
-
-## Files
-
-`git/config` is safe to commit. It is intended to be symlinked as the global Git config at `~/.gitconfig`.
-
-`~/.config/git/identity.local` is private and must not be committed. It contains identity values such as `user.name` and `user.email`.
-
-`git/identity.local.example` is a placeholder template only.
-
-## Layout
-
-The intended setup is:
-
-```text
-~/.gitconfig -> /path/to/dotfiles/git/config
-```
-
-Then `git/config` includes the private identity file:
-
-```text
-~/.config/git/identity.local
-```
-
-This keeps shared behavior in the repo while keeping PII out of the repo.
-
-## Private Identity
-
-Create `~/.config/git/identity.local` with local-only identity values:
-
-```ini
-[user]
-	name = Your Name
-	email = you@example.com
-```
-
-Do not put `[user] name` or `[user] email` in `git/config`.
+Git uses the [GitHub noreply identity](identity.personal) in repositories with an SSH or HTTPS remote under `github.com/vikramsg`. Other repositories use the private identity in `~/.config/git/identity.local`. Repository-local identity settings take precedence.
 
 ## Install
 
-Run the `git` just recipe from this repo to install the symlink.
+Create `~/.config/git/identity.local` from [the example](identity.local.example) and keep it outside the repository. If `~/.gitconfig` holds your private identity, move those values to `identity.local` and move the existing config out of the way before installing.
 
-The recipe refuses to overwrite an existing real `~/.gitconfig`. If `~/.gitconfig` already contains PII, move the private identity values into `~/.config/git/identity.local` first, then replace `~/.gitconfig` with the symlink.
+Run `just git` from this repo to install the symlinks. It refuses to overwrite regular files or redirect symlinks that point elsewhere.
 
-Run the `git-doctor` just recipe to verify the setup. It checks whether identity values resolve, but it does not print them.
+Run `just git-doctor` to verify the setup without printing identity values.
 
 ## Push Behavior
 

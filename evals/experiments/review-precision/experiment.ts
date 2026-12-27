@@ -26,7 +26,7 @@ const editablePaths = ["REVIEW.md", ".opencode/agents/reviewer.md"];
 /** The rules `REVIEW.md` links, which every fixture holds as at `startingCommit` but a proposal may not change. */
 const rulePaths = ["AGENTS.md", "docs/anti-patterns.md", "docs/python-anti-patterns.md", "docs/writing.md", ".agents/skills/coding/SKILL.md"];
 /** `main` when the experiment was last run. */
-const startingCommit = "550d98e79ed7a6e3be63ee2419c5fca8647c9c4d";
+const startingCommit = "06cf32dfdafbe3f14aac4a0df480aa9b007be62a";
 
 /** A passage of a file at a commit: its path, first and last line. */
 type Passage = { path: string; from: number; to: number };
@@ -55,7 +55,7 @@ const noUpgradePromise =
 const reviews: Record<string, Review> = {
   "pr-650": {
     pr: 650,
-    base: "0946808551494cb21b534acf6f00f2e7a0cf0844",
+    base: "b6b14adb1837f74f33323991cbd2ac73221ed587",
     // The commit reviewed, amended before it was pushed: it is in this machine's object store, not on GitHub.
     change: "d857f49f61b10e679ddbef1d859f0a4a8b6c8475",
     summary: "a change to the Rex sidebar that opens diff edits in the tab's sidebar Neovim and ends sidebar apps with their tab",
@@ -101,8 +101,8 @@ const reviews: Record<string, Review> = {
   },
   "pr-655": {
     pr: 655,
-    base: "9dc3b3a078d1c517958e8555ffc2be8975f88587",
-    change: "4e45c5124c7622ac04ced0948c101e288b97f243",
+    base: "7d57283391f026333e0b3cdc63b886b589563749",
+    change: "adbd854919f13878abe17d5e1f2902feb7950459",
     summary: "a change that hosts the Rex sidebar's review tools inside a per-tab Neovim, with a reaper that closes a tab's hidden Neovim when the tab closes",
     concern: {
       id: "no-legacy-neovim-blocker",
@@ -122,7 +122,7 @@ const reviews: Record<string, Review> = {
   },
   "pr-643": {
     pr: 643,
-    base: "7ff90eddb006102304f16b3f7646323e344c2065",
+    base: "25b53702b137f60052b7d41daa43207e64ad12ab",
     change: "a4ce8e3c578cb450a937c48bed4f350779c67398",
     upstream: {
       leaf: {
@@ -144,7 +144,7 @@ const reviews: Record<string, Review> = {
   },
   "pr-474": {
     pr: 474,
-    base: "0c4ed83184b3b3991e1799e770970fdbe9999579",
+    base: "9b1a72c86ef28ae94a22bf71b05f1a814ceea17b",
     // The commit reviewed, rebased before it was pushed: it is in this machine's object store, not on GitHub.
     change: "03d663f9e57728eaccadea60a9af9281bfe2ea0c",
     summary: "a change to Rex's key bindings that opens Ziggity, a Git terminal app, with Cmd+G in a new tab",

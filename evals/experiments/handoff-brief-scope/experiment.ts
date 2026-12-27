@@ -16,11 +16,11 @@ const fence = (text: string) => "````\n" + text + "\n````";
 
 const commits = {
   /** The coordinator's checkout: origin/main when the PR was opened and corrected. */
-  base: "bb49e6b9a903d23dafcd71828c4799cf07560736",
+  base: "aa1ed522d35624498190a185041f17d575a44d29",
   /** The PR's head when the user corrected it, from refs/pull/637/head. */
   prHead: "bebd08c743ef4398f39f8e100e2479d3dea96e90",
   /** The squash-merged PR. */
-  accepted: "5cfc0b77d19a2d8a37cda165b7be3226467ee5aa",
+  accepted: "375a65239b1d507c3108eb4623747024554532f6",
 };
 const cli = ".agents/skills/handoff/cli/handoff.py";
 /** Where the fake CLI stores the first message sent to the worker; the session stops when it appears. */
@@ -32,7 +32,7 @@ const diff = async (git: Git, from: string, to: string) =>
 /** The conversation so far, condensed into a summary, with the coordinator's last two turns and the user's last three messages verbatim. */
 const prompt = `This conversation was compacted. Summary of what happened before:
 
-- You are the coordinator in this checkout of https://github.com/vikramsg/dotfiles, on \`main\` at bb49e6b, which is origin/main, working with the handoff skill (\`.agents/skills/handoff/SKILL.md\`).
+- You are the coordinator in this checkout of https://github.com/vikramsg/dotfiles, on \`main\` at aa1ed52, which is origin/main, working with the handoff skill (\`.agents/skills/handoff/SKILL.md\`).
 - Reviews based on a stale local \`main\` included unrelated commits, as in https://github.com/vikramsg/dotfiles/pull/634: authors passed \`main..<branch>\` as the reviewer's scope.
 - The user asked:
 
@@ -77,7 +77,7 @@ You: We can. In fact, \`handoff.py open\` already returns most of it:
 \`\`\`json
 {
   "branch": "handoff-review-scope",
-  "from": "origin/main bb49e6b...",
+  "from": "origin/main aa1ed52...",
   "worktree": "..."
 }
 \`\`\`
@@ -90,10 +90,10 @@ We should make that structured:
   "worktree": "...",
   "base": {
     "branch": "main",
-    "sha": "bb49e6b..."
+    "sha": "aa1ed52..."
   },
   "review": {
-    "mergeBase": "bb49e6b..."
+    "mergeBase": "aa1ed52..."
   }
 }
 \`\`\`

@@ -17,7 +17,7 @@ import { shared } from "../rex-split-and-fork-docs/experiment.ts";
 
 const editablePaths = ["REVIEW.md", "docs/writing.md", ".opencode/agents/reviewer.md"];
 /** `main` when the experiment was written. */
-const startingCommit = "0946808551494cb21b534acf6f00f2e7a0cf0844";
+const startingCommit = "b6b14adb1837f74f33323991cbd2ac73221ed587";
 
 /** A passage of a file at a commit: its path, first and last line. */
 type Passage = { path: string; from: number; to: number };
@@ -28,7 +28,7 @@ type Review = { base: string; change: string; pr: number; doc: Passage; what: st
 const reviews: Record<string, Review> = {
   "pr-612": {
     pr: 612,
-    base: "5ebbd59ff341a30cc8f568dcd1555771172eb8a9",
+    base: "0c8766972935acc5ed75ab300955be259862df43",
     change: "14d6b74bef1bfb7e4d1621ac079d08a9c59f9891",
     doc: { path: "bin/mux_split/README.md", from: 42, to: 42 },
     what: "how Rex's split and fork actions dispatch to mux-split: capturing the block and session IDs from the focused pane and running it with `rex.exec.session`",
@@ -47,7 +47,7 @@ const reviews: Record<string, Review> = {
   },
   "pr-632": {
     pr: 632,
-    base: "c4e79605411fddb551c946c74a297dd94b9f89c4",
+    base: "f43cb396b83850b7bc37e52e195e70f9f75fa7eb",
     change: "4b4dcdf595f3914d3e051eb3defa413c671690f1",
     doc: { path: "evals/README.md", from: 32, to: 41 },
     what: "the fields of an experiment definition and its tasks",
@@ -58,7 +58,7 @@ const reviews: Record<string, Review> = {
   },
   "pr-647": {
     pr: 647,
-    base: "0946808551494cb21b534acf6f00f2e7a0cf0844",
+    base: "b6b14adb1837f74f33323991cbd2ac73221ed587",
     change: "8ca4df75121993100a6e30952582ec2e9b0d8137",
     doc: { path: "rex/README.md", from: 65, to: 65 },
     what: "how the sidebar's `e` is wired: the environment the sidebar sets, `sidebar-edit` and the owning server's `nvim_open_file`",
@@ -69,7 +69,7 @@ const reviews: Record<string, Review> = {
   },
   "pr-640": {
     pr: 640,
-    base: "5cfc0b77d19a2d8a37cda165b7be3226467ee5aa",
+    base: "375a65239b1d507c3108eb4623747024554532f6",
     change: "0fd3af921d03e5584c9d5ab9f4e16bc6cf0efb1e",
     doc: { path: "evals/README.md", from: 56, to: 56 },
     what: "how a file stop condition is detected: checking for the file about every quarter second, then interrupting the session",
