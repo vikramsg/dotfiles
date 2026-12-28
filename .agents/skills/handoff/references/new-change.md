@@ -1,16 +1,16 @@
 # New change
 
-The worker implements a change that has no PR yet, from scratch or from an issue. It ends with open PRs whose checks pass and that have no merge conflicts.
+The worker implements its part of a new change and publishes one or more PRs with passing checks and no merge conflicts.
 
 ## Brief
 
 The brief adds:
 
-- the issue, if there is one
-- an earlier commit or PR to follow as a pattern, if there is one
+- the issue and any earlier commit or PR to follow as a pattern
+- the expected PRs and any dependencies, including base branches from other workers
 - the design checkpoint, unless the change is trivial or mechanical: before editing, write the design to `.agents/plans/<b>.md`, send a summary with the path, and wait for the reply. The design follows the `coding` skill and names the files to add or change (such as in the [custom tool layout](../../../../README.md#custom-tools)), the models, actions and effects, each test and the behaviour it checks, how it will be verified without changing the live install, and what the change leaves out. For changes you interact with on screen (keys, focus, panels, or sidebars), start the plan by describing how it behaves for the user ([UX contract](#ux-contract)) before describing the code.
 - the commit message
-- to publish in the worktree's repository. Title each PR `type(scope): summary` or `type: summary`. Use that repository's PR template, or the [dotfiles PR template](../../../../.github/pull_request_template.md) if it has none.
+- to publish in the worktree's repository using its PR template, or the [dotfiles PR template](../../../../.github/pull_request_template.md) if it has none.
 
 ## UX contract
 

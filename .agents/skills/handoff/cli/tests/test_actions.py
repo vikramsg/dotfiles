@@ -1640,6 +1640,58 @@ def test_open_refuses_to_adopt_a_worktree_prepared_for_a_different_pr(
     assert isinstance(saved, WorktreeHandle) and saved.origin == task_pr
 
 
+@pytest.mark.parametrize("base", [None, "base"])
+def test_open_adopts_a_worktree_using_its_saved_base(
+    env: Environment, services: Services, git: Commands, base: str | None
+) -> None:
+    today = date(2026, 12, 11)
+    base_worktree = env.home / "base-worktree"
+    git.run(["git", "worktree", "add", "--quiet", "-b", "base", str(base_worktree)], cwd=env.checkout)
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "base change"], cwd=base_worktree)
+    fork_point = git.run(["git", "rev-parse", "HEAD"], cwd=base_worktree)
+    prepared = actions.open_worktree(env, services, BranchTarget(branch="task", base="base"), today)
+    worktree = Path(prepared["worktree"])
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "task change"], cwd=worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "new base change"], cwd=base_worktree)
+    base_tip = git.run(["git", "rev-parse", "HEAD"], cwd=base_worktree)
+
+    opened = actions.open_worker(
+        env, services, None, BranchTarget(branch="task", base=base), "", "opencode", None, "new-change", None, today
+    )
+
+    assert opened["worktree"] == prepared["worktree"]
+    assert opened["start_sha"] == head
+    assert opened["base"] == {"branch": "base", "sha": base_tip}
+    assert opened["review"] == {"merge_base": fork_point}
+
+
+def test_open_refuses_to_adopt_a_worktree_with_a_different_explicit_base(
+    env: Environment, services: Services, git: Commands, opencode: FakeOpenCode
+) -> None:
+    today = date(2026, 12, 11)
+    git.run(["git", "branch", "base"], cwd=env.checkout)
+    actions.open_worktree(env, services, BranchTarget(branch="task", base="base"), today)
+    saved = git_ops.load_saved_handle(env, "task")
+
+    with pytest.raises(HandoffError, match="different target"):
+        actions.open_worker(
+            env,
+            services,
+            None,
+            BranchTarget(branch="task", base="main"),
+            "",
+            "opencode",
+            None,
+            "new-change",
+            None,
+            today,
+        )
+
+    assert git_ops.load_saved_handle(env, "task") == saved
+    assert list(opencode.sessions) == ["ses_coordinator"]
+
+
 @pytest.mark.parametrize("switch", [["--detach"], ["-c", "another"]])
 def test_open_refuses_to_adopt_a_worktree_no_longer_on_its_branch(
     env: Environment,

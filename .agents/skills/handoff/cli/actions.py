@@ -4,7 +4,6 @@ import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
-from functools import partial
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 
@@ -15,12 +14,14 @@ from models import (
     AgyCoordinator,
     AgyWorkerRef,
     Backend,
+    BranchOrigin,
     BranchStart,
     BranchTarget,
     Coordinator,
     CopiedNotes,
     DefaultBranchStart,
     Environment,
+    ExplicitBranchStart,
     ExternalWorker,
     Handle,
     HandoffError,
@@ -32,6 +33,7 @@ from models import (
     OpenCodeCoordinator,
     OpenCodeSnapshot,
     OpenCodeWorkerRef,
+    PrHead,
     PullRequestTarget,
     RequestReply,
     ReviewRequest,
@@ -94,8 +96,8 @@ def open_worker(
                     "agy workers require an agy coordinator; OpenCode coordinators use --worker opencode"
                 )
             launch = workers.AgyLaunch.validated(services.agy, env.home, raw_model)
-    branch = resolved.handle.branch
     entry = resolved.entry
+    branch = entry.branch
     path = env.handle_path(branch)
     created: list[str] = []
     adopting = path.exists()
@@ -103,12 +105,15 @@ def open_worker(
         saved = git_ops.load_saved_handle(env, branch)
         if isinstance(saved, Handle):
             raise HandoffError(f"a handoff for {branch} already exists: {path}")
-        if saved.origin != resolved.handle.origin:
-            raise HandoffError(f"{branch} was prepared for a different target; use the original branch or PR")
+        source = resolved.source
+        if isinstance(source, DefaultBranchStart) and isinstance(saved.origin, ExplicitBranchStart):
+            source = saved.origin
+        elif saved.origin != resolved.origin:
+            raise HandoffError(f"{branch} was prepared for a different target; use the original branch and base or PR")
         worktree = saved.worktree
-        start = git_ops.existing_worktree_start(services.commands, env.checkout, saved, resolved.base)
+        start = git_ops.existing_worktree_start(services.commands, env.checkout, saved, source)
     else:
-        worktree = resolved.handle.worktree
+        worktree = resolved.worktree
         start = _add_worktree(env, services, resolved, created)
     try:
         prepared = launch.prepare(worktree, title or branch, path, created)
@@ -155,7 +160,7 @@ def open_worker(
 
 def open_worktree(env: Environment, services: Services, target: HandoffTarget, today: date) -> dict[str, Any]:
     resolved = _resolve_target(env, services, target, today)
-    handle = resolved.handle
+    handle = WorktreeHandle(branch=resolved.entry.branch, worktree=resolved.worktree, origin=resolved.origin)
     path = env.handle_path(handle.branch)
     if path.exists():
         raise HandoffError(f"a handoff for {handle.branch} already exists: {path}")
@@ -176,10 +181,13 @@ def open_worktree(env: Environment, services: Services, target: HandoffTarget, t
 
 @dataclass(frozen=True)
 class ResolvedTarget:
-    handle: WorktreeHandle
+    worktree: Path
     entry: TrackerEntry
-    base: str
-    prepare_branch: Callable[[list[str]], BranchStart]
+    source: BranchOrigin | PrHead
+
+    @property
+    def origin(self) -> BranchOrigin | PullRequestTarget:
+        return self.source.target if isinstance(self.source, PrHead) else self.source
 
 
 def _resolve_target(
@@ -190,39 +198,41 @@ def _resolve_target(
     recipe: HandoffRecipe | None = None,
     issue: int | None = None,
 ) -> ResolvedTarget:
-    commands, checkout = services.commands, env.checkout
+    commands = services.commands
     match target:
-        case BranchTarget(branch=branch):
+        case BranchTarget(branch=branch, base=base):
             recipe = recipe or "new-change"
             if TrackerEntry.works_on_pr(recipe):
                 raise HandoffError(f"{recipe} opens an existing PR: use open --pr <n>")
             git_ops.validate_branch(commands, branch)
-            base = git_ops.default_branch(commands, checkout)
-            prepare_branch = partial(git_ops.prepare_new_branch, commands, checkout, branch, base)
-            origin = DefaultBranchStart()
+            source: BranchOrigin | PrHead = DefaultBranchStart()
+            if base is not None:
+                git_ops.validate_branch(commands, base)
+                source = ExplicitBranchStart(branch=base)
             pr = None
         case PullRequestTarget(number=pr):
             recipe = recipe or "continue-pr"
             if not TrackerEntry.works_on_pr(recipe):
                 raise HandoffError(f"{recipe} starts a new branch: use open <branch>, not --pr")
-            head = git_ops.pr_head(services.github, pr)
-            branch, base = head.branch, head.base
+            source = git_ops.pr_head(services.github, target)
+            branch = source.branch
             git_ops.validate_branch(commands, branch)
-            prepare_branch = partial(git_ops.prepare_pr_branch, commands, checkout, head)
-            origin = target
     return ResolvedTarget(
-        handle=WorktreeHandle(branch=branch, worktree=env.worktree_for(branch), origin=origin),
+        worktree=env.worktree_for(branch),
         entry=TrackerEntry.started(branch, recipe, pr, issue, None, today),
-        base=base,
-        prepare_branch=prepare_branch,
+        source=source,
     )
 
 
 def _add_worktree(env: Environment, services: Services, target: ResolvedTarget, created: list[str]) -> BranchStart:
-    branch, worktree = target.handle.branch, target.handle.worktree
+    branch, worktree = target.entry.branch, target.worktree
     if worktree.exists():
         raise HandoffError(f"{worktree} already exists")
-    start = target.prepare_branch(created)
+    match target.source:
+        case PrHead() as head:
+            start = git_ops.prepare_pr_branch(services.commands, env.checkout, head, created)
+        case origin:
+            start = git_ops.prepare_new_branch(services.commands, env.checkout, branch, origin, created)
     try:
         worktree.parent.mkdir(parents=True, exist_ok=True)
         services.commands.run(["git", "worktree", "add", "--quiet", str(worktree), branch], cwd=env.checkout)

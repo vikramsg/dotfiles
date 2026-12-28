@@ -416,6 +416,7 @@ class Handle(FrozenModel):
 
 class BranchTarget(FrozenModel):
     branch: str
+    base: str | None = None
 
 
 class PullRequestTarget(FrozenModel):
@@ -430,10 +431,18 @@ class DefaultBranchStart(FrozenModel):
     kind: Literal["default-branch"] = "default-branch"
 
 
+class ExplicitBranchStart(FrozenModel):
+    branch: str
+    kind: Literal["explicit-branch"] = "explicit-branch"
+
+
+type BranchOrigin = DefaultBranchStart | ExplicitBranchStart
+
+
 class WorktreeHandle(FrozenModel):
     branch: str
     worktree: Path
-    origin: Annotated[DefaultBranchStart | PullRequestTarget, Field(discriminator="kind")]
+    origin: Annotated[DefaultBranchStart | ExplicitBranchStart | PullRequestTarget, Field(discriminator="kind")]
     kind: Literal["worktree"] = "worktree"
 
     def to_json(self) -> dict[str, Any]:
@@ -444,6 +453,7 @@ type SavedHandle = WorktreeHandle | Handle
 
 
 class PrHead(FrozenModel):
+    target: PullRequestTarget
     branch: str
     oid: str
     base: str
@@ -452,9 +462,8 @@ class PrHead(FrozenModel):
 class BranchStart(FrozenModel):
     """Where a handoff's branch starts, and the base its review is measured against.
 
-    `start_sha` is the commit the worker starts from; `merge_base` is where the whole branch's review begins. For a new
-    branch they are the fetched base commit; for a PR, `start_sha` is its head and `merge_base` its fork point from the
-    fetched base.
+    `start_sha` is the commit the worker starts from; `merge_base` is its common ancestor with the base tip.
+    On a new branch, both are the base tip.
     """
 
     source: str
@@ -484,7 +493,7 @@ class ReviewRange(FrozenModel):
         except ValidationError:
             raise HandoffError(
                 "--range requires two full 40-character commit SHAs: "
-                "<git merge-base origin/<base> HEAD>..<git rev-parse HEAD>"
+                "<git merge-base <base-ref> HEAD>..<git rev-parse HEAD>"
             ) from None
 
     @model_validator(mode="after")

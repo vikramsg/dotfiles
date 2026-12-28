@@ -11,6 +11,8 @@ Run these examples from this directory. Pass `--repo <path>` before the subcomma
 ./handoff.py send task < brief.md
 ```
 
+Use `open <branch> --base <base>` or `worktree <branch> --base <base>` to start from another branch. The local branch wins even if unpublished; otherwise the CLI uses the branch on origin. When `open` attaches a worker to a prepared worktree, it reuses the saved base if `--base` is omitted.
+
 List `--model` IDs with `opencode api get /api/model` or `agy models`. `just mise` installs `opencode-native`.
 
 ## Observe and stop

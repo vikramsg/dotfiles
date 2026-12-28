@@ -5,18 +5,23 @@ import itertools
 import json
 import re
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from pydantic import ValidationError
 
 from models import (
+    BranchOrigin,
     BranchStart,
     CopiedNotes,
+    DefaultBranchStart,
     Environment,
+    ExplicitBranchStart,
     Handle,
     HandoffError,
     PrHead,
+    PullRequestTarget,
     ReviewRange,
     ReviewSession,
     SavedHandle,
@@ -76,19 +81,45 @@ def validate_branch(commands: Commands, branch: str) -> None:
         raise HandoffError(f"invalid branch name {branch!r}")
 
 
-def prepare_new_branch(commands: Commands, checkout: Path, branch: str, base: str, created: list[str]) -> BranchStart:
-    oid = fetch_branch(commands, checkout, base)
-    commands.run(["git", "-C", str(checkout), "branch", "--quiet", "--no-track", branch, oid])
+@dataclass(frozen=True)
+class ResolvedBase:
+    branch: str
+    source: str
+    oid: str
+
+
+def _branch_base(commands: Commands, checkout: Path, origin: BranchOrigin | PrHead) -> ResolvedBase:
+    match origin:
+        case DefaultBranchStart():
+            base = default_branch(commands, checkout)
+        case PrHead(base=base):
+            pass
+        case ExplicitBranchStart(branch=base):
+            local_ref = f"refs/heads/{base}"
+            if ref_exists(commands, checkout, local_ref):
+                return ResolvedBase(base, base, commands.run(["git", "rev-parse", local_ref], cwd=checkout))
+            if not branch_on_origin(commands, checkout, base):
+                raise HandoffError(f"base branch {base!r} does not exist locally or on origin")
+    return ResolvedBase(base, f"origin/{base}", fetch_branch(commands, checkout, base))
+
+
+def prepare_new_branch(
+    commands: Commands, checkout: Path, branch: str, origin: BranchOrigin, created: list[str]
+) -> BranchStart:
+    base = _branch_base(commands, checkout, origin)
+    commands.run(["git", "-C", str(checkout), "branch", "--quiet", "--no-track", branch, base.oid])
     created.append(f"branch {branch}")
-    return BranchStart(source=f"origin/{base}", start_sha=oid, base_branch=base, base_sha=oid, merge_base=oid)
+    return BranchStart(
+        source=base.source, start_sha=base.oid, base_branch=base.branch, base_sha=base.oid, merge_base=base.oid
+    )
 
 
-def pr_head(github: GitHub, pr: int) -> PrHead:
-    head = github.pull_request(pr)
+def pr_head(github: GitHub, target: PullRequestTarget) -> PrHead:
+    head = github.pull_request(target.number)
     # A fork's branch is not origin's branch with the same name.
     if head["isCrossRepository"]:
-        raise HandoffError(f"PR {pr}'s head is in a fork; this skill does not check out fork heads")
-    return PrHead(branch=head["headRefName"], oid=head["headRefOid"], base=head["baseRefName"])
+        raise HandoffError(f"PR {target.number}'s head is in a fork; this skill does not check out fork heads")
+    return PrHead(target=target, branch=head["headRefName"], oid=head["headRefOid"], base=head["baseRefName"])
 
 
 def prepare_pr_branch(commands: Commands, checkout: Path, head: PrHead, created: list[str]) -> BranchStart:
@@ -113,15 +144,19 @@ def prepare_pr_branch(commands: Commands, checkout: Path, head: PrHead, created:
     )
 
 
-def existing_worktree_start(commands: Commands, checkout: Path, handle: WorktreeHandle, base: str) -> BranchStart:
+def existing_worktree_start(
+    commands: Commands, checkout: Path, handle: WorktreeHandle, origin: BranchOrigin | PrHead
+) -> BranchStart:
     worktree = handle.worktree
     ref = commands.capture(["git", "-C", str(worktree), "symbolic-ref", "--quiet", "HEAD"])
     if ref.returncode != 0 or ref.stdout.strip() != f"refs/heads/{handle.branch}":
         raise HandoffError(f"{worktree} is not on branch {handle.branch}")
     head = commands.run(["git", "rev-parse", "HEAD"], cwd=worktree)
-    base_oid = fetch_branch(commands, checkout, base)
-    merge_base = commands.run(["git", "merge-base", base_oid, head], cwd=worktree)
-    return BranchStart(source=handle.branch, start_sha=head, base_branch=base, base_sha=base_oid, merge_base=merge_base)
+    base = _branch_base(commands, checkout, origin)
+    merge_base = commands.run(["git", "merge-base", base.oid, head], cwd=worktree)
+    return BranchStart(
+        source=handle.branch, start_sha=head, base_branch=base.branch, base_sha=base.oid, merge_base=merge_base
+    )
 
 
 def check_review_range(commands: Commands, worktree: Path, commits: ReviewRange) -> None:
