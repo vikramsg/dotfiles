@@ -2,6 +2,64 @@ local dir = assert(arg[1], "usage: luajit sidebar.lua REX_CONFIG_DIR")
 package.path = dir .. "/?.lua;" .. package.path
 local sidebar = require("sidebar")
 
+do
+  local pure = sidebar._pure
+  local work, editor, browser = "block:work", "block:nvim", "block:browser"
+  local root = { split = {
+    split_id = "split:root", direction = "horizontal", ratio = 0.75,
+    before = { split = {
+      split_id = "split:work", direction = "horizontal", ratio = 0.625,
+      before = { block_id = work }, after = { block_id = editor },
+    } },
+    after = { split = {
+      split_id = "split:web", direction = "vertical", ratio = 0.5,
+      before = { block_id = "block:above" }, after = { block_id = browser },
+    } },
+  } }
+  local layout = pure.index_panes(root)
+  assert(layout.first_block == work and not layout.only_pane)
+  assert(layout.panes[work].ratio == 0.375 and layout.panes[editor].ratio == 0.625)
+  assert(not layout.panes[editor].in_right_subtree)
+  assert(layout.panes[browser].ratio == 0.75 and layout.panes[browser].in_right_subtree)
+  local vertical = pure.index_panes(root.split.after)
+  assert(vertical.panes[browser].ratio == nil and not vertical.panes[browser].in_right_subtree)
+
+  local anchor, side = pure.parse_anchor(layout, browser)
+  local placement = pure.parse_placement(anchor, side, 0.625)
+  assert(placement.mode == "placeholder" and placement.anchor_id == "split:work")
+  assert(placement.resize_before == work and placement.side == "after" and placement.ratio == 0.625)
+
+  local lone_browser = pure.index_panes({ block_id = browser })
+  assert(lone_browser.only_pane == browser and lone_browser.panes[browser].ratio == nil)
+  anchor, side = pure.parse_anchor(lone_browser, browser)
+  placement = pure.parse_placement(anchor, side, 0.625)
+  assert(placement.mode == "direct" and placement.anchor_id == browser)
+  assert(placement.side == "before" and placement.ratio == 0.375)
+  assert(pure.parse_placement(anchor, side).ratio == nil)
+  anchor, side = pure.parse_anchor(layout, editor)
+  assert(anchor.anchor_id == "split:root" and side == "after")
+
+  local detached, state_id = pure.index_blocks({
+    { block_id = editor, placement = "detached" },
+    { block_id = "block:state", flavor = sidebar.state_flavor, placement = "detached" },
+    { block_id = "block:other-state", flavor = sidebar.state_flavor },
+    { block_id = browser, placement = "placed" },
+  })
+  assert(state_id == "block:state" and detached[editor] and detached[state_id] and not detached[browser])
+  local entries = { nvim = { block_id = editor, ratio = 0.625 }, browser = { block_id = browser } }
+  local shown = pure.plan_sidebar(layout, detached, entries, "nvim", editor)
+  assert(shown.kind == "shown" and shown.block_id == editor and shown.focused and not shown.only_pane)
+  assert(shown.ratio == 0.625)
+  local only = pure.plan_sidebar(lone_browser, detached, entries, "browser")
+  assert(only.kind == "shown" and only.only_pane and not only.focused)
+  local hidden = pure.plan_sidebar(lone_browser, detached, entries, "nvim")
+  assert(hidden.kind == "hidden" and hidden.block_id == editor and hidden.placement.ratio == 0.375)
+  local stale = pure.plan_sidebar(lone_browser, {}, entries, "nvim")
+  assert(stale.kind == "absent" and stale.anchor_id == browser and stale.side == "before")
+  local manual = pure.plan_sidebar(lone_browser, detached, { nvim = { block_id = editor } }, "nvim")
+  assert(manual.kind == "absent" and manual.anchor_id == browser and manual.side == "after")
+end
+
 local actions, methods = {}, nil
 local handlers, timers, sweeps = {}, {}, 0
 local sid, wid = "session:test", "window:test"
@@ -315,4 +373,4 @@ timers[2]()
 assert(sweeps == 1)
 local rpc = sidebar.build_nvim_rpc("edit", [[{"path":"/a 'b'\n","line":2}]])
 assert(rpc:find([[json_decode('{"path":"/a ''b''\n","line":2}')]], 1, true))
-print("sidebar: layout, reload, failed move, state, URL parsing, reaping and RPC quoting passed")
+print("sidebar: pure planning, layout, reload, failed move, state, URL parsing, reaping and RPC quoting passed")
