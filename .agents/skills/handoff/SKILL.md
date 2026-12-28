@@ -7,15 +7,15 @@ description: >-
 
 # Coordinate handoffs
 
-1. Run `.agents/skills/handoff/cli/handoff.py check` from the coordinator's checkout, then `open <branch>` or `open --pr <n>`. Use `worktree` first when only a checkout is needed. See the [CLI README](cli/README.md) for command syntax. For `evals`, pass `--repo ../evals` from the primary dotfiles checkout or the absolute path from a linked worktree.
+1. Run `.agents/skills/handoff/cli/handoff.py check` from the coordinator's checkout. Split independent work across parallel workers: repeat `open <branch>` or `open --pr <n>` for each task. For dependent branches, use `--base <branch>` once the base commits exist. Use `worktree` first when only a checkout is needed. See the [CLI README](cli/README.md) for command syntax. For `evals`, pass `--repo ../evals` from the primary dotfiles checkout or the absolute path from a linked worktree.
 2. Send a brief with `send <branch>` on stdin. Include the goal, scope, dependencies, worktree, relevant links, expected deliverable and permissions. Workers do not inherit the conversation. For changes, include `review.merge_base` and request [implementation notes](references/implementation-notes.md) at `.agents/implementation-notes/<branch>.md`.
-3. Read native OpenCode child results or run `wait <branch>` in the background from `agy`. For stalled work, use `diagnose` and `answer` as described in the [CLI README](cli/README.md#diagnose).
+3. Read native OpenCode child results. From `agy`, after sending briefs or resolving prompts, launch a background `wait <branch>` for every active worker in parallel. End your turn and handle results as they arrive. For stalled work, use `diagnose` and `answer` as described in the [CLI README](cli/README.md#diagnose).
 4. Review designs and diffs cold against the request and the `coding` and `writing` skills. Read the full diff and PR body. Run `review` on the exact commit range, batch findings for the worker, and verify the final PR's checks and mergeability before reporting it ready.
 5. Use `stop` to pause work and `remove` after merge or when cleanup is requested. Report what you verified and any gaps.
 
 ## Brief a change
 
-- For a new change, specify the commit message and where to publish using the repository's PR template. For dependent branches, use `--base` once the base exists and link the PRs with `gh stack`.
+- For a new change, specify the commit message and where to publish using the repository's PR template. Use `gh stack link` to link dependent PRs across workers. A worker can also use `gh stack` within its own worktree.
 - Require a design checkpoint for nontrivial changes: save the plan at `.agents/plans/<branch>.md` and wait for approval before editing. Interactive and UI plans start with a UX contract: known gaps and unverified input paths; keys, pointer, focus and resize by state; and collisions with neighboring panes or mods. Get approval before changing that contract.
 - To continue a PR, push to its existing head branch without opening another PR. Only reply to or resolve GitHub comments when asked. Ask before rebasing a stacked PR. Compare `start_sha` from `open --pr` with the final head; after a rebase use `git range-diff` and inspect conflict resolutions.
 
