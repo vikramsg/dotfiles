@@ -1,7 +1,7 @@
 id: no-monkeypatch
 language: Python
 severity: error
-message: Pass a fake explicitly instead of patching a dependency or environment.
+message: Pass dependencies and environment variables explicitly instead of patching them.
 rule:
   any:
     - pattern: monkeypatch.setattr

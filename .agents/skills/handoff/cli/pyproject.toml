@@ -27,18 +27,18 @@ line-length = 120
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
-    "COM812", "ISC001", # Ruff formatter owns trailing commas and string layout.
+    "COM812", "ISC001", # Let the formatter handle trailing commas and string layout.
     "CPY001", # This project does not require per-file copyright notices.
-    "D203", "D213",     # Use D211 and D212 for docstring layout.
-    "EM101", "EM102", "TRY003", # Keep command-specific errors at their raise sites.
-    "S603", # Subprocesses use argument vectors without a shell.
+    "D203", "D213", # Put docstrings directly below the definition and start the summary on the opening line.
+    "EM101", "EM102", "TRY003", # Keep error messages beside the code that raises them.
+    "S603", # Commands pass arguments as a list and run without a shell.
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "S101"]
 
 [tool.ruff.lint.pylint]
-# Effectful functions often take a runner and environment in addition to their operation inputs.
+# Leave room for functions that take a runner and environment alongside their other inputs.
 max-args = 6
 
 [tool.ruff.lint.flake8-type-checking]
