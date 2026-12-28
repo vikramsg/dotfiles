@@ -10,7 +10,7 @@ Each entry names the principle it breaks and the question to answer, not a fix, 
 | AP-2 | A name that still describes the old behaviour after a change | Description matches meaning | What does this do or hold now? |
 | AP-3 | Repeated `isinstance` or field checks that group a union's variants | Types model reality | What concept are the callers reconstructing, and is the union the right shape? |
 | AP-4 | Appending another read or rule to a function that already does several things | Ownership | Which unit owns this new responsibility? |
-| AP-5 | A helper checks an invariant without returning a value that carries the proof, such as an `if ... raise` guard followed by passing the loose arguments inward separately | Ownership, types model reality | Which existing model should enforce the invariant? If no model owns the combination, parse the inputs at the boundary into a domain type or discriminated union that represents the proven state. Return that value from the parser and pass it inward. |
+| AP-5 | A helper that checks an invariant without returning a value that carries the proof, such as an `if ... raise` guard followed by passing the loose arguments inward separately | Ownership, types model reality | Which existing model should enforce the invariant? If no model owns the combination, parse the inputs at the boundary into a domain type or discriminated union that represents the proven state. Return that value from the parser and pass it inward. |
 | AP-7 | Separate fields or parameters allowed only in certain combinations; `None` or a boolean flag standing for a distinct mode; a value stored or passed alongside the object that already owns it | Types model reality, ownership | Which type represents the valid states and their transitions? Who owns each value? |
 | AP-8 | Standalone module-level functions in a model file (`models.py`, `models/`, `schemas.py`) | Ownership | Why does this function exist? Usually it is a method or constructor on an existing model, a missing domain type, or workflow logic for a stage or service. Moving it into a new single-caller helper module is not a fix. |
 | AP-9 | Stringly typed values: a `str` carries structure, format rules, aliases or a closed set of states, and code parses, splits, normalizes or re-validates it where it is used | Types model reality, ownership | What distinguishes a valid value from an arbitrary `str`, and what operations belong on it? Parse it once at the boundary into a domain type or `Enum`/`Literal` so inner code cannot accept an unparsed string. |
@@ -91,37 +91,32 @@ class TenantKey(BaseModel):
 
 ### AP-15: a success path buried in branches
 
-**Before:** A copy command nests its read and write under option checks and handles the same IO failure at both steps:
+**Before:** A copy command rejects empty input without touching the destination. The write is nested inside the nonempty branch, with separate handlers for read and write errors:
 
 ```python
-def _copy_file(source: Path | None, destination: Path, enabled: bool) -> int:
-    if not enabled:
-        return 0
-    elif source is None:
-        return 2
-    else:
-        try:
-            contents = source.read_bytes()
+def _copy_file(source: Path, destination: Path) -> int:
+    try:
+        contents = source.read_bytes()
+        if contents:
             try:
                 destination.write_bytes(contents)
                 return 0
             except OSError:
                 return 1
-        except OSError:
-            return 1
+        else:
+            return 2
+    except OSError:
+        return 1
 ```
 
-**After:** Exit early for a skipped copy or a missing source argument. Read and write in order, with the command owning the translation from IO failure to exit status:
+**After:** Read the source, reject empty contents early, then write. One handler at the command boundary maps either IO error to the same exit status:
 
 ```python
-def _copy_file(source: Path | None, destination: Path, enabled: bool) -> int:
-    if not enabled:
-        return 0
-    if source is None:
-        return 2
-
+def _copy_file(source: Path, destination: Path) -> int:
     try:
         contents = source.read_bytes()
+        if not contents:
+            return 2
         destination.write_bytes(contents)
     except OSError:
         return 1

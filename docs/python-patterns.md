@@ -15,7 +15,7 @@ Conventions for Python code and pytest tests. See the [cross-language anti-patte
 - Prefix private helpers with `_` and place them before public functions. Importing a helper from a test does not make it public.
 - Give public functions docstrings.
 - Pass IO dependencies explicitly and name the effect in the function name.
-- Add a function only when it owns a real branch or IO operation, shares repeated production logic, or separates responsibilities in an already-complex function.
+- Add a function when it owns a distinct responsibility, such as a pure transformation or calculation, a real branch, an IO operation, shared production logic or a separate step in an already-complex function. A distinct responsibility can have just one caller.
 - Name the concrete thing the function creates or transforms. Avoid vague `build_*` and `normalize_*` names.
 - Introduce classes for models, framework patterns or state ownership. Do not use them to group stateless functions or for test convenience.
 
@@ -28,7 +28,8 @@ Conventions for Python code and pytest tests. See the [cross-language anti-patte
 - Put a fake used by one test module in that module below the tests. Put shared fakes in `fakes.py` in the nearest common test package. See [AP-13](anti-patterns.md) for dependency replacement in tests.
 - Add tests for new logic and bug regressions. Type- or representation-only refactors need no new tests when existing tests cover the affected behaviour.
 - When a refactor breaks behaviour, fix the code rather than changing assertions to match it. Delete an assertion only when it checked an internal detail that changed.
-- Do not assert `isinstance` on declared fields or test default Pydantic validation or dumping without custom parsing or invariants. Do not assert on logs, comments, docstrings or implementation text.
+- Do not assert `isinstance` on declared fields or assert on logs, comments, docstrings or implementation text.
+- Skip tests that only re-check Pydantic's default validation or serialization on models without custom parsing or invariants. Test caller-visible serialization contracts, such as the JSON a CLI emits.
 
 ## Python anti-patterns
 
