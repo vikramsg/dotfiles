@@ -1,225 +1,316 @@
-"""The services the handoff actions talk to, their command-line implementations, and the bundle handed to actions."""
+"""Subprocesses and typed responses from GitHub and OpenCode."""
 
 import json
+import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from shutil import which
+from typing import Literal
 from urllib.parse import quote, urlencode
 
-from apps import App, AppRuntime, HerdrApp, RexApp
-from models import (
-    AssistantMessage,
-    Backend,
-    Environment,
-    FrozenModel,
-    HandoffError,
-    HerdrPlacement,
-    PermissionReply,
-    RexPlacement,
-    SessionNotFoundError,
-)
-from processes import Commands
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, field_validator
+
+from models import HandoffError
 
 
-@runtime_checkable
-class OpenCode(Protocol):
-    """The OpenCode service API; a missing session raises `SessionNotFoundError`."""
-
-    def session(self, session_id: str) -> dict[str, Any]: ...
-    def models(self) -> list[dict[str, Any]]: ...
-    def create_session(self, payload: dict[str, object]) -> str: ...
-    def move_session(self, session_id: str, directory: Path) -> None: ...
-    def select_model(self, session_id: str, model: dict[str, str]) -> None: ...
-    def active(self) -> dict[str, Any]: ...
-    def children(self, session_id: str) -> list[dict[str, Any]]: ...
-    def permissions(self, session_id: str) -> list[dict[str, Any]]: ...
-    def forms(self, session_id: str) -> list[dict[str, Any]]: ...
-    def inbox(self, session_id: str) -> list[dict[str, Any]]: ...
-    def reply_permission(self, session_id: str, request_id: str, reply: PermissionReply) -> None: ...
-    def reply_form(self, session_id: str, form_id: str, answer: dict[str, Any]) -> None: ...
-    def cancel_form(self, session_id: str, form_id: str, message: str | None) -> None: ...
-    def latest_assistant_message(self, session_id: str) -> AssistantMessage | None: ...
-    def steer(self, session_id: str, text: str) -> str: ...
-    def cancel_input(self, session_id: str, message_id: str) -> None: ...
-    def interrupt(self, session_id: str) -> bool: ...
-    def wait_until_idle(self, session_id: str) -> None: ...
-    def automations(self) -> list[dict[str, Any]]: ...
-    def create_automation(self, automation: dict[str, Any]) -> str: ...
-    def delete_automation(self, automation_id: str) -> None: ...
+class SessionNotFoundError(HandoffError):
+    """The requested OpenCode session no longer exists."""
 
 
-@runtime_checkable
-class GitHub(Protocol):
-    """The checkout's GitHub repository."""
+class Commands(BaseModel):
+    environment: Mapping[str, str]
 
-    def pull_request(self, number: int) -> dict[str, Any]: ...
-    def pull_requests_for_head(self, branch: str) -> list[dict[str, Any]]: ...
-    def issue_body(self, number: int) -> str: ...
-    def set_issue_body(self, number: int, body: str) -> None: ...
+    def capture(
+        self, argv: list[str], *, cwd: Path | None = None, stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        """Capture output including stderr and the process status."""
+        try:
+            return subprocess.run(argv, cwd=cwd, env=self.environment, input=stdin, capture_output=True, text=True)
+        except FileNotFoundError as error:
+            raise HandoffError(f"{argv[0]} is not on PATH") from error
 
+    def run(self, argv: list[str], *, cwd: Path | None = None, stdin: str | None = None) -> str:
+        """Return stripped stdout or raise with the command's error."""
+        result = self.capture(argv, cwd=cwd, stdin=stdin)
+        if result.returncode:
+            raise HandoffError(f"{' '.join(argv)}: {result.stderr.strip() or result.stdout.strip()}")
+        return result.stdout.strip()
 
-@runtime_checkable
-class Agy(Protocol):
-    """The installed agy CLI."""
-
-    def require_installed(self) -> None: ...
-    def models(self) -> str: ...
-
-
-class OpenCodeCli(FrozenModel):
-    """`opencode api`, which brings the service discovery and authentication of the user's OpenCode."""
-
-    commands: Commands
-
-    def call(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
-        argv = ["opencode", "api", method, path, *(["--data", json.dumps(body)] if body is not None else [])]
-        result = self.commands.capture(argv)
-        if result.returncode != 0:
-            # The error body is on stdout; keep it in the message.
-            message = f"{' '.join(argv)}: {result.stdout.strip()} {result.stderr.strip()}"
-            if '"SessionNotFoundError"' in result.stdout:
-                raise SessionNotFoundError(message)
-            raise HandoffError(message)
-        return json.loads(result.stdout) if result.stdout.strip() else None
-
-    def session(self, session_id: str) -> dict[str, Any]:
-        return self.call("get", f"/api/session/{session_id}")["data"]
-
-    def models(self) -> list[dict[str, Any]]:
-        return self.call("get", "/api/model")["data"]
-
-    def create_session(self, payload: dict[str, object]) -> str:
-        return str(self.call("post", "/api/session", payload)["data"]["id"])
-
-    def move_session(self, session_id: str, directory: Path) -> None:
-        self.call("post", f"/api/session/{session_id}/move", {"directory": str(directory)})
-
-    def select_model(self, session_id: str, model: dict[str, str]) -> None:
-        self.call("post", f"/api/session/{session_id}/model", {"model": model})
-
-    def active(self) -> dict[str, Any]:
-        return self.call("get", "/api/session/active")["data"]
-
-    def children(self, session_id: str) -> list[dict[str, Any]]:
-        return self.call("get", f"/api/session?parentID={session_id}")["data"]
-
-    def permissions(self, session_id: str) -> list[dict[str, Any]]:
-        return self.call("get", f"/api/session/{session_id}/permission")["data"]
-
-    def forms(self, session_id: str) -> list[dict[str, Any]]:
-        return self.call("get", f"/api/session/{session_id}/form")["data"]
-
-    def inbox(self, session_id: str) -> list[dict[str, Any]]:
-        return self.call("get", f"/api/session/{session_id}/inbox")["data"]
-
-    # Request IDs come from the coordinator's command line, so they are encoded: a `#` or `/` would change the route.
-    def reply_permission(self, session_id: str, request_id: str, reply: PermissionReply) -> None:
-        body = reply.model_dump(exclude_none=True)
-        self.call("post", f"/api/session/{session_id}/permission/{quote(request_id, safe='')}/reply", body)
-
-    def reply_form(self, session_id: str, form_id: str, answer: dict[str, Any]) -> None:
-        self.call("post", f"/api/session/{session_id}/form/{quote(form_id, safe='')}/reply", {"answer": answer})
-
-    def cancel_form(self, session_id: str, form_id: str, message: str | None) -> None:
-        query = f"?{urlencode({'message': message})}" if message is not None else ""
-        self.call("delete", f"/api/session/{session_id}/form/{quote(form_id, safe='')}{query}")
-
-    def latest_assistant_message(self, session_id: str) -> AssistantMessage | None:
-        match self.call("get", f"/api/session/{session_id}/message?type=assistant&order=desc&limit=1"):
-            case {"data": []}:
-                return None
-            case {"data": [dict(message), *_]}:
-                return AssistantMessage.from_opencode(message)
-            case _:
-                raise HandoffError("invalid OpenCode assistant message list")
-
-    def steer(self, session_id: str, text: str) -> str:
-        message = self.call("post", f"/api/session/{session_id}/prompt", {"text": text, "delivery": "steer"})
-        return str(message["data"]["id"])
-
-    def cancel_input(self, session_id: str, message_id: str) -> None:
-        self.call("delete", f"/api/session/{session_id}/inbox/{message_id}")
-
-    def interrupt(self, session_id: str) -> bool:
-        return bool(self.call("post", f"/api/session/{session_id}/interrupt")["interrupted"])
-
-    def wait_until_idle(self, session_id: str) -> None:
-        self.call("post", f"/api/experimental/session/{session_id}/wait")
-
-    def automations(self) -> list[dict[str, Any]]:
-        return self.call("get", "/api/experimental/automation")["data"]
-
-    def create_automation(self, automation: dict[str, Any]) -> str:
-        return str(self.call("post", "/api/experimental/automation", automation)["data"]["id"])
-
-    def delete_automation(self, automation_id: str) -> None:
-        self.call("delete", f"/api/experimental/automation/{automation_id}")
+    def executable(self, name: str) -> str:
+        """Find an executable using the supplied PATH."""
+        if (path := which(name, path=self.environment.get("PATH", ""))) is not None:
+            return path
+        raise HandoffError(f"{name} is not on PATH")
 
 
-class GitHubCli(FrozenModel):
-    """`gh`, run in the checkout so it resolves the checkout's repository."""
-
-    commands: Commands
-    checkout: Path
-
-    def pull_request(self, number: int) -> dict[str, Any]:
-        fields = "headRefName,headRefOid,isCrossRepository,baseRefName"
-        return json.loads(self.commands.run(["gh", "pr", "view", str(number), "--json", fields], cwd=self.checkout))
-
-    def pull_requests_for_head(self, branch: str) -> list[dict[str, Any]]:
-        argv = ["gh", "pr", "list", "--head", branch, "--state", "all", "--json", "number,state,headRefOid"]
-        return json.loads(self.commands.run(argv, cwd=self.checkout))
-
-    def issue_body(self, number: int) -> str:
-        view = self.commands.run(["gh", "issue", "view", str(number), "--json", "body"], cwd=self.checkout)
-        return str(json.loads(view)["body"])
-
-    def set_issue_body(self, number: int, body: str) -> None:
-        self.commands.run(["gh", "issue", "edit", str(number), "--body-file", "-"], cwd=self.checkout, stdin=body)
+class WireModel(BaseModel):
+    model_config = ConfigDict(extra="allow", frozen=True)
 
 
-class AgyCli(FrozenModel):
-    commands: Commands
+class Identity(BaseModel):
+    id: str
 
-    def require_installed(self) -> None:
-        self.commands.executable("agy")
 
-    def models(self) -> str:
-        return self.commands.run(["agy", "models"])
+class Request(WireModel):
+    id: str
+
+
+class SessionTime(WireModel):
+    busy: int | float = 0
+    idle: int | float = 0
+
+
+type Outcome = Literal["succeeded", "failed", "interrupted"]
+
+
+class Session(BaseModel):
+    id: str
+    title: str = ""
+    time: SessionTime
+    outcome: Outcome | None = None
+
+
+class ModelId(BaseModel):
+    provider_id: str = Field(alias="providerID")
+    id: str
+    variant: str | None = None
+
+
+class OfferedModel(ModelId):
+    variants: list[Identity] | None = None
+
+
+class TextPart(BaseModel):
+    type: Literal["text"]
+    text: str
+
+
+class MessagePart(BaseModel):
+    type: str
+
+    @field_validator("type")
+    @classmethod
+    def _nontext(cls, kind: str) -> str:
+        if kind == "text":
+            raise ValueError("text parts require string text")
+        return kind
+
+
+class MessageTime(BaseModel):
+    completed: JsonValue = None
+
+
+class AssistantMessage(BaseModel):
+    id: str
+    finish: str | None = None
+    time: MessageTime
+    content: list[TextPart | MessagePart]
+
+    @property
+    def text(self) -> str:
+        """Join text parts in message order."""
+        return "\n".join(part.text for part in self.content if isinstance(part, TextPart))
+
+    @property
+    def completed(self) -> bool:
+        """Whether the service assigned a completion time."""
+        return self.time.completed is not None
+
+
+class Automation(Identity):
+    name: str
+
+
+class InterruptResult(BaseModel):
+    interrupted: bool
+
+
+class Data[T](BaseModel):
+    data: T
+
+
+class PullRequestHead(BaseModel):
+    branch: str = Field(alias="headRefName")
+    oid: str = Field(alias="headRefOid")
+    base: str = Field(alias="baseRefName")
+    fork: bool = Field(alias="isCrossRepository")
+
+
+class PullRequestTip(BaseModel):
+    oid: str = Field(alias="headRefOid")
+    state: Literal["OPEN", "CLOSED", "MERGED"]
+
+
+class Issue(BaseModel):
+    body: str
+
+
+def _parse[T](adapter: TypeAdapter[T], text: str, subject: str) -> T:
+    try:
+        return adapter.validate_json(text)
+    except ValidationError as error:
+        raise HandoffError.from_validation(subject, error) from error
 
 
 @dataclass(frozen=True)
-class Services:
-    """Everything outside this process that the actions use; git runs through `commands`."""
-
+class OpenCode:
     commands: Commands
-    opencode: OpenCode
-    github: GitHub
-    agy: Agy
-    herdr: App[HerdrPlacement]
-    rex: App[RexPlacement]
 
-    @classmethod
-    def from_environment(cls, commands: Commands, env: Environment) -> Services:
-        return cls(
-            commands=commands,
-            opencode=OpenCodeCli(commands=commands),
-            github=GitHubCli(commands=commands, checkout=env.checkout),
-            agy=AgyCli(commands=commands),
-            herdr=HerdrApp(commands=commands),
-            rex=RexApp(commands=commands, coordinator_block=env.rex_block),
+    def _call(self, method: str, path: str, body: dict[str, JsonValue] | None = None) -> str:
+        argv = ["opencode", "api", method, path, *(["--data", json.dumps(body)] if body is not None else [])]
+        result = self.commands.capture(argv)
+        if result.returncode:
+            message = f"{method} {path}: {result.stdout.strip()} {result.stderr.strip()}"
+            if '"SessionNotFoundError"' in result.stdout:
+                raise SessionNotFoundError(message)
+            raise HandoffError(message)
+        return result.stdout
+
+    def _data[T](self, schema: type[Data[T]], path: str, body: dict[str, JsonValue] | None = None) -> T:
+        text = self._call("get" if body is None else "post", path, body)
+        return _parse(TypeAdapter[Data[T]](schema), text, f"OpenCode {path}").data
+
+    def session(self, session: str) -> Session:
+        """Read the named session or raise if it no longer exists."""
+        return self._data(Data[Session], f"/api/session/{session}")
+
+    def models(self) -> list[OfferedModel]:
+        """List the service's selectable models."""
+        return self._data(Data[list[OfferedModel]], "/api/model")
+
+    def create(self, payload: dict[str, JsonValue]) -> str:
+        """Create a session and return its ID."""
+        return self._data(Data[Identity], "/api/session", payload).id
+
+    def move(self, session: str, directory: Path) -> None:
+        """Move a kept session to another checkout."""
+        self._call("post", f"/api/session/{session}/move", {"directory": str(directory)})
+
+    def select(self, session: str, model: ModelId) -> None:
+        """Apply the model before attaching the TUI."""
+        self._call(
+            "post", f"/api/session/{session}/model", {"model": model.model_dump(by_alias=True, exclude_none=True)}
         )
 
-    def open_pane(self, backend: Backend, worktree: Path, title: str, argv: list[str]) -> AppRuntime:
-        match backend:
-            case "herdr":
-                return self.herdr.open_pane(worktree, title, argv)
-            case "rex":
-                return self.rex.open_pane(worktree, title, argv)
+    def active(self) -> set[str]:
+        """Return IDs of active sessions."""
+        return set(self._data(Data[dict[str, JsonValue]], "/api/session/active"))
 
-    def app(self, placement: HerdrPlacement | RexPlacement) -> AppRuntime:
-        match placement:
-            case HerdrPlacement():
-                return self.herdr.pane(placement)
-            case RexPlacement():
-                return self.rex.pane(placement)
+    def children(self, session: str) -> list[str]:
+        """List direct child sessions."""
+        return [item.id for item in self._data(Data[list[Identity]], f"/api/session?parentID={session}")]
+
+    def requests(self, session: str, kind: Literal["permission", "form"]) -> list[Request]:
+        """Read pending requests, including details shown in diagnostics."""
+        return self._data(Data[list[Request]], f"/api/session/{session}/{kind}")
+
+    def inbox(self, session: str) -> list[str]:
+        """Return IDs of inputs still queued for delivery."""
+        return [item.id for item in self._data(Data[list[Identity]], f"/api/session/{session}/inbox")]
+
+    def reply(
+        self,
+        session: str,
+        request: str,
+        kind: Literal["permission", "form"],
+        reply: Literal["once", "reject", "submit", "cancel"],
+        message: str | None,
+        answer: dict[str, JsonValue],
+    ) -> None:
+        """Send the reply through the endpoint for its request kind."""
+        path = f"/api/session/{session}/{kind}/{quote(request, safe='')}"
+        if reply == "cancel":
+            self._call("delete", path + ("?" + urlencode({"message": message}) if message is not None else ""))
+        else:
+            body: dict[str, JsonValue] = {"answer": answer} if reply == "submit" else {"decision": reply}
+            if reply == "reject" and message is not None:
+                body["message"] = message
+            self._call("post", path + "/reply", body)
+
+    def latest(self, session: str) -> AssistantMessage | None:
+        """Read the latest assistant message, if any."""
+        entries = self._data(
+            Data[list[AssistantMessage]], f"/api/session/{session}/message?type=assistant&order=desc&limit=1"
+        )
+        return next(iter(entries), None)
+
+    def steer(self, session: str, text: str) -> str:
+        """Submit input and return the service's message ID."""
+        return self._data(Data[Identity], f"/api/session/{session}/prompt", {"text": text, "delivery": "steer"}).id
+
+    def cancel(self, session: str, message: str) -> None:
+        """Cancel a queued input."""
+        self._call("delete", f"/api/session/{session}/inbox/{message}")
+
+    def interrupt(self, session: str) -> bool:
+        """Return whether the service interrupted a running session."""
+        path = f"/api/session/{session}/interrupt"
+        return _parse(TypeAdapter(InterruptResult), self._call("post", path), f"OpenCode {path}").interrupted
+
+    def wait_idle(self, session: str) -> None:
+        """Wait for current execution; queued inputs may still be present."""
+        self._call("post", f"/api/experimental/session/{session}/wait")
+
+    def automations(self) -> list[Automation]:
+        """List watches with their IDs and names."""
+        return self._data(Data[list[Automation]], "/api/experimental/automation")
+
+    def watch(self, session: str, name: str, command: str) -> str:
+        """Register a repeating shell notification in the coordinator session."""
+        return self._data(
+            Data[Identity],
+            "/api/experimental/automation",
+            {
+                "sessionID": session,
+                "name": name,
+                "trigger": {"type": "every", "every": "5 minutes"},
+                "action": {"type": "shell", "command": command},
+            },
+        ).id
+
+    def unwatch(self, automation: str) -> None:
+        """Delete the named automation by ID."""
+        self._call("delete", f"/api/experimental/automation/{automation}")
+
+
+@dataclass(frozen=True)
+class GitHub:
+    commands: Commands
+    checkout: Path
+
+    def _json[T](self, adapter: TypeAdapter[T], *args: str) -> T:
+        return _parse(adapter, self.commands.run(["gh", *args], cwd=self.checkout), f"gh {' '.join(args[:3])}")
+
+    def pull_request(self, number: int) -> PullRequestHead:
+        """Read the PR's head, base and repository identity."""
+        return self._json(
+            TypeAdapter(PullRequestHead),
+            "pr",
+            "view",
+            str(number),
+            "--json",
+            "headRefName,headRefOid,isCrossRepository,baseRefName",
+        )
+
+    def pull_requests_for_head(self, branch: str) -> list[PullRequestTip]:
+        """Read candidate PRs for the branch's merged-tip check."""
+        return self._json(
+            TypeAdapter[list[PullRequestTip]](list[PullRequestTip]),
+            "pr",
+            "list",
+            "--head",
+            branch,
+            "--state",
+            "all",
+            "--json",
+            "state,headRefOid",
+        )
+
+    def issue_body(self, number: int) -> str:
+        """Read the issue body in the selected repository."""
+        return self._json(TypeAdapter(Issue), "issue", "view", str(number), "--json", "body").body
+
+    def set_issue_body(self, number: int, body: str) -> None:
+        """Replace the issue body through stdin."""
+        self.commands.run(["gh", "issue", "edit", str(number), "--body-file", "-"], cwd=self.checkout, stdin=body)

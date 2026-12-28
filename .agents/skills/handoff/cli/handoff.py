@@ -19,33 +19,99 @@ import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, get_args
+from typing import get_args
 
-import actions
+from pydantic import JsonValue, TypeAdapter, ValidationError
+
 import git_ops
-from models import (
-    BranchTarget,
-    DefaultBranchStart,
-    Environment,
-    ExplicitBranchStart,
-    FormCancel,
-    FormSubmit,
-    HandoffError,
-    HandoffRecipe,
-    HandoffStage,
-    HandoffTarget,
-    PermissionOnce,
-    PermissionReject,
-    PullRequestTarget,
-    RequestReply,
-    ReviewRequest,
-)
-from processes import Commands
-from services import Services
-from workers import WaitTiming
+from actions import Handoff, WorktreeOnly
+from models import Environment, HandoffError
+from review import ReviewRequest
+from services import Commands, GitHub, OpenCode
+from tracker import Recipe, Stage, track
+from workers import AgyWorker, NativeOpenCode, Reply, Timing, Watches
+
+
+def _reply(args: argparse.Namespace) -> Reply:
+    if args.reply in ("once", "submit") and args.message is not None:
+        raise HandoffError(f"--message goes with reject or cancel; OpenCode passes on no message with {args.reply}")
+    answer = {}
+    if args.reply == "submit":
+        try:
+            answer = TypeAdapter[dict[str, JsonValue]](dict[str, JsonValue]).validate_json(sys.stdin.read())
+        except ValidationError as error:
+            raise HandoffError("form answer on stdin must be a JSON object of field values by key") from error
+    return Reply(decision=args.reply, message=args.message, answer=answer)
+
+
+def _dispatch(context: Handoff, args: argparse.Namespace) -> dict[str, object]:
+    env = context.env
+    match args.command:
+        case "check":
+            return {**context.check(args.backend).fields(), "checkout": str(env.checkout)}
+        case "worktree":
+            return context.prepare(args.branch, args.base, args.pr)
+        case "open":
+            return context.prepare(
+                args.branch,
+                args.base,
+                args.pr,
+                recipe=args.recipe,
+                issue=args.issue,
+                backend=args.backend,
+                kind=args.worker,
+                model=args.model,
+                title=args.title,
+            )
+    branch = git_ops.branch_name(context.commands, args.branch)
+    if args.command == "track":
+        return track(context.github, env.require(branch), context.today, args.recipe, args.pr, args.issue, args.stage)
+    request = ReviewRequest.parse(args.range, args.verification) if args.command == "review" else None
+    reply = _reply(args) if args.command == "answer" else None
+    handle = env.load(branch, missing_ok=args.command in ("notify", "unwatch"))
+    if handle is None:
+        return {"deleted_watches": Watches(context.api, env.handle_path(branch)).delete()}
+    runtime = context.bind(handle)
+    if args.command == "remove":
+        return context.remove(runtime)
+    if isinstance(runtime, WorktreeOnly):
+        raise HandoffError(f"{branch} has no worker; use open to attach one, or use track or remove")
+    worker = runtime.worker
+    match args.command:
+        case "send":
+            return worker.send(sys.stdin.read())
+        case "diagnose":
+            return worker.diagnostic()
+        case "stop":
+            return runtime.stop()
+        case "unwatch":
+            return {"deleted_watches": worker.unwatch()}
+        case "review":
+            assert request is not None
+            return dict(runtime.review(context, request, resume=args.resume))
+        case "watch" | "notify":
+            if not isinstance(worker, NativeOpenCode):
+                raise HandoffError("agy coordinators use `wait <branch>` as a background command")
+            return (
+                worker.watch(env.checkout, env.cli_path, branch) if args.command == "watch" else worker.notify(branch)
+            )
+        case "wait":
+            if isinstance(worker, NativeOpenCode):
+                raise HandoffError(
+                    "OpenCode coordinators receive native background results; `wait` is for agy coordinators"
+                )
+            return {"branch": branch, **worker.wait()}
+        case "answer":
+            if isinstance(worker, AgyWorker):
+                raise HandoffError("answer replies to OpenCode workers; answer an agy worker's prompts in its pane")
+            assert reply is not None
+            return {"branch": branch, **worker.answer(args.request_id, reply)}
+        case _:
+            raise HandoffError(f"unknown command {args.command}")
 
 
 def main() -> None:
+    """Parse input, execute a handoff, and print its public JSON result."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--repo", type=Path, default=Path("."), metavar="PATH", help="target checkout (default: .)")
     commands_parser = parser.add_subparsers(dest="command", required=True)
@@ -66,7 +132,7 @@ def main() -> None:
     open_parser.add_argument("--title", default="", help="worker session title (default: branch)")
     open_parser.add_argument("--worker", choices=["opencode", "agy"], default="opencode", help="worker CLI")
     open_parser.add_argument("--model", help="OpenCode: provider/model[#variant]; agy: exact ID from agy models")
-    recipes = get_args(HandoffRecipe.__value__)
+    recipes = get_args(Recipe.__value__)
     open_parser.add_argument("--recipe", required=True, choices=recipes, help="the skill's recipe for this task")
     open_parser.add_argument("--issue", type=int, help="the GitHub issue the task works on")
     track_parser = commands_parser.add_parser("track", help="update the handoff's row in the tracking issue")
@@ -74,7 +140,7 @@ def main() -> None:
     track_parser.add_argument("--recipe", choices=recipes, help="required when the issue has no row for the branch")
     track_parser.add_argument("--pr", type=int)
     track_parser.add_argument("--issue", type=int)
-    track_parser.add_argument("--stage", choices=get_args(HandoffStage.__value__))
+    track_parser.add_argument("--stage", choices=get_args(Stage.__value__))
     review_parser = commands_parser.add_parser(
         "review", help="run a reviewer beside the worker and wait for its report"
     )
@@ -128,94 +194,19 @@ def main() -> None:
         common = Path(
             commands.run(["git", "-C", str(checkout), "rev-parse", "--path-format=absolute", "--git-common-dir"])
         )
-        tracker_file = checkout / ".agents" / "skills" / "handoff" / "tracker.json"
-        env = Environment.from_values(
-            checkout, common, Path.home(), Path(__file__).resolve(), variables, tracker_file, cwd=cwd
+        context = Handoff(
+            Environment(checkout, cwd, common, Path.home(), Path(__file__).resolve()),
+            commands,
+            GitHub(commands, checkout),
+            OpenCode(commands),
+            Timing(time.sleep, time.monotonic),
+            datetime.now(UTC).date(),
         )
-        services = Services.from_environment(commands, env)
-        today = datetime.now(UTC).date()
-        timing = WaitTiming(pause=time.sleep, now=time.monotonic)
-        if args.command not in ("check", "open", "worktree"):
-            git_ops.validate_branch(commands, args.branch)
-        result: dict[str, Any]
-        match args.command:
-            case "check":
-                result = {**actions.check(env, services, args.backend).to_json(), "checkout": str(checkout)}
-            case "open":
-                result = actions.open_worker(
-                    env,
-                    services,
-                    args.backend,
-                    handoff_target(args.branch, args.pr, args.base),
-                    args.title,
-                    args.worker,
-                    args.model,
-                    args.recipe,
-                    args.issue,
-                    today,
-                )
-            case "worktree":
-                result = actions.open_worktree(env, services, handoff_target(args.branch, args.pr, args.base), today)
-            case "track":
-                result = actions.track(env, services, today, args.branch, args.recipe, args.pr, args.issue, args.stage)
-            case "review":
-                run_review = actions.continue_review if args.resume else actions.review
-                result = run_review(
-                    env, services, timing, args.branch, ReviewRequest.from_cli(args.range, args.verification)
-                )
-            case "send":
-                result = actions.send(env, services, timing, args.branch, sys.stdin.read())
-            case "answer":
-                result = actions.answer(
-                    env, services, timing, args.branch, args.request_id, request_reply(args.reply, args.message)
-                )
-            case "watch":
-                result = actions.watch(env, services, args.branch)
-            case "unwatch":
-                result = actions.unwatch(env, services, args.branch)
-            case "notify":
-                result = actions.notify(env, services, timing, args.branch)
-            case "wait":
-                result = actions.wait(env, services, timing, args.branch)
-            case "diagnose":
-                result = actions.diagnose(env, services, timing, args.branch)
-            case "stop":
-                result = actions.stop(env, services, timing, args.branch)
-            case "remove":
-                result = actions.remove(env, services, timing, args.branch)
-            case _:
-                parser.error(f"unknown command {args.command}")
-    except (HandoffError, OSError, argparse.ArgumentTypeError) as error:
+        result = _dispatch(context, args)
+    except (HandoffError, OSError) as error:
         print(json.dumps({"error": str(error)}), file=sys.stderr)
         sys.exit(1)
     print(json.dumps(result, indent=2))
-
-
-def handoff_target(branch: str, pr: int | None, base: str | None) -> HandoffTarget:
-    if pr is None:
-        origin = DefaultBranchStart() if base is None else ExplicitBranchStart(branch=base)
-        return BranchTarget(branch=branch, origin=origin)
-    if base is not None:
-        raise HandoffError("--base cannot be used with --pr")
-    if pr <= 0:
-        raise HandoffError("--pr requires a positive PR number")
-    return PullRequestTarget(number=pr)
-
-
-def request_reply(reply: str, message: str | None) -> RequestReply:
-    match reply:
-        case "reject":
-            return PermissionReject(message=message)
-        case "cancel":
-            return FormCancel(message=message)
-        case "once" | "submit" if message is not None:
-            raise HandoffError(f"--message goes with reject or cancel; OpenCode passes on no message with {reply}")
-        case "once":
-            return PermissionOnce()
-        case "submit":
-            return FormSubmit.from_text(sys.stdin.read())
-        case _:
-            raise argparse.ArgumentTypeError(f"unknown reply {reply}")
 
 
 if __name__ == "__main__":
