@@ -8,8 +8,8 @@ rule:
     has:
       field: superclasses
       kind: argument_list
-ignores:
-  - tests/**
+files:
+  - src/**/*.py
 ---
 id: no-dataclasses
 language: Python

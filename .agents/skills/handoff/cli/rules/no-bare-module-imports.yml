@@ -2,8 +2,8 @@ id: no-bare-module-imports
 language: Python
 severity: error
 message: Import individual names so Tach can check the module's public interface.
-ignores:
-  - tests/**
+files:
+  - src/**/*.py
 rule:
   kind: import_statement
   has:

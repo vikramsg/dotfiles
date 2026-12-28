@@ -14,7 +14,7 @@ package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = ["src"]
 
 [tool.ruff]
 target-version = "py314"
@@ -43,10 +43,10 @@ max-args = 6
 runtime-evaluated-base-classes = ["pydantic.BaseModel"]
 
 [tool.ty.src]
-include = ["*.py", "tests"]
+include = ["src", "tests"]
 
 [tool.ty.environment]
-extra-paths = ["."]
+extra-paths = ["src"]
 
 [tool.ty.rules]
 all = "error"

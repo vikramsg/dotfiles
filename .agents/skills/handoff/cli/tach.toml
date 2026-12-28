@@ -1,5 +1,4 @@
-source_roots = ["."]
-exclude = ["tests", ".venv"]
+source_roots = ["src"]
 exact = true
 ignore_type_checking_imports = false
 forbid_circular_dependencies = true

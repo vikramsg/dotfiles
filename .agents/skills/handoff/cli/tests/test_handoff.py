@@ -17,7 +17,7 @@ from tests.fakes import run_peer, unexpected_pause
 
 def test_uv_script_entrypoint() -> None:
     # GIVEN
-    script = Path(__file__).resolve().parents[1] / "handoff.py"
+    script = Path(__file__).resolve().parents[1] / "src/handoff.py"
 
     # WHEN
     result = subprocess.run([str(script), "--help"], capture_output=True, text=True, check=False)

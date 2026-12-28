@@ -222,7 +222,7 @@ def _review(
             close_split(run, env, worker.placement, split)
             raise
     guidance = next(
-        (p for p in (tree / "REVIEW.md", Path(__file__).resolve().parents[4] / "REVIEW.md") if p.is_file()), None
+        (p for p in (tree / "REVIEW.md", Path(__file__).resolve().parents[5] / "REVIEW.md") if p.is_file()), None
     )
     checks = "\n".join(f"- `{command}`: {result}" for command, result in args.verification) or "- None"
     prompt = f"Review `{scope}` in {tree} (run git there).\n\n"

@@ -1,11 +1,11 @@
 # Handoff CLI
 
-Run from the coordinator's checkout; `handoff` below means `.agents/skills/handoff/cli/handoff.py`. Put `--repo <path>` before the subcommand to use another checkout. Results are JSON.
+Run from the coordinator's checkout; `handoff` below means `.agents/skills/handoff/cli/src/handoff.py`. Put `--repo <path>` before the subcommand to use another checkout. Results are JSON.
 
 ## Open and send
 
 ```sh
-handoff_cli="$PWD/.agents/skills/handoff/cli/handoff.py"
+handoff_cli="$PWD/.agents/skills/handoff/cli/src/handoff.py"
 handoff() { "$handoff_cli" "$@"; }
 handoff check
 handoff worktree task --base main
