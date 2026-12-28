@@ -132,18 +132,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Self
 
 from pydantic import BaseModel, Field
 
 
 class Manifest(BaseModel):
     version: str = Field(min_length=1)
-
-    @classmethod
-    def from_raw(cls, raw: str) -> Self:
-        """Require a nonempty version in the JSON manifest."""
-        return cls.model_validate_json(raw)
 
 
 @contextmanager
@@ -155,7 +149,7 @@ def _staging_dir(target: Path) -> Iterator[Path]:
 
 
 def _publish_release(raw: str, target: Path) -> None:
-    manifest = Manifest.from_raw(raw)
+    manifest = Manifest.model_validate_json(raw)
     with _staging_dir(target) as staging:
         (staging / "version.txt").write_text(manifest.version, encoding="utf-8")
         staging.rename(target)

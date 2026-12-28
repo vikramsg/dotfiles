@@ -38,8 +38,8 @@ Conventions for Python code and pytest tests. See the [cross-language anti-patte
 | ID | Symptom | Breaks | Question to answer |
 | --- | --- | --- | --- |
 | PY-1 | Helper functions in a pytest test module or `conftest.py` that build test payloads, wrap the call under test, or prepare environment or paths, including a fixture that returns such a helper as a callable | Explicit inputs, behaviour-first testing | Which fixture should provide this shared setup or dependency, so the test signature declares what it uses, and do the data and the call under test belong inline in the test or in `@pytest.mark.parametrize`? |
-| PY-2 | Fixtures above or between tests instead of at the bottom of the module, or fixtures shared across modules but defined in a test module | Behaviour-first testing | Can readers find all tests first? Do shared fixtures belong in the nearest common `conftest.py`? |
-| PY-3 | A test without explicit `# GIVEN`, `# WHEN` and `# THEN` blocks, or test-specific preconditions hidden in one-off fixtures | Explicit inputs, behaviour-first testing | Can readers see the preconditions, action and expected result in the test itself? |
+| PY-2 | Fixtures precede or interrupt tests, or shared fixtures live in a test module | Behaviour-first testing | Can readers scan the tests together and find shared setup without opening another test module? |
+| PY-3 | Unmarked test phases or setup hidden in a one-off fixture | Explicit inputs, behaviour-first testing | Can readers identify the preconditions, action and expected result without leaving the test? |
 
 ### PY-1 example
 
