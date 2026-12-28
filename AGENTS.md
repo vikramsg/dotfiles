@@ -14,7 +14,7 @@ Read every guide that applies before your first edit or command:
 
 - **Simplicity:** Keep only guards, flags, layers and abstractions that serve a stated requirement or observed failure. Rely on the existing check or tool owner. Narrow accepted inputs or add failure conditions only when required.
 - **No unasked compatibility:** Add backward compatibility, migrations or legacy fallbacks only when explicitly asked.
-- **No doc duplication:** Do not restate code, docstrings or CLI flags in READMEs or guides. Delete passages contradicted by code changes.
+- **Concise user docs:** Keep READMEs and user guides to how to use the tool. Do not write implementation notes, internal mechanics, log traces, or defensive caveats into committed docs, and do not copy bloat already in the file. Delete passages contradicted by code changes.
 - **Corrections are classes of defect:** When corrected, find and fix every instance of the defect class in the change. Log context-doc changes in [docs/agents/](docs/agents/).
 
 ## Rules

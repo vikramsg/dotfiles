@@ -14,7 +14,7 @@ experiments/<experiment-name>/runs/<run-id>/REPORT.md
 | `experiment.ts` | The definition: the shared environment, execution and judgment, and each task's prompt, context change or optimization, rubric and target. The `evals run` command loads its default export. |
 | `manifest.json` | The run's exact configuration and versions, in the sections of the raw `run.json`: a commit where the definition can be read as it ran, runtime and package versions, model and settings, harnesses and sandbox, and each task's inputs and refs. It must identify the inputs even after `experiment.ts` changes. |
 | `results.json` | Per-trial outcomes, judgments, metrics and costs, by task, with the run's total time and cost. For a searched task, also each searched context's trials, the selected change, and search and final costs kept apart. |
-| `REPORT.md` | Findings, decision, limits and cost, with links to `results.json` and `manifest.json`. |
+| `REPORT.md` | Problem statement, findings, selected candidate diff (even when rejected), decision, limits and cost, with links to `results.json` and `manifest.json`. |
 
 A run record is never edited after it is added; a new run gets a new `<run-id>`, the UTC start time such as `2026-12-12T170544Z`.
 
