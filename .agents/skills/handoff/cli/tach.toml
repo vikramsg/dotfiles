@@ -57,4 +57,7 @@ expose = [
 
 [[interfaces]]
 from = ["workers"]
-expose = ["LastSend", "ModelId", "api", "session", "create_session", "diagnose", "answer", "send", "wait", "stop"]
+expose = [
+    "LastSend", "ModelId", "session", "create_session", "move_session", "set_session_model",
+    "diagnose", "answer", "send", "wait", "stop",
+]

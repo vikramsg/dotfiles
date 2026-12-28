@@ -20,13 +20,52 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-import apps
-import git_ops as git
-import models
-import runtime
-import workers
-from models import Backend, HandoffError, Split
-from runtime import Env, Runner, read_json, save_json
+from apps import (
+    capture_screen,
+    close_pane,
+    close_split,
+    executable,
+    open_pane,
+    open_split,
+    pane_live,
+    split_live,
+    terminal_live,
+)
+from git_ops import (
+    branch_name,
+    copy_notes,
+    delete_worktree,
+    prepare_worktree,
+    read_pr,
+    resolve_checkout,
+    verify_range,
+    verify_removal,
+)
+from models import (
+    Backend,
+    BareHandle,
+    BranchOrigin,
+    Handle,
+    HandoffError,
+    HerdrPlacement,
+    PrOrigin,
+    Split,
+    WorkerHandle,
+)
+from runtime import Env, Runner, json_matches, read_json, run_process, save_json
+from workers import (
+    LastSend,
+    ModelId,
+    answer,
+    create_session,
+    diagnose,
+    move_session,
+    send,
+    session,
+    set_session_model,
+    stop,
+    wait,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -54,7 +93,7 @@ def _parser() -> argparse.ArgumentParser:
         target.add_argument("branch", nargs="?")
         target.add_argument("--pr", type=int)
         command.add_argument("--base", help="base branch (without --pr)")
-    attach.add_argument("--model", type=workers.ModelId.parse, metavar="PROVIDER/MODEL[#VARIANT]")
+    attach.add_argument("--model", type=ModelId.parse, metavar="PROVIDER/MODEL[#VARIANT]")
     attach.add_argument("--title", help="session title (defaults to the branch)")
     review = commands.add_parser("review", help="review commits beside the worker")
     review.add_argument("branch")
@@ -78,7 +117,7 @@ def _coordinator(run: Runner, env: Env, backend: Backend | None) -> tuple[Backen
         raise HandoffError("could not select a backend; pass --backend herdr or --backend rex")
     backend = backend or ("herdr" if herdr else "rex")
     if sid := env.get("OPENCODE_SESSION_ID", ""):
-        workers.session(run, env, sid)
+        session(run, env, sid)
         return backend, {"session_id": sid}
     if conversation := env.get("ANTIGRAVITY_CONVERSATION_ID", ""):
         return backend, {"coordinator": "agy", "conversation_id": conversation}
@@ -88,23 +127,23 @@ def _coordinator(run: Runner, env: Env, backend: Backend | None) -> tuple[Backen
 def _open(run: Runner, env: Env, args: argparse.Namespace, primary: Path, common: Path) -> dict[str, object]:
     if args.pr is not None and args.base is not None:
         raise HandoffError("--base cannot be used with --pr")
-    pr = git.read_pr(run, env, primary, args.pr) if args.pr is not None else None
-    branch = git.branch_name(run, env, primary, pr.branch if pr else args.branch)
+    pr = read_pr(run, env, primary, args.pr) if args.pr is not None else None
+    branch = branch_name(run, env, primary, pr.branch if pr else args.branch)
     origin = (
-        models.PrOrigin(pr=args.pr)
+        PrOrigin(pr=args.pr)
         if pr
-        else models.BranchOrigin(base=git.branch_name(run, env, primary, args.base) if args.base is not None else None)
+        else BranchOrigin(base=branch_name(run, env, primary, args.base) if args.base is not None else None)
     )
     path = common / "handoff" / f"{branch}.json"
-    saved = read_json(path, TypeAdapter(models.Handle))
+    saved = read_json(path, TypeAdapter(Handle))
     attach = args.command == "open"
-    if saved is not None and (not attach or not isinstance(saved, models.BareHandle) or saved.branch != branch):
+    if saved is not None and (not attach or not isinstance(saved, BareHandle) or saved.branch != branch):
         raise HandoffError(f"a handoff already exists at {path}")
     coordinator = _coordinator(run, env, args.backend) if attach else None
     slug = re.sub(r"[^\w.-]+", "-", branch).strip("-") or "branch"
     tree = saved.worktree if saved else Path(env["HOME"]) / ".herdr" / "worktrees" / primary.name / slug
-    bare = models.BareHandle(branch=branch, worktree=tree, origin=origin)
-    start = git.prepare_worktree(run, env, primary, bare, saved, pr)
+    bare = BareHandle(branch=branch, worktree=tree, origin=origin)
+    start = prepare_worktree(run, env, primary, bare, saved, pr)
     if saved is None:
         save_json(path, bare)
     result: dict[str, object] = {
@@ -118,22 +157,21 @@ def _open(run: Runner, env: Env, args: argparse.Namespace, primary: Path, common
     if coordinator is None:
         return result
     backend, identity = coordinator
-    executable = apps.executable(env)
+    opencode = executable(env)
     parent = identity.get("session_id")
     native = parent is not None
-    sid = workers.create_session(run, env, tree, args.title or branch, parent=parent)
+    sid = create_session(run, env, tree, args.title or branch, parent=parent)
     try:
-        argv = [executable, *(["mini"] if native else []), "--session", sid]
+        argv = [opencode, *(["mini"] if native else []), "--session", sid]
         if native:
-            workers.api(run, env, "post", f"/api/session/{sid}/move", {"directory": str(tree)})
+            move_session(run, env, sid, tree)
         if model := args.model:
-            payload = {"model": model.model_dump(by_alias=True, exclude_none=True)}
-            workers.api(run, env, "post", f"/api/session/{sid}/model", payload)
+            set_session_model(run, env, sid, model)
             if native:
                 variant = f"#{model.variant}" if model.variant else ""
                 argv.extend(["--model", f"{model.provider_id}/{model.id}{variant}"])
-        placement = apps.open_pane(run, env, backend, tree, branch, argv)
-        worker = models.WorkerHandle(
+        placement = open_pane(run, env, backend, tree, branch, argv)
+        worker = WorkerHandle(
             kind="native" if native else "external",
             branch=branch,
             worktree=tree,
@@ -143,7 +181,7 @@ def _open(run: Runner, env: Env, args: argparse.Namespace, primary: Path, common
         try:
             save_json(path, worker)
         except OSError:
-            apps.close_pane(run, env, placement)
+            close_pane(run, env, placement)
             raise
     except (HandoffError, OSError, ValidationError) as error:
         raise HandoffError(f"{error}; kept worktree {tree} and OpenCode session {sid}") from error
@@ -159,31 +197,31 @@ def _review(
     run: Runner,
     env: Env,
     args: argparse.Namespace,
-    worker: models.WorkerHandle,
+    worker: WorkerHandle,
     path: Path,
     pause: Callable[[float], None],
 ) -> dict[str, object]:
     tree, scope = worker.worktree, args.range
-    git.verify_range(run, env, tree, scope, args.verification)
-    apps.executable(env)
-    if not apps.pane_live(run, env, worker.placement):
+    verify_range(run, env, tree, scope, args.verification)
+    executable(env)
+    if not pane_live(run, env, worker.placement):
         raise HandoffError("worker pane is not live in its saved space or window")
     saved = read_json(path, TypeAdapter(ReviewSession))
     if args.resume:
         if not saved:
             raise HandoffError("no saved reviewer; run review without --continue")
-        sid = workers.session(run, env, saved.session_id).id
+        sid = session(run, env, saved.session_id).id
     else:
         if saved:
-            workers.stop(run, env, saved.session_id)
-        sid = workers.create_session(run, env, tree, f"Review {worker.branch}")
-    if not args.resume or not saved or not apps.split_live(run, env, worker.placement, saved.split):
-        split = apps.open_split(run, env, tree, worker.placement, sid, saved.split if saved else None)
+            stop(run, env, saved.session_id)
+        sid = create_session(run, env, tree, f"Review {worker.branch}")
+    if not args.resume or not saved or not split_live(run, env, worker.placement, saved.split):
+        split = open_split(run, env, tree, worker.placement, sid, saved.split if saved else None)
         saved = ReviewSession(session_id=sid, split=split)
         try:
             save_json(path, saved)
         except OSError:
-            apps.close_split(run, env, worker.placement, split)
+            close_split(run, env, worker.placement, split)
             raise
     guidance = next(
         (p for p in (tree / "REVIEW.md", Path(__file__).resolve().parents[4] / "REVIEW.md") if p.is_file()), None
@@ -192,16 +230,16 @@ def _review(
     prompt = f"Review `{scope}` in {tree} (run git there).\n\n"
     if guidance:
         prompt += f"Read `{guidance}` and base your review on it.\n\n"
-    sent = workers.send(run, env, sid, prompt + f"Verifications already run (do not repeat):\n{checks}")
-    result = workers.wait(run, env, sid, sent, pause, partial(runtime.json_matches, path, saved))
+    sent = send(run, env, sid, prompt + f"Verifications already run (do not repeat):\n{checks}")
+    result = wait(run, env, sid, sent, pause, partial(json_matches, path, saved))
     if result["kind"] != "completed" or not result["report"]:
         raise HandoffError(f"reviewer {sid} did not produce a report: {result.get('error', result['kind'])}")
     return {"branch": worker.branch, "range": scope, "report": result["report"]}
 
 
-def _close_review(run: Runner, env: Env, worker: models.WorkerHandle, path: Path, review: ReviewSession | None) -> None:
+def _close_review(run: Runner, env: Env, worker: WorkerHandle, path: Path, review: ReviewSession | None) -> None:
     if review:
-        apps.close_split(run, env, worker.placement, review.split)
+        close_split(run, env, worker.placement, review.split)
         path.unlink()
 
 
@@ -219,28 +257,28 @@ def _prune_worker_dirs(folder: Path, workers_dir: Path) -> None:
 
 
 def _stop_or_remove(
-    run: Runner, env: Env, primary: Path, handle: models.Handle, folder: Path, command: str
+    run: Runner, env: Env, primary: Path, handle: Handle, folder: Path, command: str
 ) -> dict[str, object]:
     review_path = folder / "review.json"
     stopped, review = False, None
-    if isinstance(handle, models.WorkerHandle):
+    if isinstance(handle, WorkerHandle):
         review = read_json(review_path, TypeAdapter(ReviewSession))
         if review:
-            workers.stop(run, env, review.session_id)
-        stopped = workers.stop(run, env, handle.worker_session_id)
+            stop(run, env, review.session_id)
+        stopped = stop(run, env, handle.worker_session_id)
         (folder / "last-send.json").unlink(missing_ok=True)
         if command == "stop":
             _close_review(run, env, handle, review_path, review)
             return {"interrupted": stopped}
-    stale = git.verify_removal(run, env, primary, handle)
-    notes = git.copy_notes(run, env, primary, handle)
+    stale = verify_removal(run, env, primary, handle)
+    notes = copy_notes(run, env, primary, handle)
     kept: dict[str, object] = {}
-    if isinstance(handle, models.WorkerHandle):
-        workers.api(run, env, "post", f"/api/session/{handle.worker_session_id}/move", {"directory": str(primary)})
+    if isinstance(handle, WorkerHandle):
+        move_session(run, env, handle.worker_session_id, primary)
         _close_review(run, env, handle, review_path, review)
-        apps.close_pane(run, env, handle.placement)
+        close_pane(run, env, handle.placement)
         kept = {"session_kept": handle.worker_session_id, "session_directory": str(primary), "interrupted": stopped}
-    git.delete_worktree(run, env, primary, handle, stale)
+    delete_worktree(run, env, primary, handle, stale)
     return {
         "worktree": str(handle.worktree),
         "branch_deleted": handle.branch,
@@ -254,7 +292,7 @@ def _observe_worker(
     run: Runner,
     env: Env,
     args: argparse.Namespace,
-    handle: models.WorkerHandle,
+    handle: WorkerHandle,
     folder: Path,
     pause: Callable[[float], None],
 ) -> dict[str, object]:
@@ -265,43 +303,43 @@ def _observe_worker(
         if handle.kind == "native":
             raise HandoffError("OpenCode coordinators receive native child results")
         path = folder / "last-send.json"
-        sent = read_json(path, TypeAdapter(workers.LastSend))
+        sent = read_json(path, TypeAdapter(LastSend))
         if sent is None:
             raise HandoffError("no saved send; use send before wait")
-        current = partial(runtime.json_matches, path, sent)
-        return {"branch": handle.branch, **workers.wait(run, env, sid, sent, pause, current)}
+        current = partial(json_matches, path, sent)
+        return {"branch": handle.branch, **wait(run, env, sid, sent, pause, current)}
     placement = handle.placement
-    info = workers.diagnose(run, env, sid)
-    info["screen"] = apps.capture_screen(run, env, placement)
-    if isinstance(placement, models.HerdrPlacement):
-        info["terminal_live"] = apps.terminal_live(run, env, placement.terminal)
+    info = diagnose(run, env, sid)
+    info["screen"] = capture_screen(run, env, placement)
+    if isinstance(placement, HerdrPlacement):
+        info["terminal_live"] = terminal_live(run, env, placement.terminal)
     return info
 
 
 def _message_worker(
-    run: Runner, env: Env, args: argparse.Namespace, handle: models.WorkerHandle, folder: Path, stdin: TextIO
+    run: Runner, env: Env, args: argparse.Namespace, handle: WorkerHandle, folder: Path, stdin: TextIO
 ) -> dict[str, object]:
     if args.command == "send":
         send_path = folder / "last-send.json" if handle.kind == "external" else None
-        sent = workers.send(run, env, handle.worker_session_id, stdin.read(), send_path)
+        sent = send(run, env, handle.worker_session_id, stdin.read(), send_path)
         return {"message_id": sent.message_id}
     text = stdin.read() if args.reply == "submit" else ""
-    reply = workers.answer(run, env, handle.worker_session_id, args.request_id, args.reply, args.message, text)
+    reply = answer(run, env, handle.worker_session_id, args.request_id, args.reply, args.message, text)
     return {"branch": handle.branch, **reply}
 
 
 def _dispatch(
     run: Runner, env: Env, args: argparse.Namespace, cwd: Path, stdin: TextIO, pause: Callable[[float], None]
 ) -> dict[str, object]:
-    checkout, common, primary = git.resolve_checkout(run, env, cwd / args.repo)
+    checkout, common, primary = resolve_checkout(run, env, cwd / args.repo)
     if args.command == "check":
         backend, coordinator = _coordinator(run, env, args.backend)
         return {"backend": backend, "checkout": str(checkout), **coordinator}
     if args.command in ("open", "worktree"):
         return _open(run, env, args, primary, common)
-    branch = git.branch_name(run, env, checkout, args.branch)
+    branch = branch_name(run, env, checkout, args.branch)
     path = common / "handoff" / f"{branch}.json"
-    handle = read_json(path, TypeAdapter(models.Handle))
+    handle = read_json(path, TypeAdapter(Handle))
     if not handle or handle.branch != branch:
         raise HandoffError(f"no matching handoff for {branch} at {path}")
     if args.command in ("review", "remove") and any(
@@ -315,7 +353,7 @@ def _dispatch(
         path.unlink()
         _prune_worker_dirs(folder, workers_dir)
         return result
-    if not isinstance(handle, models.WorkerHandle):
+    if not isinstance(handle, WorkerHandle):
         raise HandoffError(f"{branch} has no worker; use open to attach one")
     match args.command:
         case "stop":
@@ -348,6 +386,4 @@ def run_cli(  # noqa: PLR0913, PLR0917
 
 
 if __name__ == "__main__":
-    sys.exit(
-        run_cli(sys.argv[1:], runtime.run_process, os.environ, Path.cwd(), sys.stdin, sys.stdout, sys.stderr, sleep)
-    )
+    sys.exit(run_cli(sys.argv[1:], run_process, os.environ, Path.cwd(), sys.stdin, sys.stdout, sys.stderr, sleep))

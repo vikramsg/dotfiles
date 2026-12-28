@@ -59,10 +59,8 @@ class Identity(BaseModel, frozen=True):
     id: str
 
 
-class Request(BaseModel, frozen=True, extra="allow"):
+class Request(Identity, frozen=True, extra="allow"):
     """A permission or form with details preserved for the coordinator."""
-
-    id: str
 
 
 class SessionTime(BaseModel, frozen=True):
@@ -72,10 +70,9 @@ class SessionTime(BaseModel, frozen=True):
     idle: float = 0
 
 
-class Session(BaseModel, frozen=True):
+class Session(Identity, frozen=True):
     """The session fields used to observe and identify a worker."""
 
-    id: str
     title: str = ""
     time: SessionTime
     outcome: Literal["succeeded", "failed", "interrupted"] | None = None
@@ -142,8 +139,22 @@ class SessionState(BaseModel, frozen=True):
         }
 
 
+def _api(run: Runner, env: Env, method: str, path: str, body: dict[str, JsonValue] | None = None) -> str:
+    """Distinguish a missing session from other request failures."""
+    argv = ["opencode", "api", method, path]
+    if body is not None:
+        argv.extend(["--data", json.dumps(body)])
+    result = run(argv, env, None, None)
+    if result.returncode:
+        message = f"OpenCode {method} {path}: {result.stderr.strip() or result.stdout.strip()}"
+        if '"SessionNotFoundError"' in result.stdout:
+            raise SessionNotFoundError(message)
+        raise HandoffError(message)
+    return result.stdout
+
+
 def _data[T](run: Runner, env: Env, schema: type[Data[T]], path: str, body: dict[str, JsonValue] | None = None) -> T:
-    return schema.model_validate_json(api(run, env, "get" if body is None else "post", path, body)).data
+    return schema.model_validate_json(_api(run, env, "get" if body is None else "post", path, body)).data
 
 
 def _tree(run: Runner, env: Env, session: str) -> Iterator[str]:
@@ -196,20 +207,6 @@ def _settled(states: list[SessionState], sent: LastSend) -> bool:
     )
 
 
-def api(run: Runner, env: Env, method: str, path: str, body: dict[str, JsonValue] | None = None) -> str:
-    """Run an OpenCode API request, distinguishing a missing session from other failures."""
-    argv = ["opencode", "api", method, path]
-    if body is not None:
-        argv.extend(["--data", json.dumps(body)])
-    result = run(argv, env, None, None)
-    if result.returncode:
-        message = f"OpenCode {method} {path}: {result.stderr.strip() or result.stdout.strip()}"
-        if '"SessionNotFoundError"' in result.stdout:
-            raise SessionNotFoundError(message)
-        raise HandoffError(message)
-    return result.stdout
-
-
 def session(run: Runner, env: Env, sid: str) -> Session:
     """Read the session and its last busy/idle timestamps."""
     return _data(run, env, Data[Session], f"/api/session/{sid}")
@@ -221,6 +218,16 @@ def create_session(run: Runner, env: Env, tree: Path, title: str, *, parent: str
     if parent is not None:
         body = {"title": title, "parentID": parent}
     return _data(run, env, Data[Identity], "/api/session", body).id
+
+
+def move_session(run: Runner, env: Env, sid: str, directory: Path) -> None:
+    """Move the session's working directory without recreating the session."""
+    _api(run, env, "post", f"/api/session/{sid}/move", {"directory": str(directory)})
+
+
+def set_session_model(run: Runner, env: Env, sid: str, model: ModelId) -> None:
+    """Set the session model before opening its terminal."""
+    _api(run, env, "post", f"/api/session/{sid}/model", {"model": model.model_dump(by_alias=True, exclude_none=True)})
 
 
 def diagnose(run: Runner, env: Env, sid: str) -> dict[str, object]:
@@ -257,14 +264,14 @@ def answer(  # noqa: PLR0913, PLR0917
         path = f"/api/session/{child}/{kind}/{quote(request, safe='')}"
         if reply == "cancel":
             query = "?" + urlencode({"message": message}) if message is not None else ""
-            api(run, env, "delete", path + query)
+            _api(run, env, "delete", path + query)
         else:
             body: dict[str, JsonValue] = {"decision": reply}
             if reply == "submit":
                 body = {"answer": TypeAdapter(dict[str, JsonValue]).validate_json(text)}
             elif message is not None:
                 body["message"] = message
-            api(run, env, "post", path + "/reply", body)
+            _api(run, env, "post", path + "/reply", body)
         return {"session_id": child, "request_id": request, "kind": kind, "reply": reply}
     raise HandoffError(f"no pending {kind} {request} in the worker or its subagents")
 
@@ -324,10 +331,10 @@ def stop(run: Runner, env: Env, sid: str) -> bool:
     for child in _tree(run, env, sid):
         try:
             for message in _inbox(run, env, child):
-                api(run, env, "delete", f"/api/session/{child}/inbox/{message}")
-            result = api(run, env, "post", f"/api/session/{child}/interrupt")
+                _api(run, env, "delete", f"/api/session/{child}/inbox/{message}")
+            result = _api(run, env, "post", f"/api/session/{child}/interrupt")
             stopped |= InterruptResult.model_validate_json(result).interrupted
-            api(run, env, "post", f"/api/experimental/session/{child}/wait")
+            _api(run, env, "post", f"/api/experimental/session/{child}/wait")
         except SessionNotFoundError:
             continue
     return stopped

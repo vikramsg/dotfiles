@@ -1,14 +1,13 @@
-id: no-dependency-bag-classes
+id: no-bare-classes
 language: Python
 severity: error
-message: Use functions for behavior and reserve classes for domain records, errors, and enums.
+message: Use functions for behavior or give the class a base that defines its role.
 rule:
   kind: class_definition
   not:
     has:
       field: superclasses
-      has:
-        regex: '^((pydantic\.)?BaseModel|(builtins\.)?Exception|(models\.)?HandoffError|(enum\.)?Enum)$'
+      kind: argument_list
 ignores:
   - tests/**
 ---

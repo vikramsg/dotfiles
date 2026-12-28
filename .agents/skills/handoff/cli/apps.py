@@ -40,11 +40,10 @@ class RexSpawn(BaseModel, frozen=True):
     block_ids: list[str]
 
 
-class RexWindow(BaseModel, frozen=True):
+class RexWindow(RexSpawn, frozen=True):
     """The window and initial blocks returned by a Rex window launch."""
 
     window_id: str
-    block_ids: list[str]
 
 
 def _read(run: Runner, env: Env, *argv: str) -> str | None:

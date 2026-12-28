@@ -1,0 +1,16 @@
+id: no-bare-module-imports
+language: Python
+severity: error
+message: Import individual names so Tach can check the module's public interface.
+ignores:
+  - tests/**
+rule:
+  kind: import_statement
+  has:
+    field: name
+    any:
+      - regex: '^(models|runtime|git_ops|apps|workers)$'
+      - kind: aliased_import
+        has:
+          field: name
+          regex: '^(models|runtime|git_ops|apps|workers)$'
