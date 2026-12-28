@@ -32,11 +32,12 @@ local function find_pane(node, id, ratio)
   if node.block_id == id then return { ratio = ratio } end
   local split = node.split
   if not split then return end
+  local before_ratio, after_ratio = ratio, ratio
   if split.direction == "horizontal" then
     -- Carry the other side's share so the width survives a change of side.
-    return find_pane(split.before, id, 1 - split.ratio) or find_pane(split.after, id, split.ratio)
+    before_ratio, after_ratio = 1 - split.ratio, split.ratio
   end
-  return find_pane(split.before, id, ratio) or find_pane(split.after, id, ratio)
+  return find_pane(split.before, id, before_ratio) or find_pane(split.after, id, after_ratio)
 end
 
 function M.was_hidden(entry)
@@ -54,15 +55,27 @@ local function first_block(node)
   return node.block_id
 end
 
-local function sidebar_anchor(root, browser_id)
-  if browser_id then
-    if root.block_id == browser_id then return root, "before" end
-    local split = root.split
-    if split and split.direction == "horizontal" and split.after.block_id == browser_id then
-      return split.before, "after"
-    end
+local function sidebar_anchor(root, entries, kind)
+  if kind ~= "nvim" or not entries.browser then return root, "after" end
+  local browser_id = entries.browser.block_id
+  if root.block_id == browser_id then return root, "before" end
+  local split = root.split
+  if split and split.direction == "horizontal" and split.after.block_id == browser_id then
+    return split.before, "after"
   end
   return root, "after"
+end
+
+local function build_placement(anchor, side, saved_ratio)
+  local ratio = saved_ratio
+  if ratio and side == "before" then ratio = 1 - ratio end
+  if anchor.block_id then
+    return { mode = "direct", anchor_block_id = anchor.block_id, side = side, ratio = ratio }
+  end
+  return {
+    mode = "placeholder", anchor_id = anchor.split.split_id, side = side,
+    resize_before = first_block(anchor), ratio = ratio,
+  }
 end
 
 local function read_sidebar(root, blocks, entries, kind, focused)
@@ -75,24 +88,14 @@ local function read_sidebar(root, blocks, entries, kind, focused)
     }
   end
 
-  local browser = kind == "nvim" and entries.browser
-  local anchor, side = sidebar_anchor(root, browser and browser.block_id)
-  if not (entry and M.was_hidden(entry) and is_detached(blocks, entry.block_id)) then
-    return { kind = "absent", anchor_id = anchor.block_id or anchor.split.split_id, side = side }
-  end
-
-  local ratio = entry.ratio
-  if ratio and side == "before" then ratio = 1 - ratio end
-  local placement
-  if anchor.block_id then
-    placement = { mode = "direct", anchor_block_id = anchor.block_id, side = side, ratio = ratio }
-  else
-    placement = {
-      mode = "placeholder", anchor_id = anchor.split.split_id, side = side,
-      resize_before = first_block(anchor), ratio = ratio,
+  local anchor, side = sidebar_anchor(root, entries, kind)
+  if entry and M.was_hidden(entry) and is_detached(blocks, entry.block_id) then
+    return {
+      kind = "hidden", block_id = entry.block_id,
+      placement = build_placement(anchor, side, entry.ratio),
     }
   end
-  return { kind = "hidden", block_id = entry.block_id, placement = placement }
+  return { kind = "absent", anchor_id = anchor.block_id or anchor.split.split_id, side = side }
 end
 
 local function tiled_root(window)
@@ -151,12 +154,11 @@ local function split_sidebar(session_id, anchor, options, focus)
   }).block_ids[1]
 end
 
-local function start(ctx, tab)
-  local session_id = ctx.session_id
+local function start(session_id, tab, source_block_id)
   tab.state_id = tab.state_id or must(rex.session.new_block{
     session_id = session_id, flavor = M.state_flavor, idempotency_key = M.state_flavor .. ":" .. session_id,
   }).block_id
-  local process = rex.block(ctx.block_id):process{ session_id = session_id } or {}
+  local process = rex.block(source_block_id):process{ session_id = session_id } or {}
   local id = split_sidebar(session_id, tab.sidebar, {
     cwd = (process.foreground or {}).cwd or (process.child or {}).cwd,
     command = SIDEBARS[tab.kind].command,
@@ -182,16 +184,19 @@ local function show_beside_split(session_id, id, placement)
   end
 end
 
-local function show(session_id, tab)
-  local id, placement = tab.sidebar.block_id, tab.sidebar.placement
-  if placement.mode == "direct" then
+local PLACE = {
+  direct = function(session_id, id, placement)
     must(rex.session.move_block{
       session_id = session_id, block_id = id, anchor_block_id = placement.anchor_block_id,
       direction = "horizontal", side = placement.side, ratio = placement.ratio,
     })
-  else
-    show_beside_split(session_id, id, placement)
-  end
+  end,
+  placeholder = show_beside_split,
+}
+
+local function show(session_id, tab)
+  local id, placement = tab.sidebar.block_id, tab.sidebar.placement
+  PLACE[placement.mode](session_id, id, placement)
   remember(session_id, tab, id)
   must(rex.session.focus_block{ session_id = session_id, block_id = id })
   return id
@@ -206,15 +211,25 @@ local function hide(session_id, tab)
   return { hidden = id }
 end
 
-local function ensure_shown(ctx, tab)
+local function focus_if_needed(session_id, tab)
   local sidebar = tab.sidebar
-  if sidebar.kind == "absent" then return start(ctx, tab) end
-  if sidebar.kind == "hidden" then return show(ctx.session_id, tab) end
   if not sidebar.focused then
-    must(rex.session.focus_block{ session_id = ctx.session_id, block_id = sidebar.block_id })
+    must(rex.session.focus_block{ session_id = session_id, block_id = sidebar.block_id })
   end
   return sidebar.block_id
 end
+
+local ENSURE_SHOWN = { absent = start, hidden = show, shown = focus_if_needed }
+
+local TOGGLE = {
+  absent = function(session_id, tab, source_block_id)
+    return { block_id = start(session_id, tab, source_block_id) }
+  end,
+  hidden = function(session_id, tab)
+    return { block_id = show(session_id, tab) }
+  end,
+  shown = hide,
+}
 
 local TOOLS = { leaf = { "diff", "--branch" }, rexdiff = {} }
 
@@ -256,7 +271,7 @@ local function register_tool(name, title, description, tool)
     name = name, title = title, description = description, category = "Sidebar",
     run = function(ctx)
       local tab = read_tab(ctx, "nvim")
-      local id = ensure_shown(ctx, tab)
+      local id = ENSURE_SHOWN[tab.sidebar.kind](ctx.session_id, tab, ctx.block_id)
       local binary = run({ "mise", "which", tool }, "Find " .. tool)
       nvim_rpc(id, "show", { argv = tool_argv(binary, TOOLS[tool]), toggle = ctx.block_id == id })
       return { block_id = id }
@@ -271,8 +286,7 @@ function M.register_actions()
       description = "Show or hide this tab's " .. sidebar.title .. " in the right sidebar",
       run = function(ctx)
         local tab = read_tab(ctx, kind)
-        if tab.sidebar.kind == "shown" then return hide(ctx.session_id, tab) end
-        return { block_id = ensure_shown(ctx, tab) }
+        return TOGGLE[tab.sidebar.kind](ctx.session_id, tab, ctx.block_id)
       end,
     }
   end
@@ -283,7 +297,7 @@ function M.register_actions()
     run = function(ctx, args)
       if args.line and args.line < 1 then error("Line must be positive.", 0) end
       local tab = read_tab(ctx, "nvim")
-      local id = ensure_shown(ctx, tab)
+      local id = ENSURE_SHOWN[tab.sidebar.kind](ctx.session_id, tab, ctx.block_id)
       nvim_rpc(id, "edit", args)
       return { block_id = id }
     end,
