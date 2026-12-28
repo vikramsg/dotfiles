@@ -40,14 +40,12 @@ local amber_path = data_home .. "/rex/amber/amber.lua"
 local amber_file = io.open(amber_path, "r")
 if amber_file then
   amber_file:close()
-  -- The lockfile beside this file is per machine (.gitignore): it records each machine's build,
-  -- and the build installs that machine's agent hooks. version pins the plugin instead.
   dofile(amber_path).setup({
     plugins = {
       {
         "arrokh/rex-annotation",
-        version = "v0.2.20",
-        build = "python3 scripts/install.py --hooks-only",
+        version = "v0.2.36",
+        build = 'flags=""; (command -v claude >/dev/null 2>&1 || command -v cux >/dev/null 2>&1) && flags="$flags --claude"; command -v agy >/dev/null 2>&1 && flags="$flags --agy"; if [ -n "$flags" ]; then python3 scripts/install.py --hooks-only $flags; fi',
         opts = { key = "shift+cmd+a", bookmarks_key = false },
       },
     },
