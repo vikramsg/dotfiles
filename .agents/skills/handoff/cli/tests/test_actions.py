@@ -1082,7 +1082,7 @@ def test_remove_refused_after_the_interrupt_leaves_the_worker_stopped(
     opencode.sessions["ses_reviewer"] = {"id": "ses_reviewer", "parentID": worker, "time": {}, "running": True}
     git.run(["git", "-C", opened["worktree"], "commit", "--quiet", "--allow-empty", "-m", "unpushed"])
 
-    with pytest.raises(HandoffError, match="not on origin/main"):
+    with pytest.raises(HandoffError, match="no surviving branch or remote ref keeps"):
         actions.remove(env, services, timing, "task")
 
     assert not opencode.sessions[worker]["running"]
@@ -1105,7 +1105,7 @@ def test_remove_refuses_unpushed_commits_alongside_uncommitted_files(
     git.run(["git", "-C", opened["worktree"], "commit", "--quiet", "--allow-empty", "-m", "unpushed"])
     (Path(opened["worktree"]) / "untracked.txt").write_text("untracked")
 
-    with pytest.raises(HandoffError, match="not on origin/main"):
+    with pytest.raises(HandoffError, match="no surviving branch or remote ref keeps"):
         actions.remove(env, services, timing, "task")
 
     assert (Path(opened["worktree"]) / "untracked.txt").is_file()
@@ -1830,11 +1830,50 @@ def test_remove_a_bare_worktree_refuses_to_lose_unpushed_commits(
     git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "local"], cwd=bare.worktree)
     head = git.run(["git", "rev-parse", "HEAD"], cwd=bare.worktree)
 
-    with pytest.raises(HandoffError, match="has commits that are not on"):
+    with pytest.raises(HandoffError, match="no surviving branch or remote ref keeps"):
         actions.remove(env, services, timing, "task")
 
     assert git.run(["git", "rev-parse", "HEAD"], cwd=bare.worktree) == head
     assert git_ops.load_saved_handle(env, "task") == bare
+
+
+@pytest.fixture
+def stacked_worktree(env: Environment, services: Services, git: Commands) -> Path:
+    today = date(2026, 12, 11)
+    parent = actions.open_worktree(env, services, BranchTarget(branch="parent"), today)
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "parent change"], cwd=Path(parent["worktree"]))
+    child = actions.open_worktree(env, services, BranchTarget(branch="child", base="parent"), today)
+    return Path(child["worktree"])
+
+
+def test_remove_accepts_a_stacked_child_with_no_unique_commits(
+    env: Environment, services: Services, timing: WaitTiming, git: Commands, stacked_worktree: Path
+) -> None:
+    parent_tip = git.run(["git", "rev-parse", "refs/heads/parent"], cwd=env.checkout)
+
+    removed = actions.remove(env, services, timing, "child")
+
+    assert removed["branch_deleted"] == "child"
+    assert not stacked_worktree.exists()
+    assert git.run(["git", "branch", "--list", "child"], cwd=env.checkout) == ""
+    assert git.run(["git", "rev-parse", "refs/heads/parent"], cwd=env.checkout) == parent_tip
+
+
+def test_remove_refuses_a_stacked_child_with_a_unique_commit_despite_a_stale_origin_ref(
+    env: Environment, services: Services, timing: WaitTiming, git: Commands, stacked_worktree: Path
+) -> None:
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "child change"], cwd=stacked_worktree)
+    child_tip = git.run(["git", "rev-parse", "HEAD"], cwd=stacked_worktree)
+    git.run(["git", "update-ref", "refs/remotes/origin/child", child_tip], cwd=env.checkout)
+    saved = git_ops.load_saved_handle(env, "child")
+
+    with pytest.raises(HandoffError) as error:
+        actions.remove(env, services, timing, "child")
+
+    assert "child change" in str(error.value)
+    assert "parent change" not in str(error.value)
+    assert git.run(["git", "rev-parse", "HEAD"], cwd=stacked_worktree) == child_tip
+    assert git_ops.load_saved_handle(env, "child") == saved
 
 
 def test_remove_from_the_target_worktree_keeps_it_and_its_notes(
@@ -2194,7 +2233,7 @@ def test_refused_remove_interrupts_the_reviewer_but_keeps_its_split_and_record(
 ) -> None:
     opencode.steer(saved_reviewer.session_id, "pending")
 
-    with pytest.raises(HandoffError, match="not on origin/main"):
+    with pytest.raises(HandoffError, match="no surviving branch or remote ref keeps"):
         actions.remove(env, services, timing, "task")
 
     assert opencode.session(saved_reviewer.session_id)["outcome"] == "interrupted"

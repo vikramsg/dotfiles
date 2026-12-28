@@ -98,8 +98,6 @@ def _branch_base(commands: Commands, checkout: Path, origin: BranchOrigin | PrHe
             local_ref = f"refs/heads/{base}"
             if ref_exists(commands, checkout, local_ref):
                 return ResolvedBase(base, base, commands.run(["git", "rev-parse", local_ref], cwd=checkout))
-            if not branch_on_origin(commands, checkout, base):
-                raise HandoffError(f"base branch {base!r} does not exist locally or on origin")
     return ResolvedBase(base, f"origin/{base}", fetch_branch(commands, checkout, base))
 
 
@@ -180,10 +178,13 @@ def check_nothing_lost(commands: Commands, github: GitHub, checkout: Path, branc
     # A squash merge does not place the branch's commits on the default branch.
     if any(pr["state"] == "MERGED" and pr["headRefOid"] == tip for pr in prs):
         return on_origin
-    base = f"origin/{branch}" if on_origin else f"origin/{default}"
-    unpushed = commands.run(["git", "-C", str(checkout), "log", "--oneline", f"{base}..refs/heads/{branch}"])
-    if unpushed:
-        raise HandoffError(f"{branch} has commits that are not on {base} and no merged PR at its head:\n{unpushed}")
+    dropped = [] if on_origin else [f"--exclude=origin/{branch}"]
+    unique = commands.run(
+        ["git", "log", "--oneline", tip, "--not", f"--exclude={branch}", "--branches", *dropped, "--remotes"],
+        cwd=checkout,
+    )
+    if unique:
+        raise HandoffError(f"{branch} has commits that no surviving branch or remote ref keeps:\n{unique}")
     return on_origin
 
 

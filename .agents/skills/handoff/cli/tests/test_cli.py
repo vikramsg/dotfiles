@@ -184,12 +184,9 @@ def test_base_and_pr_are_mutually_exclusive(repo: Repo, cli_env: dict[str, str],
 
 
 @pytest.mark.parametrize("command", [["open", "--recipe", "new-change"], ["worktree"]])
-@pytest.mark.parametrize(
-    ("base", "problem"),
-    [("missing", "does not exist locally or on origin"), ("bad..base", "invalid branch name")],
-)
+@pytest.mark.parametrize("base", ["missing", "bad..base"])
 def test_unusable_base_leaves_no_branch_or_worker(
-    repo: Repo, cli_env: dict[str, str], git: Commands, command: list[str], base: str, problem: str
+    repo: Repo, cli_env: dict[str, str], git: Commands, command: list[str], base: str
 ) -> None:
     cli = Commands(environment=cli_env)
     script = str(Path(__file__).parents[1] / "handoff.py")
@@ -197,7 +194,7 @@ def test_unusable_base_leaves_no_branch_or_worker(
     result = cli.capture([sys.executable, script, *command, "task", "--base", base], cwd=repo.checkout)
 
     assert result.returncode == 1
-    assert problem in json.loads(result.stderr)["error"]
+    assert base in json.loads(result.stderr)["error"]
     assert git.run(["git", "branch", "--list", "task"], cwd=repo.checkout) == ""
     assert not (repo.root / ".herdr" / "worktrees").exists()
     assert not (repo.common_dir / "handoff").exists()
