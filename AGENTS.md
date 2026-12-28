@@ -6,7 +6,7 @@ Read every guide that applies before your first edit or command:
 | --- | --- |
 | Making any repo change (unless asked otherwise) | `handoff` skill |
 | Designing, writing, editing or reviewing code or tests | `coding` skill, [docs/anti-patterns.md](docs/anti-patterns.md) |
-| Touching Python code or pytest tests | [docs/python-anti-patterns.md](docs/python-anti-patterns.md) |
+| Touching Python code or pytest tests | [docs/python-patterns.md](docs/python-patterns.md) |
 | Writing, editing or reviewing prose, comments, docstrings, PRs or agent guidance | `writing` skill, [docs/writing.md](docs/writing.md) |
 | Working on `herdr-app/` | `herdr-app` skill |
 

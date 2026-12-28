@@ -10,7 +10,7 @@ Each entry names the principle it breaks and the question to answer, not a fix, 
 | AP-2 | A name that still describes the old behaviour after a change | Description matches meaning | What does this do or hold now? |
 | AP-3 | Repeated `isinstance` or field checks that group a union's variants | Types model reality | What concept are the callers reconstructing, and is the union the right shape? |
 | AP-4 | Appending another read or rule to a function that already does several things | Ownership | Which unit owns this new responsibility? |
-| AP-5 | A helper that checks an invariant and raises | Ownership | Which existing model owns this data, and does the invariant belong there? |
+| AP-5 | A helper that checks an invariant without returning a value that carries the proof, such as an `if ... raise` guard followed by passing the loose arguments inward separately | Ownership, types model reality | Which existing model should enforce the invariant? If no model owns the combination, parse the inputs at the boundary into a domain type or discriminated union that represents the proven state. Return that value from the parser and pass it inward. |
 | AP-7 | Separate fields or parameters allowed only in certain combinations; `None` or a boolean flag standing for a distinct mode; a value stored or passed alongside the object that already owns it | Types model reality, ownership | Which type represents the valid states and their transitions? Who owns each value? |
 | AP-8 | Standalone module-level functions in a model file (`models.py`, `models/`, `schemas.py`) | Ownership | Why does this function exist? Usually it is a method or constructor on an existing model, a missing domain type, or workflow logic for a stage or service. Moving it into a new single-caller helper module is not a fix. |
 | AP-9 | Stringly typed values: a `str` carries structure, format rules, aliases or a closed set of states, and code parses, splits, normalizes or re-validates it where it is used | Types model reality, ownership | What distinguishes a valid value from an arbitrary `str`, and what operations belong on it? Parse it once at the boundary into a domain type or `Enum`/`Literal` so inner code cannot accept an unparsed string. |
@@ -20,6 +20,10 @@ Each entry names the principle it breaks and the question to answer, not a fix, 
 | AP-13 | Tests that monkeypatch: `monkeypatch.setattr`, `setenv`/`delenv` or `mock.patch` to swap a module's functions, globals, environment or `PATH` lookups | Explicit inputs, behaviour-first testing | Which entry point should read this dependency and pass it in, so a test passes a fake as an argument? |
 | AP-14 | A parameterized test branches on its input to choose which assertions to run | Explicit inputs, behaviour-first testing | Do these cases check the same behaviour with different values, or do they share only setup and deserve separately named tests? |
 | AP-15 | Conditional branches and repeated or nested exception handlers interleave business decisions, effects and recovery until the success path is hard to follow | Explicit inputs and effects, ownership | Can you read the successful steps in order without tracing each failure handler? Who owns recovery when a step fails? |
+| AP-16 | An unasked fallback or compatibility branch: a default for a value every deployment sets, a second parse path for a format nothing sends, or a `try` that swallows an error and continues | Types model reality, explicit effects | Which requirement or current caller needs this branch? |
+| AP-17 | Production code whose only caller is a test: a function, parameter, branch or module that no production caller uses | Ownership | Which production caller needs it in the same change? |
+| AP-18 | A guard for a state the types or an earlier check already rule out, or the same check repeated at several layers | Ownership, types model reality | Where does the check belong, and what type lets downstream code rely on it? |
+| AP-19 | A safety flag, option or mode that every caller sets the same way | Types model reality, explicit effects | Which caller needs the other setting? |
 
 ## Examples
 
@@ -83,6 +87,72 @@ class TenantKey(BaseModel):
 
     def same_namespace(self, other: "TenantKey") -> bool:
         return self.namespace == other.namespace
+```
+
+### AP-15: a success path buried in branches
+
+A release command publishes to a new target path. It reads a JSON manifest with a nonempty version, stages `version.txt`, and activates the release by renaming the staged directory.
+
+**Before:** Manifest validation wraps the whole operation. Activation sits inside the staging handler's success branch, and both steps manage cleanup:
+
+```python
+import json
+from pathlib import Path
+from shutil import rmtree
+from tempfile import mkdtemp
+
+
+def _publish_release(raw: str, target: Path) -> None:
+    data = json.loads(raw)
+    if isinstance(data, dict) and isinstance(data.get("version"), str) and data["version"]:
+        workspace = Path(mkdtemp(dir=target.parent))
+        staging = workspace / "release"
+        try:
+            staging.mkdir()
+            (staging / "version.txt").write_text(data["version"], encoding="utf-8")
+        except OSError:
+            rmtree(workspace)
+            raise
+        else:
+            try:
+                staging.rename(target)
+            except OSError:
+                rmtree(workspace)
+                raise
+            else:
+                rmtree(workspace)
+    else:
+        raise ValueError("manifest requires a nonempty version")
+```
+
+**After:** The manifest owns validation. The context manager owns temporary files and stages beside the target so activation stays on the same filesystem. The release function reads in execution order and lets errors reach the caller.
+
+```python
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from pydantic import BaseModel, Field
+
+
+class Manifest(BaseModel):
+    version: str = Field(min_length=1)
+
+
+@contextmanager
+def _staging_dir(target: Path) -> Iterator[Path]:
+    with TemporaryDirectory(dir=target.parent) as workspace:
+        staging = Path(workspace) / "release"
+        staging.mkdir()
+        yield staging
+
+
+def _publish_release(raw: str, target: Path) -> None:
+    manifest = Manifest.model_validate_json(raw)
+    with _staging_dir(target) as staging:
+        (staging / "version.txt").write_text(manifest.version, encoding="utf-8")
+        staging.rename(target)
 ```
 
 ### External shapes past their boundary
