@@ -6,15 +6,19 @@ On the Mac, safely relaunch each running Rex.app instance to apply native app pr
 
 ## Pair a remote Linux host
 
-Rex for Mac can connect to a remote Linux host using Superlogical Networking. On the host, Rex needs `rex-net-pair` next to `rex`. Without it, `server.pairing.open` returns 409: `Pairing needs rex-net-pair, which is not installed`.
+Rex for Mac can connect to a remote Linux host using Superlogical Networking. On the host, `rex-net-pair` must be in the same directory as the server's `rex` executable. Without it, `server.pairing.open` returns 409: `Pairing needs rex-net-pair, which is not installed`.
 
-The preview installer puts `rex`, `rex-net-pair` and `rex-net-tailscale` in `~/.local/bin` without restarting a running server:
+For a system package install, upgrade through its package manager: a server running `/usr/bin/rex` looks for `/usr/bin/rex-net-pair`. For a per-user install, use the preview installer to install `rex` and `rex-net-pair` in `~/.local/bin`:
 
 ```sh
 curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --user --channel preview
 ```
 
-Run the CLI commands below on the Linux host, connected to the Rex server's local Unix socket. Pairing commands sent over a remote connection return 403.
+A running server keeps its old version until restarted. A compatible running server can use `rex-net-pair` once the helper is installed beside its executable, without a restart.
+
+Before opening the pairing window, enable **Developer Mode** in Rex for Mac to reveal the **Developer** tab. Then turn on [**Use Superlogical Networking**](https://www.superlogical.com/rex/docs/reference/mac-settings#setting-experimental-features-use-superlogical-networking) under **Settings → Developer → Experimental Features**.
+
+Run the pairing API commands below on the Linux host, connected to the Rex server's local Unix socket. Pairing commands sent over a remote connection return 403.
 
 1. On Linux, open a pairing window. Replace `<host-label>` with the name the Mac app should save for the host. Pairing can take up to 30 seconds to start, so allow 35 seconds for the call.
 
@@ -24,8 +28,8 @@ Run the CLI commands below on the Linux host, connected to the Rex server's loca
 
    The response contains a one-time `rex://pair?...` link valid for five minutes, until `pairing.open_until`. Do not log or save the link.
 
-2. In Rex for Mac, enable **Settings → Developer → Use Superlogical Networking** if it is off. Choose **Add Remote Host…** and paste the link. The app shows a six-digit verification code.
-3. On Linux, repeat `rex api call server.status` until `pairing.request` appears. Check that `pairing.request.code` matches the code in the Mac app. Only then confirm with `pairing.request.device_id`:
+2. In Rex for Mac, choose **Add Remote Host…** and paste the link. You can also run `open '<link>'` in a Mac terminal with shell history disabled. Keep the single quotes around the link so the shell doesn't interpret `&`. Rex shows a six-digit verification code.
+3. On Linux, repeat `rex api call server.status` until `pairing.request` appears or `pairing.open_until` passes. If the window expires without a request, stop polling and run `server.pairing.open` again as in step 1. If a request appears, check that `pairing.request.code` matches the code in the Mac app. Only then confirm with `pairing.request.device_id`:
 
    ```sh
    rex api call server.pairing.confirm '{"device_id":"<device_id>"}'
