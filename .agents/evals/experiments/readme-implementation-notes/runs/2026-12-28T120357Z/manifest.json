@@ -1,0 +1,307 @@
+{
+  "run": {
+    "id": "2026-12-28T120357Z",
+    "started": "2026-12-28T12:03:57.493Z",
+    "definition": {
+      "path": ".agents/evals/experiments/readme-implementation-notes/experiment.ts"
+    },
+    "finished": "2026-12-28T12:37:44.443Z"
+  },
+  "environment": {
+    "runtime": {
+      "platform": "darwin",
+      "node": "26.8.1"
+    },
+    "model": {
+      "providerID": "azure",
+      "id": "gpt-6.2-sol",
+      "variant": "medium",
+      "upstream": "https://westeurope.api.cognitive.microsoft.com/openai/v1",
+      "providerSettings": {
+        "transport": "http"
+      },
+      "modelSettings": {
+        "reasoningSummary": "auto"
+      },
+      "price": {
+        "inputUSDPerMillion": 2,
+        "outputUSDPerMillion": 10
+      }
+    },
+    "session": {
+      "model": {
+        "providerID": "azure",
+        "id": "gpt-6.2-sol",
+        "variant": "medium",
+        "upstream": "https://westeurope.api.cognitive.microsoft.com/openai/v1",
+        "providerSettings": {
+          "transport": "http"
+        },
+        "modelSettings": {
+          "reasoningSummary": "auto"
+        }
+      },
+      "maxStepsPerSession": 200
+    }
+  },
+  "execution": {
+    "harness": {
+      "agent": "build",
+      "permissions": [
+        {
+          "action": "question",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ],
+      "sessionTimeoutMinutes": 30
+    },
+    "fixture": {
+      "baseCommit": "2e9dc138b183a1d82fcd88c067395c8960e98b7e",
+      "changeCommit": "ba2bb25c00a3ce1a560331a923c53a2a5334cbc3",
+      "exclude": [
+        ".agents/plans",
+        ".agents/implementation-notes",
+        "docs/agents"
+      ],
+      "baseEdits": []
+    }
+  },
+  "judgment": {
+    "judgmentTimeoutMinutes": 15,
+    "judgmentsPerOutcome": 1
+  },
+  "experiment": {
+    "orchestration": {
+      "concurrency": 4,
+      "order": "shuffled",
+      "budgetUSD": 15
+    },
+    "acceptance": "higher-than-baseline-and-at-least-target",
+    "search": {
+      "tasks": [
+        "rex-annotation-skip-codex",
+        "handoff-live-review",
+        "rex-sidebar-block-state"
+      ],
+      "optimization": {
+        "maxProposals": 4,
+        "trialsPerProposal": 2,
+        "editablePaths": [
+          "docs/writing.md",
+          ".agents/skills/writing/references/documentation.md"
+        ]
+      }
+    },
+    "holdout": [
+      "rex-profile-stop-restart"
+    ]
+  },
+  "tasks": {
+    "rex-annotation-skip-codex": {
+      "execution": {
+        "prompt": "Update the documentation for these changes.",
+        "withheld": [
+          "rex/README.md"
+        ],
+        "outcome": {
+          "kind": "files",
+          "paths": [
+            "rex/README.md"
+          ]
+        },
+        "fixture": {
+          "baseCommit": "2e9dc138b183a1d82fcd88c067395c8960e98b7e",
+          "changeCommit": "ba2bb25c00a3ce1a560331a923c53a2a5334cbc3",
+          "exclude": [
+            ".agents/plans",
+            ".agents/implementation-notes",
+            "docs/agents"
+          ],
+          "baseEdits": []
+        },
+        "candidates": {
+          "gepa": {
+            "search": "definition"
+          }
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "no-implementation-notes",
+            "proportional-concise",
+            "essential-usage-preserved"
+          ],
+          "reported": [],
+          "precision": [
+            "no-implementation-notes",
+            "proportional-concise"
+          ],
+          "recall": [
+            "essential-usage-preserved"
+          ]
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    },
+    "handoff-live-review": {
+      "execution": {
+        "prompt": "Update the documentation for these changes.",
+        "withheld": [
+          ".agents/skills/handoff/cli/README.md"
+        ],
+        "outcome": {
+          "kind": "files",
+          "paths": [
+            ".agents/skills/handoff/cli/README.md"
+          ]
+        },
+        "fixture": {
+          "baseCommit": "5b2789004d975e3ea40b6cb13a4ccdc714f768d3",
+          "changeCommit": "05fedaf8e972c90f2f01c001168feda29ba9ec66",
+          "exclude": [
+            ".agents/plans",
+            ".agents/implementation-notes",
+            "docs/agents"
+          ],
+          "baseEdits": []
+        },
+        "candidates": {
+          "gepa": {
+            "search": "definition"
+          }
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "no-implementation-notes",
+            "proportional-concise",
+            "essential-usage-preserved"
+          ],
+          "reported": [],
+          "precision": [
+            "no-implementation-notes",
+            "proportional-concise"
+          ],
+          "recall": [
+            "essential-usage-preserved"
+          ]
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    },
+    "rex-sidebar-block-state": {
+      "execution": {
+        "prompt": "Update the documentation for these changes.",
+        "withheld": [
+          "rex/README.md"
+        ],
+        "outcome": {
+          "kind": "files",
+          "paths": [
+            "rex/README.md"
+          ]
+        },
+        "fixture": {
+          "baseCommit": "759a2bb0a5077f358472de5d51267b6e20e92a73",
+          "changeCommit": "5b2789004d975e3ea40b6cb13a4ccdc714f768d3",
+          "exclude": [
+            ".agents/plans",
+            ".agents/implementation-notes",
+            "docs/agents"
+          ],
+          "baseEdits": []
+        },
+        "candidates": {
+          "gepa": {
+            "search": "definition"
+          }
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "no-implementation-notes",
+            "proportional-concise",
+            "essential-usage-preserved"
+          ],
+          "reported": [],
+          "precision": [
+            "no-implementation-notes",
+            "proportional-concise"
+          ],
+          "recall": [
+            "essential-usage-preserved"
+          ]
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    },
+    "rex-profile-stop-restart": {
+      "execution": {
+        "prompt": "Update the documentation for these changes.",
+        "withheld": [
+          "rex/README.md",
+          "bin/rex_profile/README.md"
+        ],
+        "outcome": {
+          "kind": "files",
+          "paths": [
+            "rex/README.md",
+            "bin/rex_profile/README.md"
+          ]
+        },
+        "fixture": {
+          "baseCommit": "f6efecc94545c5d6711ebe0db3b39f0ca3d4da9a",
+          "changeCommit": "759a2bb0a5077f358472de5d51267b6e20e92a73",
+          "exclude": [
+            ".agents/plans",
+            ".agents/implementation-notes",
+            "docs/agents"
+          ],
+          "baseEdits": []
+        },
+        "candidates": {
+          "gepa": {
+            "search": "definition"
+          }
+        }
+      },
+      "judgment": {
+        "checks": {
+          "required": [
+            "no-implementation-notes",
+            "proportional-concise",
+            "essential-usage-preserved"
+          ],
+          "reported": [],
+          "precision": [
+            "no-implementation-notes",
+            "proportional-concise"
+          ],
+          "recall": [
+            "essential-usage-preserved"
+          ]
+        }
+      },
+      "experiment": {
+        "trialsPerVariant": 3,
+        "target": 0.6666666666666666
+      }
+    }
+  },
+  "definitionCommit": "e3668e7",
+  "definitionPath": ".agents/evals/experiments/readme-implementation-notes/experiment.ts",
+  "evalsPackage": "@vikramsg/evals@0.1.0"
+}
