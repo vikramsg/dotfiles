@@ -13,6 +13,7 @@ from handoff.models import BareHandle, BranchOrigin, Handle, HandoffError
 from handoff.runtime import Env, Runner, output
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from subprocess import CompletedProcess
 
 
@@ -201,14 +202,14 @@ def verify_removal(run: Runner, env: Env, checkout: Path, handle: Handle) -> str
     return stale
 
 
-def copy_notes(run: Runner, env: Env, checkout: Path, handle: Handle) -> dict[str, object]:
-    """Keep ignored notes, putting conflicting copies beside the originals."""
-    ignored = _git(run, env, handle.worktree, "ls-files", "-oi", "--exclude-standard", "-z", "--", ".agents")
+def copy_notes(run: Runner, env: Env, checkout: Path, handle: Handle, note_dirs: Sequence[str]) -> dict[str, object]:
+    """Keep ignored notes from the given directories, renaming conflicting copies."""
+    if not note_dirs:
+        return {"copied_notes": [], "identical_notes": [], "renamed_notes": {}}
+    ignored = _git(run, env, handle.worktree, "ls-files", "-oi", "--exclude-standard", "-z", "--", *note_dirs)
     copied, identical, renamed = [], [], {}
     tag = handle.branch.replace("/", "-")
     for note in map(Path, filter(None, ignored.split("\0"))):
-        if note.is_relative_to(".agents/skills"):
-            continue
         source = handle.worktree / note
         names = itertools.chain(
             [note, note.with_stem(f"{note.stem}.{tag}")],

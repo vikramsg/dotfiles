@@ -117,7 +117,10 @@ def test_rebase_conflict_keeps_unpublished_detached_commit(checkout: Path, env: 
     assert output(run_process(["git", "rev-parse", "REBASE_HEAD"], env, tree, None)) == detached
 
 
-def test_merged_pr_tip_allows_removal_and_copies_only_notes(checkout: Path, env: Env, tmp_path: Path) -> None:
+@pytest.mark.parametrize("note_dir", [".agents/plans", ".agents/implementation-notes", ".agents/research"])
+def test_merged_pr_tip_allows_removal_and_copies_only_notes(
+    checkout: Path, env: Env, tmp_path: Path, note_dir: str
+) -> None:
     # GIVEN
     state: dict[str, Any] = {}
     run = partial(run_peer, state)
@@ -127,21 +130,54 @@ def test_merged_pr_tip_allows_removal_and_copies_only_notes(checkout: Path, env:
     tip = output(run_process(["git", "rev-parse", "HEAD"], env, handle.worktree, None))
     state["prs"] = {"1": {"headRefName": "task", "headRefOid": tip, "state": "MERGED"}}
     output(run_process(["git", "update-ref", "refs/remotes/origin/task", tip], env, checkout, None))
-    (checkout / ".agents").mkdir()
-    (checkout / ".agents/note.md").write_text("primary")
+    primary_notes = checkout / note_dir
+    worker_notes = handle.worktree / note_dir
+    primary_notes.mkdir(parents=True)
+    worker_notes.mkdir(parents=True)
+    (worker_notes / "new.md").write_text("new note")
+    (primary_notes / "conflict.md").write_text("primary")
+    (worker_notes / "conflict.md").write_text("worker")
+    (primary_notes / "identical.md").write_text("same note")
+    (worker_notes / "identical.md").write_text("same note")
+    (handle.worktree / ".agents/cache").touch()
     (handle.worktree / ".agents/skills").mkdir(parents=True)
     (handle.worktree / ".agents/skills/cache").touch()
-    (handle.worktree / ".agents/note.md").write_text("worker")
+    modules = handle.worktree / ".agents/evals/node_modules"
+    package = modules / ".pnpm/example@1.0.0/node_modules/example"
+    package.mkdir(parents=True)
+    (modules / "example").symlink_to(package.relative_to(modules), target_is_directory=True)
 
     # WHEN
     stale = verify_removal(run, env, checkout, handle)
-    notes = copy_notes(run, env, checkout, handle)
+    notes = copy_notes(run, env, checkout, handle, (note_dir,))
     delete_worktree(run, env, checkout, handle, stale)
 
     # THEN
     assert stale == "origin/task"
     assert not handle.worktree.exists()
-    assert notes["renamed_notes"] == {".agents/note.md": ".agents/note.task.md"}
-    assert (checkout / ".agents/note.md").read_text() == "primary"
-    assert (checkout / ".agents/note.task.md").read_text() == "worker"
+    assert notes["copied_notes"] == [f"{note_dir}/new.md"]
+    assert notes["identical_notes"] == [f"{note_dir}/identical.md"]
+    assert notes["renamed_notes"] == {f"{note_dir}/conflict.md": f"{note_dir}/conflict.task.md"}
+    assert (primary_notes / "new.md").read_text() == "new note"
+    assert (primary_notes / "identical.md").read_text() == "same note"
+    assert (primary_notes / "conflict.md").read_text() == "primary"
+    assert (primary_notes / "conflict.task.md").read_text() == "worker"
+    assert not (checkout / ".agents/cache").exists()
     assert not (checkout / ".agents/skills").exists()
+    assert not (checkout / ".agents/evals").exists()
+
+
+def test_empty_note_dirs_preserves_no_ignored_files(checkout: Path, env: Env, tmp_path: Path) -> None:
+    # GIVEN
+    handle = BareHandle(branch="task", worktree=tmp_path / "task", origin=BranchOrigin())
+    prepare_worktree(run_process, env, checkout, handle, None, None)
+    notes_dir = handle.worktree / ".agents/plans"
+    notes_dir.mkdir(parents=True)
+    (notes_dir / "draft.md").touch()
+
+    # WHEN
+    notes = copy_notes(run_process, env, checkout, handle, ())
+
+    # THEN
+    assert notes == {"copied_notes": [], "identical_notes": [], "renamed_notes": {}}
+    assert not (checkout / ".agents").exists()
