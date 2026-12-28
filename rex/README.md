@@ -80,12 +80,14 @@ To upgrade Amber, bump its version in [mise/config.toml](../mise/config.toml); `
 
 ### rex-annotation
 
-[rex-annotation](https://github.com/arrokh/rex-annotation) quotes lines of an agent's reply with your comments into that agent's draft.
+[rex-annotation](https://github.com/arrokh/rex-annotation) lets you quote lines from an agent's reply and add comments.
 
 - `Shift+Cmd+A` opens **Annotate**. Its Bookmarks key is off; open **Bookmark** from the command palette.
-- It opens only for macOS clients, local or over Tailscale, and iOS clients over Tailscale. See its [requirements](https://github.com/arrokh/rex-annotation/blob/main/docs/usage.md#requirements).
-- `amber install` runs its build, which merges lifecycle hooks into the Claude Code, Codex and Antigravity configs of whichever of those agents are on that machine's `PATH`. Annotations insert into the drafts of those agents' panes. After installing one of those agents later, run `amber build arrokh/rex-annotation`; `amber install` does not rebuild an installed plugin.
-- In other panes, OpenCode included, a macOS client can only copy an annotation. iOS clients cannot copy to the clipboard.
+- It opens only for macOS clients, local or over Tailscale, and iOS clients over Tailscale. See its [requirements](https://github.com/arrokh/rex-annotation/blob/v0.2.36/docs/usage.md#requirements).
+- On first install, `amber install` runs the build. The build checks `PATH` in the shell running `amber install` or `amber build`: `claude` or `cux` enables Claude Code/CUX hook setup, and `agy` enables Antigravity hook setup.
+- After installing Claude Code, CUX, or Antigravity later, run `amber build arrokh/rex-annotation` to configure its hooks.
+- Amber skips Codex, leaving any existing hooks and the skill link at `~/.agents/skills/rex-annotation` untouched. On a fresh install without Codex hooks, **Annotate** can still work if it [identifies the active Codex transcript](https://github.com/arrokh/rex-annotation/blob/v0.2.36/integrations/codex/README.md#deferred-startup-and-saved-replies). If it cannot, it reports an error rather than falling back to copy-only mode.
+- In panes without a supported agent, a macOS client can only copy an annotation. iOS clients cannot copy to the clipboard.
 
 ## Profiles
 
