@@ -24,6 +24,7 @@ from handoff.apps import (
     split_live,
     terminal_live,
 )
+from handoff.config import HandoffConfig
 from handoff.git_ops import (
     branch_name,
     copy_notes,
@@ -249,26 +250,27 @@ def _prune_worker_dirs(folder: Path, workers_dir: Path) -> None:
         folder = folder.parent
 
 
-def _stop_or_remove(
-    run: Runner, env: Env, primary: Path, handle: Handle, folder: Path, command: str
+def _interrupt_worker(run: Runner, env: Env, worker: WorkerHandle, folder: Path) -> tuple[bool, ReviewSession | None]:
+    review = read_json(folder / "review.json", TypeAdapter(ReviewSession))
+    if review:
+        stop(run, env, review.session_id)
+    stopped = stop(run, env, worker.worker_session_id)
+    (folder / "last-send.json").unlink(missing_ok=True)
+    return stopped, review
+
+
+def _remove(
+    run: Runner, env: Env, primary: Path, handle: Handle, folder: Path, note_dirs: tuple[str, ...]
 ) -> dict[str, object]:
-    review_path = folder / "review.json"
     stopped, review = False, None
     if isinstance(handle, WorkerHandle):
-        review = read_json(review_path, TypeAdapter(ReviewSession))
-        if review:
-            stop(run, env, review.session_id)
-        stopped = stop(run, env, handle.worker_session_id)
-        (folder / "last-send.json").unlink(missing_ok=True)
-        if command == "stop":
-            _close_review(run, env, handle, review_path, review)
-            return {"interrupted": stopped}
+        stopped, review = _interrupt_worker(run, env, handle, folder)
     stale = verify_removal(run, env, primary, handle)
-    notes = copy_notes(run, env, primary, handle)
+    notes = copy_notes(run, env, primary, handle, note_dirs)
     kept: dict[str, object] = {}
     if isinstance(handle, WorkerHandle):
         move_session(run, env, handle.worker_session_id, primary)
-        _close_review(run, env, handle, review_path, review)
+        _close_review(run, env, handle, folder / "review.json", review)
         close_pane(run, env, handle.placement)
         kept = {"session_kept": handle.worker_session_id, "session_directory": str(primary), "interrupted": stopped}
     delete_worktree(run, env, primary, handle, stale)
@@ -322,9 +324,14 @@ def _message_worker(
 
 
 def _dispatch(
-    run: Runner, env: Env, args: argparse.Namespace, cwd: Path, stdin: TextIO, pause: Callable[[float], None]
+    run: Runner,
+    env: Env,
+    args: argparse.Namespace,
+    stdin: TextIO,
+    pause: Callable[[float], None],
+    config: HandoffConfig,
 ) -> dict[str, object]:
-    checkout, common, primary = resolve_checkout(run, env, cwd / args.repo)
+    checkout, common, primary = resolve_checkout(run, env, args.cwd / args.repo)
     if args.command == "check":
         backend, coordinator = _coordinator(run, env, args.backend)
         return {"backend": backend, "checkout": str(checkout), **coordinator}
@@ -336,13 +343,13 @@ def _dispatch(
     if not handle or handle.branch != branch:
         raise HandoffError(f"no matching handoff for {branch} at {path}")
     if args.command in ("review", "remove") and any(
-        directory.resolve().is_relative_to(handle.worktree.resolve()) for directory in (cwd, checkout)
+        directory.resolve().is_relative_to(handle.worktree.resolve()) for directory in (args.cwd, checkout)
     ):
         raise HandoffError(f"run {args.command} outside {handle.worktree}")
     workers_dir = common / "handoff" / ".workers"
     folder = workers_dir / branch / ".state"
     if args.command == "remove":
-        result = _stop_or_remove(run, env, primary, handle, folder, args.command)
+        result = _remove(run, env, primary, handle, folder, config.note_dirs)
         path.unlink()
         _prune_worker_dirs(folder, workers_dir)
         return result
@@ -350,7 +357,9 @@ def _dispatch(
         raise HandoffError(f"{branch} has no worker; use open to attach one")
     match args.command:
         case "stop":
-            return _stop_or_remove(run, env, primary, handle, folder, args.command)
+            stopped, review = _interrupt_worker(run, env, handle, folder)
+            _close_review(run, env, handle, folder / "review.json", review)
+            return {"interrupted": stopped}
         case "send" | "answer":
             return _message_worker(run, env, args, handle, folder, stdin)
         case _:
@@ -367,10 +376,13 @@ def run_cli(  # noqa: PLR0913, PLR0917
     stdout: TextIO,
     stderr: TextIO,
     pause: Callable[[float], None],
+    *,
+    config: HandoffConfig | None = None,
 ) -> int:
     """Run a command using the caller's streams, environment and effects."""
     try:
-        result = _dispatch(run, env, _parser().parse_args(argv), cwd, stdin, pause)
+        args = _parser().parse_args(argv, namespace=argparse.Namespace(cwd=cwd))
+        result = _dispatch(run, env, args, stdin, pause, config if config is not None else HandoffConfig())
         print(json.dumps(result, indent=2), file=stdout)
     except (HandoffError, OSError, ValueError) as error:
         print(json.dumps({"error": str(error)}), file=stderr)
@@ -380,4 +392,16 @@ def run_cli(  # noqa: PLR0913, PLR0917
 
 def main() -> None:
     """Run the console command with the caller's environment and streams."""
-    sys.exit(run_cli(sys.argv[1:], run_process, os.environ, Path.cwd(), sys.stdin, sys.stdout, sys.stderr, sleep))
+    sys.exit(
+        run_cli(
+            sys.argv[1:],
+            run_process,
+            os.environ,
+            Path.cwd(),
+            sys.stdin,
+            sys.stdout,
+            sys.stderr,
+            sleep,
+            config=HandoffConfig(),
+        )
+    )

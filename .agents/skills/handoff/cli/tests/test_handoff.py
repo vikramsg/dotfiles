@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from handoff.cli import run_cli
+from handoff.config import HandoffConfig
 from handoff.runtime import Env, output, run_process
 from tests.fakes import run_peer, unexpected_pause
 
@@ -117,6 +118,11 @@ def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: E
     assert run_cli(["open", branch], run, env, checkout, StringIO(), out, err, unexpected_pause) == 0
     worker = json.loads(out.getvalue())
     tree = Path(worker["worktree"])
+    custom_notes = ".agents/custom"
+    (tree / custom_notes).mkdir(parents=True)
+    (tree / custom_notes / "draft.md").write_text("keep")
+    (tree / ".agents/plans").mkdir()
+    (tree / ".agents/plans/draft.md").touch()
     output(run_process(["git", "commit", "--allow-empty", "-qm", "Reviewed change"], env, tree, None))
     head = output(run_process(["git", "rev-parse", "HEAD"], env, tree, None))
     scope = f"{worker['start_sha']}..{head}"
@@ -137,7 +143,20 @@ def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: E
     output(run_process(["git", "worktree", "add", "-qb", "sibling", str(sibling)], env, checkout, None))
     assert run_cli(review, run, env, sibling, StringIO(), StringIO(), err, unexpected_pause) == 0
     removed = StringIO()
-    assert run_cli(["remove", branch], run, env, sibling, StringIO(), removed, err, unexpected_pause) == 0
+    assert (
+        run_cli(
+            ["remove", branch],
+            run,
+            env,
+            sibling,
+            StringIO(),
+            removed,
+            err,
+            unexpected_pause,
+            config=HandoffConfig(note_dirs=(custom_notes,)),
+        )
+        == 0
+    )
 
     # THEN
     assert json.loads(report.getvalue()) == {"branch": branch, "range": scope, "report": "Findings"}
@@ -152,6 +171,8 @@ def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: E
     assert not (checkout / ".git/handoff/.workers/group").exists()
     assert state["sessions"][worker["worker_session_id"]]["directory"] == str(checkout)
     assert json.loads(removed.getvalue())["session_kept"] == worker["worker_session_id"]
+    assert (checkout / custom_notes / "draft.md").read_text() == "keep"
+    assert not (checkout / ".agents/plans").exists()
 
 
 @pytest.mark.parametrize("missing", ["pane", "executable"])

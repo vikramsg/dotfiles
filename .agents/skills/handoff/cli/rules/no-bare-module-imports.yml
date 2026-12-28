@@ -11,11 +11,11 @@ rule:
         - has:
             field: name
             any:
-              - regex: '^handoff\.(models|runtime|git_ops|apps|workers)$'
+              - regex: '^handoff\.(config|models|runtime|git_ops|apps|workers)$'
               - kind: aliased_import
                 has:
                   field: name
-                  regex: '^handoff\.(models|runtime|git_ops|apps|workers)$'
+                  regex: '^handoff\.(config|models|runtime|git_ops|apps|workers)$'
     - all:
         - kind: import_from_statement
         - has:
@@ -24,8 +24,8 @@ rule:
         - has:
             field: name
             any:
-              - regex: '^(models|runtime|git_ops|apps|workers)$'
+              - regex: '^(config|models|runtime|git_ops|apps|workers)$'
               - kind: aliased_import
                 has:
                   field: name
-                  regex: '^(models|runtime|git_ops|apps|workers)$'
+                  regex: '^(config|models|runtime|git_ops|apps|workers)$'

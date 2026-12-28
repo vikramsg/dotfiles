@@ -4,6 +4,11 @@ ignore_type_checking_imports = false
 forbid_circular_dependencies = true
 root_module = "forbid"
 
+# Only the outermost CLI entry layer (handoff.cli) may import configuration.
+[[modules]]
+path = "handoff.config"
+depends_on = []
+
 # Shared records stay independent of I/O and command wiring.
 [[modules]]
 path = "handoff.models"
@@ -32,7 +37,11 @@ depends_on = ["handoff.models", "handoff.runtime"]
 # The command layer coordinates worktrees, terminals, and worker sessions.
 [[modules]]
 path = "handoff.cli"
-depends_on = ["handoff.models", "handoff.runtime", "handoff.git_ops", "handoff.apps", "handoff.workers"]
+depends_on = ["handoff.config", "handoff.models", "handoff.runtime", "handoff.git_ops", "handoff.apps", "handoff.workers"]
+
+[[interfaces]]
+from = ["handoff.config"]
+expose = ["HandoffConfig"]
 
 # Share the records and errors that callers need to agree on.
 [[interfaces]]

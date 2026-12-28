@@ -149,7 +149,7 @@ def test_merged_pr_tip_allows_removal_and_copies_only_notes(
 
     # WHEN
     stale = verify_removal(run, env, checkout, handle)
-    notes = copy_notes(run, env, checkout, handle)
+    notes = copy_notes(run, env, checkout, handle, (note_dir,))
     delete_worktree(run, env, checkout, handle, stale)
 
     # THEN
@@ -165,3 +165,19 @@ def test_merged_pr_tip_allows_removal_and_copies_only_notes(
     assert not (checkout / ".agents/cache").exists()
     assert not (checkout / ".agents/skills").exists()
     assert not (checkout / ".agents/evals").exists()
+
+
+def test_empty_note_dirs_preserves_no_ignored_files(checkout: Path, env: Env, tmp_path: Path) -> None:
+    # GIVEN
+    handle = BareHandle(branch="task", worktree=tmp_path / "task", origin=BranchOrigin())
+    prepare_worktree(run_process, env, checkout, handle, None, None)
+    notes_dir = handle.worktree / ".agents/plans"
+    notes_dir.mkdir(parents=True)
+    (notes_dir / "draft.md").touch()
+
+    # WHEN
+    notes = copy_notes(run_process, env, checkout, handle, ())
+
+    # THEN
+    assert notes == {"copied_notes": [], "identical_notes": [], "renamed_notes": {}}
+    assert not (checkout / ".agents").exists()
