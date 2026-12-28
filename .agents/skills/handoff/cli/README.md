@@ -8,10 +8,9 @@ Run these examples from this directory. Pass `--repo <path>` before the subcomma
 ./handoff.py check
 ./handoff.py worktree task
 ./handoff.py open task --recipe new-change
+./handoff.py open child --base parent --recipe new-change
 ./handoff.py send task < brief.md
 ```
-
-Use `open <branch> --base <base>` or `worktree <branch> --base <base>` to start from another branch. The local branch wins even if unpublished; otherwise the CLI uses the branch on origin. When `open` attaches a worker to a prepared worktree, it reuses the saved base if `--base` is omitted.
 
 List `--model` IDs with `opencode api get /api/model` or `agy models`. `just mise` installs `opencode-native`.
 
@@ -30,7 +29,7 @@ List `--model` IDs with `opencode api get /api/model` or `agy models`. `just mis
 ```sh
 worktree=/path/to/worker
 pr_base=main
-pr_head=task  # PR branch or commit SHA; HEAD works for a single-PR worktree
+pr_head=task  # branch, commit SHA, or HEAD
 git -C "$worktree" fetch origin "$pr_base"
 head=$(git -C "$worktree" rev-parse "$pr_head")
 base=$(git -C "$worktree" merge-base "origin/$pr_base" "$head")

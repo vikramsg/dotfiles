@@ -59,7 +59,9 @@ def main() -> None:
         target.add_argument("branch", nargs="?", help="new branch (defaults to starting from origin's default branch)")
         target.add_argument("--pr", type=int, help="use this PR's head branch")
         command_parser.add_argument(
-            "--base", metavar="BRANCH", help="start a new branch from BRANCH; cannot use with --pr"
+            "--base",
+            metavar="BRANCH",
+            help="start a new branch from local BRANCH or origin/BRANCH; cannot use with --pr",
         )
     open_parser.add_argument("--title", default="", help="worker session title (default: branch)")
     open_parser.add_argument("--worker", choices=["opencode", "agy"], default="opencode", help="worker CLI")

@@ -40,6 +40,6 @@ For research, verify the evidence using the [PR recipe](references/research-pr.m
 
 ## Stop or remove workers
 
-- To stop without cleanup, run `handoff stop <b>` and leave the worktree in place.
+- To stop without cleanup, run `handoff stop <b>`.
 - Once a worker's PRs merge or cleanup is requested, run [`handoff remove <b>`](cli/README.md#remove). Report `session_kept`, renamed notes and tracking failures; resolve refusals before retrying.
 - After a dotfiles merge, use `deploy`. Companion repositories own their own release process.
