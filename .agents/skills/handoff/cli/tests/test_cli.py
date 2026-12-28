@@ -10,14 +10,16 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import Repo
+from fakes import Repo
 
-from processes import Commands
+from services import Commands
 
 
 def test_uv_script_entrypoint_reports_the_coordinator(repo: Repo, cli_env: dict[str, str]) -> None:
+    # GIVEN
     script = Path(__file__).parents[1] / "handoff.py"
 
+    # WHEN
     result = subprocess.run(
         ["uv", "run", "--no-project", "--script", str(script), "check"],
         cwd=repo.checkout,
@@ -27,13 +29,16 @@ def test_uv_script_entrypoint_reports_the_coordinator(repo: Repo, cli_env: dict[
         check=True,
     )
 
+    # THEN
     assert json.loads(result.stdout)["coordinator"] == "agy"
 
 
 def test_open_send_and_remove_a_worker(repo: Repo, cli_env: dict[str, str]) -> None:
+    # GIVEN
     script = str(Path(__file__).parents[1] / "handoff.py")
     state = Path(cli_env["FAKE_STATE"])
 
+    # WHEN
     opened = subprocess.run(
         [sys.executable, script, "open", "--recipe", "new-change", "task"],
         cwd=repo.checkout,
@@ -57,6 +62,7 @@ def test_open_send_and_remove_a_worker(repo: Repo, cli_env: dict[str, str]) -> N
         [sys.executable, script, "remove", "task"], cwd=repo.checkout, env=cli_env, capture_output=True, check=True
     )
 
+    # THEN
     assert hc["terminals"][worker["terminal"]]["argv"] == [
         "opencode-native",
         "mini",
@@ -74,25 +80,30 @@ def test_open_send_and_remove_a_worker(repo: Repo, cli_env: dict[str, str]) -> N
 
 
 def test_worktree_track_and_remove_without_a_coordinator(repo: Repo, cli_env: dict[str, str], git: Commands) -> None:
+    # GIVEN
     cli = Commands(
         environment={**cli_env, "HC_TERMINAL_ID": "", "OPENCODE_SESSION_ID": "", "HANDOFF_TRACKER_ISSUE": ""}
     )
-    argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py")]
+    argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py"), "--repo", "checkout"]
     state = Path(cli_env["FAKE_STATE"])
     opencode_before = (state / "opencode.json").read_text()
     head = git.run(["git", "rev-parse", "HEAD"], cwd=repo.checkout)
 
-    prepared = json.loads(cli.run([*argv, "worktree", "task"], cwd=repo.checkout))
+    # WHEN
+    prepared = json.loads(cli.run([*argv, "worktree", "task"], cwd=repo.root))
     worktree = Path(prepared["worktree"])
+    branch_before_removal = git.run(["git", "symbolic-ref", "--short", "HEAD"], cwd=worktree)
+    tracked = json.loads(cli.run([*argv, "track", "task", "--stage", "implementing"], cwd=repo.root))
+    removed = json.loads(cli.run([*argv, "remove", "task"], cwd=repo.root))
+
+    # THEN
     assert worktree != repo.checkout
     assert prepared["start_sha"] == prepared["review"]["merge_base"] == head
-    assert git.run(["git", "symbolic-ref", "--short", "HEAD"], cwd=worktree) == "task"
-    tracked = json.loads(cli.run([*argv, "track", "task", "--stage", "implementing"], cwd=repo.checkout))
-    removed = json.loads(cli.run([*argv, "remove", "task"], cwd=repo.checkout))
+    assert branch_before_removal == "task"
 
     assert prepared["tracker"] == tracked["tracker"] == removed["tracker"] == {"kind": "disabled"}
     assert not worktree.exists()
-    assert not (repo.common_dir / "handoff/task.json").exists()
+    assert not (repo.checkout / ".git/handoff/task.json").exists()
     assert git.capture(["git", "show-ref", "--verify", "refs/heads/task"], cwd=repo.checkout).returncode != 0
     assert "session_kept" not in removed
     assert (state / "opencode.json").read_text() == opencode_before
@@ -192,24 +203,10 @@ def test_unusable_base_leaves_no_branch_or_worker(
     assert not (Path(cli_env["FAKE_STATE"]) / "hc.json").exists()
 
 
-def test_repo_selects_the_target_checkout_from_outside_it(repo: Repo, cli_env: dict[str, str], git: Commands) -> None:
-    cli = Commands(environment=cli_env)
-    nested = repo.checkout / "subdir"
-    nested.mkdir()
-    argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py"), "--repo", str(nested.relative_to(repo.root))]
-
-    checked = json.loads(cli.run([*argv, "check"], cwd=repo.root))
-    prepared = json.loads(cli.run([*argv, "worktree", "task"], cwd=repo.root))
-
-    assert checked["checkout"] == str(repo.checkout)
-    assert prepared["start_sha"] == git.run(["git", "rev-parse", "main"], cwd=repo.checkout)
-    assert git.run(["git", "symbolic-ref", "--short", "HEAD"], cwd=Path(prepared["worktree"])) == "task"
-    assert (repo.common_dir / "handoff/task.json").is_file()
-
-
 def test_repo_does_not_bypass_refusal_to_review_or_remove_from_inside_the_worktree(
     repo: Repo, cli_env: dict[str, str], git: Commands
 ) -> None:
+    # GIVEN
     git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "change"], cwd=repo.checkout)
     git.run(["git", "push", "--quiet", "origin", "main"], cwd=repo.checkout)
     cli = Commands(environment=cli_env)
@@ -223,9 +220,11 @@ def test_repo_does_not_bypass_refusal_to_review_or_remove_from_inside_the_worktr
     state_file = Path(cli_env["FAKE_STATE"]) / "opencode.json"
     state_before = state_file.read_text()
 
+    # WHEN
     reviewed = cli.capture([*argv, "review", "task", "--range", scope], cwd=caller)
     removed = cli.capture([*argv, "remove", "task"], cwd=caller)
 
+    # THEN
     assert (reviewed.returncode, removed.returncode) == (1, 1)
     assert f"outside {worktree}" in json.loads(reviewed.stderr)["error"]
     assert f"outside {worktree}" in json.loads(removed.stderr)["error"]
@@ -235,6 +234,7 @@ def test_repo_does_not_bypass_refusal_to_review_or_remove_from_inside_the_worktr
 
 
 def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: dict[str, str], git: Commands) -> None:
+    # GIVEN
     cli = Commands(environment=cli_env)
     argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py")]
     opened = json.loads(cli.run([*argv, "open", "task", "--recipe", "new-change"], cwd=repo.checkout))
@@ -243,6 +243,7 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
     scope = f"{opened['review']['merge_base']}..{head}"
 
+    # WHEN
     result = json.loads(
         cli.run(
             [
@@ -263,6 +264,7 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
         )
     )
 
+    # THEN
     assert result == {"branch": "task", "range": scope, "report": "Review complete"}
     state = Path(cli_env["FAKE_STATE"])
     opencode = json.loads((state / "opencode.json").read_text())
@@ -277,12 +279,16 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     assert hc["terminals"]["t101"]["cwd"] == str(worktree)
     prompt = sent["text"]
     assert scope in prompt and str(worktree) in prompt
+    fallback = Path(__file__).resolve().parents[5] / "REVIEW.md"
+    assert str(fallback) in prompt
     verification_values = ("just check", "passed", "git diff --check", "no errors")
     positions = [prompt.index(value) for value in verification_values]
     assert positions == sorted(positions)
     assert "worker narrative" not in prompt
 
     git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "follow-up"], cwd=worktree)
+    guidance = worktree / "REVIEW.md"
+    guidance.write_text("# Worktree review guidance\n")
     new_scope = f"{opened['review']['merge_base']}..{git.run(['git', 'rev-parse', 'HEAD'], cwd=worktree)}"
     continued = json.loads(
         cli.run(
@@ -296,59 +302,36 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     _, follow_up = opencode["prompts"]
     assert follow_up["session"] == reviewer["id"]
     assert new_scope in follow_up["text"] and "`just check` → reran" in follow_up["text"]
+    assert str(guidance) in follow_up["text"] and str(fallback) not in follow_up["text"]
     assert json.loads((state / "hc.json").read_text())["terminals"] == hc["terminals"]
-
-
-def test_review_prefers_worktree_guidance_and_falls_back_to_the_script_repository(
-    repo: Repo, cli_env: dict[str, str], git: Commands
-) -> None:
-    cli = Commands(environment=cli_env)
-    argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py"), "--repo", "checkout"]
-    checkout_review = repo.checkout / "REVIEW.md"
-    checkout_review.write_text("# Coordinator checkout review guidance\n")
-    opened = json.loads(cli.run([*argv, "open", "task", "--recipe", "new-change"], cwd=repo.root))
-    worktree = Path(opened["worktree"])
-    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "change"], cwd=worktree)
-    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
-    scope = f"{opened['review']['merge_base']}..{head}"
-    fallback = Path(__file__).resolve().parents[5] / "REVIEW.md"
-
-    cli.run([*argv, "review", "task", "--range", scope], cwd=repo.root)
-    worktree_review = worktree / "REVIEW.md"
-    worktree_review.write_text("# Worktree review guidance\n")
-    cli.run([*argv, "review", "task", "--continue", "--range", scope], cwd=repo.root)
-
-    state = json.loads((Path(cli_env["FAKE_STATE"]) / "opencode.json").read_text())
-    first, follow_up = state["prompts"]
-    assert str(fallback) in first["text"]
-    assert str(checkout_review) not in first["text"]
-    assert str(worktree_review) in follow_up["text"]
-    assert str(fallback) not in follow_up["text"]
-    assert str(checkout_review) not in follow_up["text"]
 
 
 @pytest.mark.parametrize(
     ("scope", "checks", "error"),
     [
-        ("origin/main..HEAD", [], "two full 40-character commit SHAs"),
+        ("origin/main..HEAD", [], "commit SHAs"),
         (f"{'a' * 40}..{'b' * 40}", ["--verification", "just check", " "], "non-blank command and result"),
     ],
 )
 def test_review_cli_refuses_invalid_input_before_review(
     repo: Repo, cli_env: dict[str, str], scope: str, checks: list[str], error: str
 ) -> None:
+    # GIVEN
     cli = Commands(environment=cli_env)
     argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py")]
 
+    # WHEN
     result = cli.capture([*argv, "review", "task", "--range", scope, *checks], cwd=repo.checkout)
 
+    # THEN
     assert result.returncode == 1
     assert error in json.loads(result.stderr)["error"]
     state = json.loads((Path(cli_env["FAKE_STATE"]) / "opencode.json").read_text())
-    assert state == {"sessions": {"ses_coordinator": {"id": "ses_coordinator"}}}
+    assert state == {"sessions": {"ses_coordinator": {"id": "ses_coordinator", "time": {}}}}
 
 
 def test_answer_submits_a_form_answer_from_stdin(repo: Repo, cli_env: dict[str, str]) -> None:
+    # GIVEN
     script = str(Path(__file__).parents[1] / "handoff.py")
     state = Path(cli_env["FAKE_STATE"])
     opened = subprocess.run(
@@ -364,6 +347,7 @@ def test_answer_submits_a_form_answer_from_stdin(repo: Repo, cli_env: dict[str, 
     opencode["sessions"][worker]["form"] = [{"id": "frm_1", "title": "Which?"}]
     (state / "opencode.json").write_text(json.dumps(opencode))
 
+    # WHEN
     answered = subprocess.run(
         [sys.executable, script, "answer", "task", "frm_1", "submit"],
         cwd=repo.checkout,
@@ -374,6 +358,7 @@ def test_answer_submits_a_form_answer_from_stdin(repo: Repo, cli_env: dict[str, 
         check=True,
     )
 
+    # THEN
     assert json.loads(answered.stdout)["session_id"] == worker
     opencode = json.loads((state / "opencode.json").read_text())
     assert opencode["form_replies"] == [{"form": "frm_1", "answer": {"choice": "a"}}]
@@ -382,8 +367,10 @@ def test_answer_submits_a_form_answer_from_stdin(repo: Repo, cli_env: dict[str, 
 
 @pytest.mark.parametrize("reply", ["once", "submit"])
 def test_answer_refuses_a_message_that_opencode_would_drop(repo: Repo, cli_env: dict[str, str], reply: str) -> None:
+    # GIVEN
     script = str(Path(__file__).parents[1] / "handoff.py")
 
+    # WHEN
     refused = subprocess.run(
         [sys.executable, script, "answer", "task", "frm_1", reply, "--message", "why"],
         cwd=repo.checkout,
@@ -393,8 +380,44 @@ def test_answer_refuses_a_message_that_opencode_would_drop(repo: Repo, cli_env: 
         text=True,
     )
 
+    # THEN
     assert refused.returncode == 1
     assert "--message" in json.loads(refused.stderr)["error"]
+
+
+def test_continue_restores_the_split_without_creating_another_reviewer(
+    repo: Repo,
+    cli_env: dict[str, str],
+    git: Commands,
+) -> None:
+    # GIVEN
+    cli = Commands(environment=cli_env)
+    argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py")]
+    opened = json.loads(cli.run([*argv, "open", "task", "--recipe", "new-change"], cwd=repo.checkout))
+    tree = Path(opened["worktree"])
+    git.run(["git", "commit", "--allow-empty", "-m", "change"], cwd=tree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=tree)
+    review = [*argv, "review", "task", "--range", f"{opened['start_sha']}..{head}"]
+    cli.run(review, cwd=repo.checkout)
+    state = Path(cli_env["FAKE_STATE"])
+    hc_file = state / "hc.json"
+    hc = json.loads(hc_file.read_text())
+    [closed] = set(hc["terminals"]) - {opened["terminal"]}
+    hc["terminals"][closed]["state"] = "finished"
+    hc_file.write_text(json.dumps(hc))
+
+    # WHEN
+    result = json.loads(cli.run([*review, "--continue"], cwd=repo.checkout))
+
+    # THEN
+    assert result["report"] == "Review complete"
+    opencode = json.loads((state / "opencode.json").read_text())
+    first, second = opencode["prompts"]
+    assert first["session"] == second["session"] and len(opencode["sessions"]) == 3
+    terminals = json.loads(hc_file.read_text())["terminals"]
+    assert closed not in terminals
+    [replacement] = set(terminals) - {opened["terminal"]}
+    assert terminals[replacement]["argv"][-2:] == ["--session", first["session"]]
 
 
 @pytest.fixture
@@ -402,7 +425,9 @@ def cli_env(repo: Repo, git: Commands) -> dict[str, str]:
     """An OpenCode coordinator in a Herdr terminal, with the fakes first on `PATH`."""
     state = repo.root / "state"
     state.mkdir()
-    (state / "opencode.json").write_text(json.dumps({"sessions": {"ses_coordinator": {"id": "ses_coordinator"}}}))
+    (state / "opencode.json").write_text(
+        json.dumps({"sessions": {"ses_coordinator": {"id": "ses_coordinator", "time": {}}}})
+    )
     return {
         **git.environment,
         "PATH": f"{Path(__file__).parent / 'fakes'}:{git.environment['PATH']}",

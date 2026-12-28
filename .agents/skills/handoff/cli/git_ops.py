@@ -1,264 +1,229 @@
-"""Branch, worktree, handle and note operations in the coordinator's checkout."""
+"""Resolve Git inputs before applying worktree plans and destructive effects."""
 
 import filecmp
 import itertools
-import json
 import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
-from pydantic import ValidationError
-
-from models import (
-    BranchOrigin,
-    BranchStart,
-    CopiedNotes,
-    DefaultBranchStart,
-    Environment,
-    ExplicitBranchStart,
-    Handle,
-    HandoffError,
-    PrHead,
-    PullRequestTarget,
-    ReviewRange,
-    ReviewSession,
-    SavedHandle,
-    WorktreeHandle,
-)
-from processes import Commands
-from services import GitHub
-
-
-def load_saved_handle(env: Environment, branch: str) -> SavedHandle:
-    path = env.handle_path(branch)
-    if not path.exists():
-        raise HandoffError(f"no handoff for {branch}: {path} does not exist")
-    try:
-        data = json.loads(path.read_text())
-        handle = WorktreeHandle.model_validate(data) if data.get("kind") == "worktree" else Handle.from_json(data)
-        if handle.branch != branch:
-            raise ValueError(f"saved branch is {handle.branch}, expected {branch}")
-        return handle
-    except (AttributeError, KeyError, TypeError, ValueError) as error:
-        raise HandoffError(f"invalid handoff handle {path}: {error}") from error
-
-
-def load_handle(env: Environment, branch: str) -> Handle:
-    handle = load_saved_handle(env, branch)
-    if isinstance(handle, WorktreeHandle):
-        raise HandoffError(f"{branch} has no worker; use open to attach one, or use track or remove")
-    return handle
-
-
-def save_handle(env: Environment, handle: SavedHandle) -> None:
-    path = env.handle_path(handle.branch)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(handle.to_json(), indent=2) + "\n")
-
-
-def load_review(path: Path) -> ReviewSession | None:
-    try:
-        return ReviewSession.model_validate_json(path.read_bytes())
-    except FileNotFoundError:
-        return None
-    except ValidationError as error:
-        raise HandoffError.from_validation(f"review session {path}", error) from error
-
-
-def save_review(path: Path, review: ReviewSession) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(mode="w", dir=path.parent, delete_on_close=False) as stream:
-        stream.write(review.model_dump_json() + "\n")
-        stream.close()
-        Path(stream.name).replace(path)
-
-
-def validate_branch(commands: Commands, branch: str) -> None:
-    result = commands.capture(["git", "check-ref-format", f"refs/heads/{branch}"])
-    if branch.startswith("-") or result.returncode != 0:
-        raise HandoffError(f"invalid branch name {branch!r}")
+from models import BranchName, BranchOrigin, Environment, HandoffError, WorkerHandle, WorktreeHandle
+from services import Commands, GitHub
 
 
 @dataclass(frozen=True)
-class ResolvedBase:
-    branch: str
+class BranchStart:
     source: str
-    oid: str
+    head: str
+    base: BranchName
+    base_sha: str
+    merge_base: str
+
+    def fields(self) -> dict[str, object]:
+        """Project the CLI's start and review metadata."""
+        return {
+            "from": f"{self.source} {self.head}",
+            "start_sha": self.head,
+            "base": {"branch": self.base, "sha": self.base_sha},
+            "review": {"merge_base": self.merge_base},
+        }
 
 
-def _branch_base(commands: Commands, checkout: Path, origin: BranchOrigin | PrHead) -> ResolvedBase:
-    match origin:
-        case DefaultBranchStart():
-            base = default_branch(commands, checkout)
-        case PrHead(base=base):
-            pass
-        case ExplicitBranchStart(branch=base):
-            local_ref = f"refs/heads/{base}"
-            if ref_exists(commands, checkout, local_ref):
-                return ResolvedBase(base, base, commands.run(["git", "rev-parse", local_ref], cwd=checkout))
-    return ResolvedBase(base, f"origin/{base}", fetch_branch(commands, checkout, base))
+@dataclass(frozen=True)
+class WorktreePlan:
+    branch: BranchName
+    worktree: Path
+    start: BranchStart
+
+    def _add(self, commands: Commands, env: Environment, created: list[str]) -> None:
+        self.worktree.parent.mkdir(parents=True, exist_ok=True)
+        commands.run(["git", "worktree", "add", "--quiet", str(self.worktree), self.branch], cwd=env.checkout)
+        created.append(f"worktree {self.worktree}")
 
 
-def prepare_new_branch(
-    commands: Commands, checkout: Path, branch: str, origin: BranchOrigin, created: list[str]
-) -> BranchStart:
-    base = _branch_base(commands, checkout, origin)
-    commands.run(["git", "-C", str(checkout), "branch", "--quiet", "--no-track", branch, base.oid])
-    created.append(f"branch {branch}")
-    return BranchStart(
-        source=base.source, start_sha=base.oid, base_branch=base.branch, base_sha=base.oid, merge_base=base.oid
-    )
+@dataclass(frozen=True)
+class NewBranchPlan(WorktreePlan):
+    def apply(self, commands: Commands, env: Environment, created: list[str]) -> None:
+        """Create an untracked branch at the resolved base and check it out."""
+        commands.run(["git", "branch", "--quiet", "--no-track", self.branch, self.start.head], cwd=env.checkout)
+        created.append(f"branch {self.branch}")
+        self._add(commands, env, created)
 
 
-def pr_head(github: GitHub, target: PullRequestTarget) -> PrHead:
-    head = github.pull_request(target.number)
-    # A fork's branch is not origin's branch with the same name.
-    if head["isCrossRepository"]:
-        raise HandoffError(f"PR {target.number}'s head is in a fork; this skill does not check out fork heads")
-    return PrHead(target=target, branch=head["headRefName"], oid=head["headRefOid"], base=head["baseRefName"])
+@dataclass(frozen=True)
+class PrBranchPlan(WorktreePlan):
+    upstream: str | None
+
+    def apply(self, commands: Commands, env: Environment, created: list[str]) -> None:
+        """Use the matching local branch or create a branch tracking the PR head."""
+        if self.upstream is not None:
+            commands.run(["git", "branch", "--quiet", "--no-track", self.branch, self.start.head], cwd=env.checkout)
+            created.append(f"branch {self.branch}")
+            commands.run(["git", "branch", "--set-upstream-to", self.upstream, self.branch], cwd=env.checkout)
+        self._add(commands, env, created)
 
 
-def prepare_pr_branch(commands: Commands, checkout: Path, head: PrHead, created: list[str]) -> BranchStart:
-    """Check out the PR's verified head, after its base is fetched and its merge base found, so a failure creates
-    no branch."""
-    branch = head.branch
-    remote_oid = fetch_branch(commands, checkout, branch)
-    if remote_oid != head.oid:
-        raise HandoffError(f"origin/{branch} is {remote_oid} but the PR's head is {head.oid}")
-    local_exists = ref_exists(commands, checkout, f"refs/heads/{branch}")
-    if local_exists:
-        local_oid = commands.run(["git", "-C", str(checkout), "rev-parse", f"refs/heads/{branch}"])
-        if local_oid != remote_oid:
-            raise HandoffError(f"local {branch} is {local_oid} but origin/{branch} is {remote_oid}; ask which to use")
-    base_oid = fetch_branch(commands, checkout, head.base)
-    merge_base = commands.run(["git", "-C", str(checkout), "merge-base", base_oid, remote_oid])
-    if not local_exists:
-        commands.run(["git", "-C", str(checkout), "branch", "--quiet", "--track", branch, f"origin/{branch}"])
-        created.append(f"branch {branch}")
-    return BranchStart(
-        source=f"origin/{branch}", start_sha=remote_oid, base_branch=head.base, base_sha=base_oid, merge_base=merge_base
-    )
+@dataclass(frozen=True)
+class AdoptWorktreePlan(WorktreePlan):
+    def apply(self, commands: Commands, env: Environment, created: list[str]) -> None:
+        """The saved worktree is already checked out."""
 
 
-def existing_worktree_start(
-    commands: Commands, checkout: Path, handle: WorktreeHandle, origin: BranchOrigin | PrHead
-) -> BranchStart:
-    worktree = handle.worktree
-    ref = commands.capture(["git", "-C", str(worktree), "symbolic-ref", "--quiet", "HEAD"])
-    if ref.returncode != 0 or ref.stdout.strip() != f"refs/heads/{handle.branch}":
-        raise HandoffError(f"{worktree} is not on branch {handle.branch}")
-    head = commands.run(["git", "rev-parse", "HEAD"], cwd=worktree)
-    base = _branch_base(commands, checkout, origin)
-    merge_base = commands.run(["git", "merge-base", base.oid, head], cwd=worktree)
-    return BranchStart(
-        source=handle.branch, start_sha=head, base_branch=base.branch, base_sha=base.oid, merge_base=merge_base
-    )
+@dataclass(frozen=True)
+class VerifiedRemoval:
+    branch: BranchName
+    worktree: Path
+    stale_ref: str | None
 
 
-def check_review_range(commands: Commands, worktree: Path, commits: ReviewRange) -> None:
-    for sha in (commits.merge_base, commits.head):
-        result = commands.capture(["git", "cat-file", "-t", sha], cwd=worktree)
-        if result.returncode != 0 or result.stdout.strip() != "commit":
-            raise HandoffError(f"{sha} is not a commit in {worktree}")
-    if commands.run(["git", "merge-base", commits.merge_base, commits.head], cwd=worktree) != commits.merge_base:
-        raise HandoffError(f"{commits.merge_base} is not an ancestor of {commits.head}")
+def _has_ref(commands: Commands, checkout: Path, ref: str) -> bool:
+    result = commands.capture(["git", "show-ref", "--verify", "--quiet", ref], cwd=checkout)
+    if result.returncode not in (0, 1):
+        raise HandoffError(f"git show-ref {ref}: {result.stderr.strip()}")
+    return result.returncode == 0
 
 
-def check_nothing_lost(commands: Commands, github: GitHub, checkout: Path, branch: str) -> tuple[bool, tuple[str, ...]]:
-    """Refuse loss of commits; return whether the branch exists on origin and the fetched origin refs."""
-    default = default_branch(commands, checkout)
-    fetch_branch(commands, checkout, default)
-    verified_refs = (f"origin/{default}",)
-    on_origin = branch_on_origin(commands, checkout, branch)
-    if on_origin:
-        fetch_branch(commands, checkout, branch)
-        verified_refs += (f"origin/{branch}",)
-    tip = commands.run(["git", "-C", str(checkout), "rev-parse", f"refs/heads/{branch}"])
+def _default(commands: Commands, checkout: Path) -> BranchName:
+    lines = commands.run(["git", "ls-remote", "--symref", "origin", "HEAD"], cwd=checkout).splitlines()
+    match = re.fullmatch(r"ref: refs/heads/(\S+)\tHEAD", next(iter(lines), ""))
+    if match is None:
+        raise HandoffError("origin did not name its default branch")
+    return branch_name(commands, match[1])
+
+
+def _fetch(commands: Commands, checkout: Path, branch: BranchName) -> str:
+    remote = f"refs/remotes/origin/{branch}"
+    commands.run(["git", "fetch", "--quiet", "origin", f"+refs/heads/{branch}:{remote}"], cwd=checkout)
+    return commands.run(["git", "rev-parse", remote], cwd=checkout)
+
+
+def branch_name(commands: Commands, raw: str) -> BranchName:
+    """Validate a literal local branch name for Git and state paths."""
+    if raw.startswith("-") or commands.capture(["git", "check-ref-format", f"refs/heads/{raw}"]).returncode:
+        raise HandoffError(f"invalid branch name {raw!r}")
+    return BranchName(raw)
+
+
+def branch_base(commands: Commands, checkout: Path, origin: BranchOrigin) -> BranchStart:
+    """Prefer a named local base; the default base always comes from origin."""
+    base = origin.base or _default(commands, checkout)
+    if origin.base is not None and _has_ref(commands, checkout, ref := f"refs/heads/{base}"):
+        sha = commands.run(["git", "rev-parse", ref], cwd=checkout)
+        return BranchStart(base, sha, base, sha, sha)
+    sha = _fetch(commands, checkout, base)
+    return BranchStart(f"origin/{base}", sha, base, sha, sha)
+
+
+def remote_base(commands: Commands, checkout: Path, base: BranchName) -> BranchStart:
+    """Fetch a PR base from origin, regardless of the local branch."""
+    sha = _fetch(commands, checkout, base)
+    return BranchStart(f"origin/{base}", sha, base, sha, sha)
+
+
+def plan_pr(
+    commands: Commands,
+    env: Environment,
+    branch: BranchName,
+    worktree: Path,
+    head: str,
+    base: BranchName,
+) -> PrBranchPlan:
+    """Verify the origin and local PR head before planning a checkout."""
+    remote = _fetch(commands, env.checkout, branch)
+    if remote != head:
+        raise HandoffError(f"origin/{branch} is {remote} but the PR's head is {head}")
+    ref = f"refs/heads/{branch}"
+    upstream = None
+    if _has_ref(commands, env.checkout, ref):
+        local = commands.run(["git", "rev-parse", ref], cwd=env.checkout)
+        if local != remote:
+            raise HandoffError(f"local {branch} is {local} but origin/{branch} is {remote}; ask which to use")
+    else:
+        upstream = f"origin/{branch}"
+    base_sha = _fetch(commands, env.checkout, base)
+    merge = commands.run(["git", "merge-base", base_sha, head], cwd=env.checkout)
+    start = BranchStart(f"origin/{branch}", head, base, base_sha, merge)
+    return PrBranchPlan(branch, worktree, start, upstream)
+
+
+def adopt_start(commands: Commands, branch: BranchName, tree: Path, base: BranchStart) -> BranchStart:
+    """Measure the current worktree HEAD against its freshly resolved base."""
+    ref = commands.capture(["git", "symbolic-ref", "--quiet", "HEAD"], cwd=tree)
+    if ref.returncode or ref.stdout.strip() != f"refs/heads/{branch}":
+        raise HandoffError(f"{tree} is not on branch {branch}")
+    head = commands.run(["git", "rev-parse", "HEAD"], cwd=tree)
+    merge = commands.run(["git", "merge-base", base.base_sha, head], cwd=tree)
+    return BranchStart(branch, head, base.base, base.base_sha, merge)
+
+
+def verify_removal(
+    commands: Commands, github: GitHub, env: Environment, handle: WorkerHandle | WorktreeHandle
+) -> VerifiedRemoval:
+    """Require the named branch and worktree HEAD to survive cleanup."""
+    branch, tree = handle.branch, handle.worktree
+    default = _default(commands, env.checkout)
+    refs = [_fetch(commands, env.checkout, default)]
+    remote = commands.capture(["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}"], cwd=env.checkout)
+    if remote.returncode not in (0, 2):
+        raise HandoffError(f"git ls-remote origin {branch}: {remote.stderr.strip()}")
+    tracking = f"refs/remotes/origin/{branch}"
+    stale = None
+    if remote.returncode == 0:
+        refs.append(_fetch(commands, env.checkout, branch))
+    elif _has_ref(commands, env.checkout, tracking):
+        stale = f"origin/{branch}"
+    tip = commands.run(["git", "rev-parse", f"refs/heads/{branch}"], cwd=env.checkout)
     prs = github.pull_requests_for_head(branch)
-    # A squash merge does not place the branch's commits on the default branch.
-    if any(pr["state"] == "MERGED" and pr["headRefOid"] == tip for pr in prs):
-        return on_origin, verified_refs
-    unique = commands.run(
-        ["git", "log", "--oneline", tip, "--not", *verified_refs, f"--exclude={branch}", "--branches"],
-        cwd=checkout,
-    )
-    if unique:
-        refs = ", ".join(verified_refs)
-        raise HandoffError(f"{branch} has commits not kept by {refs} or any surviving local branch:\n{unique}")
-    return on_origin, verified_refs
-
-
-def check_head_kept(commands: Commands, worktree: Path, verified_refs: tuple[str, ...]) -> None:
-    """Refuse detached commits outside local branches and the verified origin refs."""
-    detached = commands.run(
-        ["git", "-C", str(worktree), "log", "--oneline", "HEAD", "--not", *verified_refs, "--branches"]
-    )
+    if not any(pr.state == "MERGED" and pr.oid == tip for pr in prs):
+        unique = commands.run(
+            ["git", "log", "--oneline", tip, "--not", *refs, f"--exclude={branch}", "--branches", "--"],
+            cwd=env.checkout,
+        )
+        if unique:
+            raise HandoffError(f"{branch} has commits not kept by origin or any surviving local branch:\n{unique}")
+    detached = commands.run(["git", "log", "--oneline", "HEAD", "--not", *refs, "--branches", "--"], cwd=tree)
     if detached:
-        refs = ", ".join(verified_refs)
-        raise HandoffError(f"{worktree} has commits at HEAD not kept by {refs} or any local branch:\n{detached}")
+        raise HandoffError(f"{tree} has commits at HEAD not kept by origin or any local branch:\n{detached}")
+    return VerifiedRemoval(branch, tree, stale)
 
 
-def copy_notes(commands: Commands, worktree: Path, checkout: Path, branch: str) -> CopiedNotes:
-    """Copy gitignored .agents files except skill caches, preserving differing coordinator notes."""
+def delete_worktree(commands: Commands, env: Environment, proof: VerifiedRemoval) -> None:
+    """Discard the verified worktree, branch, and any stale tracking ref."""
+    commands.run(["git", "worktree", "remove", "--force", str(proof.worktree)], cwd=env.checkout)
+    commands.run(["git", "branch", "-D", proof.branch], cwd=env.checkout)
+    if proof.stale_ref is not None:
+        commands.run(["git", "branch", "-dr", proof.stale_ref], cwd=env.checkout)
+    env.handle_path(proof.branch).unlink()
+
+
+def copy_notes(commands: Commands, env: Environment, proof: VerifiedRemoval) -> dict[str, object]:
+    """Keep ignored notes, choosing a different name for conflicting copies."""
     ignored = commands.run(
-        ["git", "-C", str(worktree), "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", ".agents"]
+        ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", ".agents"], cwd=proof.worktree
     )
-    notes = [Path(path) for path in ignored.split("\0") if path and not Path(path).is_relative_to(".agents/skills")]
-    copied: list[Path] = []
-    identical: list[Path] = []
-    renamed: dict[Path, Path] = {}
-    tag = branch.replace("/", "-")
-    for note in notes:
-        candidates = itertools.chain(
+    copied, identical, renamed = [], [], {}
+    tag = proof.branch.replace("/", "-")
+    for note in map(Path, filter(None, ignored.split("\0"))):
+        if note.is_relative_to(".agents/skills"):
+            continue
+        source = proof.worktree / note
+        names = itertools.chain(
             [note, note.with_name(f"{note.stem}.{tag}{note.suffix}")],
             (note.with_name(f"{note.stem}.{tag}-{n}{note.suffix}") for n in itertools.count(2)),
         )
         target = next(
             path
-            for path in candidates
-            if not (checkout / path).exists() or filecmp.cmp(worktree / note, checkout / path, shallow=False)
+            for path in names
+            if not (env.checkout / path).exists() or filecmp.cmp(source, env.checkout / path, shallow=False)
         )
-        if (checkout / target).exists():
-            identical.append(note)
-            continue
-        (checkout / target).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(worktree / note, checkout / target)
-        if target == note:
-            copied.append(note)
+        destination = env.checkout / target
+        if destination.exists():
+            identical.append(str(note))
         else:
-            renamed[note] = target
-    return CopiedNotes(copied=copied, identical=identical, renamed=renamed)
-
-
-def default_branch(commands: Commands, checkout: Path) -> str:
-    """Ask origin; many clones do not have refs/remotes/origin/HEAD."""
-    symref = commands.run(["git", "-C", str(checkout), "ls-remote", "--symref", "origin", "HEAD"]).splitlines()[0]
-    match = re.fullmatch(r"ref: refs/heads/(\S+)\tHEAD", symref)
-    if match is None:
-        raise HandoffError(f"origin did not name its default branch: {symref}")
-    return str(match.group(1))
-
-
-def fetch_branch(commands: Commands, checkout: Path, branch: str) -> str:
-    commands.run(
-        ["git", "-C", str(checkout), "fetch", "--quiet", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"]
-    )
-    return commands.run(["git", "-C", str(checkout), "rev-parse", f"refs/remotes/origin/{branch}"])
-
-
-def branch_on_origin(commands: Commands, checkout: Path, branch: str) -> bool:
-    result = commands.capture(
-        ["git", "-C", str(checkout), "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}"]
-    )
-    if result.returncode not in (0, 2):
-        raise HandoffError(f"git ls-remote origin {branch}: {result.stderr.strip()}")
-    return result.returncode == 0
-
-
-def ref_exists(commands: Commands, checkout: Path, ref: str) -> bool:
-    result = commands.capture(["git", "-C", str(checkout), "show-ref", "--verify", "--quiet", ref])
-    if result.returncode not in (0, 1):
-        raise HandoffError(f"git show-ref {ref}: {result.stderr.strip()}")
-    return result.returncode == 0
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+            if target == note:
+                copied.append(str(note))
+            else:
+                renamed[str(note)] = str(target)
+    return {"copied_notes": copied, "identical_notes": identical, "renamed_notes": renamed}
