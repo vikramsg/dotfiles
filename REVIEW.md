@@ -3,6 +3,8 @@
 Check these first when reviewing a change, your own or someone else's.
 
 - Coding: check changed code and tests against the principles in [.agents/skills/coding/SKILL.md](.agents/skills/coding/SKILL.md), [docs/anti-patterns.md](docs/anti-patterns.md) and, for Python, [docs/python-patterns.md](docs/python-patterns.md).
+- Simplification: judge simplifications and overhauls against what the user needs. Flag unnecessary code or doc sections moved rather than removed, even when prior behaviour is preserved.
+- Ownership: flag [dependency-bag classes (AP-20)](docs/anti-patterns.md) and code that reaches into another tool's private schema. Ask which tool owns the data and what interface it exposes.
 - Tests: When reporting a bug, check whether existing tests expect the incorrect behaviour. If so, point out those assertions and explain what they should expect instead. Request new tests only for behaviour not already covered.
 - Layering: outer layers call inner ones; IO and settings only at entry points. Tools, their config and their services sit where [AGENTS.md](AGENTS.md) says (`bin/<tool>/`, `<tool>/`, `lch/config.toml`, the root `justfile`).
 - Patterns: follow surrounding code and the repo's other tools except where they break the coding or Python guides above. Bring changed code into line with the guides instead of copying drift.

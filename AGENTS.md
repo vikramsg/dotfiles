@@ -12,7 +12,7 @@ Read every guide that applies before your first edit or command:
 
 ## Principles
 
-- **Simplicity:** Keep only guards, flags, layers and abstractions that serve a stated requirement or observed failure. Rely on the existing check or tool owner. Narrow accepted inputs or add failure conditions only when required.
+- **Simplicity:** Keep only guards, flags, layers and abstractions that serve a stated requirement or observed failure. Rely on the existing check or tool owner. Narrow accepted inputs or add failure conditions only when required. When simplifying or overhauling, read the code and docs with fresh eyes against what the user needs. Question whether existing features, backends, fallbacks, retries and doc sections should exist at all. Never scope a simplification to preserving everything except one patch. Raise questionable capabilities or ownership boundaries as candidates for deletion before refactoring around them.
 - **No unasked compatibility:** Add backward compatibility, migrations or legacy fallbacks only when explicitly asked.
 - **Concise user docs:** Keep READMEs and user guides to how to use the tool. Do not write implementation notes, internal mechanics, log traces, or defensive caveats into committed docs, and do not copy bloat already in the file. Delete passages contradicted by code changes.
 - **Corrections are classes of defect:** When corrected, find and fix every instance of the defect class in the change. Log context-doc changes in [docs/agents/](docs/agents/).

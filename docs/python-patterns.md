@@ -18,7 +18,7 @@ Conventions for Python code and pytest tests. See the [cross-language anti-patte
 - Pass IO dependencies explicitly and name the effect in the function name.
 - Add a function when it owns a distinct responsibility, such as a pure transformation or calculation, a real branch, an IO operation, shared production logic or a separate step in an already-complex function. A distinct responsibility can have just one caller.
 - Name the concrete thing the function creates or transforms. Avoid vague `build_*` and `normalize_*` names.
-- Introduce classes for models, framework patterns or state ownership. Do not use them to group stateless functions or for test convenience.
+- Reserve classes for Pydantic data models, framework patterns, or objects that own mutable state or an external resource lifecycle. A `@dataclass(frozen=True)` that bundles injected dependencies to group workflow methods is still a function bag ([AP-20](anti-patterns.md)). Use plain functions that take their dependencies as explicit inputs.
 
 ## Tests
 
