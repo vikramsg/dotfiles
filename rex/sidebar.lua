@@ -29,7 +29,7 @@ function M.state_block(blocks)
 end
 
 local function find_pane(node, id, ratio)
-  if node.block_id == id then return { ratio = ratio } end
+  if node.block_id == id then return { node = node, ratio = ratio } end
   local split = node.split
   if not split then return end
   if split.direction == "horizontal" then
@@ -47,12 +47,12 @@ function M.classify_sidebar(root, blocks, entry)
   if not entry then return { kind = "absent" } end
   local pane = find_pane(root, entry.block_id)
   if pane then
-    return { kind = "shown", block_id = entry.block_id, ratio = pane.ratio, only_pane = root.block_id == entry.block_id }
+    return { kind = "shown", block_id = entry.block_id, ratio = pane.ratio, pane = pane.node }
   end
   if not M.was_hidden(entry) then return { kind = "absent" } end
   for _, block in ipairs(blocks) do
     if block.block_id == entry.block_id and block.placement == "detached" then
-      return { kind = "hidden", block_id = entry.block_id, ratio = entry.ratio }
+      return { kind = "hidden", block_id = entry.block_id, ratio = entry.ratio, columns = entry.columns }
     end
   end
   return { kind = "absent" }
@@ -64,20 +64,27 @@ local function tiled_root(window)
   end
 end
 
+local function contains_block(window, id)
+  for _, layer in ipairs(window.layers) do
+    for _, block in ipairs(layer.blocks or {}) do
+      if block.block_id == id then return true end
+    end
+  end
+end
+
 local function read_tab(ctx, kind)
   if not ctx.block_id then error("Focus a pane in a tab first.", 0) end
   local session_id = ctx.session_id
-  local pane = must(rex.session.describe_block{ session_id = session_id, block_id = ctx.block_id }).block
-  local window_id = pane.window_id
-  if not window_id then error("Focus a pane in a tab first.", 0) end
   local view = must(rex.session.view{ session_id = session_id })
-  local root
+  local target
   for _, window in ipairs(view.windows) do
-    if window.window_id == window_id then
-      root = tiled_root(window)
+    if contains_block(window, ctx.block_id) then
+      target = window
       break
     end
   end
+  if not target then error("Focus a pane in a tab first.", 0) end
+  local window_id, root = target.window_id, tiled_root(target)
   if not root then error("This tab has no tiled panes.", 0) end
 
   local blocks = must(rex.session.list_blocks{ session_id = session_id }).blocks or {}
@@ -88,24 +95,27 @@ local function read_tab(ctx, kind)
   end
 
   local anchor, side = root, "after"
-  if kind == "nvim" and entries.browser then
-    local browser_id = entries.browser.block_id
+  local sibling = entries[kind == "nvim" and "browser" or "nvim"]
+  local sibling_id = sibling and sibling.block_id
+  if kind == "nvim" and sibling_id then
     local split = root.split
-    if root.block_id == browser_id then
+    if root.block_id == sibling_id then
       side = "before"
-    elseif split and split.direction == "horizontal" and find_pane(split.after, browser_id) then
+    elseif split and split.direction == "horizontal" and find_pane(split.after, sibling_id) then
       anchor = split.before
     end
   end
   return {
-    window_id = window_id, anchor = anchor, side = side, kind = kind,
+    window_id = window_id, root = root, anchor = anchor, side = side, kind = kind, sibling_id = sibling_id,
+    focused_block_id = view.active_window_id == window_id and target.focused_block_id or nil,
     state_id = state_id, sidebar = M.classify_sidebar(root, blocks, entries[kind]),
   }
 end
 
-local function remember(session_id, tab, block_id, hidden, ratio)
+local function remember(session_id, tab, block_id, hidden, ratio, columns)
   must(rex.block(tab.state_id):set_tab{
     session_id = session_id, window_id = tab.window_id, kind = tab.kind, block_id = block_id, hidden = hidden, ratio = ratio,
+    columns = columns,
   })
 end
 
@@ -136,23 +146,72 @@ local function first_block(node)
   return node.block_id
 end
 
+local function right_column(node, id)
+  local parent
+  while node.split and node.split.direction == "horizontal" do
+    parent, node = node, node.split.after
+  end
+  if node.block_id == id then return node, parent end
+end
+
+local function beside_column(tab, sibling, parent)
+  local sidebar = tab.sidebar
+  local sibling_width = sibling.rect[3]
+  local width
+  local columns = sidebar.columns
+  local saved_ratio = sidebar.ratio or 0.5
+  -- Older entries store only the pre-detach split ratio, relative to the main panes.
+  if columns and columns.sibling_id == sibling.block_id then
+    width, sibling_width = columns.width, columns.sibling_width
+  elseif not parent then
+    return tab.kind == "nvim" and 1 - saved_ratio or saved_ratio
+  elseif tab.kind == "nvim" then
+    width = (1 - saved_ratio) * (parent.rect[3] - sibling_width)
+  else
+    width = (1 - saved_ratio) * parent.rect[3]
+    sibling_width = sibling_width * saved_ratio
+  end
+
+  -- The move divides the sibling's space; only an outer-border resize can change the pair's combined width.
+  local span = width + sibling_width
+  local ratio = (tab.kind == "nvim" and width or sibling_width) / span
+  if parent and span < parent.rect[3] and math.abs(span - sibling.rect[3]) > 1e-12 then
+    return ratio, 1 - span / parent.rect[3]
+  end
+  return ratio
+end
+
 local function show(ctx, tab)
   local session_id, sidebar = ctx.session_id, tab.sidebar
-  -- move_block requires a block anchor; the placeholder holds the full-height column.
-  local placeholder = split_sidebar(session_id, tab, { command = { "/bin/cat" }, shell = "none" }, false)
+  local sibling, parent
+  if tab.sibling_id then sibling, parent = right_column(tab.root, tab.sibling_id) end
+  local anchor, side = tab.anchor.block_id, tab.side
+  local ratio = sidebar.columns and 1 - sidebar.columns.width or sidebar.ratio
+  local placeholder, border, border_ratio
+  if sibling then
+    anchor, side = sibling.block_id, tab.kind == "nvim" and "before" or "after"
+    ratio, border_ratio = beside_column(tab, sibling, parent)
+    if border_ratio then border = first_block(parent.split.before) end
+  else
+    if ratio and side == "before" then ratio = 1 - ratio end
+    if not anchor then
+      -- move_block can only anchor to a block, not a split.
+      placeholder = split_sidebar(session_id, tab, { command = { "/bin/cat" }, shell = "none" }, false)
+      if ratio then border, border_ratio = first_block(tab.anchor), ratio end
+      anchor, side, ratio = placeholder, "after", nil
+    end
+  end
   local _, move_error = rex.session.move_block{
-    session_id = session_id, block_id = sidebar.block_id, anchor_block_id = placeholder,
-    direction = "horizontal", side = "after",
+    session_id = session_id, block_id = sidebar.block_id, anchor_block_id = anchor,
+    direction = "horizontal", side = side, ratio = ratio,
   }
-  must(rex.block(placeholder):close{ session_id = session_id })
+  if placeholder then must(rex.block(placeholder):close{ session_id = session_id }) end
   if move_error then error(move_error, 0) end
   remember(session_id, tab, sidebar.block_id)
-  -- Giving new_split a ratio interferes with Rex.app's Autobalance.
-  if sidebar.ratio then
-    local before, after, ratio = first_block(tab.anchor), sidebar.block_id, sidebar.ratio
-    if tab.side == "before" then before, after, ratio = after, before, 1 - ratio end
+  if border then
     must(rex.session.resize_pane{
-      session_id = session_id, direction = "horizontal", before_block_id = before, after_block_id = after, ratio = ratio,
+      session_id = session_id, direction = "horizontal",
+      before_block_id = border, after_block_id = sidebar.block_id, ratio = border_ratio,
     })
   end
   must(rex.session.focus_block{ session_id = session_id, block_id = sidebar.block_id })
@@ -162,24 +221,25 @@ end
 local function hide(ctx, tab)
   local sidebar = tab.sidebar
   local id = sidebar.block_id
-  if sidebar.only_pane then error(SIDEBARS[tab.kind].title .. " is this tab's only pane; quit it instead.", 0) end
-  remember(ctx.session_id, tab, id, true, sidebar.ratio)
+  if sidebar.pane == tab.root then error(SIDEBARS[tab.kind].title .. " is this tab's only pane; quit it instead.", 0) end
+  local sibling = tab.sibling_id and find_pane(tab.root, tab.sibling_id)
+  local columns
+  if sibling and sidebar.pane.rect[4] == 1 and sibling.node.rect[4] == 1 then
+    columns = { sibling_id = tab.sibling_id, width = sidebar.pane.rect[3], sibling_width = sibling.node.rect[3] }
+  end
   must(rex.session.detach_block{ session_id = ctx.session_id, block_id = id })
+  remember(ctx.session_id, tab, id, true, sidebar.ratio, columns)
   return { hidden = id }
 end
-
-local TOGGLE = {
-  absent = function(ctx, tab) return { block_id = start(ctx, tab) } end,
-  hidden = function(ctx, tab) return { block_id = show(ctx, tab) } end,
-  shown = hide,
-}
 
 local ENSURE_SHOWN = {
   absent = start,
   hidden = show,
   shown = function(ctx, tab)
     local id = tab.sidebar.block_id
-    must(rex.session.focus_block{ session_id = ctx.session_id, block_id = id })
+    if tab.focused_block_id ~= id then
+      must(rex.session.focus_block{ session_id = ctx.session_id, block_id = id })
+    end
     return id
   end,
 }
@@ -239,7 +299,8 @@ function M.register_actions()
       description = "Show or hide this tab's " .. sidebar.title .. " in the right sidebar",
       run = function(ctx)
         local tab = read_tab(ctx, kind)
-        return TOGGLE[tab.sidebar.kind](ctx, tab)
+        if tab.sidebar.kind == "shown" then return hide(ctx, tab) end
+        return { block_id = ENSURE_SHOWN[tab.sidebar.kind](ctx, tab) }
       end,
     }
   end
