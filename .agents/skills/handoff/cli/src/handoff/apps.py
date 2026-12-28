@@ -1,47 +1,46 @@
 """Place OpenCode terminals in Herdr and Rex without taking focus."""
 
 import json
-from collections.abc import Callable
 from functools import partial
-from pathlib import Path
 from secrets import token_hex
 from shutil import which
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import AliasPath, BaseModel, Field, TypeAdapter
 
-from state import (
-    Backend,
-    Env,
-    HandoffError,
-    HerdrPlacement,
-    HerdrSplit,
-    Placement,
-    RexPlacement,
-    RexSplit,
-    Runner,
-    Split,
-    output,
-)
+from handoff.models import Backend, HandoffError, HerdrPlacement, HerdrSplit, Placement, RexPlacement, RexSplit, Split
+from handoff.runtime import Env, Runner, output
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
 
 type Layout = dict[str, Any]  # Preserve app fields unrelated to the edit.
 
 
 class HerdrDocument(BaseModel, frozen=True):
+    """A versioned snapshot of the Herdr layout document."""
+
     version: int
     value: Layout | None
 
 
 class RexBlock(BaseModel, frozen=True):
+    """The Rex session and window containing an inspected block."""
+
     session_id: str
     window_id: str = Field(validation_alias=AliasPath("block", "window_id"))
 
 
 class RexSpawn(BaseModel, frozen=True):
+    """The block IDs returned by a Rex split."""
+
     block_ids: list[str]
 
 
 class RexWindow(RexSpawn, frozen=True):
+    """The window and initial blocks returned by a Rex window launch."""
+
     window_id: str
 
 
@@ -52,7 +51,7 @@ def _read(run: Runner, env: Env, *argv: str) -> str | None:
     return output(result)
 
 
-def _rpc(run: Runner, env: Env, method: str, **params: Any) -> Layout:
+def _rpc(run: Runner, env: Env, method: str, **params: object) -> Layout:
     calls = [
         {"jsonrpc": "2.0", "id": i, "method": name, "params": body}
         for i, name, body in ((0, "hello", {}), (1, method, params))

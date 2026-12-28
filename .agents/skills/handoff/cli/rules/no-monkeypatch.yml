@@ -1,0 +1,24 @@
+id: no-monkeypatch
+language: Python
+severity: error
+message: Pass dependencies and environment variables explicitly instead of patching them.
+rule:
+  any:
+    - pattern: monkeypatch.setattr
+    - pattern: monkeypatch.setenv
+    - pattern: monkeypatch.delenv
+    - pattern: mock.patch
+    - pattern: unittest.mock.patch
+    - all:
+        - kind: import_from_statement
+        - has:
+            field: module_name
+            regex: '^(unittest\.)?mock$'
+        - has:
+            field: name
+            any:
+              - regex: '^patch$'
+              - kind: aliased_import
+                has:
+                  field: name
+                  regex: '^patch$'

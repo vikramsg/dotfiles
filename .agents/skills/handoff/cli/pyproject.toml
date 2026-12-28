@@ -1,27 +1,53 @@
-# Lint, type and test configuration for the handoff skill's CLI. The CLI itself runs with its inline script metadata;
-# this project holds the runtime dependency and development tools, outside the repository's uv workspace.
 [project]
-name = "handoff-skill-cli"
-version = "0"
+name = "handoff"
+version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = ["pydantic"]
 
-[dependency-groups]
-dev = ["pytest", "ruff", "ty"]
+[project.scripts]
+handoff = "handoff.cli:main"
 
-[tool.uv]
-package = false
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = ["ast-grep-cli", "pytest", "ruff", "tach", "ty"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/handoff"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
 
 [tool.ruff]
 target-version = "py314"
 line-length = 120
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+select = ["ALL"]
+ignore = [
+    "COM812", "ISC001", # Let the formatter handle trailing commas and string layout.
+    "CPY001", # This project does not require per-file copyright notices.
+    "D203", "D213", # Put docstrings directly below the definition and start the summary on the opening line.
+    "EM101", "EM102", "TRY003", # Keep error messages beside the code that raises them.
+    "S603", # Commands pass arguments as a list and run without a shell.
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "S101"]
+
+[tool.ruff.lint.pylint]
+# Leave room for functions that take a runner and environment alongside their other inputs.
+max-args = 6
+
+[tool.ruff.lint.flake8-type-checking]
+# Keep TC enabled and guard annotation-only stdlib imports like Path with
+# `if TYPE_CHECKING:` until Ruff changes its Python 3.14 behavior.
+runtime-evaluated-base-classes = ["pydantic.BaseModel"]
+
+[tool.ty.src]
+include = ["src", "tests"]
 
 [tool.ty.rules]
 all = "error"

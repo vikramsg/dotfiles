@@ -1,13 +1,16 @@
 """Herdr and Rex placement, liveness and teardown at their command boundaries."""
 
 from functools import partial
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from fakes import run_peer
+from handoff.apps import capture_screen, close_pane, close_split, open_pane, open_split, split_live, terminal_live
+from handoff.models import HerdrPlacement, HerdrSplit, RexSplit
+from tests.fakes import run_peer
 
-from apps import capture_screen, close_pane, close_split, open_pane, open_split, split_live, terminal_live
-from state import Env, HerdrPlacement, HerdrSplit, RexSplit
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from handoff.runtime import Env
 
 
 def test_herdr_edits_only_its_space_and_reaps_terminals(env: Env, tmp_path: Path) -> None:
@@ -30,12 +33,14 @@ def test_herdr_edits_only_its_space_and_reaps_terminals(env: Env, tmp_path: Path
     close_pane(run, env, placement)
 
     # THEN
-    assert live and screen == ["worker screen"]
+    assert live
+    assert screen == ["worker screen"]
     assert row["type"] == "row"
     assert [block["content"]["terminal"] for block in row["children"]] == [placement.terminal, split.terminal]
     assert after_split == {placement.terminal}
     assert not terminal_live(run, env, placement.terminal)
-    assert state["doc"]["value"]["spaces"] == [other] and state["terminals"] == {}
+    assert state["doc"]["value"]["spaces"] == [other]
+    assert state["terminals"] == {}
 
 
 def test_rex_keeps_unrelated_blocks_and_checks_split_process(env: Env, tmp_path: Path) -> None:
@@ -57,6 +62,8 @@ def test_rex_keeps_unrelated_blocks_and_checks_split_process(env: Env, tmp_path:
     close_pane(run, rex_env, placement)
 
     # THEN
-    assert live and not exited and screen == ["Rex screen"]
+    assert live
+    assert not exited
+    assert screen == ["Rex screen"]
     assert after_split == {"anchor", "foreign", "worker"}
     assert state["blocks"] == {"anchor": "coordinator", "foreign": "other-window"}

@@ -1,0 +1,20 @@
+id: no-bare-classes
+language: Python
+severity: error
+message: Use functions for behavior or give the class a base that defines its role.
+rule:
+  kind: class_definition
+  not:
+    has:
+      field: superclasses
+      kind: argument_list
+files:
+  - src/handoff/**/*.py
+---
+id: no-dataclasses
+language: Python
+severity: error
+message: Use a domain model or explicit fixture inputs instead of a dataclass.
+rule:
+  kind: decorator
+  regex: '^@\s*(dataclasses\.)?dataclass(\s*\(|\s*$)'

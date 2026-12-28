@@ -1,0 +1,11 @@
+id: no-env-python3
+language: Python
+severity: error
+message: Register CLI commands in pyproject.toml and run them with uv.
+rule:
+  kind: comment
+  regex: '^#!/usr/bin/env python3$'
+  # A shebang starts at the first byte of the file.
+  range:
+    start: {line: 0, column: 0}
+    end: {line: 0, column: 22}

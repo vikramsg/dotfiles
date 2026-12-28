@@ -1,11 +1,14 @@
 """Disposable Git repositories and service state shared by the tests."""
 
 import os
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-from state import Env, output, run_process
+from handoff.runtime import Env, output, run_process
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.fixture

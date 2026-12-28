@@ -1,17 +1,15 @@
 # Handoff CLI
 
-Run from the coordinator's checkout; `handoff` below means `.agents/skills/handoff/cli/handoff.py`. Put `--repo <path>` before the subcommand to use another checkout. Results are JSON.
+Run `uv run --project .agents/skills/handoff/cli handoff <command>` from the coordinator's checkout. Put `--repo <path>` before the subcommand to use another checkout. Results are JSON.
 
 ## Open and send
 
 ```sh
-handoff_cli="$PWD/.agents/skills/handoff/cli/handoff.py"
-handoff() { "$handoff_cli" "$@"; }
-handoff check
-handoff worktree task --base main
-handoff open task --model 'provider/model#variant' --title 'Work on task'
-handoff open --pr 42
-handoff send task < brief.md
+uv run --project .agents/skills/handoff/cli handoff check
+uv run --project .agents/skills/handoff/cli handoff worktree task --base main
+uv run --project .agents/skills/handoff/cli handoff open task --model 'provider/model#variant' --title 'Work on task'
+uv run --project .agents/skills/handoff/cli handoff open --pr 42
+uv run --project .agents/skills/handoff/cli handoff send task < brief.md
 ```
 
 `open` can create the worktree directly or attach to one prepared with `worktree`. `--base` prefers a local branch, then `origin`; without it, a new branch starts from origin's default branch. `--pr` selects an existing same-repository PR. Use `--backend herdr` or `--backend rex` on `check` or `open` to override detection.
@@ -35,10 +33,10 @@ worktree=/path/to/task-worktree
 git -C "$worktree" fetch origin main
 base_sha=$(git -C "$worktree" merge-base origin/main HEAD)
 head_sha=$(git -C "$worktree" rev-parse HEAD)
-handoff review task --range "$base_sha..$head_sha" --verification 'just check' 'passed'
-handoff review task --range "$base_sha..$head_sha" --continue
-handoff stop task
-handoff remove task
+uv run --project .agents/skills/handoff/cli handoff review task --range "$base_sha..$head_sha" --verification 'just check' 'passed'
+uv run --project .agents/skills/handoff/cli handoff review task --range "$base_sha..$head_sha" --continue
+uv run --project .agents/skills/handoff/cli handoff stop task
+uv run --project .agents/skills/handoff/cli handoff remove task
 ```
 
 Run `review` in the background outside the target worktree. Use the PR's base branch in place of `main`, or use `review.merge_base` from `open` if the base and history have not changed. Repeat `--verification COMMAND RESULT` for each check already run. The reviewer opens to the worker's right; `--continue` reuses its session.

@@ -1,0 +1,73 @@
+source_roots = ["src"]
+exact = true
+ignore_type_checking_imports = false
+forbid_circular_dependencies = true
+root_module = "forbid"
+
+# Shared records stay independent of I/O and command wiring.
+[[modules]]
+path = "handoff.models"
+depends_on = []
+
+# Keep process execution and JSON writes separate from handoff decisions.
+[[modules]]
+path = "handoff.runtime"
+depends_on = ["handoff.models"]
+
+# Git safety checks do not depend on terminals or worker sessions.
+[[modules]]
+path = "handoff.git_ops"
+depends_on = ["handoff.models", "handoff.runtime"]
+
+# Terminal placement does not need to know how worktrees or sessions are managed.
+[[modules]]
+path = "handoff.apps"
+depends_on = ["handoff.models", "handoff.runtime"]
+
+# OpenCode session operations stay independent of Git and terminal layout.
+[[modules]]
+path = "handoff.workers"
+depends_on = ["handoff.models", "handoff.runtime"]
+
+# The command layer coordinates worktrees, terminals, and worker sessions.
+[[modules]]
+path = "handoff.cli"
+depends_on = ["handoff.models", "handoff.runtime", "handoff.git_ops", "handoff.apps", "handoff.workers"]
+
+# Share the records and errors that callers need to agree on.
+[[interfaces]]
+from = ["handoff.models"]
+expose = [
+    "HandoffError", "Backend", "HerdrPlacement", "RexPlacement", "Placement",
+    "HerdrSplit", "RexSplit", "Split", "BranchOrigin", "PrOrigin", "BareHandle",
+    "WorkerHandle", "Handle",
+]
+
+# Let callers run commands and save records without managing temporary files.
+[[interfaces]]
+from = ["handoff.runtime"]
+expose = ["Env", "Runner", "run_process", "output", "read_json", "save_json", "json_matches"]
+
+# Expose worktree operations while keeping raw Git commands private.
+[[interfaces]]
+from = ["handoff.git_ops"]
+expose = [
+    "resolve_checkout", "branch_name", "read_pr", "prepare_worktree", "verify_range",
+    "verify_removal", "copy_notes", "delete_worktree",
+]
+
+# Let callers manage panes and splits without editing terminal layouts themselves.
+[[interfaces]]
+from = ["handoff.apps"]
+expose = [
+    "executable", "open_pane", "close_pane", "pane_live", "terminal_live",
+    "capture_screen", "open_split", "close_split", "split_live",
+]
+
+# Let callers manage sessions without knowing OpenCode routes or payloads.
+[[interfaces]]
+from = ["handoff.workers"]
+expose = [
+    "LastSend", "ModelId", "session", "create_session", "move_session", "set_session_model",
+    "diagnose", "answer", "send", "wait", "stop",
+]

@@ -1,0 +1,11 @@
+id: no-typing-cast
+language: Python
+severity: error
+message: Validate the value or give it a more precise type instead of casting.
+rule:
+  kind: call
+  has:
+    field: function
+    any:
+      - pattern: cast
+      - pattern: typing.cast

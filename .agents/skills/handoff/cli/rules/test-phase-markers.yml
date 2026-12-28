@@ -1,0 +1,26 @@
+id: test-phase-markers
+language: Python
+severity: error
+message: Mark the test's setup, action, and assertions with '# GIVEN', '# WHEN', and '# THEN'.
+files:
+  - tests/**/test_*.py
+  - tests/**/*_test.py
+rule:
+  kind: function_definition
+  has:
+    field: name
+    regex: '^test_'
+  not:
+    all:
+      - has:
+          kind: comment
+          regex: '^# GIVEN$'
+          stopBy: {not: {kind: block}}
+      - has:
+          kind: comment
+          regex: '^# WHEN$'
+          stopBy: {not: {kind: block}}
+      - has:
+          kind: comment
+          regex: '^# THEN$'
+          stopBy: {not: {kind: block}}
