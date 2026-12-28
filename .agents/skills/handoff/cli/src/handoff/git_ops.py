@@ -203,12 +203,22 @@ def verify_removal(run: Runner, env: Env, checkout: Path, handle: Handle) -> str
 
 def copy_notes(run: Runner, env: Env, checkout: Path, handle: Handle) -> dict[str, object]:
     """Keep ignored notes, putting conflicting copies beside the originals."""
-    ignored = _git(run, env, handle.worktree, "ls-files", "-oi", "--exclude-standard", "-z", "--", ".agents")
+    ignored = _git(
+        run,
+        env,
+        handle.worktree,
+        "ls-files",
+        "-oi",
+        "--exclude-standard",
+        "-z",
+        "--",
+        ".agents/plans",
+        ".agents/implementation-notes",
+        ".agents/research",
+    )
     copied, identical, renamed = [], [], {}
     tag = handle.branch.replace("/", "-")
     for note in map(Path, filter(None, ignored.split("\0"))):
-        if note.is_relative_to(".agents/skills"):
-            continue
         source = handle.worktree / note
         names = itertools.chain(
             [note, note.with_stem(f"{note.stem}.{tag}")],
