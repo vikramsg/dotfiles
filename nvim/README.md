@@ -65,7 +65,7 @@ Changes are shown relative to the local `main` branch, so lines already committe
 
 ### Rex right sidebar
 
-In Rex's right sidebar, press `e` in Leaf or rexdiff to open the file in this Neovim at the selected line. The keys are in [Rex's README](../rex/README.md#right-sidebar).
+In Rex's right sidebar, press `e` in Leaf or rexdiff to open the file in this Neovim at the selected line. The keys are in [Rex's README](../rex/README.md#right-sidebars).
 
 ### Mac issues
 

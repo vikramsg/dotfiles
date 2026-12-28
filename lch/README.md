@@ -34,10 +34,6 @@ namespace = "com.vikramsg.dotfiles"
 # inherit launchd lifecycle and stdout/stderr directly.
 command = ["opener-tunnel", "run"]
 
-[services.lch-xvfb]
-command = ["Xvfb", ":99", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"]
-os = ["linux"]
-
 # macOS application services launch through LaunchServices to preserve the
 # signed bundle's TCC identity. LCH waits for the app, routes stdout/stderr to
 # its normal service logs, and terminates the app when the service stops.
@@ -47,7 +43,7 @@ path = "~/Applications/Macflow.app"
 ```
 
 `namespace` is used to derive native labels such as `com.vikramsg.dotfiles.lch-opener-tunnel`.
-Command services can set `os` to a nonempty list of `"macos"` and `"linux"`. When omitted, the command service is available on both platforms. `lch list`, `lch install`, and `lch run` respect this restriction.
+Command services can set `os` to a nonempty list of `"macos"` and `"linux"`. When omitted, the command service is available on both platforms. `lch list`, `lch install`, and `lch run` respect this restriction. See [`lch-xvfb` in `config.toml`](config.toml) for a Linux-only example.
 The optional `services` table accepts either a foreground `command` or an
 `application`. Application definitions use a platform discriminator. The
 `macos` type is supported; the reserved `linux` type is parsed but launching it
