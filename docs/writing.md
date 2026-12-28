@@ -48,6 +48,7 @@ Each anti-pattern below names the question to answer, not a fix, because the fix
 
 ## Format
 
+- Only top-level docs such as `AGENTS.md`, `REVIEW.md`, `SKILL.md` and READMEs link to other guides. Reference docs under `docs/` stay self-contained and do not link to sibling guides.
 - Do not hard-wrap Markdown: one paragraph, list item or table row per line. Wrapped lines turn every edit into a diff of the lines around it and break when edited.
 - A list item that needs a second paragraph or several facts becomes a heading with its own list.
 - Link to the file or page that owns a value instead of copying a value the reader does not need on the spot. Keys, sizes and times the reader acts on stay in the text (WP2, WP3).
