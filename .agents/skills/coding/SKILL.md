@@ -23,9 +23,9 @@ metadata:
 - When following it makes a change differ from its surroundings, cite the principle or anti-pattern ID in the PR description.
 - When ownership or the right type is unclear, raise it before writing code instead of picking a fix.
 
-## Anti-patterns
+## Guides
 
 | Read | When |
 | --- | --- |
 | [docs/anti-patterns.md](../../../docs/anti-patterns.md) | Always: cross-language anti-patterns `AP-*` and worked examples |
-| [docs/python-anti-patterns.md](../../../docs/python-anti-patterns.md) | The change touches Python code or pytest tests: `PY-*` |
+| [docs/python-patterns.md](../../../docs/python-patterns.md) | The change touches Python code or pytest tests: Python conventions and `PY-*` |
