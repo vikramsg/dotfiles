@@ -90,6 +90,29 @@ def test_unique_work_is_not_safe_to_remove(checkout: Path, env: Env, tmp_path: P
     assert output(run_process(["git", "rev-parse", "HEAD"], env, handle.worktree, None)) == tip
 
 
+def test_rebase_conflict_keeps_unpublished_detached_commit(checkout: Path, env: Env, tmp_path: Path) -> None:
+    # GIVEN
+    handle = BareHandle(branch="task", worktree=tmp_path / "task", origin=BranchOrigin())
+    prepare_worktree(run_process, env, checkout, handle, None, None)
+    tree = handle.worktree
+    output(run_process(["git", "switch", "--detach"], env, tree, None))
+    (tree / ".gitignore").write_text("detached\n")
+    output(run_process(["git", "commit", "-qam", "Unpublished detached commit"], env, tree, None))
+    detached = output(run_process(["git", "rev-parse", "HEAD"], env, tree, None))
+    (checkout / ".gitignore").write_text("upstream\n")
+    output(run_process(["git", "commit", "-qam", "Conflicting upstream commit"], env, checkout, None))
+    output(run_process(["git", "push", "-q", "origin", "main"], env, checkout, None))
+    assert run_process(["git", "rebase", "main"], env, tree, None).returncode != 0
+    assert output(run_process(["git", "rev-parse", "HEAD"], env, tree, None)) != detached
+
+    # WHEN
+    with pytest.raises(HandoffError):
+        verify_removal(run_process, env, checkout, handle)
+
+    # THEN
+    assert output(run_process(["git", "rev-parse", "REBASE_HEAD"], env, tree, None)) == detached
+
+
 def test_merged_pr_tip_allows_removal_and_copies_only_notes(checkout: Path, env: Env, tmp_path: Path) -> None:
     # GIVEN
     state: dict[str, Any] = {}

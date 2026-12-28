@@ -31,12 +31,16 @@ OpenCode coordinators receive native child results. From `agy`, run `handoff wai
 ## Review and remove
 
 ```sh
+worktree=/path/to/task-worktree
+git -C "$worktree" fetch origin main
+base_sha=$(git -C "$worktree" merge-base origin/main HEAD)
+head_sha=$(git -C "$worktree" rev-parse HEAD)
 handoff review task --range "$base_sha..$head_sha" --verification 'just check' 'passed'
 handoff review task --range "$base_sha..$head_sha" --continue
 handoff stop task
 handoff remove task
 ```
 
-Run `review` in the background outside the target worktree. Use full commit SHAs and repeat `--verification COMMAND RESULT` for each check already run. The reviewer opens to the worker's right; `--continue` reuses its session.
+Run `review` in the background outside the target worktree. Use the PR's base branch in place of `main`, or use `review.merge_base` from `open` if the base and history have not changed. Repeat `--verification COMMAND RESULT` for each check already run. The reviewer opens to the worker's right; `--continue` reuses its session.
 
-`stop` interrupts work and closes the review split. Run `remove` outside the target worktree. It also closes the worker's space or window and refuses to lose commits. It keeps the OpenCode session in the primary checkout and copies ignored `.agents/` notes except `.agents/skills/`. Other uncommitted changes and untracked files are discarded.
+`stop` interrupts work and closes the review split. Finish or abort any rebase before running `remove` from outside the target worktree. It closes the worker's space or window and refuses to lose commits. It keeps the OpenCode session in the primary checkout and copies ignored `.agents/` notes except `.agents/skills/`. Other uncommitted changes and untracked files are discarded.

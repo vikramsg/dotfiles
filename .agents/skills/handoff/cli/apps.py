@@ -228,6 +228,13 @@ def capture_screen(run: Runner, env: Env, placement: Placement) -> list[str]:
     return [line for line in (text or "").splitlines() if line.strip()][-40:]
 
 
+def pane_live(run: Runner, env: Env, placement: Placement) -> bool:
+    """Check that the worker is live in its saved space or window."""
+    if isinstance(placement, HerdrPlacement):
+        return _in_herdr_space(run, env, placement, placement.terminal)
+    return _rex_live(run, env, placement, placement.block_id) is not None
+
+
 def open_split(run: Runner, env: Env, tree: Path, placement: Placement, session: str, replacing: Split | None) -> Split:
     """Start a reviewer to the right of the worker in its saved layout."""
     argv = [executable(env), "--session", session]

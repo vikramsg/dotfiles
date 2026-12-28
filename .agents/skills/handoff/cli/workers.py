@@ -274,7 +274,7 @@ def wait(
             if messages and messages[0].finish == "stop":
                 message = messages[0]
                 completed = message.time.completed
-                if completed is not None and sent.since_idle < completed <= states[-1].session.time.idle:
+                if completed is not None and completed > sent.since_idle:
                     report = "\n".join(
                         part.text for part in message.content if part.type == "text" and part.text is not None
                     )

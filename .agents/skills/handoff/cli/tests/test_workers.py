@@ -29,6 +29,22 @@ def test_wait_ignores_old_idle_and_returns_the_fresh_reply(env: Env, tmp_path: P
     assert result == {"message_id": sent.message_id, "kind": "completed", "report": "fresh report"}
 
 
+def test_wait_returns_reply_when_message_completion_is_later_than_idle(env: Env, tmp_path: Path) -> None:
+    # GIVEN
+    worker: dict[str, Any] = {"id": "worker", "time": {"idle": 100}}
+    run = partial(run_peer, {"sessions": {"worker": worker}})
+    path = tmp_path / "last-send.json"
+    sent = send(run, env, "worker", "brief", path)
+    complete(worker, "fresh report")
+    worker["message"][0]["time"]["completed"] = worker["time"]["idle"] + 1
+
+    # WHEN
+    result = wait(run, env, "worker", sent, unexpected_pause, partial(state_matches, path, sent))
+
+    # THEN
+    assert result == {"message_id": sent.message_id, "kind": "completed", "report": "fresh report"}
+
+
 def test_diagnose_and_answer_find_nested_request(env: Env, tmp_path: Path) -> None:
     # GIVEN
     sessions = {

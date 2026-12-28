@@ -11,6 +11,7 @@ import os
 import re
 import sys
 from collections.abc import Callable
+from errno import EEXIST, ENOTEMPTY
 from functools import partial
 from pathlib import Path
 from time import sleep
@@ -150,6 +151,9 @@ def _review(
 ) -> dict[str, object]:
     tree, scope = worker.worktree, args.range
     git.verify_range(run, env, tree, scope, args.verification)
+    apps.executable(env)
+    if not apps.pane_live(run, env, worker.placement):
+        raise HandoffError("worker pane is not live in its saved space or window")
     saved = read_state(path, TypeAdapter(state.ReviewSession))
     if args.resume:
         if not saved:
@@ -189,6 +193,19 @@ def _close_review(
         path.unlink()
 
 
+def _prune_worker_dirs(folder: Path, workers_dir: Path) -> None:
+    while folder != workers_dir:
+        try:
+            folder.rmdir()
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            if error.errno in (ENOTEMPTY, EEXIST):
+                return
+            raise
+        folder = folder.parent
+
+
 def _dispatch(
     run: Runner, env: Env, args: argparse.Namespace, cwd: Path, stdin: TextIO, pause: Callable[[float], None]
 ) -> dict[str, object]:
@@ -207,7 +224,8 @@ def _dispatch(
         directory.resolve().is_relative_to(handle.worktree.resolve()) for directory in (cwd, checkout)
     ):
         raise HandoffError(f"run {args.command} outside {handle.worktree}")
-    folder = common / "handoff" / ".workers" / branch / ".state"
+    workers_dir = common / "handoff" / ".workers"
+    folder = workers_dir / branch / ".state"
     review_path, send_path = folder / "review.json", folder / "last-send.json"
     stopped, review = False, None
     kept: dict[str, object] = {}
@@ -257,6 +275,7 @@ def _dispatch(
         kept = {"session_kept": handle.worker_session_id, "session_directory": str(primary), "interrupted": stopped}
     git.delete_worktree(run, env, primary, handle, stale)
     path.unlink()
+    _prune_worker_dirs(folder, workers_dir)
     return {
         "worktree": str(handle.worktree),
         "branch_deleted": branch,

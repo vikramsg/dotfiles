@@ -151,6 +151,19 @@ def verify_range(run: Runner, env: Env, tree: Path, scope: str, checks: list[lis
 
 def verify_removal(run: Runner, env: Env, checkout: Path, handle: Handle) -> str | None:
     """Check both tips against surviving refs; return any stale origin ref to drop."""
+    rebase_paths = _git(
+        run,
+        env,
+        handle.worktree,
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "rebase-merge",
+        "--git-path",
+        "rebase-apply/rebasing",
+    )
+    if any(Path(path).exists() for path in rebase_paths.splitlines()):
+        raise HandoffError(f"{handle.worktree} has a rebase in progress; finish or abort it before removing")
     branch = handle.branch
     refs = [_fetch(run, env, checkout, _default(run, env, checkout))]
     remote = run(["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}"], env, checkout, None)

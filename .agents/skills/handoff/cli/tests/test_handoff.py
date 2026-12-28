@@ -5,6 +5,7 @@ import subprocess
 from functools import partial
 from io import StringIO
 from pathlib import Path
+from shutil import which
 from typing import Any
 
 import pytest
@@ -99,16 +100,17 @@ def test_check_accepts_backend_override(checkout: Path, env: Env) -> None:
 
 def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: Env) -> None:
     # GIVEN
+    branch = "group/task"
     state: dict[str, Any] = {"auto_reply": "Findings"}
     run = partial(run_peer, state)
     out, err = StringIO(), StringIO()
-    assert run_cli(["open", "task"], run, env, checkout, StringIO(), out, err, unexpected_pause) == 0
+    assert run_cli(["open", branch], run, env, checkout, StringIO(), out, err, unexpected_pause) == 0
     worker = json.loads(out.getvalue())
     tree = Path(worker["worktree"])
     output(run_process(["git", "commit", "--allow-empty", "-qm", "Reviewed change"], env, tree, None))
     head = output(run_process(["git", "rev-parse", "HEAD"], env, tree, None))
     scope = f"{worker['start_sha']}..{head}"
-    review = ["review", "task", "--range", scope, "--verification", "just check", "passed"]
+    review = ["review", branch, "--range", scope, "--verification", "just check", "passed"]
     report = StringIO()
     assert run_cli(review, run, env, checkout, StringIO(), report, err, unexpected_pause) == 0
     [dead] = set(state["terminals"]) - {worker["terminal"]}
@@ -118,22 +120,57 @@ def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: E
     assert run_cli([*review, "--continue"], run, env, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
     [live] = set(state["terminals"]) - {worker["terminal"]}
     first, second = state["prompts"]
-    assert run_cli(["stop", "task"], run, env, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
+    assert run_cli(["stop", branch], run, env, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
     after_stop = set(state["terminals"])
-    output(run_process(["git", "push", "-q", "origin", "task"], env, tree, None))
+    output(run_process(["git", "push", "-q", "origin", branch], env, tree, None))
     sibling = checkout.parent / "sibling"
     output(run_process(["git", "worktree", "add", "-qb", "sibling", str(sibling)], env, checkout, None))
     assert run_cli(review, run, env, sibling, StringIO(), StringIO(), err, unexpected_pause) == 0
     removed = StringIO()
-    assert run_cli(["remove", "task"], run, env, sibling, StringIO(), removed, err, unexpected_pause) == 0
+    assert run_cli(["remove", branch], run, env, sibling, StringIO(), removed, err, unexpected_pause) == 0
 
     # THEN
-    assert json.loads(report.getvalue()) == {"branch": "task", "range": scope, "report": "Findings"}
+    assert json.loads(report.getvalue()) == {"branch": branch, "range": scope, "report": "Findings"}
     assert first == second and scope in first[1] and "just check" in first[1] and "passed" in first[1]
     assert dead != live and after_stop == {worker["terminal"]}
     assert not state["terminals"] and not tree.exists()
+    assert not (checkout / ".git/handoff/.workers/group").exists()
     assert state["sessions"][worker["worker_session_id"]]["directory"] == str(checkout)
     assert json.loads(removed.getvalue())["session_kept"] == worker["worker_session_id"]
+
+
+@pytest.mark.parametrize("missing", ["pane", "executable"])
+def test_review_preflight_leaves_saved_reviewer_untouched(checkout: Path, env: Env, missing: str) -> None:
+    # GIVEN
+    state: dict[str, Any] = {"auto_reply": "Findings"}
+    run = partial(run_peer, state)
+    out, err = StringIO(), StringIO()
+    assert run_cli(["open", "task"], run, env, checkout, StringIO(), out, err, unexpected_pause) == 0
+    worker = json.loads(out.getvalue())
+    tree = Path(worker["worktree"])
+    output(run_process(["git", "commit", "--allow-empty", "-qm", "Review me"], env, tree, None))
+    head = output(run_process(["git", "rev-parse", "HEAD"], env, tree, None))
+    review = ["review", "task", "--range", f"{worker['start_sha']}..{head}"]
+    assert run_cli(review, run, env, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
+    [(reviewer, _)] = state["prompts"]
+    state["active"] = [reviewer]
+    sessions = set(state["sessions"])
+    if missing == "pane":
+        state["terminals"][worker["terminal"]]["state"] = "finished"
+    else:
+        git = which("git", path=env["PATH"])
+        assert git is not None
+        home = Path(env["HOME"])
+        (home / "opencode-native").unlink()
+        (home / "git").symlink_to(git)
+        env = {**env, "PATH": str(home)}
+
+    # WHEN
+    status = run_cli(review, run, env, checkout, StringIO(), StringIO(), err, unexpected_pause)
+
+    # THEN
+    assert status == 1
+    assert state["active"] == [reviewer] and set(state["sessions"]) == sessions
 
 
 def test_inside_target_refuses_review_and_remove(checkout: Path, env: Env) -> None:
