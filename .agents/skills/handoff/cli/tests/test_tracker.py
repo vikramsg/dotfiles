@@ -16,8 +16,8 @@ def test_board_preserves_envelope_and_order_when_tracking_and_removing(
 ) -> None:
     # GIVEN
     github_script.issues[6] = f"Preamble\n\n{TrackerBoard.START}\n{TrackerBoard.END}\n\nOther text\n"
-    configured.prepare("task", None, None)
-    configured.prepare("other", None, None)
+    configured.open_worktree("task", None, None)
+    configured.open_worktree("other", None, None)
     handle = configured.env.require(BranchName("task"))
 
     # WHEN
@@ -27,7 +27,7 @@ def test_board_preserves_envelope_and_order_when_tracking_and_removing(
 
     # THEN
     assert snapshot.startswith("Preamble\n\n") and snapshot.endswith("\n\nOther text\n")
-    assert list(TrackerBoard.parse(snapshot).entries) == ["task", "other"]
+    assert [entry.branch for entry in TrackerBoard.parse(snapshot).entries] == ["task", "other"]
     assert updated["entry"] == {
         "branch": "task",
         "recipe": "new-change",
@@ -37,7 +37,7 @@ def test_board_preserves_envelope_and_order_when_tracking_and_removing(
         "updated": "2026-12-28",
     }
     assert removed["tracker"] == {"kind": "synced", "issue": 6}
-    assert list(TrackerBoard.parse(github_script.issues[6]).entries) == ["other"]
+    assert [entry.branch for entry in TrackerBoard.parse(github_script.issues[6]).entries] == ["other"]
 
 
 @pytest.mark.parametrize(
@@ -60,7 +60,7 @@ def test_unreadable_board_is_never_overwritten(
     github_script.issues[6] = body
 
     # WHEN
-    prepared = configured.prepare("task", None, None)
+    prepared = configured.open_worktree("task", None, None)
     handle = configured.env.require(BranchName("task"))
     with pytest.raises(HandoffError):
         track(configured.github, handle, configured.today, "new-change", None, None, None)
@@ -83,7 +83,7 @@ def test_missing_row_requires_recipe_and_config_override_wins(
     commands = configured.github.commands
     without_override = commands.model_copy(update={"environment": configured.commands.environment})
     plain = replace(configured, github=replace(configured.github, commands=without_override))
-    plain.prepare("task", None, None)
+    plain.open_worktree("task", None, None)
     handle = configured.env.require(BranchName("task"))
 
     # WHEN
@@ -93,8 +93,10 @@ def test_missing_row_requires_recipe_and_config_override_wins(
 
     # THEN
     assert tracked["tracker"] == {"kind": "synced", "issue": 6}
-    assert TrackerBoard.parse(github_script.issues[6]).entries["task"].stage == "blocked"
-    assert TrackerBoard.parse(github_script.issues[9]).entries["task"].stage == "design"
+    override_entry = TrackerBoard.parse(github_script.issues[6]).entry_for("task")
+    file_entry = TrackerBoard.parse(github_script.issues[9]).entry_for("task")
+    assert override_entry and override_entry.stage == "blocked"
+    assert file_entry and file_entry.stage == "design"
 
 
 @pytest.fixture

@@ -65,8 +65,13 @@ def sessions() -> SessionScript:
 
 
 @pytest.fixture
-def api(sessions: SessionScript) -> OpenCode:
-    return OpenCode(ScriptedCommands(environment={}, reply=sessions.reply))
+def api_commands(sessions: SessionScript) -> ScriptedCommands:
+    return ScriptedCommands(environment={}, reply=sessions.reply)
+
+
+@pytest.fixture
+def api(api_commands: ScriptedCommands) -> OpenCode:
+    return OpenCode(api_commands)
 
 
 @pytest.fixture

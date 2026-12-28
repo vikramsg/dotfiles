@@ -97,14 +97,14 @@ class TrackerBoard(FrozenModel):
     SEPARATOR: ClassVar[str] = "| --- | --- | --- | --- | --- | --- |"
 
     before: str
-    entries: dict[str, TrackerEntry]
+    entries: tuple[TrackerEntry, ...]
     after: str
 
     @classmethod
     def parse(cls, body: str) -> TrackerBoard:
         """Preserve text around the table and refuse ambiguous markers or rows."""
         if cls.START not in body and cls.END not in body:
-            return cls(before=body.rstrip() + "\n\n" if body.strip() else "", entries={}, after="\n")
+            return cls(before=body.rstrip() + "\n\n" if body.strip() else "", entries=(), after="\n")
         before, _, rest = body.partition(cls.START)
         table, end, after = rest.partition(cls.END)
         if not end or body.count(cls.START) != 1 or body.count(cls.END) != 1:
@@ -112,15 +112,38 @@ class TrackerBoard(FrozenModel):
         lines = [line.strip() for line in table.splitlines() if line.strip()]
         if lines and lines[:2] != [cls.HEADER, cls.SEPARATOR]:
             raise HandoffError(f"the tracking issue's table does not start with {cls.HEADER}")
-        rows = [TrackerEntry.from_row(line) for line in lines[2:]]
-        entries = {row.branch: row for row in rows}
-        if len(entries) != len(rows):
+        entries = tuple(TrackerEntry.from_row(line) for line in lines[2:])
+        if len({row.branch for row in entries}) != len(entries):
             raise HandoffError("a branch has more than one row")
         return cls(before=before, entries=entries, after=after)
 
+    def entry_for(self, branch: str) -> TrackerEntry | None:
+        """Find the row for a branch, if it is tracked."""
+        return next((row for row in self.entries if row.branch == branch), None)
+
+    def upsert(self, entry: TrackerEntry) -> TrackerBoard:
+        """Replace the branch's row in place or append a new row."""
+        if self.entry_for(entry.branch) is None:
+            return self.model_copy(update={"entries": (*self.entries, entry)})
+        return self.model_copy(
+            update={"entries": tuple(entry if row.branch == entry.branch else row for row in self.entries)}
+        )
+
+    def adopt(self, entry: TrackerEntry) -> TrackerBoard:
+        """Update the adopted row while preserving metadata omitted by open."""
+        if current := self.entry_for(entry.branch):
+            entry = current.updated_with(
+                entry.updated, recipe=entry.recipe, pr=entry.pr, issue=entry.issue, stage=entry.stage
+            )
+        return self.upsert(entry)
+
+    def remove(self, branch: str) -> TrackerBoard:
+        """Drop only the named branch's row."""
+        return self.model_copy(update={"entries": tuple(row for row in self.entries if row.branch != branch)})
+
     def render(self) -> str:
         """Render the table in row order without changing surrounding text."""
-        rows = "\n".join([self.HEADER, self.SEPARATOR, *(row.row() for row in self.entries.values())])
+        rows = "\n".join([self.HEADER, self.SEPARATOR, *(row.row() for row in self.entries)])
         return f"{self.before}{self.START}\n{rows}\n{self.END}{self.after}"
 
 
@@ -143,17 +166,16 @@ def _issue(checkout: Path, variables: Mapping[str, str]) -> int | None:
     return None
 
 
-def sync(github: GitHub, change: Callable[[TrackerBoard, int], None]) -> dict[str, object]:
+def sync(github: GitHub, change: Callable[[TrackerBoard], TrackerBoard]) -> dict[str, object]:
     """Edit only changed boards; automatic tracking reports errors after local effects."""
     try:
         number = _issue(github.checkout, github.commands.environment)
         if number is None:
             return {"kind": "disabled"}
         board = TrackerBoard.parse(github.issue_body(number))
-        before = dict(board.entries)
-        change(board, number)
-        if before != board.entries:
-            github.set_issue_body(number, board.render())
+        updated = change(board)
+        if updated != board:
+            github.set_issue_body(number, updated.render())
     except HandoffError as error:
         return {"kind": "failed", "error": str(error)}
     return {"kind": "synced", "issue": number}
@@ -176,7 +198,7 @@ def track(
     if number is None:
         return {"branch": branch, "tracker": {"kind": "disabled"}}
     board = TrackerBoard.parse(github.issue_body(number))
-    if current := board.entries.get(branch):
+    if current := board.entry_for(branch):
         entry = current.updated_with(today, recipe=recipe, pr=pr, issue=issue, stage=stage)
     elif recipe is None:
         raise HandoffError(f"issue #{number} has no row for {branch}; pass --recipe to add it")
@@ -184,6 +206,7 @@ def track(
         if pr is None and isinstance(handle, WorktreeHandle) and isinstance(handle.origin, PrOrigin):
             pr = handle.origin.pr
         entry = TrackerEntry.started(branch, recipe, pr, issue, today, stage)
-    board.entries[branch] = entry
-    github.set_issue_body(number, board.render())
+    updated = board.upsert(entry)
+    if updated != board:
+        github.set_issue_body(number, updated.render())
     return {"branch": branch, "tracker": {"kind": "synced", "issue": number}, "entry": entry.model_dump(mode="json")}

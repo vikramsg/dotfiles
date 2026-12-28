@@ -50,9 +50,9 @@ def _dispatch(context: Handoff, args: argparse.Namespace) -> dict[str, object]:
         case "check":
             return {**context.check(args.backend).fields(), "checkout": str(env.checkout)}
         case "worktree":
-            return context.prepare(args.branch, args.base, args.pr)
+            return context.open_worktree(args.branch, args.base, args.pr)
         case "open":
-            return context.prepare(
+            return context.open_worker(
                 args.branch,
                 args.base,
                 args.pr,

@@ -121,8 +121,7 @@ class TurnStore[T: Input]:
             raise HandoffError.from_validation(f"turn {self.path}", error) from error
 
     def start(self, turn: Pending[T]) -> None:
-        """Replace a finished turn with the just-submitted input."""
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        """Replace a finished turn in the prepared state directory."""
         atomic_write(self.path, turn.model_dump_json())
 
     def advance(self, expected: Turn[T], next_turn: Turn[T]) -> Turn[T] | None:
@@ -478,8 +477,14 @@ class ExternalOpenCode(OpenCodeWorker):
         if previous is not None and not isinstance(previous, Resolved):
             raise HandoffError("previous OpenCode handoff turn is pending; run wait or stop before sending")
         idle = self.api.session(self.session).time.idle
+        self.turns.path.parent.mkdir(parents=True, exist_ok=True)
         message = self.api.steer(self.session, text)
-        self.turns.start(Pending[OpenCodeInput](input=OpenCodeInput(message_id=message, idle=idle)))
+        try:
+            self.turns.start(Pending[OpenCodeInput](input=OpenCodeInput(message_id=message, idle=idle)))
+        except OSError as error:
+            raise HandoffError(
+                f"OpenCode accepted message {message}, but its turn could not be recorded: {error}"
+            ) from error
         return {"message_id": message}
 
     def wait(self) -> dict[str, object]:
@@ -502,13 +507,14 @@ class ExternalOpenCode(OpenCodeWorker):
         cancelled = turn.input.message_id in snapshot.worker.inbox
         self.api.cancel(self.session, turn.input.message_id)
         stopped = super().interrupt()
-        if self.session in stopped or cancelled:
-            _outcome(self.turns, turn, Failed(error="OpenCode turn interrupted by stop"), {"status": "interrupted"})
-        else:
+        if self.session not in stopped:
             snapshot = self.snapshot()
-            if not (completed := self._completed(snapshot, turn)):
+            if completed := self._completed(snapshot, turn):
+                _outcome(self.turns, turn, completed, snapshot.fields())
+                return stopped
+            if not cancelled:
                 raise HandoffError("OpenCode handoff turn is still pending; wait for its result or active state")
-            _outcome(self.turns, turn, completed, snapshot.fields())
+        _outcome(self.turns, turn, Failed(error="OpenCode turn interrupted by stop"), {"status": "interrupted"})
         return stopped
 
     def stop(self) -> bool:
@@ -643,19 +649,38 @@ class AgyFiles:
 
 
 @dataclass(frozen=True)
+class AgyBooting:
+    status: Literal["booting"] = "booting"
+
+    def fields(self) -> dict[str, JsonValue]:
+        """Report a live pane with no statusline snapshot yet."""
+        return {"status": self.status}
+
+
+@dataclass(frozen=True)
+class AgyExited:
+    evidence: dict[str, JsonValue]
+    status: Literal["exited"] = "exited"
+
+    def fields(self) -> dict[str, JsonValue]:
+        """Report the pane's exit evidence."""
+        return {"status": self.status, "exit": self.evidence}
+
+
+@dataclass(frozen=True)
 class AgyWorker(Worker):
     home: Path
     files: AgyFiles
     turns: TurnStore[AgyInput]
 
-    def _snapshot(self) -> AgyStatus | dict[str, JsonValue]:
+    def _snapshot(self) -> AgyStatus | AgyBooting | AgyExited:
         pane = self.pane.process_state()
         if not pane.live:
-            return {"status": "exited", "exit": pane.evidence}
+            return AgyExited(pane.evidence)
         try:
             return AgyStatus.model_validate_json(self.files.state.read_bytes())
         except FileNotFoundError:
-            return {"status": "booting"}
+            return AgyBooting()
         except ValidationError as error:
             raise HandoffError.from_validation(f"agy state {self.files.state}", error) from error
 
@@ -727,8 +752,10 @@ class AgyWorker(Worker):
 
     def _observe(self, turn: Turn[AgyInput] | None) -> dict[str, object]:
         state = self._snapshot()
-        if not isinstance(state, AgyStatus):
-            return _outcome(self.turns, turn, Exited(), state) if state["status"] == "exited" else {}
+        if isinstance(state, AgyExited):
+            return _outcome(self.turns, turn, Exited(), state.fields())
+        if isinstance(state, AgyBooting):
+            return {}
         try:
             turn = self._bind(turn, state)
         except HandoffError as error:
@@ -750,7 +777,7 @@ class AgyWorker(Worker):
         deadline = self.timing.now() + 15
         while True:
             state = self._snapshot()
-            status = state.status if isinstance(state, AgyStatus) else state["status"]
+            status = state.status
             if isinstance(state, AgyStatus) and status == "idle":
                 if state.editor != "default":
                     raise HandoffError(f"agy Vim mode is {state.editor}; select the default editor in /settings")
@@ -789,9 +816,9 @@ class AgyWorker(Worker):
     def snapshot_fields(self) -> dict[str, object]:
         """Read the latest state and planner report without changing the turn."""
         state = self._snapshot()
-        if not isinstance(state, AgyStatus):
-            return dict(state)
         fields = state.fields()
+        if not isinstance(state, AgyStatus):
+            return dict(fields)
         if state.conversation_id:
             path, rows = self._transcript(state)
             fields.update(
@@ -812,10 +839,12 @@ class AgyWorker(Worker):
         stopped = []
         while True:
             state = self._snapshot()
-            if not isinstance(state, AgyStatus):
-                if turn and state["status"] != "exited":
+            if isinstance(state, AgyExited):
+                _outcome(self.turns, turn, Exited(), state.fields())
+                return stopped
+            if isinstance(state, AgyBooting):
+                if turn:
                     raise HandoffError("agy handoff turn is still pending")
-                _outcome(self.turns, turn, Exited(), state)
                 return stopped
             turn = self._bind(turn, state)
             if state.background:

@@ -107,6 +107,7 @@ class SessionScript:
     prompts: list[tuple[str, str]] = field(default_factory=list)
     offered: list[dict[str, Any]] = field(default_factory=list)
     failures: set[str] = field(default_factory=set)
+    on_cancel: Callable[[str], None] | None = None
 
     def complete(self, session: str, text: str, *, outcome: str = "succeeded", finish: str = "stop") -> None:
         self.active.discard(session)
@@ -167,6 +168,8 @@ class SessionScript:
                         self.active.discard(sid)
                         return subprocess.CompletedProcess(argv, 0, json.dumps({"interrupted": interrupted}), "")
                     case "delete", action if action.startswith("inbox/"):
+                        if self.on_cancel is not None:
+                            self.on_cancel(sid)
                         session["inbox"] = [x for x in session.get("inbox", []) if x["id"] != action.split("/")[1]]
                         return subprocess.CompletedProcess(argv, 0, "", "")
                     case "post" | "delete", action if action.startswith(("permission/", "form/")):

@@ -75,27 +75,29 @@ def test_open_rejects_incompatible_kind_or_unoffered_model_before_creating_resou
     tree = native.env.worktree_for(BranchName("task"))
 
     # WHEN
+    with pytest.raises(HandoffError) as incompatible:
+        native.open_worker("task", None, None, recipe="new-change", kind="agy")
+    with pytest.raises(HandoffError) as unavailable:
+        native.open_worker("task", None, None, recipe="new-change", model="provider/nonexistent")
     with pytest.raises(HandoffError):
-        native.prepare("task", None, None, recipe="new-change", kind="agy")
-    with pytest.raises(HandoffError):
-        native.prepare("task", None, None, recipe="new-change", model="provider/nonexistent")
-    with pytest.raises(HandoffError):
-        native.prepare("task", None, None, recipe="research-pr")
+        native.open_worker("task", None, None, recipe="research-pr")
 
     # THEN
     assert not tree.exists() and len(sessions.sessions) == 2
     assert all(argv[:2] != ["hc", "run"] for argv, _, _ in launch_commands.calls)
+    assert all("Already created" not in str(error.value) for error in (incompatible, unavailable))
 
 
 def test_external_opencode_uses_top_level_full_tui_and_selects_model_before_attach(
     agy_coordinator: Handoff,
     sessions: SessionScript,
+    launch_commands: ScriptedCommands,
 ) -> None:
     # GIVEN
     sessions.offered = [{"providerID": "provider", "id": "model/name", "variants": [{"id": "high"}]}]
 
     # WHEN
-    result = agy_coordinator.prepare(
+    result = agy_coordinator.open_worker(
         "task", None, None, recipe="new-change", title="A title", model="provider/model/name#high"
     )
 
@@ -104,9 +106,7 @@ def test_external_opencode_uses_top_level_full_tui_and_selects_model_before_atta
     assert "parentID" not in session and session["title"] == "A title"
     assert session["model"] == {"providerID": "provider", "id": "model/name", "variant": "high"}
     assert result["coordinator_conversation_id"] == "conversation"
-    calls = agy_coordinator.commands
-    assert isinstance(calls, ScriptedCommands)
-    assert any(argv[-3:] == ["opencode-native", "--session", session["id"]] for argv, _, _ in calls.calls)
+    assert any(argv[-3:] == ["opencode-native", "--session", session["id"]] for argv, _, _ in launch_commands.calls)
 
 
 def test_agy_launch_uses_a_statusline_overlay_and_keeps_delegate_failure_isolated(
@@ -119,7 +119,7 @@ def test_agy_launch_uses_a_statusline_overlay_and_keeps_delegate_failure_isolate
     path.write_text('{"statusLine":{"command":"cat; exit 7"}}')
 
     # WHEN
-    result = agy_coordinator.prepare("task", None, None, recipe="new-change", kind="agy", model="agy-model")
+    result = agy_coordinator.open_worker("task", None, None, recipe="new-change", kind="agy", model="agy-model")
     handle = agy_coordinator.env.require(BranchName("task"))
     assert result["worker"] == "agy"
     script = agy_coordinator.env.worker_dir(handle.branch) / "agy-statusline.sh"
@@ -138,16 +138,16 @@ def test_adoption_preserves_edits_and_updates_metadata(native: Handoff, github_s
     configured = commands.model_copy(update={"environment": {**commands.environment, "HANDOFF_TRACKER_ISSUE": "6"}})
     native = replace(native, github=replace(native.github, commands=configured))
     github_script.issues[6] = "Keep this introduction."
-    native.prepare("task", None, None)
+    native.open_worktree("task", None, None)
     tree = native.env.worktree_for(BranchName("task"))
     native.commands.run(["git", "commit", "--allow-empty", "-m", "local"], cwd=tree)
     head = native.commands.run(["git", "rev-parse", "HEAD"], cwd=tree)
     (tree / "README.md").write_text("local edits")
 
     # WHEN
-    opened = native.prepare("task", None, None, recipe="new-change", issue=23)
+    opened = native.open_worker("task", None, None, recipe="new-change", issue=23)
     with pytest.raises(HandoffError):
-        native.prepare("task", None, None, recipe="new-change")
+        native.open_worker("task", None, None, recipe="new-change")
 
     # THEN
     assert opened["start_sha"] == head and opened["worktree"] == str(tree)
@@ -157,16 +157,16 @@ def test_adoption_preserves_edits_and_updates_metadata(native: Handoff, github_s
 
 def test_bad_adoption_or_failed_launch_keeps_the_bare_handle(native: Handoff, sessions: SessionScript) -> None:
     # GIVEN
-    native.prepare("task", "main", None)
+    native.open_worktree("task", "main", None)
     saved = native.env.require(BranchName("task"))
     (saved.worktree / "README.md").write_text("local edits")
     sessions.failures.add("/api/session/session-2/move")
 
     # WHEN
     with pytest.raises(HandoffError):
-        native.prepare("task", "different", None, recipe="new-change")
+        native.open_worker("task", "different", None, recipe="new-change")
     with pytest.raises(HandoffError) as failed:
-        native.prepare("task", None, None, recipe="new-change")
+        native.open_worker("task", None, None, recipe="new-change")
 
     # THEN
     assert "session-2" in str(failed.value)
@@ -175,10 +175,10 @@ def test_bad_adoption_or_failed_launch_keeps_the_bare_handle(native: Handoff, se
 
 
 def test_remove_interrupts_before_git_refusal_and_keeps_worker_location(
-    native: Handoff, sessions: SessionScript
+    native: Handoff, sessions: SessionScript, api_commands: ScriptedCommands
 ) -> None:
     # GIVEN
-    opened = native.prepare("task", None, None, recipe="new-change")
+    opened = native.open_worker("task", None, None, recipe="new-change")
     worker = str(opened["worker_session_id"])
     sessions.sessions["child"] = {"id": "child", "time": {}, "parentID": worker}
     sessions.sessions["grandchild"] = {"id": "grandchild", "time": {}, "parentID": "child"}
@@ -193,9 +193,7 @@ def test_remove_interrupts_before_git_refusal_and_keeps_worker_location(
     # THEN
     assert not sessions.active and sessions.sessions[worker]["directory"] == str(handle.worktree)
     assert handle.worktree.is_dir() and native.env.require(handle.branch) == handle
-    commands = native.api.commands
-    assert isinstance(commands, ScriptedCommands)
-    paths = [argv[3] for argv, _, _ in commands.calls if argv[3].endswith("/interrupt")]
+    paths = [argv[3] for argv, _, _ in api_commands.calls if argv[3].endswith("/interrupt")]
     assert paths == [f"/api/session/{sid}/interrupt" for sid in ("grandchild", "child", worker)]
 
 

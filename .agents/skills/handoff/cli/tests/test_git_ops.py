@@ -40,7 +40,7 @@ def test_pr_plan_uses_origin_head_and_stacked_merge_base(
     }
 
     # WHEN
-    result = context.prepare(None, None, 5)
+    result = context.open_worktree(None, None, 5)
 
     # THEN
     tree = context.env.worktree_for(BranchName("task"))
@@ -77,7 +77,7 @@ def test_unusable_pr_leaves_no_local_branch_or_worktree(
 
     # WHEN
     with pytest.raises(HandoffError):
-        context.prepare(None, None, 5)
+        context.open_worktree(None, None, 5)
 
     # THEN
     assert git.capture(["git", "show-ref", "--verify", "refs/heads/task"], cwd=repo.checkout).returncode
@@ -97,7 +97,7 @@ def test_pr_refuses_a_diverged_local_head(
 
     # WHEN
     with pytest.raises(HandoffError):
-        context.prepare(None, None, 5)
+        context.open_worktree(None, None, 5)
 
     # THEN
     assert git.run(["git", "rev-parse", "task"], cwd=repo.checkout) != sha
@@ -112,7 +112,7 @@ def test_occupied_worktree_path_leaves_no_branch(context: Handoff, repo: Repo, g
 
     # WHEN
     with pytest.raises(HandoffError):
-        context.prepare("task", None, None)
+        context.open_worktree("task", None, None)
 
     # THEN
     assert (path / "keep").exists()
@@ -285,5 +285,5 @@ def test_branch_input_cannot_escape_its_namespace(git: Commands, raw: str) -> No
 
 @pytest.fixture
 def prepared(context: Handoff) -> Path:
-    context.prepare("task", None, None)
+    context.open_worktree("task", None, None)
     return context.env.worktree_for(BranchName("task"))

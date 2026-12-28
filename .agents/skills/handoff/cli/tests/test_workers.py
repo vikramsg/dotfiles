@@ -165,6 +165,21 @@ def test_external_stop_cancels_queued_turn_and_allows_followup(
     assert sessions.sessions["worker"]["inbox"] == [{"id": next_turn["message_id"]}]
 
 
+def test_external_stop_preserves_completion_during_cancel(external: ExternalOpenCode, sessions: SessionScript) -> None:
+    # GIVEN
+    sent = external.send("queued brief")
+    sessions.on_cancel = partial(sessions.complete, text="finished before cancellation")
+
+    # WHEN
+    stopped = external.stop()
+    result = external.wait()
+
+    # THEN
+    assert not stopped
+    assert result["kind"] == "completed" and result["message_id"] == sent["message_id"]
+    assert result["report"] == "finished before cancellation"
+
+
 def test_external_wait_reports_child_block_then_worker_exit(
     external: ExternalOpenCode, sessions: SessionScript
 ) -> None:

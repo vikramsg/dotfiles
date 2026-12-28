@@ -6,11 +6,9 @@ import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import override
 
-from models import BranchName, BranchOrigin, Environment, HandoffError, PrOrigin, WorkerHandle, WorktreeHandle
+from models import BranchName, BranchOrigin, Environment, HandoffError, WorkerHandle, WorktreeHandle
 from services import Commands, GitHub
-from tracker import TrackerBoard, TrackerEntry
 
 
 @dataclass(frozen=True)
@@ -36,17 +34,11 @@ class WorktreePlan:
     branch: BranchName
     worktree: Path
     start: BranchStart
-    entry: TrackerEntry
-    origin: BranchOrigin | PrOrigin
 
     def _add(self, commands: Commands, env: Environment, created: list[str]) -> None:
         self.worktree.parent.mkdir(parents=True, exist_ok=True)
         commands.run(["git", "worktree", "add", "--quiet", str(self.worktree), self.branch], cwd=env.checkout)
         created.append(f"worktree {self.worktree}")
-
-    def track(self, board: TrackerBoard, _issue: int) -> None:
-        """Write the planned row at its existing position, if any."""
-        board.entries[self.branch] = self.entry
 
 
 @dataclass(frozen=True)
@@ -75,17 +67,6 @@ class PrBranchPlan(WorktreePlan):
 class AdoptWorktreePlan(WorktreePlan):
     def apply(self, commands: Commands, env: Environment, created: list[str]) -> None:
         """The saved worktree is already checked out."""
-
-    @override
-    def track(self, board: TrackerBoard, _issue: int) -> None:
-        """Keep issue metadata omitted from the adoption command."""
-        if current := board.entries.get(self.branch):
-            entry = self.entry
-            board.entries[self.branch] = current.updated_with(
-                entry.updated, recipe=entry.recipe, pr=entry.pr, issue=entry.issue, stage=entry.stage
-            )
-        else:
-            super().track(board, _issue)
 
 
 @dataclass(frozen=True)
@@ -144,8 +125,6 @@ def plan_pr(
     env: Environment,
     branch: BranchName,
     worktree: Path,
-    entry: TrackerEntry,
-    origin: PrOrigin,
     head: str,
     base: BranchName,
 ) -> PrBranchPlan:
@@ -164,7 +143,7 @@ def plan_pr(
     base_sha = _fetch(commands, env.checkout, base)
     merge = commands.run(["git", "merge-base", base_sha, head], cwd=env.checkout)
     start = BranchStart(f"origin/{branch}", head, base, base_sha, merge)
-    return PrBranchPlan(branch, worktree, start, entry, origin, upstream)
+    return PrBranchPlan(branch, worktree, start, upstream)
 
 
 def adopt_start(commands: Commands, branch: BranchName, tree: Path, base: BranchStart) -> BranchStart:

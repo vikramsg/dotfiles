@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from datetime import date
-from functools import partial
 from typing import Literal
 
 from pydantic import TypeAdapter
@@ -47,12 +46,25 @@ class Coordinator:
         }
 
 
-type Plan = git.NewBranchPlan | git.PrBranchPlan | git.AdoptWorktreePlan
 type BoundReviewer = Reviewer[HerdrSplit] | Reviewer[RexSplit]
 
 
-def _remove_row(branch: BranchName, board: TrackerBoard, _issue: int) -> None:
-    board.entries.pop(branch, None)
+@dataclass(frozen=True)
+class PrHead:
+    origin: PrOrigin
+    base: BranchName
+    oid: str
+
+
+@dataclass(frozen=True)
+class Target:
+    branch: BranchName
+    source: BranchOrigin | PrHead
+
+    @property
+    def origin(self) -> BranchOrigin | PrOrigin:
+        """Keep the target selection needed to adopt a bare worktree."""
+        return self.source.origin if isinstance(self.source, PrHead) else self.source
 
 
 @dataclass(frozen=True)
@@ -77,7 +89,8 @@ class RunningHandoff:
         """Validate the immutable range before touching the reviewer."""
         context.require_outside(self.handle, "review")
         request.verify(context.commands, self.handle.worktree)
-        fallback = context.env.cli_path.parents[4] / "REVIEW.md"
+        parents = context.env.cli_path.parents
+        fallback = parents[4] / "REVIEW.md" if len(parents) > 4 else None
         return self.reviewer.run(self.handle, request, fallback, context.timing.pause, resume=resume)
 
     def stop(self) -> dict[str, object]:
@@ -114,57 +127,44 @@ class Handoff:
     timing: workers.Timing
     today: date
 
-    def _plan(
-        self, raw: str | None, base: str | None, pr: int | None, recipe: Recipe | None, issue: int | None
-    ) -> Plan:
-        commands, env = self.commands, self.env
-        if pr is not None and base is not None:
+    def _target(self, raw: str | None, base: str | None, pr: int | None) -> Target:
+        if pr is None:
+            branch = git.branch_name(self.commands, raw or "")
+            return Target(branch, BranchOrigin(base=git.branch_name(self.commands, base) if base is not None else None))
+        if base is not None:
             raise HandoffError("--base cannot be used with --pr")
-        if pr is not None and pr <= 0:
+        if pr <= 0:
             raise HandoffError("--pr requires a positive PR number")
-        selected_recipe = recipe or ("continue-pr" if pr is not None else "new-change")
-        if (pr is not None) != (selected_recipe in ("continue-pr", "research-pr")):
-            target = "open --pr <n>" if pr is None else "open <branch>, not --pr"
-            raise HandoffError(f"{selected_recipe} requires {target}")
-
-        head = self.github.pull_request(pr) if pr is not None else None
-        if head and head.fork:
+        head = self.github.pull_request(pr)
+        if head.fork:
             raise HandoffError(f"PR {pr}'s head is in a fork; this skill does not check out fork heads")
-        branch = git.branch_name(commands, head.branch if head else raw or "")
-        pr_base = git.branch_name(commands, head.base) if head else None
-        origin = (
-            PrOrigin(pr=pr)
-            if pr is not None
-            else BranchOrigin(base=git.branch_name(commands, base) if base is not None else None)
-        )
-        entry = TrackerEntry.started(branch, selected_recipe, pr, issue, self.today)
-        saved = env.load(branch, missing_ok=True)
-        if recipe is not None and isinstance(saved, WorktreeHandle):
-            match saved.origin, origin:
-                case BranchOrigin() as old, BranchOrigin() as new if new.base is None or new == old:
-                    start = git.branch_base(commands, env.checkout, old)
-                case PrOrigin() as old, PrOrigin() as new if old == new and pr_base is not None:
-                    start = git.remote_base(commands, env.checkout, pr_base)
-                case _:
-                    raise HandoffError(
-                        f"{branch} was prepared for a different target; use the original branch and base or PR"
-                    )
-            return git.AdoptWorktreePlan(
-                branch,
-                saved.worktree,
-                git.adopt_start(commands, branch, saved.worktree, start),
-                entry,
-                saved.origin,
-            )
-        if saved is not None:
-            raise HandoffError(f"a handoff for {branch} already exists: {env.handle_path(branch)}")
+        branch = git.branch_name(self.commands, head.branch)
+        return Target(branch, PrHead(PrOrigin(pr=pr), git.branch_name(self.commands, head.base), head.oid))
+
+    def _new_plan(self, target: Target) -> git.NewBranchPlan | git.PrBranchPlan:
+        commands, env = self.commands, self.env
+        branch, source = target.branch, target.source
         tree = env.worktree_for(branch)
         if tree.exists():
             raise HandoffError(f"{tree} already exists")
-        if isinstance(origin, PrOrigin):
-            assert head is not None and pr_base is not None
-            return git.plan_pr(commands, env, branch, tree, entry, origin, head.oid, pr_base)
-        return git.NewBranchPlan(branch, tree, git.branch_base(commands, env.checkout, origin), entry, origin)
+        if isinstance(source, PrHead):
+            return git.plan_pr(commands, env, branch, tree, source.oid, source.base)
+        return git.NewBranchPlan(branch, tree, git.branch_base(commands, env.checkout, source))
+
+    def _adopt_plan(self, target: Target, saved: WorktreeHandle) -> git.AdoptWorktreePlan:
+        commands, checkout = self.commands, self.env.checkout
+        match saved.origin, target.source:
+            case BranchOrigin() as old, BranchOrigin() as new if new.base is None or new == old:
+                base = git.branch_base(commands, checkout, old)
+            case PrOrigin() as old, PrHead() as head if old == head.origin:
+                base = git.remote_base(commands, checkout, head.base)
+            case _:
+                raise HandoffError(
+                    f"{saved.branch} was prepared for a different target; use the original branch and base or PR"
+                )
+        return git.AdoptWorktreePlan(
+            saved.branch, saved.worktree, git.adopt_start(commands, saved.branch, saved.worktree, base)
+        )
 
     def _spec(self, coordinator: Coordinator, branch: BranchName, kind: str, model: str | None) -> workers.WorkerSpec:
         if kind == "agy":
@@ -197,49 +197,80 @@ class Handoff:
             return Coordinator(backend, "agy", conversation)
         raise HandoffError("OPENCODE_SESSION_ID and ANTIGRAVITY_CONVERSATION_ID are unset: no coordinator to report to")
 
-    def prepare(
+    def open_worktree(self, raw: str | None, base: str | None, pr: int | None) -> dict[str, object]:
+        """Create and track a worktree without a coordinator or worker."""
+        target = self._target(raw, base, pr)
+        branch = target.branch
+        entry = TrackerEntry.started(branch, "continue-pr" if pr is not None else "new-change", pr, None, self.today)
+        if self.env.load(branch, missing_ok=True) is not None:
+            raise HandoffError(f"a handoff for {branch} already exists: {self.env.handle_path(branch)}")
+        plan = self._new_plan(target)
+        created: list[str] = []
+        try:
+            plan.apply(self.commands, self.env, created)
+            self.env.save(WorktreeHandle(branch=branch, worktree=plan.worktree, origin=target.origin))
+        except (HandoffError, OSError) as error:
+            raise HandoffError(f"{error}. Already created and kept: {'; '.join(created) or 'nothing'}") from error
+        return {
+            "branch": branch,
+            "worktree": str(plan.worktree),
+            **plan.start.fields(),
+            "tracker": sync(self.github, lambda board: board.upsert(entry)),
+        }
+
+    def open_worker(
         self,
         raw: str | None,
         base: str | None,
         pr: int | None,
         *,
-        recipe: Recipe | None = None,
+        recipe: Recipe,
         issue: int | None = None,
         backend: Backend | None = None,
         kind: str = "opencode",
         model: str | None = None,
         title: str = "",
     ) -> dict[str, object]:
-        """Resolve and apply a worktree plan, optionally launching its worker."""
-        plan = self._plan(raw, base, pr, recipe, issue)
+        """Launch a worker in a new or previously prepared worktree."""
+        if (pr is not None) != (recipe in ("continue-pr", "research-pr")):
+            usage = "open --pr <n>" if pr is None else "open <branch>, not --pr"
+            raise HandoffError(f"{recipe} requires {usage}")
+        target = self._target(raw, base, pr)
+        branch = target.branch
+        entry = TrackerEntry.started(branch, recipe, pr, issue, self.today)
+        saved = self.env.load(branch, missing_ok=True)
+        plan: git.NewBranchPlan | git.PrBranchPlan | git.AdoptWorktreePlan
+        if saved is None:
+            plan = self._new_plan(target)
+            update_board = TrackerBoard.upsert
+        elif isinstance(saved, WorktreeHandle):
+            plan = self._adopt_plan(target, saved)
+            update_board = TrackerBoard.adopt
+        else:
+            raise HandoffError(f"a handoff for {branch} already exists: {self.env.handle_path(branch)}")
+        coordinator = self.check(backend)
+        spec = self._spec(coordinator, branch, kind, model)
+        app = (
+            HerdrApp(self.commands)
+            if coordinator.backend == "herdr"
+            else RexApp(self.commands, self.commands.environment.get("REX_BLOCK") or None)
+        )
         created: list[str] = []
-        fields: dict[str, object] = {}
         try:
-            handle: SavedHandle
-            if recipe is None:
-                plan.apply(self.commands, self.env, created)
-                handle = WorktreeHandle(branch=plan.branch, worktree=plan.worktree, origin=plan.origin)
-            else:
-                coordinator = self.check(backend)
-                spec = self._spec(coordinator, plan.branch, kind, model)
-                app = (
-                    HerdrApp(self.commands)
-                    if coordinator.backend == "herdr"
-                    else RexApp(self.commands, self.commands.environment.get("REX_BLOCK") or None)
-                )
-                plan.apply(self.commands, self.env, created)
-                handle, fields = spec.launch(app.open_pane, plan.branch, plan.worktree, title or plan.branch, created)
-                created.append(f"pane {handle.placement}")
-                fields = {"backend": coordinator.backend, **handle.placement.model_dump(mode="json"), **fields}
+            plan.apply(self.commands, self.env, created)
+            handle, fields = spec.launch(app.open_pane, branch, plan.worktree, title or branch, created)
+            created.append(f"pane {handle.placement}")
             self.env.save(handle)
         except (HandoffError, OSError) as error:
             raise HandoffError(f"{error}. Already created and kept: {'; '.join(created) or 'nothing'}") from error
         return {
-            "branch": plan.branch,
+            "branch": branch,
             "worktree": str(plan.worktree),
             **plan.start.fields(),
+            "backend": coordinator.backend,
+            **handle.placement.model_dump(mode="json"),
             **fields,
-            "tracker": sync(self.github, plan.track),
+            "tracker": sync(self.github, lambda board: update_board(board, entry)),
         }
 
     def bind(self, handle: SavedHandle) -> RunningHandoff | WorktreeOnly:
@@ -293,5 +324,5 @@ class Handoff:
             "branch_deleted": proof.branch,
             "remote_ref_dropped": bool(proof.stale_ref),
             **notes,
-            "tracker": sync(self.github, partial(_remove_row, proof.branch)),
+            "tracker": sync(self.github, lambda board: board.remove(proof.branch)),
         }

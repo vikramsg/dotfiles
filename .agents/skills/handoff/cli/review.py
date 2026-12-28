@@ -83,9 +83,16 @@ class Reviewer[S: FrozenModel]:
             raise HandoffError.from_validation(f"review session {self.path}", error) from error
 
     def _report(
-        self, session: str, worker: WorkerHandle, request: ReviewRequest, fallback: Path, pause: Callable[[float], None]
+        self,
+        session: str,
+        worker: WorkerHandle,
+        request: ReviewRequest,
+        fallback: Path | None,
+        pause: Callable[[float], None],
     ) -> dict[str, str]:
-        file = next((path for path in (worker.worktree / "REVIEW.md", fallback) if path.is_file()), None)
+        file = next(
+            (path for path in (worker.worktree / "REVIEW.md", fallback) if path is not None and path.is_file()), None
+        )
         guidance = f"Read `{file}` and base your review on it.\n\n" if file else ""
         checks = "\n".join(f"- `{command}` → {result}" for command, result in request.checks) or "- None"
         previous = self.api.latest(session)
@@ -116,7 +123,7 @@ class Reviewer[S: FrozenModel]:
         self,
         worker: WorkerHandle,
         request: ReviewRequest,
-        fallback: Path,
+        fallback: Path | None,
         pause: Callable[[float], None],
         *,
         resume: bool,
