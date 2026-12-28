@@ -25,7 +25,9 @@ import actions
 import git_ops
 from models import (
     BranchTarget,
+    DefaultBranchStart,
     Environment,
+    ExplicitBranchStart,
     FormCancel,
     FormSubmit,
     HandoffError,
@@ -189,7 +191,8 @@ def main() -> None:
 
 def handoff_target(branch: str, pr: int | None, base: str | None) -> HandoffTarget:
     if pr is None:
-        return BranchTarget(branch=branch, base=base)
+        origin = DefaultBranchStart() if base is None else ExplicitBranchStart(branch=base)
+        return BranchTarget(branch=branch, origin=origin)
     if base is not None:
         raise HandoffError("--base cannot be used with --pr")
     if pr <= 0:

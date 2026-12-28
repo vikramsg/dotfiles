@@ -166,40 +166,33 @@ def check_review_range(commands: Commands, worktree: Path, commits: ReviewRange)
         raise HandoffError(f"{commits.merge_base} is not an ancestor of {commits.head}")
 
 
-def check_nothing_lost(commands: Commands, github: GitHub, checkout: Path, branch: str) -> bool:
-    """Refuse loss of commits; return whether the branch exists on origin."""
+def check_nothing_lost(commands: Commands, github: GitHub, checkout: Path, branch: str) -> tuple[bool, str]:
+    """Refuse loss of commits; return whether the branch exists on origin and the verified origin ref."""
     default = default_branch(commands, checkout)
     fetch_branch(commands, checkout, default)
     on_origin = branch_on_origin(commands, checkout, branch)
     if on_origin:
         fetch_branch(commands, checkout, branch)
+    base = f"origin/{branch}" if on_origin else f"origin/{default}"
     tip = commands.run(["git", "-C", str(checkout), "rev-parse", f"refs/heads/{branch}"])
     prs = github.pull_requests_for_head(branch)
     # A squash merge does not place the branch's commits on the default branch.
     if any(pr["state"] == "MERGED" and pr["headRefOid"] == tip for pr in prs):
-        return on_origin
-    base = f"origin/{branch}" if on_origin else f"origin/{default}"
+        return on_origin, base
     unique = commands.run(
         ["git", "log", "--oneline", tip, "--not", base, f"--exclude={branch}", "--branches"],
         cwd=checkout,
     )
     if unique:
         raise HandoffError(f"{branch} has commits not kept by {base} or any surviving local branch:\n{unique}")
-    return on_origin
+    return on_origin, base
 
 
-def check_head_kept(commands: Commands, worktree: Path, branch: str, on_origin: bool) -> None:
-    """Refuse when the worktree's HEAD has commits no branch or remote ref keeps, as in a rebase in progress.
-
-    The branch counts, as `check_nothing_lost` has vetted it; `origin/<branch>` counts only while the branch is on
-    origin, as `remove` drops it otherwise.
-    """
-    dropped = [] if on_origin else [f"--exclude=origin/{branch}"]
-    detached = commands.run(
-        ["git", "-C", str(worktree), "log", "--oneline", "HEAD", "--not", "--branches", *dropped, "--remotes"]
-    )
+def check_head_kept(commands: Commands, worktree: Path, base: str) -> None:
+    """Refuse detached commits outside local branches and the verified origin ref."""
+    detached = commands.run(["git", "-C", str(worktree), "log", "--oneline", "HEAD", "--not", base, "--branches"])
     if detached:
-        raise HandoffError(f"{worktree} has commits at HEAD that no branch keeps:\n{detached}")
+        raise HandoffError(f"{worktree} has commits at HEAD not kept by {base} or any local branch:\n{detached}")
 
 
 def copy_notes(commands: Commands, worktree: Path, checkout: Path, branch: str) -> CopiedNotes:

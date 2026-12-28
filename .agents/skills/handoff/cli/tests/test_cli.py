@@ -34,6 +34,15 @@ def cli_env(repo: Repo, git: Commands) -> dict[str, str]:
     }
 
 
+@pytest.fixture
+def local_base(repo: Repo, git: Commands) -> str:
+    """An unpublished base branch with a commit in its own worktree."""
+    worktree = repo.root / "base-worktree"
+    git.run(["git", "worktree", "add", "--quiet", "-b", "base", str(worktree)], cwd=repo.checkout)
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "base change"], cwd=worktree)
+    return git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+
+
 def test_uv_script_entrypoint_reports_the_coordinator(repo: Repo, cli_env: dict[str, str]) -> None:
     script = Path(__file__).parents[1] / "handoff.py"
 
@@ -118,23 +127,19 @@ def test_worktree_track_and_remove_without_a_coordinator(repo: Repo, cli_env: di
     assert not (state / "hc.json").exists()
 
 
-@pytest.fixture
-def local_base(repo: Repo, git: Commands) -> str:
-    worktree = repo.root / "base-worktree"
-    git.run(["git", "worktree", "add", "--quiet", "-b", "base", str(worktree)], cwd=repo.checkout)
-    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "base change"], cwd=worktree)
-    return git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
-
-
 @pytest.mark.parametrize("command", [["open", "--recipe", "new-change"], ["worktree"]])
 def test_starts_from_an_unpushed_local_base_in_another_worktree(
     repo: Repo, cli_env: dict[str, str], git: Commands, local_base: str, command: list[str]
 ) -> None:
+    # Given
     cli = Commands(environment=cli_env)
     script = str(Path(__file__).parents[1] / "handoff.py")
 
-    result = json.loads(cli.run([sys.executable, script, *command, "task", "--base", "base"], cwd=repo.checkout))
+    # When
+    output = cli.run([sys.executable, script, *command, "task", "--base", "base"], cwd=repo.checkout)
 
+    # Then
+    result = json.loads(output)
     assert git.run(["git", "rev-parse", "HEAD"], cwd=Path(result["worktree"])) == local_base
     assert result["base"] == {"branch": "base", "sha": local_base}
     assert result["start_sha"] == result["review"]["merge_base"] == local_base
@@ -144,12 +149,16 @@ def test_starts_from_an_unpushed_local_base_in_another_worktree(
 def test_explicit_local_base_wins_over_a_different_origin_tip(
     repo: Repo, cli_env: dict[str, str], git: Commands, local_base: str
 ) -> None:
+    # Given
     cli = Commands(environment=cli_env)
     script = str(Path(__file__).parents[1] / "handoff.py")
     git.run(["git", "push", "--quiet", "origin", "main:refs/heads/base"], cwd=repo.checkout)
 
-    result = json.loads(cli.run([sys.executable, script, "worktree", "task", "--base", "base"], cwd=repo.checkout))
+    # When
+    output = cli.run([sys.executable, script, "worktree", "task", "--base", "base"], cwd=repo.checkout)
 
+    # Then
+    result = json.loads(output)
     assert result["start_sha"] == local_base
     assert result["start_sha"] != git.run(["git", "rev-parse", "origin/base"], cwd=repo.checkout)
 
@@ -158,13 +167,17 @@ def test_explicit_local_base_wins_over_a_different_origin_tip(
 def test_starts_from_an_unfetched_origin_base(
     repo: Repo, cli_env: dict[str, str], git: Commands, command: list[str]
 ) -> None:
+    # Given
     cli = Commands(environment=cli_env)
     script = str(Path(__file__).parents[1] / "handoff.py")
     remote_base = git.run(["git", "commit-tree", "main^{tree}", "-p", "main", "-m", "base change"], cwd=repo.origin)
     git.run(["git", "update-ref", "refs/heads/base", remote_base], cwd=repo.origin)
 
-    result = json.loads(cli.run([sys.executable, script, *command, "task", "--base", "base"], cwd=repo.checkout))
+    # When
+    output = cli.run([sys.executable, script, *command, "task", "--base", "base"], cwd=repo.checkout)
 
+    # Then
+    result = json.loads(output)
     assert git.run(["git", "rev-parse", "HEAD"], cwd=Path(result["worktree"])) == remote_base
     assert result["base"] == {"branch": "base", "sha": remote_base}
     assert result["start_sha"] == result["review"]["merge_base"] == remote_base
@@ -172,11 +185,14 @@ def test_starts_from_an_unfetched_origin_base(
 
 @pytest.mark.parametrize("command", [["open", "--recipe", "continue-pr"], ["worktree"]])
 def test_base_and_pr_are_mutually_exclusive(repo: Repo, cli_env: dict[str, str], command: list[str]) -> None:
+    # Given
     cli = Commands(environment=cli_env)
     script = str(Path(__file__).parents[1] / "handoff.py")
 
+    # When
     result = cli.capture([sys.executable, script, *command, "--pr", "7", "--base", "base"], cwd=repo.checkout)
 
+    # Then
     assert result.returncode == 1
     assert "--base cannot be used with --pr" in json.loads(result.stderr)["error"]
     assert not (repo.common_dir / "handoff").exists()
@@ -188,11 +204,14 @@ def test_base_and_pr_are_mutually_exclusive(repo: Repo, cli_env: dict[str, str],
 def test_unusable_base_leaves_no_branch_or_worker(
     repo: Repo, cli_env: dict[str, str], git: Commands, command: list[str], base: str
 ) -> None:
+    # Given
     cli = Commands(environment=cli_env)
     script = str(Path(__file__).parents[1] / "handoff.py")
 
+    # When
     result = cli.capture([sys.executable, script, *command, "task", "--base", base], cwd=repo.checkout)
 
+    # Then
     assert result.returncode == 1
     assert base in json.loads(result.stderr)["error"]
     assert git.run(["git", "branch", "--list", "task"], cwd=repo.checkout) == ""

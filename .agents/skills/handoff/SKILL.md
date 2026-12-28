@@ -36,7 +36,7 @@ For research, verify the evidence using the [PR recipe](references/research-pr.m
 
 1. Judge designs and diffs cold against the request, `REVIEW.md`, `coding` and `writing`. Read the full diff, changed user-facing docs, new or rewritten files and each PR body. For follow-ups and rebases, also read the [changes since handoff](references/continue-pr.md#follow-up-diff). Report unread PRs as **not yet reviewed**.
 2. Run [`handoff review <b>`](cli/README.md#review) on each PR's range using the worker's handoff branch as `<b>`. Batch accepted findings for each worker.
-3. Before reporting ready, verify worktrees are clean and every PR passes `gh pr checks <url>` and shows `MERGEABLE` in `gh pr view <url> --json mergeable --jq .mergeable`. Report what you verified, what came from workers, and any gaps. Record worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls) in the implementation notes.
+3. Before reporting ready, verify worktrees are clean and every PR passes `gh pr checks <url>` and shows `MERGEABLE` in `gh pr view <url> --json mergeable --jq .mergeable`. Report what you verified, what came from workers, any gaps, and worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls).
 
 ## Stop or remove workers
 

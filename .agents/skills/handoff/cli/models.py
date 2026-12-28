@@ -414,17 +414,9 @@ class Handle(FrozenModel):
         return cls(branch=data["branch"], worktree=Path(data["worktree"]), ownership=ownership, placement=placement)
 
 
-class BranchTarget(FrozenModel):
-    branch: str
-    base: str | None = None
-
-
 class PullRequestTarget(FrozenModel):
     number: PositiveInt
     kind: Literal["pr"] = "pr"
-
-
-type HandoffTarget = BranchTarget | PullRequestTarget
 
 
 class DefaultBranchStart(FrozenModel):
@@ -439,17 +431,12 @@ class ExplicitBranchStart(FrozenModel):
 type BranchOrigin = DefaultBranchStart | ExplicitBranchStart
 
 
-class WorktreeHandle(FrozenModel):
+class BranchTarget(FrozenModel):
     branch: str
-    worktree: Path
-    origin: Annotated[DefaultBranchStart | ExplicitBranchStart | PullRequestTarget, Field(discriminator="kind")]
-    kind: Literal["worktree"] = "worktree"
-
-    def to_json(self) -> dict[str, Any]:
-        return self.model_dump(mode="json")
+    origin: BranchOrigin = DefaultBranchStart()
 
 
-type SavedHandle = WorktreeHandle | Handle
+type HandoffTarget = BranchTarget | PullRequestTarget
 
 
 class PrHead(FrozenModel):
@@ -457,6 +444,32 @@ class PrHead(FrozenModel):
     branch: str
     oid: str
     base: str
+
+
+class WorktreeHandle(FrozenModel):
+    branch: str
+    worktree: Path
+    origin: Annotated[DefaultBranchStart | ExplicitBranchStart | PullRequestTarget, Field(discriminator="kind")]
+    kind: Literal["worktree"] = "worktree"
+
+    def adopt_source(self, requested: BranchOrigin | PrHead) -> BranchOrigin | PrHead:
+        match self.origin, requested:
+            case ((DefaultBranchStart() | ExplicitBranchStart()) as saved, DefaultBranchStart()):
+                return saved
+            case (ExplicitBranchStart() as saved, ExplicitBranchStart() as explicit) if saved == explicit:
+                return explicit
+            case (PullRequestTarget() as saved, PrHead(target=target) as head) if saved == target:
+                return head
+            case _:
+                raise HandoffError(
+                    f"{self.branch} was prepared for a different target; use the original branch and base or PR"
+                )
+
+    def to_json(self) -> dict[str, Any]:
+        return self.model_dump(mode="json")
+
+
+type SavedHandle = WorktreeHandle | Handle
 
 
 class BranchStart(FrozenModel):
