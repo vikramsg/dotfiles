@@ -1,5 +1,10 @@
 Host vm-us vm-us.*
     RequestTTY yes
+    IPQoS none
+    ControlMaster auto
+    ControlPersist 10m
+    ControlPath ~/.ssh/cm-%C
+
     # Remove stale local UNIX sockets during reconnects.
     StreamLocalBindUnlink yes
 
