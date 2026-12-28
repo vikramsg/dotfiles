@@ -11,7 +11,7 @@ description: >-
 2. Send a brief with `send <branch>` on stdin. Include the goal, scope, dependencies, worktree, relevant links, expected deliverable and permissions. Workers do not inherit the conversation. For changes, include `review.merge_base` and request [implementation notes](references/implementation-notes.md) at `.agents/implementation-notes/<branch>.md`.
 3. Read native OpenCode child results. From `agy`, after sending briefs, launch one background `wait <branch>` per worker in parallel. After answering a blocked prompt, restart only that worker's wait. End your turn and handle results as they arrive. For stalled work, use `diagnose` and `answer` as described in the [CLI README](cli/README.md#diagnose).
 4. Review designs and diffs cold against the request and the `coding` and `writing` skills. Read the full diff and PR body. Run `review` on the exact commit range, batch findings for the worker, and verify the final PR's checks and mergeability before reporting it ready.
-5. Use `stop` to pause work and `remove` after merge or when cleanup is requested. Report what you verified, every review finding and its disposition (fixed or declined with a reason), and any gaps.
+5. Use `stop` to pause work and `remove` after merge or when cleanup is requested. Report concisely what you verified, every review finding (one line each: fixed or declined with a brief reason), and any gaps.
 
 ## Brief a change
 
