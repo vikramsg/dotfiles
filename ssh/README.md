@@ -95,6 +95,8 @@ Without lingering, user processes can be cleaned up when SSH disconnects.
 
 ## VM Terminal Connections
 
+`vm-us` aliases can share an SSH connection, which stays open for 10 minutes after the last session closes. Use `ssh -o ControlPath=none vm-us` when you need a separate connection.
+
 To reconnect automatically when an interactive session drops, run:
 
 ```sh
