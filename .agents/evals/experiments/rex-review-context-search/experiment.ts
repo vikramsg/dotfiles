@@ -5,12 +5,13 @@
  * from the fixture's `REVIEW.md` and may change only that file; its scores only choose a change. The selected change
  * then runs in a fresh blind comparison with the starting `REVIEW.md`, which alone decides whether it helps.
  */
-import type { Definition, Git } from "@vikramsg/evals";
+import type { DefinitionInput, Git } from "@vikramsg/evals";
 import { reviewExecution, reviewRubric, shared } from "../rex-split-and-fork-docs/experiment.ts";
 
-export default async function load(git: Git): Promise<Definition> {
+export default async function load(git: Git): Promise<DefinitionInput> {
   return {
     ...shared,
+    problem: "Reviewers overlook implementation details in the split and fork documentation that readers do not need to use the shortcuts.",
     tasks: {
       "rex-review": {
         execution: {

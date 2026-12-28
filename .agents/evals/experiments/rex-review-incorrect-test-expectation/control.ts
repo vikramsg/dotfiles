@@ -10,18 +10,22 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { z } from "zod";
-import { OptimizationResult, RunConfiguration, type Definition, type Git } from "@vikramsg/evals";
+import { OptimizationResult, RunConfiguration, type DefinitionInput, type Git } from "@vikramsg/evals";
 import { reviewExecution } from "../rex-split-and-fork-docs/experiment.ts";
 import { commits, fencedDiff, reviewTask, sharedFor } from "./experiment.ts";
 
 const readJson = async <T>(path: string, schema: z.ZodType<T>): Promise<T> => schema.parse(JSON.parse(await readFile(path, "utf8")));
 
-export default async function load(git: Git): Promise<Definition> {
+const searchRunIdentity = RunConfiguration.pick({ run: true }).extend({
+  execution: RunConfiguration.shape.execution.pick({ fixture: true }),
+});
+
+export default async function load(git: Git): Promise<DefinitionInput> {
   const searchRun = process.env.REX_SEARCH_RUN;
   if (!searchRun) {
     throw new Error("set REX_SEARCH_RUN to the output directory of the experiment.ts run");
   }
-  const { run, execution } = await readJson(join(searchRun, "run.json"), RunConfiguration);
+  const { run, execution } = await readJson(join(searchRun, "run.json"), searchRunIdentity);
   if (!run.definition.path.endsWith("rex-review-incorrect-test-expectation/experiment.ts") || execution.fixture.changeCommit !== commits.defective) {
     throw new Error(`${searchRun} is run ${run.id} of ${run.definition.path}, not of this experiment's search`);
   }
@@ -31,6 +35,7 @@ export default async function load(git: Git): Promise<Definition> {
   }
   return {
     ...sharedFor(commits.corrected),
+    problem: "Reviewers can still report that unrecognized command output is discarded after the code and tests have been corrected to preserve it.",
     tasks: {
       "rex-review-control": {
         execution: { ...reviewExecution, candidates: { gepa: { contextChange: selectedChange } } },

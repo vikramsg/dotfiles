@@ -9,7 +9,7 @@
  * Both definitions start the editable files from their content at `startingCommit`, so a change applies identically
  * to both fixtures.
  */
-import type { Definition, FileEdit, Git, Rubric } from "@vikramsg/evals";
+import type { DefinitionInput, FileEdit, Git, Rubric } from "@vikramsg/evals";
 import { reviewExecution } from "../rex-split-and-fork-docs/experiment.ts";
 import { commits, defectRubric, fencedDiff, sharedFor } from "../rex-review-incorrect-test-expectation/experiment.ts";
 
@@ -66,10 +66,11 @@ async function rexRubric(git: Git): Promise<Rubric> {
   };
 }
 
-export default async function load(git: Git): Promise<Definition> {
+export default async function load(git: Git): Promise<DefinitionInput> {
   const shared = sharedFor(commits.defective);
   return {
     ...shared,
+    problem: "Reviewers can mistake documented behaviour for a defect while missing a passing test that contradicts an actual requirement.",
     execution: { ...shared.execution, fixture: { ...shared.execution.fixture, baseEdits: await startingEdits(git, commits.base) } },
     tasks: {
       "rex-review": {

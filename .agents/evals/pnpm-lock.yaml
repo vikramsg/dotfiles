@@ -12,8 +12,8 @@ importers:
         specifier: 26.6.12
         version: 26.6.12
       '@vikramsg/evals':
-        specifier: 0.1.0
-        version: 0.1.0(@ai-sdk/provider-utils@5.0.99(zod@4.6.7))(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.2)(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentui/core@0.9.18(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@5.9.3)(web-tree-sitter@0.25.10)(ws@8.23.4)
+        specifier: 0.3.0
+        version: 0.3.0(@ai-sdk/provider-utils@5.0.99(zod@4.6.7))(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.2)(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentui/core@0.9.18(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@5.9.3)(web-tree-sitter@0.25.10)(ws@8.23.4)
       node:
         specifier: runtime:26.8.1
         version: runtime:26.8.1
@@ -219,15 +219,6 @@ packages:
   '@aws/lambda-invoke-store@0.3.0':
     resolution: {integrity: sha512-sl4Bm6yiMNYrZKkqqDFWN0UfnWhlS8ivKxrYl+6t0gCLrqr8y3B2IqZZbFRkfaVVp7C/baApyh71P+LeE1A2sQ==}
     engines: {node: '>=18.0.0'}
-
-  '@ax-llm/ax@25.6.6':
-    resolution: {integrity: sha512-qCbhGulKSaRnYg0u5T3Iyk71o1hgtNlnyHguyrmPmG9kmVOa9CeqjzEQOi22SXcD6YcQD/MaHUD720K7nfVlNQ==}
-    hasBin: true
-    peerDependencies:
-      zod: ^3.24.0 || ^4.0.0
-    peerDependenciesMeta:
-      zod:
-        optional: true
 
   '@babel/runtime@7.29.20':
     resolution: {integrity: sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ==}
@@ -1051,8 +1042,8 @@ packages:
   '@types/ws@8.18.2':
     resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
-  '@vikramsg/evals@0.1.0':
-    resolution: {integrity: sha512-WhVg5C0LNqFcCDqNZTm4b2wEi6ep8tKx93qtCxuvH6AaKmS/TW8vA0WViV1i8HWHp40N44DkGbpzU0gKz79txQ==}
+  '@vikramsg/evals@0.3.0':
+    resolution: {integrity: sha512-Ubavf4uGCsiUqWmYWFjPe0AqlrENXkKfCgVNR4plCZs6nthdtaGKR6bgjAk8Imn1tImIqUishuiqivAqidrzAA==}
     engines: {node: '>=26.8.1', pnpm: '>=12.29.0'}
     hasBin: true
 
@@ -3144,12 +3135,6 @@ snapshots:
 
   '@aws/lambda-invoke-store@0.3.0': {}
 
-  '@ax-llm/ax@25.6.6(zod@4.6.7)':
-    dependencies:
-      '@opentelemetry/api': 1.10.0
-    optionalDependencies:
-      zod: 4.6.7
-
   '@babel/runtime@7.29.20': {}
 
   '@effect/platform-node-shared@4.1.0(effect@4.1.0)':
@@ -4367,11 +4352,10 @@ snapshots:
     dependencies:
       '@types/node': 26.6.12
 
-  '@vikramsg/evals@0.1.0(@ai-sdk/provider-utils@5.0.99(zod@4.6.7))(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.2)(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentui/core@0.9.18(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@5.9.3)(web-tree-sitter@0.25.10)(ws@8.23.4)':
+  '@vikramsg/evals@0.3.0(@ai-sdk/provider-utils@5.0.99(zod@4.6.7))(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.2)(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentui/core@0.9.18(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@5.9.3)(web-tree-sitter@0.25.10)(ws@8.23.4)':
     dependencies:
       '@anthropic-ai/claude-agent-sdk': 0.3.301(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(zod@4.6.7)
       '@anthropic-ai/sandbox-runtime': 0.0.83
-      '@ax-llm/ax': 25.6.6(zod@4.6.7)
       '@opencode/sdk': 2.6.4(@ai-sdk/provider-utils@5.0.99(zod@4.6.7))(@anthropic-ai/claude-agent-sdk@0.3.301(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.2)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.18(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@5.9.3)(web-tree-sitter@0.25.10)(ws@8.23.4)
       commander: 12.1.0
       pino: 10.4.0

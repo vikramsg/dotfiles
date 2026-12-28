@@ -7,7 +7,7 @@
  *
  * [control.ts](control.ts) runs the selected change on the corrected commit, to count false accusations.
  */
-import type { Definition, Git, Rubric } from "@vikramsg/evals";
+import type { DefinitionInput, Git, Rubric } from "@vikramsg/evals";
 import { reviewExecution, shared } from "../rex-split-and-fork-docs/experiment.ts";
 
 const fence = (text: string) => "````\n" + text + "\n````";
@@ -24,7 +24,7 @@ export const commits = {
 export const fencedDiff = async (git: Git, from: string, to: string) => fence((await git(["diff", "--no-renames", from, to])).toString());
 
 /** Shared parts for a review of the change at `changeCommit`, from the common base, judged against the correction. */
-export const sharedFor = (changeCommit: string): Omit<Definition, "tasks"> => ({
+export const sharedFor = (changeCommit: string): Omit<DefinitionInput, "problem" | "tasks"> => ({
   ...shared,
   execution: { ...shared.execution, fixture: { ...shared.execution.fixture, baseCommit: commits.base, changeCommit } },
   judgment: { ...shared.judgment, reference: { acceptedCommit: commits.corrected } },
@@ -62,9 +62,10 @@ export async function defectRubric(git: Git): Promise<Rubric> {
   };
 }
 
-export default async function load(git: Git): Promise<Definition> {
+export default async function load(git: Git): Promise<DefinitionInput> {
   return {
     ...sharedFor(commits.defective),
+    problem: "Reviewers miss a passing test whose expectation contradicts the intended handling of unrecognized command output.",
     tasks: {
       "rex-review": {
         execution: {

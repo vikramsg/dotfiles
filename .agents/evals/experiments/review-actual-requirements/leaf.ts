@@ -12,13 +12,17 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { z } from "zod";
-import { OptimizationResult, RunConfiguration, type Definition, type Git, type Rubric } from "@vikramsg/evals";
+import { OptimizationResult, RunConfiguration, type DefinitionInput, type Git, type Rubric } from "@vikramsg/evals";
 import { shared } from "../rex-split-and-fork-docs/experiment.ts";
 import { commits as rexCommits, fencedDiff } from "../rex-review-incorrect-test-expectation/experiment.ts";
 import { comparison, startingCommit, startingEdits } from "./experiment.ts";
 
 const fence = (text: string) => "````\n" + text + "\n````";
 const readJson = async <T>(path: string, schema: z.ZodType<T>): Promise<T> => schema.parse(JSON.parse(await readFile(path, "utf8")));
+
+const searchRunIdentity = RunConfiguration.pick({ run: true }).extend({
+  execution: RunConfiguration.shape.execution.pick({ fixture: true }),
+});
 
 /** The update is the only change on top of the commit the editable files start from. */
 const commits = { base: startingCommit, change: "a4ce8e3c578cb450a937c48bed4f350779c67398" };
@@ -60,12 +64,12 @@ async function leafRubric(git: Git): Promise<Rubric> {
   };
 }
 
-export default async function load(git: Git): Promise<Definition> {
+export default async function load(git: Git): Promise<DefinitionInput> {
   const searchRun = process.env.REVIEW_SEARCH_RUN;
   if (!searchRun) {
     throw new Error("set REVIEW_SEARCH_RUN to the output directory of the experiment.ts run");
   }
-  const { run, execution } = await readJson(join(searchRun, "run.json"), RunConfiguration);
+  const { run, execution } = await readJson(join(searchRun, "run.json"), searchRunIdentity);
   if (!run.definition.path.endsWith("review-actual-requirements/experiment.ts") || execution.fixture.changeCommit !== rexCommits.defective) {
     throw new Error(`${searchRun} is run ${run.id} of ${run.definition.path}, not of this experiment's search`);
   }
@@ -74,6 +78,7 @@ export default async function load(git: Git): Promise<Definition> {
     throw new Error(`run ${run.id} selected no change, so there is nothing to compare`);
   }
   return {
+    problem: "Reviewers block a dependency update over behaviour that affects a setup the repository has no evidence of using.",
     environment: shared.environment,
     execution: {
       harness: shared.execution.harness,
