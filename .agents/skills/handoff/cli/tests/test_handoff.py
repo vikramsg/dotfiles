@@ -1,0 +1,208 @@
+"""Exercise dispatch with fake services and the actual uv script entry point."""
+
+import json
+import subprocess
+from functools import partial
+from io import StringIO
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fakes import run_peer, unexpected_pause
+
+from handoff import run_cli
+from state import Env, output, run_process
+
+
+def test_uv_script_entrypoint() -> None:
+    # GIVEN
+    script = Path(__file__).resolve().parents[1] / "handoff.py"
+
+    # WHEN
+    result = subprocess.run([str(script), "--help"], capture_output=True, text=True, check=False)
+
+    # THEN
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("native", [True, False])
+def test_open_adopts_bare_worktree(native: bool, checkout: Path, env: Env) -> None:
+    # GIVEN
+    state: dict[str, Any] = {}
+    run = partial(run_peer, state)
+    repo = ["--repo", str(checkout)]
+    out, err = StringIO(), StringIO()
+    assert (
+        run_cli(
+            [*repo, "worktree", "task"],
+            run,
+            {"HOME": env["HOME"], "PATH": env["PATH"]},
+            checkout.parent,
+            StringIO(),
+            out,
+            err,
+            unexpected_pause,
+        )
+        == 0
+    )
+    tree = Path(json.loads(out.getvalue())["worktree"])
+    (tree / "draft").write_text("keep")
+    head = output(run_process(["git", "rev-parse", "HEAD"], env, tree, None))
+    coordinator = {
+        **env,
+        "OPENCODE_SESSION_ID": "coordinator" if native else "",
+        "ANTIGRAVITY_CONVERSATION_ID": "conversation",
+    }
+
+    # WHEN
+    opened = StringIO()
+    status = run_cli(
+        [*repo, "open", "task", "--title", "Feature", "--model", "p/model/name#high"],
+        run,
+        coordinator,
+        checkout.parent,
+        StringIO(),
+        opened,
+        err,
+        unexpected_pause,
+    )
+
+    # THEN
+    assert status == 0, err.getvalue()
+    result = json.loads(opened.getvalue())
+    sid = result["worker_session_id"]
+    session = state["sessions"][sid]
+    assert result["start_sha"] == head and Path(result["worktree"]) == tree and (tree / "draft").read_text() == "keep"
+    assert session["title"] == "Feature"
+    assert (session["directory"] if native else session["location"]["directory"]) == str(tree)
+    assert session.get("parentID") == ("coordinator" if native else None)
+    assert session["model"] == {"providerID": "p", "id": "model/name", "variant": "high"}
+    argv = state["terminals"][result["terminal"]]["argv"]
+    expected = ["mini", "--session", sid, "--model", "p/model/name#high"] if native else ["--session", sid]
+    assert argv[1:] == expected
+
+
+def test_check_accepts_backend_override(checkout: Path, env: Env) -> None:
+    # GIVEN
+    run = partial(run_peer, {})
+    out, err = StringIO(), StringIO()
+    both = {**env, "TERM_PROGRAM": "rex", "REX_BLOCK": "anchor"}
+
+    # WHEN
+    refused = run_cli(["check"], run, both, checkout, StringIO(), out, err, unexpected_pause)
+    accepted = run_cli(["check", "--backend", "rex"], run, both, checkout, StringIO(), out, err, unexpected_pause)
+
+    # THEN
+    assert (refused, accepted) == (1, 0)
+    assert json.loads(out.getvalue()) == {"backend": "rex", "checkout": str(checkout), "session_id": "coordinator"}
+
+
+def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: Env) -> None:
+    # GIVEN
+    state: dict[str, Any] = {"auto_reply": "Findings"}
+    run = partial(run_peer, state)
+    out, err = StringIO(), StringIO()
+    assert run_cli(["open", "task"], run, env, checkout, StringIO(), out, err, unexpected_pause) == 0
+    worker = json.loads(out.getvalue())
+    tree = Path(worker["worktree"])
+    output(run_process(["git", "commit", "--allow-empty", "-qm", "Reviewed change"], env, tree, None))
+    head = output(run_process(["git", "rev-parse", "HEAD"], env, tree, None))
+    scope = f"{worker['start_sha']}..{head}"
+    review = ["review", "task", "--range", scope, "--verification", "just check", "passed"]
+    report = StringIO()
+    assert run_cli(review, run, env, checkout, StringIO(), report, err, unexpected_pause) == 0
+    [dead] = set(state["terminals"]) - {worker["terminal"]}
+    state["terminals"][dead]["state"] = "finished"
+
+    # WHEN
+    assert run_cli([*review, "--continue"], run, env, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
+    [live] = set(state["terminals"]) - {worker["terminal"]}
+    first, second = state["prompts"]
+    assert run_cli(["stop", "task"], run, env, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
+    after_stop = set(state["terminals"])
+    output(run_process(["git", "push", "-q", "origin", "task"], env, tree, None))
+    sibling = checkout.parent / "sibling"
+    output(run_process(["git", "worktree", "add", "-qb", "sibling", str(sibling)], env, checkout, None))
+    assert run_cli(review, run, env, sibling, StringIO(), StringIO(), err, unexpected_pause) == 0
+    removed = StringIO()
+    assert run_cli(["remove", "task"], run, env, sibling, StringIO(), removed, err, unexpected_pause) == 0
+
+    # THEN
+    assert json.loads(report.getvalue()) == {"branch": "task", "range": scope, "report": "Findings"}
+    assert first == second and scope in first[1] and "just check" in first[1] and "passed" in first[1]
+    assert dead != live and after_stop == {worker["terminal"]}
+    assert not state["terminals"] and not tree.exists()
+    assert state["sessions"][worker["worker_session_id"]]["directory"] == str(checkout)
+    assert json.loads(removed.getvalue())["session_kept"] == worker["worker_session_id"]
+
+
+def test_inside_target_refuses_review_and_remove(checkout: Path, env: Env) -> None:
+    # GIVEN
+    state: dict[str, Any] = {}
+    run = partial(run_peer, state)
+    out = StringIO()
+    assert run_cli(["open", "task"], run, env, checkout, StringIO(), out, StringIO(), unexpected_pause) == 0
+    tree = Path(json.loads(out.getvalue())["worktree"])
+    prefix = ["--repo", str(checkout)]
+
+    # WHEN
+    review = run_cli(
+        [*prefix, "review", "task", "--range", "invalid"],
+        run,
+        env,
+        tree,
+        StringIO(),
+        StringIO(),
+        StringIO(),
+        unexpected_pause,
+    )
+    remove = run_cli([*prefix, "remove", "task"], run, env, tree, StringIO(), StringIO(), StringIO(), unexpected_pause)
+
+    # THEN
+    assert (review, remove) == (1, 1)
+    assert tree.exists() and state["terminals"] and not state.get("interrupted")
+
+
+def test_model_refusal_does_not_attach_and_can_retry(checkout: Path, env: Env) -> None:
+    # GIVEN
+    state: dict[str, Any] = {"deny_model": True}
+    run = partial(run_peer, state)
+    out, err = StringIO(), StringIO()
+
+    # WHEN
+    refused = run_cli(
+        ["open", "task", "--model", "provider/model"], run, env, checkout, StringIO(), out, err, unexpected_pause
+    )
+    pane_before_retry = state.get("terminals")
+    opened = run_cli(["open", "task"], run, env, checkout, StringIO(), out, err, unexpected_pause)
+
+    # THEN
+    assert (refused, opened) == (1, 0)
+    assert pane_before_retry is None and state["terminals"]
+
+
+def test_external_wait_and_stop_use_the_last_send(checkout: Path, env: Env) -> None:
+    # GIVEN
+    state: dict[str, Any] = {"auto_reply": "Done"}
+    run = partial(run_peer, state)
+    agy = {**env, "OPENCODE_SESSION_ID": "", "ANTIGRAVITY_CONVERSATION_ID": "conversation"}
+    err = StringIO()
+    assert run_cli(["open", "task"], run, agy, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
+    sent = StringIO()
+    assert run_cli(["send", "task"], run, agy, checkout, StringIO("brief"), sent, err, unexpected_pause) == 0
+
+    # WHEN
+    out = StringIO()
+    waited = run_cli(["wait", "task"], run, agy, checkout, StringIO(), out, err, unexpected_pause)
+    stopped = run_cli(["stop", "task"], run, agy, checkout, StringIO(), StringIO(), err, unexpected_pause)
+    waited_after_stop = run_cli(["wait", "task"], run, agy, checkout, StringIO(), StringIO(), err, unexpected_pause)
+
+    # THEN
+    assert (waited, stopped, waited_after_stop) == (0, 0, 1)
+    assert json.loads(out.getvalue()) == {
+        "branch": "task",
+        **json.loads(sent.getvalue()),
+        "kind": "completed",
+        "report": "Done",
+    }
+    assert state["terminals"]

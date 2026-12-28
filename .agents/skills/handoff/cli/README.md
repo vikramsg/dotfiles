@@ -1,56 +1,42 @@
 # Handoff CLI
 
-Run these examples from this directory. Pass `--repo <path>` before the subcommand to target another checkout. Commands print JSON; operational refusals print `{"error": ...}` on stderr and exit 1.
+Run from the coordinator's checkout; `handoff` below means `.agents/skills/handoff/cli/handoff.py`. Put `--repo <path>` before the subcommand to use another checkout. Results are JSON.
 
-## Open a worker
-
-```sh
-./handoff.py check
-./handoff.py worktree task
-./handoff.py open task --recipe new-change
-./handoff.py open child --base parent --recipe new-change
-./handoff.py send task < brief.md
-```
-
-List `--model` IDs with `opencode api get /api/model` or `agy models`. `just mise` installs `opencode-native`.
-
-## Observe and stop
+## Open and send
 
 ```sh
-./handoff.py watch task  # OpenCode coordinator
-./handoff.py wait task   # agy coordinator; run in the background
-./handoff.py diagnose task
-./handoff.py answer task "$request_id" once  # or reject, submit, cancel
-./handoff.py stop task
+handoff_cli="$PWD/.agents/skills/handoff/cli/handoff.py"
+handoff() { "$handoff_cli" "$@"; }
+handoff check
+handoff worktree task --base main
+handoff open task --model 'provider/model#variant' --title 'Work on task'
+handoff open --pr 42
+handoff send task < brief.md
 ```
 
-## Review
+`open` can create the worktree directly or attach to one prepared with `worktree`. `--base` prefers a local branch, then `origin`; without it, a new branch starts from origin's default branch. `--pr` selects an existing same-repository PR. Use `--backend herdr` or `--backend rex` on `check` or `open` to override detection.
+
+OpenCode coordinators receive native child results. From `agy`, run `handoff wait task` in the background after `send` and after answering a blocked request. Finish or stop the current send before sending another.
+
+## Diagnose
+
+- Run `handoff diagnose task`; read `permissions` and `forms` for pending requests.
+- Check `subagents` for requests and work still running.
+- Read `screen` for errors or prompts; `terminal_live` tells you whether the Herdr terminal is alive.
+- Read `status` for current activity; `outcome` describes the last finished run.
+- Use `handoff answer task <id> once` or `reject` for permissions.
+- Use `handoff answer task <id> submit < answer.json` or `cancel` for forms. Submit a JSON object of field values.
+- Run the printed `export_command` if the snapshot does not explain the problem.
+
+## Review and remove
 
 ```sh
-worktree=/path/to/worker
-pr_base=main
-pr_head=task  # branch, commit SHA, or HEAD
-git -C "$worktree" fetch origin "$pr_base"
-head=$(git -C "$worktree" rev-parse "$pr_head")
-base=$(git -C "$worktree" merge-base "origin/$pr_base" "$head")
-./handoff.py review task --range "$base..$head" --verification 'just check' 'passed'
-./handoff.py review task --continue --range "$base..$head"
+handoff review task --range "$base_sha..$head_sha" --verification 'just check' 'passed'
+handoff review task --range "$base_sha..$head_sha" --continue
+handoff stop task
+handoff remove task
 ```
 
-Run `review` in the background outside the worker worktree. It uses that worktree's `REVIEW.md` or falls back to this repo's [`REVIEW.md`](../../../../REVIEW.md).
+Run `review` in the background outside the target worktree. Use full commit SHAs and repeat `--verification COMMAND RESULT` for each check already run. The reviewer opens to the worker's right; `--continue` reuses its session.
 
-## Tracking issue
-
-```sh
-HANDOFF_TRACKER_ISSUE=12 ./handoff.py track task --stage in-review --pr 42
-```
-
-Set `HANDOFF_TRACKER_ISSUE=<n>` or put `{"issue": <n>}` in the target checkout's `.agents/skills/handoff/tracker.json`. Stages: `design`, `implementing`, `in-review`, `blocked`, `research`. Include `--recipe` when adding a missing row. Concurrent edits overwrite each other; the last write wins. If `remove` reports a tracker failure, clear the stale row manually.
-
-## Remove
-
-`./handoff.py remove task` — run outside the worker worktree. It closes the entire Herdr space or Rex tab, including extra shells. It preserves ignored `.agents/` notes (except `.agents/skills/`) and OpenCode sessions, discards other uncommitted changes and untracked files, and refuses to lose commits.
-
-## Checks
-
-Run `just check` from this directory.
+`stop` interrupts work and closes the review split. Run `remove` outside the target worktree. It also closes the worker's space or window and refuses to lose commits. It keeps the OpenCode session in the primary checkout and copies ignored `.agents/` notes except `.agents/skills/`. Other uncommitted changes and untracked files are discarded.
