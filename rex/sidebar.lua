@@ -37,8 +37,11 @@ function M.was_hidden(entry)
 end
 
 local function index_anchor(node, first_block)
-  if node.block_id then return { mode = "direct", anchor_id = node.block_id } end
-  return { mode = "placeholder", anchor_id = node.split.split_id, resize_before = first_block }
+  return {
+    mode = node.block_id and "direct" or "placeholder",
+    anchor_id = node.block_id or node.split.split_id,
+    resize_block = node.block_id or first_block,
+  }
 end
 
 function pure.index_panes(root)
@@ -73,10 +76,17 @@ local function parse_anchor(root, browser_id)
 end
 
 local function parse_placement(anchor, side, saved_ratio)
+  local resize
+  if saved_ratio then
+    if side == "before" then
+      resize = { after = anchor.resize_block, ratio = 1 - saved_ratio }
+    else
+      resize = { before = anchor.resize_block, ratio = saved_ratio }
+    end
+  end
   return {
     mode = anchor.mode,
-    anchor_id = anchor.anchor_id, side = side, resize_before = anchor.resize_before,
-    ratio = saved_ratio and side == "before" and 1 - saved_ratio or saved_ratio,
+    anchor_id = anchor.anchor_id, side = side, resize = resize,
   }
 end
 
@@ -161,28 +171,23 @@ local function start(session_id, tab, source_block_id)
   return { block_id = id }
 end
 
-local function move_sidebar(session_id, id, anchor_id, side, ratio)
+local function move_sidebar(session_id, id, anchor_id, side)
   return rex.session.move_block{
     session_id = session_id, block_id = id, anchor_block_id = anchor_id,
-    direction = "horizontal", side = side, ratio = ratio,
+    direction = "horizontal", side = side,
   }
 end
 
 local PLACE = {
   direct = function(session_id, id, placement)
-    must(move_sidebar(session_id, id, placement.anchor_id, placement.side, placement.ratio))
+    must(move_sidebar(session_id, id, placement.anchor_id, placement.side))
   end,
   placeholder = function(session_id, id, placement)
-    -- move_block needs a block anchor. Close it before resizing so Autobalance doesn't change the ratio.
+    -- move_block needs a block anchor for the subtree.
     local placeholder = split_sidebar(session_id, placement, { command = { "/bin/cat" }, shell = "none" }, false)
     local _, move_error = move_sidebar(session_id, id, placeholder, "after")
     must(rex.block(placeholder):close{ session_id = session_id })
     if move_error then error(move_error, 0) end
-    if not placement.ratio then return end
-    must(rex.session.resize_pane{
-      session_id = session_id, direction = "horizontal",
-      before_block_id = placement.resize_before, after_block_id = id, ratio = placement.ratio,
-    })
   end,
 }
 
@@ -190,6 +195,14 @@ local function show(session_id, tab)
   local id, placement = tab.sidebar.block_id, tab.sidebar.placement
   PLACE[placement.mode](session_id, id, placement)
   remember(session_id, tab.state_id, tab, id)
+  local resize = placement.resize
+  -- Restore the width after placement and the state write so Rex.app's Autobalance doesn't override it.
+  if resize then
+    must(rex.session.resize_pane{
+      session_id = session_id, direction = "horizontal",
+      before_block_id = resize.before or id, after_block_id = resize.after or id, ratio = resize.ratio,
+    })
+  end
   must(rex.session.focus_block{ session_id = session_id, block_id = id })
   return { block_id = id }
 end
