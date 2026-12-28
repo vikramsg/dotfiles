@@ -91,36 +91,74 @@ class TenantKey(BaseModel):
 
 ### AP-15: a success path buried in branches
 
-**Before:** A copy command rejects empty input without touching the destination. The write is nested inside the nonempty branch, with separate handlers for read and write errors:
+A release command publishes to a new target path. It reads a JSON manifest with a nonempty version, stages `version.txt`, and activates the release by renaming the staged directory.
+
+**Before:** Manifest validation wraps the whole operation. Activation sits inside the staging handler's success branch, and both steps manage cleanup:
 
 ```python
-def _copy_file(source: Path, destination: Path) -> int:
-    try:
-        contents = source.read_bytes()
-        if contents:
-            try:
-                destination.write_bytes(contents)
-                return 0
-            except OSError:
-                return 1
+import json
+from pathlib import Path
+from shutil import rmtree
+from tempfile import mkdtemp
+
+
+def _publish_release(raw: str, target: Path) -> None:
+    data = json.loads(raw)
+    if isinstance(data, dict) and isinstance(data.get("version"), str) and data["version"]:
+        workspace = Path(mkdtemp(dir=target.parent))
+        staging = workspace / "release"
+        try:
+            staging.mkdir()
+            (staging / "version.txt").write_text(data["version"], encoding="utf-8")
+        except OSError:
+            rmtree(workspace)
+            raise
         else:
-            return 2
-    except OSError:
-        return 1
+            try:
+                staging.rename(target)
+            except OSError:
+                rmtree(workspace)
+                raise
+            else:
+                rmtree(workspace)
+    else:
+        raise ValueError("manifest requires a nonempty version")
 ```
 
-**After:** Read the source, reject empty contents early, then write. One handler at the command boundary maps either IO error to the same exit status:
+**After:** The manifest owns validation. The context manager owns temporary files and stages beside the target so activation stays on the same filesystem. The release function reads in execution order and lets errors reach the caller.
 
 ```python
-def _copy_file(source: Path, destination: Path) -> int:
-    try:
-        contents = source.read_bytes()
-        if not contents:
-            return 2
-        destination.write_bytes(contents)
-    except OSError:
-        return 1
-    return 0
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Self
+
+from pydantic import BaseModel, Field
+
+
+class Manifest(BaseModel):
+    version: str = Field(min_length=1)
+
+    @classmethod
+    def from_raw(cls, raw: str) -> Self:
+        """Require a nonempty version in the JSON manifest."""
+        return cls.model_validate_json(raw)
+
+
+@contextmanager
+def _staging_dir(target: Path) -> Iterator[Path]:
+    with TemporaryDirectory(dir=target.parent) as workspace:
+        staging = Path(workspace) / "release"
+        staging.mkdir()
+        yield staging
+
+
+def _publish_release(raw: str, target: Path) -> None:
+    manifest = Manifest.from_raw(raw)
+    with _staging_dir(target) as staging:
+        (staging / "version.txt").write_text(manifest.version, encoding="utf-8")
+        staging.rename(target)
 ```
 
 ### External shapes past their boundary

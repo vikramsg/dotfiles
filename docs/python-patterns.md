@@ -11,7 +11,8 @@ Conventions for Python code and pytest tests. See the [cross-language anti-patte
 
 ## Functions and classes
 
-- Put all imports at the top of the module. Do not define nested functions.
+- Put all imports at the top of the module.
+- Do not define nested functions.
 - Prefix private helpers with `_` and place them before public functions. Importing a helper from a test does not make it public.
 - Give public functions docstrings.
 - Pass IO dependencies explicitly and name the effect in the function name.
@@ -21,8 +22,9 @@ Conventions for Python code and pytest tests. See the [cross-language anti-patte
 
 ## Tests
 
-- Mirror production paths in test filenames. Put tests first and fixtures at the bottom of the module, never between tests.
-- Structure each test with `# GIVEN`, `# WHEN` and `# THEN`. Keep test-specific preconditions in `# GIVEN`, rather than hiding them in one-off fixtures.
+- Put tests at the top of the module and fixtures at the bottom, never above or between tests (PY-2).
+- Structure every test with `# GIVEN`, `# WHEN` and `# THEN`, keeping test-specific preconditions visible in `# GIVEN` rather than hiding them in one-off fixtures (PY-3).
+- Mirror production paths in test filenames.
 - Reuse shared setup through fixtures ([PY-1](#py-1-example)). Return concrete data, models or files rather than callables.
 - Put fixtures shared across test modules in their nearest common `conftest.py`. Let pytest discover that file; never import it.
 - Put a fake used by one test module in that module below the tests. Put shared fakes in `fakes.py` in the nearest common test package. See [AP-13](anti-patterns.md) for dependency replacement in tests.
@@ -36,6 +38,8 @@ Conventions for Python code and pytest tests. See the [cross-language anti-patte
 | ID | Symptom | Breaks | Question to answer |
 | --- | --- | --- | --- |
 | PY-1 | Helper functions in a pytest test module or `conftest.py` that build test payloads, wrap the call under test, or prepare environment or paths, including a fixture that returns such a helper as a callable | Explicit inputs, behaviour-first testing | Which fixture should provide this shared setup or dependency, so the test signature declares what it uses, and do the data and the call under test belong inline in the test or in `@pytest.mark.parametrize`? |
+| PY-2 | Fixtures above or between tests instead of at the bottom of the module, or fixtures shared across modules but defined in a test module | Behaviour-first testing | Can readers find all tests first? Do shared fixtures belong in the nearest common `conftest.py`? |
+| PY-3 | A test without explicit `# GIVEN`, `# WHEN` and `# THEN` blocks, or test-specific preconditions hidden in one-off fixtures | Explicit inputs, behaviour-first testing | Can readers see the preconditions, action and expected result in the test itself? |
 
 ### PY-1 example
 
