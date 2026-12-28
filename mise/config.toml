@@ -40,8 +40,19 @@ agy = "latest"
 version = "0.19.0"
 strip_components = 1
 bin_path = "bin"
-# Mise extracts AppleDouble metadata as files; those files invalidate Electron's signed bundle.
-postinstall = '''if [ "$(uname -s)" = Darwin ]; then find "$MISE_TOOL_INSTALL_PATH/electron/terminal-browser.app" -type f -name '._*' -delete; fi'''
+# Keep skill links and editor changes behind the explicit `terminal-browser setup` command.
+postinstall = '''
+set -e
+cli="$MISE_TOOL_INSTALL_PATH/cli/dist/main.js"
+auto_setup='  if (command !== "setup") ensureSetup();'
+grep -Fxq "$auto_setup" "$cli" || { echo "terminal-browser: automatic setup call changed; review the mise hook" >&2; exit 1; }
+sed '/^  if (command !== "setup") ensureSetup();$/d' "$cli" > "$cli.tmp"
+mv "$cli.tmp" "$cli"
+# AppleDouble files extracted by mise invalidate Electron's signed bundle.
+if [ "$(uname -s)" = Darwin ]; then
+    find "$MISE_TOOL_INSTALL_PATH/electron/terminal-browser.app" -type f -name '._*' -delete
+fi
+'''
 
 [tools."http:terminal-browser".platforms]
 macos-arm64 = { url = "https://terminal-browser.sh/install/dl/stable/v{{ version }}/terminal-browser-darwin-arm64.tar.gz", checksum = "sha256:ea489bb64aa1b90edbe32b263e8f7ecc9da0e0fda38e200aa7efdb3c436b6e34" }

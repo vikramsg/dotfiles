@@ -123,10 +123,12 @@ vim.schedule(function()
 	-- as its own trigger, otherwise Neovim falls back to the host's pbcopy and
 	-- the yank never reaches the terminal's clipboard.
 	local in_herdr = vim.env.HC_TERMINAL_ID ~= nil
+	local linux = vim.fn.has("linux") == 1
+	local in_linux_rex = linux and vim.env.REX_BLOCK ~= nil
 	-- Without an X11 or Wayland display, xclip and wl-copy fail on every yank,
 	-- so a headless Linux host always uses OSC 52 even when no variable above is set.
-	local headless_linux = vim.fn.has("linux") == 1 and vim.env.DISPLAY == nil and vim.env.WAYLAND_DISPLAY == nil
-	if vim.fn.exists("$SSH_CONNECTION") == 1 or in_herdr or headless_linux then
+	local headless_linux = linux and vim.env.DISPLAY == nil and vim.env.WAYLAND_DISPLAY == nil
+	if vim.fn.exists("$SSH_CONNECTION") == 1 or in_herdr or in_linux_rex or headless_linux then
 		local osc52 = require("vim.ui.clipboard.osc52")
 		local clipboard = {
 			name = "OSC 52",
@@ -140,9 +142,7 @@ vim.schedule(function()
 			},
 		}
 
-		if in_herdr or headless_linux then
-			-- Herdr forwards OSC 52 writes but not clipboard-read responses, and an
-			-- unknown terminal on a headless host may not answer them either.
+		if in_herdr or in_linux_rex or headless_linux then
 			-- Use terminal paste for external content and the local register for `p`.
 			local function paste_from_nvim()
 				return {

@@ -14,7 +14,7 @@ umask 077
 mkdir -p "$dir" && exec nvim --listen "$socket"
 ]] },
   },
-  browser = { title = "terminal-browser", command = { "terminal-browser" } },
+  browser = { title = "terminal-browser", command = { "mise", "exec", "http:terminal-browser", "--", "terminal-browser" } },
 }
 
 local function must(result, err)
@@ -28,22 +28,28 @@ function M.state_block(blocks)
   end
 end
 
-local function find_pane(node, id, parent, side)
-  if node.block_id == id then return { split = parent, side = side } end
+local function find_pane(node, id, ratio)
+  if node.block_id == id then return { ratio = ratio } end
   local split = node.split
-  if split then
-    return find_pane(split.before, id, split, "before") or find_pane(split.after, id, split, "after")
+  if not split then return end
+  if split.direction == "horizontal" then
+    -- Carry the other side's share so the width survives a change of side.
+    return find_pane(split.before, id, 1 - split.ratio) or find_pane(split.after, id, split.ratio)
   end
+  return find_pane(split.before, id, ratio) or find_pane(split.after, id, ratio)
+end
+
+function M.was_hidden(entry)
+  return entry.hidden or entry.ratio ~= nil
 end
 
 function M.classify_sidebar(root, blocks, entry)
   if not entry then return { kind = "absent" } end
   local pane = find_pane(root, entry.block_id)
   if pane then
-    return { kind = "shown", block_id = entry.block_id, split = pane.split, side = pane.side }
+    return { kind = "shown", block_id = entry.block_id, ratio = pane.ratio, only_pane = root.block_id == entry.block_id }
   end
-  -- Only hide() records a ratio for a sidebar it detaches.
-  if entry.ratio == nil then return { kind = "absent" } end
+  if not M.was_hidden(entry) then return { kind = "absent" } end
   for _, block in ipairs(blocks) do
     if block.block_id == entry.block_id and block.placement == "detached" then
       return { kind = "hidden", block_id = entry.block_id, ratio = entry.ratio }
@@ -87,7 +93,7 @@ local function read_tab(ctx, kind)
     local split = root.split
     if root.block_id == browser_id then
       side = "before"
-    elseif split and split.direction == "horizontal" and split.after.block_id == browser_id then
+    elseif split and split.direction == "horizontal" and find_pane(split.after, browser_id) then
       anchor = split.before
     end
   end
@@ -97,9 +103,9 @@ local function read_tab(ctx, kind)
   }
 end
 
-local function remember(session_id, tab, block_id, ratio)
+local function remember(session_id, tab, block_id, hidden, ratio)
   must(rex.block(tab.state_id):set_tab{
-    session_id = session_id, window_id = tab.window_id, kind = tab.kind, block_id = block_id, ratio = ratio,
+    session_id = session_id, window_id = tab.window_id, kind = tab.kind, block_id = block_id, hidden = hidden, ratio = ratio,
   })
 end
 
@@ -142,11 +148,13 @@ local function show(ctx, tab)
   if move_error then error(move_error, 0) end
   remember(session_id, tab, sidebar.block_id)
   -- Giving new_split a ratio interferes with Rex.app's Autobalance.
-  local before, after, ratio = first_block(tab.anchor), sidebar.block_id, sidebar.ratio
-  if tab.side == "before" then before, after, ratio = after, before, 1 - ratio end
-  must(rex.session.resize_pane{
-    session_id = session_id, direction = "horizontal", before_block_id = before, after_block_id = after, ratio = ratio,
-  })
+  if sidebar.ratio then
+    local before, after, ratio = first_block(tab.anchor), sidebar.block_id, sidebar.ratio
+    if tab.side == "before" then before, after, ratio = after, before, 1 - ratio end
+    must(rex.session.resize_pane{
+      session_id = session_id, direction = "horizontal", before_block_id = before, after_block_id = after, ratio = ratio,
+    })
+  end
   must(rex.session.focus_block{ session_id = session_id, block_id = sidebar.block_id })
   return sidebar.block_id
 end
@@ -154,11 +162,8 @@ end
 local function hide(ctx, tab)
   local sidebar = tab.sidebar
   local id = sidebar.block_id
-  if not sidebar.split then error(SIDEBARS[tab.kind].title .. " is this tab's only pane; quit it instead.", 0) end
-  -- Store the other side's share so it still applies if the sidebar changes sides.
-  local ratio = sidebar.split.ratio
-  if sidebar.side == "before" then ratio = 1 - ratio end
-  remember(ctx.session_id, tab, id, ratio)
+  if sidebar.only_pane then error(SIDEBARS[tab.kind].title .. " is this tab's only pane; quit it instead.", 0) end
+  remember(ctx.session_id, tab, id, true, sidebar.ratio)
   must(rex.session.detach_block{ session_id = ctx.session_id, block_id = id })
   return { hidden = id }
 end

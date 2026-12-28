@@ -22,6 +22,15 @@ local function column(id, before)
     before = before, after = { block_id = id },
   } }
 end
+local function remove_pane(node, id)
+  if node.block_id == id then return nil end
+  if not node.split then return node end
+  local split = node.split
+  split.before = remove_pane(split.before, id)
+  split.after = remove_pane(split.after, id)
+  if not split.before or not split.after then return split.before or split.after end
+  return node
+end
 rex = {
   action = function(action) actions[action.name] = action end,
   block_type = function(spec) methods = spec.methods end,
@@ -66,7 +75,7 @@ rex = {
       return state
     end,
     new_split = function(args)
-      assert(args.anchor_id == "split:left" and args.direction == "horizontal" and args.side == "after")
+      assert(args.anchor_id == root.split.split_id and args.direction == "horizontal" and args.side == "after")
       assert(args.ratio == nil)
       if args.focus then
         assert(args.layout.options.cwd == "/repo")
@@ -78,8 +87,8 @@ rex = {
       return { block_ids = { id } }
     end,
     detach_block = function(args)
-      assert(args.block_id == nvim.block_id and root.split.after.block_id == nvim.block_id)
-      root, nvim.placement, focused = root.split.before, "detached", "block:shell"
+      assert(args.block_id == nvim.block_id)
+      root, nvim.placement, focused = remove_pane(root, args.block_id), "detached", "block:shell"
       return {}
     end,
     move_block = function(args)
@@ -127,12 +136,29 @@ assert(toggle().block_id == nvim.block_id and #blocks == 3)
 assert(root.split.before == left and root.split.after.block_id == nvim.block_id and root.split.ratio == ratio)
 assert(focused == nvim.block_id and left.split.ratio == 0.7)
 
+local vertical = { split = {
+  split_id = "split:vertical", direction = "vertical", ratio = 0.25,
+  before = { block_id = nvim.block_id }, after = { block_id = "block:below" },
+} }
+root.split.after = vertical
+assert(toggle().hidden == nvim.block_id and root.split.after.block_id == "block:below")
+assert(entry_state.state.tabs[wid].nvim.ratio == ratio)
+assert(toggle().block_id == nvim.block_id and root.split.ratio == ratio)
+
+vertical.split.before = left
+vertical.split.after = { block_id = nvim.block_id }
+root = vertical
+assert(toggle().hidden == nvim.block_id and root == left)
+local hidden = entry_state.state.tabs[wid].nvim
+assert(hidden.hidden and hidden.ratio == nil)
+assert(toggle().block_id == nvim.block_id and root.split.ratio == 0.5)
+
 local entry = entry_state.state.tabs[wid].nvim
 assert(entry.ratio == nil)
 assert(sidebar.classify_sidebar(left, blocks, entry).kind == "absent") -- moved outside this tab
 assert(sidebar.classify_sidebar({ block_id = nvim.block_id }, blocks, entry).kind == "shown")
 local nested = sidebar.classify_sidebar(column("block:browser", root), blocks, entry)
-assert(nested.kind == "shown" and nested.split == root.split and nested.side == "after")
+assert(nested.kind == "shown" and nested.ratio == root.split.ratio)
 local with_only_editor = root
 root = { block_id = nvim.block_id }
 local lone_ok = pcall(toggle)
@@ -155,7 +181,7 @@ for _, rejected in ipairs({ "", "file://other/tmp/a", "https://example.org/a:2",
   assert(not parse(rejected), rejected)
 end
 local orphans = plugin.plan_reap({
-  closed = { nvim = { block_id = "hidden", ratio = ratio }, browser = { block_id = "browser", ratio = ratio } },
+  closed = { nvim = { block_id = "hidden", ratio = ratio }, browser = { block_id = "browser", hidden = true } },
   transferred = { block_id = "moved", ratio = ratio },
   placed = { block_id = "elsewhere", ratio = ratio },
   manual = { block_id = "manually-detached" },

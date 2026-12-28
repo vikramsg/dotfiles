@@ -23,11 +23,11 @@ rex.block_type{
       end,
     },
     set_tab = {
-      args = { window_id = "string", kind = "string", block_id = "string", ratio = "number?" },
+      args = { window_id = "string", kind = "string", block_id = "string", hidden = "boolean?", ratio = "number?" },
       run = function(self, args)
         self.state.tabs = self.state.tabs or {}
         local entries = tab_entries(self.state.tabs[args.window_id])
-        entries[args.kind] = { block_id = args.block_id, ratio = args.ratio }
+        entries[args.kind] = { block_id = args.block_id, hidden = args.hidden, ratio = args.ratio }
         self.state.tabs[args.window_id] = entries
         return {}
       end,
@@ -59,7 +59,7 @@ function M.plan_reap(tabs, blocks, resolutions)
       local window_id = resolution.query
       local close = {}
       for _, entry in pairs(tab_entries(tabs[window_id])) do
-        if entry.ratio ~= nil and detached[entry.block_id] then close[#close + 1] = entry.block_id end
+        if sidebar.was_hidden(entry) and detached[entry.block_id] then close[#close + 1] = entry.block_id end
       end
       orphans[#orphans + 1] = { window_id = window_id, close = close }
     end
