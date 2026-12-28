@@ -18,8 +18,7 @@ For a managed companion repository, pass `--repo <path>` before the subcommand o
    - [Continue a PR](references/continue-pr.md#brief): `open --pr <n> --recipe continue-pr`
    - [Research an issue or question](references/research-issue.md#brief): `open <b> --recipe research-issue [--issue <n>]`
    - [Research a PR](references/research-pr.md#brief): `open --pr <n> --recipe research-pr`
-2. Open one worker. Report the branch, worktree, app and worker session or pane, any tracking failure, and how its replies arrive. If the CLI refuses or reports partial effects, resolve the cause before retrying.
-3. If authorized to work in a separate worktree yourself, use `handoff worktree <b>` or `handoff worktree --pr <n>` without `check`. Track or remove it with the CLI. To hand it to a worker later, `open` the same target.
+2. Open a worker. Report the branch, worktree, app and worker session or pane, any tracking failure, and how its replies arrive. If the CLI refuses or reports partial effects, resolve the cause before retrying.
 
 ## Talk to the worker
 
@@ -43,7 +42,7 @@ For research, verify the evidence using the [PR recipe](references/research-pr.m
 1. Judge designs and diffs cold against the user's request, `REVIEW.md`, `coding`, and `writing`—not merely conformance with your own brief or approved plan. Cut any guard, lock, fallback or abstraction that does not serve a stated requirement or observed failure; a worker must check with you before expanding scope or adding guards after design approval.
 2. Read the full diff (past truncated output) plus changed user-facing docs, new/rewritten files, and open PR bodies in full as a first-time reader. Never substitute worker summaries or notes for reading the work yourself; if unread, report the PR as **not yet reviewed**. For a follow-up or rebase also check the [changes since handoff](references/continue-pr.md#follow-up-diff).
 3. Run [`handoff review`](cli/README.md#review) before reporting a PR ready—you planned the work and cannot self-certify it. Batch accepted findings into one message.
-4. Verify the worktree is clean and `HEAD` matches the PR head. Run `gh pr checks <pr>` and `gh pr view <pr> --json mergeable --jq .mergeable` using the PR URL or `-R <owner>/<repo>` with the PR number for companion repositories. Confirm the checks pass and the PR is `MERGEABLE`. Report what you verified directly, what you took on the worker's word, and worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls). Keep tool failures out of the PR body.
+4. Verify the worktree is clean. Run `gh pr checks <pr>` and `gh pr view <pr> --json mergeable --jq .mergeable` using the PR URL or `-R <owner>/<repo>` with the PR number for companion repositories. Confirm the checks pass and the PR is `MERGEABLE`. Report what you verified directly, what you took on the worker's word, and worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls). Keep tool failures out of the PR body.
 
 ## Clean up after merge
 
