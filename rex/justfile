@@ -59,7 +59,7 @@ test:
     luajit "{{justfile_directory()}}/tests/keys.lua" "{{justfile_directory()}}"
     luajit "{{justfile_directory()}}/tests/mux_split.lua" "{{justfile_directory()}}"
 
-# Exercise the sidebar on a disposable Rex server with Neovim and the installed diff tools
+# Exercise the sidebars on a disposable Rex server with Neovim, terminal-browser and the diff tools
 test-sidebar-e2e snacks_dir="":
     bash "{{justfile_directory()}}/tests/sidebar_e2e.sh" {{quote(snacks_dir)}}
 

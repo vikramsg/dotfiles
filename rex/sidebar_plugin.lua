@@ -6,6 +6,12 @@ local function must(result, err)
   return result
 end
 
+local function tab_entries(tab)
+  if not tab then return {} end
+  if tab.block_id then return { nvim = tab } end
+  return tab
+end
+
 rex.block_type{
   name = sidebar.state_flavor,
   title = "Sidebar State",
@@ -13,14 +19,16 @@ rex.block_type{
     get_tab = {
       args = { window_id = "string" },
       run = function(self, args)
-        return { tab = (self.state.tabs or {})[args.window_id] }
+        return { entries = tab_entries((self.state.tabs or {})[args.window_id]) }
       end,
     },
     set_tab = {
-      args = { window_id = "string", block_id = "string", ratio = "number?" },
+      args = { window_id = "string", kind = "string", block_id = "string", ratio = "number?" },
       run = function(self, args)
         self.state.tabs = self.state.tabs or {}
-        self.state.tabs[args.window_id] = { block_id = args.block_id, ratio = args.ratio }
+        local entries = tab_entries(self.state.tabs[args.window_id])
+        entries[args.kind] = { block_id = args.block_id, ratio = args.ratio }
+        self.state.tabs[args.window_id] = entries
         return {}
       end,
     },
@@ -49,8 +57,10 @@ function M.plan_reap(tabs, blocks, resolutions)
   for _, resolution in ipairs(resolutions) do
     if resolution.status == "not_found" then
       local window_id = resolution.query
-      local entry = tabs[window_id]
-      local close = entry.ratio ~= nil and detached[entry.block_id] and entry.block_id or nil
+      local close = {}
+      for _, entry in pairs(tab_entries(tabs[window_id])) do
+        if entry.ratio ~= nil and detached[entry.block_id] then close[#close + 1] = entry.block_id end
+      end
       orphans[#orphans + 1] = { window_id = window_id, close = close }
     end
   end
@@ -70,7 +80,7 @@ local function reap_session(session_id)
   if #queries == 0 then return end
   local resolved = must(rex.call("target.resolve", { kinds = { "window" }, queries = queries }))
   for _, orphan in ipairs(M.plan_reap(tabs, blocks, resolved.results)) do
-    if orphan.close then must(rex.block(orphan.close):close{ session_id = session_id }) end
+    for _, id in ipairs(orphan.close) do must(rex.block(id):close{ session_id = session_id }) end
     must(state:clear_tab{ session_id = session_id, window_id = orphan.window_id })
   end
 end

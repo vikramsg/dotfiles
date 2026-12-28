@@ -111,6 +111,7 @@ print("keys: action scope, queued tab selection, no cursor, missing context, det
 
 local browser_binding = assert(bindings["shift+cmd+e"])
 assert(browser_binding.name == "file_browser" and bindings["cmd+e"].name == "nvim_toggle")
+assert(bindings["shift+cmd+b"].name == "browser_toggle")
 local browser = assert(actions[browser_binding.name])
 assert(type(browser.title) == "string" and browser.title ~= "", "the action must be discoverable in the palette")
 layers = {}

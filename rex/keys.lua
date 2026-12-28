@@ -20,8 +20,9 @@
 --                                      (opencode or agy, with its flags), or a shell
 --   Shift+Cmd+F                        fork the pane's OpenCode session to the right
 --
--- Right sidebar (sidebar.lua): one Neovim per tab, in a full-height column beside its panes
+-- Right sidebars (sidebar.lua)
 --   Cmd+E                              show or hide Neovim
+--   Shift+Cmd+B                        show or hide terminal-browser
 --   Cmd+G                              show Neovim with a float of Leaf's diff of the branch against
 --                                      its merge base; in Neovim, hide or show the float
 --                                      (replaces Rex's default Cmd+G, Find Next)
@@ -152,8 +153,9 @@ rex.bind("shift+cmd+e", "file_browser")
 rex.bind("shift+cmd+n", "mux_split_new")
 rex.bind("shift+cmd+f", "mux_split_fork")
 
--- Right sidebar
+-- Right sidebars
 rex.bind("cmd+e", "nvim_toggle")
+rex.bind("shift+cmd+b", "browser_toggle")
 rex.bind("cmd+g", "leaf_diff_toggle")
 rex.bind("cmd+r", "rexdiff_toggle")
 

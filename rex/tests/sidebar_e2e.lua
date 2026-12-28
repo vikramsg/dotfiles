@@ -25,8 +25,8 @@ local function session(label, layouts)
   return created.session_id, created.initial_windows
 end
 
-local function action(name, sid, pane)
-  return must(rex.call("client.action", { action = name, session_id = sid, block_id = pane })).result
+local function action(name, sid, pane, args)
+  return must(rex.call("client.action", { action = name, session_id = sid, block_id = pane, args = args })).result
 end
 
 local function blocks(sid)
@@ -51,7 +51,7 @@ local function state_id(sid)
 end
 
 local function get_tab(sid, state, wid)
-  return must(rex.block(state):get_tab{ session_id = sid, window_id = wid }).tab
+  return must(rex.block(state):get_tab{ session_id = sid, window_id = wid }).entries
 end
 
 local function save(value)
@@ -117,9 +117,107 @@ local function click(sid, pane, row)
   end
 end
 
+local function browser_command(...)
+  local result = must(rex.exec({ "terminal-browser", ... }, { timeout = 3 }))
+  assert(result.ok, result.stderr)
+  return result.stdout
+end
+
+local function browsers()
+  return must(rex.json.decode(browser_command("ls", "--all", "--json"))).browsers
+end
+
+local function check_browser_sidebar(sid, tab)
+  local names = {}
+  for _, binding in ipairs(must(rex.call("client.keymap", { server_actions = "configured" })).bindings) do
+    names[binding.keys[1]] = binding.action
+  end
+  local editor_toggle, browser_toggle = assert(names["cmd+e"]), assert(names["shift+cmd+b"])
+  local pane = tab.block_ids[1]
+  local id = action(editor_toggle, sid, pane).block_id
+  local pid = eventually("Neovim did not start", function() return nvim(id, "getpid()") end)
+  assert(panel(sid, tab.window_id).split.after.block_id == id)
+
+  local browser = action(browser_toggle, sid, id).block_id
+  local instance = eventually("terminal-browser did not register", function()
+    local list = browsers()
+    assert(#list <= 1)
+    return list[1]
+  end)
+  local url = "data:text/html,<title>Rex sidebar fixture</title>"
+  browser_command("new-tab", "--browser", instance.key, url)
+  browser_command("new-tab", "--browser", instance.key, "about:blank")
+  local fixture = eventually("terminal-browser did not load the fixture tab", function()
+    local current = assert(browsers()[1])
+    assert(current.key == instance.key)
+    for _, page in ipairs(current.tabs) do
+      if page.title == "Rex sidebar fixture" then return page end
+    end
+  end)
+
+  local function check_columns(editor)
+    local root = panel(sid, tab.window_id)
+    assert(root.split.direction == "horizontal" and root.split.after.block_id == browser)
+    local left = root.split.before
+    if editor then
+      assert(left.split.direction == "horizontal" and left.split.before.block_id == pane)
+      assert(left.split.after.block_id == id)
+    else
+      assert(left.block_id == pane)
+    end
+    return root.split, left.split
+  end
+
+  check_columns(true)
+  local function resize(before, after, ratio)
+    must(rex.session.resize_pane{
+      session_id = sid, direction = "horizontal", before_block_id = before, after_block_id = after, ratio = ratio,
+    })
+  end
+  resize(pane, id, 0.68)
+  resize(id, browser, 0.61)
+  assert(action(editor_toggle, sid, browser).hidden == id)
+  assert(placement(sid, id) == "detached")
+  check_columns(false)
+  assert(action(editor_toggle, sid, pane).block_id == id)
+  local outer, inner = check_columns(true)
+  assert(inner.ratio == 0.68 and outer.ratio == 0.61 and nvim(id, "getpid()") == pid)
+
+  assert(action(editor_toggle, sid, browser).hidden == id)
+  local sample = cwd .. "/sample.txt"
+  assert(action("nvim_open", sid, browser, { path = sample, line = 3 }).block_id == id)
+  check_columns(true)
+  assert(opened(id, sample, 3))
+  assert(action("leaf_diff_toggle", sid, browser).block_id == id)
+  assert(float_job(id))
+  action("leaf_diff_toggle", sid, id)
+
+  assert(action(browser_toggle, sid, browser).hidden == browser and placement(sid, browser) == "detached")
+  assert(panel(sid, tab.window_id).split.after.block_id == id)
+  assert(action("rexdiff_toggle", sid, pane).block_id == id)
+  assert(float_job(id))
+  action("rexdiff_toggle", sid, id)
+  local title = browser_command("action", "--browser", instance.key, "--tab", tostring(fixture.id), "--", "eval", "document.title")
+  assert(title:find("Rex sidebar fixture", 1, true), "hidden browser is not controllable")
+  browser_command("action", "--browser", instance.key, "done")
+  assert(action(browser_toggle, sid, pane).block_id == browser)
+  outer, inner = check_columns(true)
+  assert(inner.ratio == 0.68 and outer.ratio == 0.61)
+  local restored = assert(browsers()[1])
+  assert(restored.pid == instance.pid and #restored.tabs == #instance.tabs + 2)
+
+  assert(action(browser_toggle, sid, pane).hidden == browser)
+  assert(action(editor_toggle, sid, pane).hidden == id)
+  must(rex.session.close_window{ session_id = sid, window_id = tab.window_id })
+  eventually("reaper did not close both detached sidebars", function()
+    local entries = get_tab(sid, state_id(sid), tab.window_id)
+    return not placement(sid, browser) and not placement(sid, id) and next(entries) == nil
+  end)
+end
+
 local phase = rex.args.phase
 if phase == "hide" then
-  local sid, tabs = session("sidebar-e2e", { cat, cat, cat })
+  local sid, tabs = session("sidebar-e2e", { cat, cat, cat, cat })
   local tab = tabs[1]
   local pane = tab.block_ids[1]
   local id = action("nvim_toggle", sid, pane).block_id
@@ -140,13 +238,13 @@ local saved = load_snapshot()
 local sid, tab, id = saved.sid, saved.tabs[1], saved.editor
 must(rex.call("session.attach", { session_id = sid }))
 assert(state_id(sid) == saved.state)
-local entry = assert(get_tab(sid, saved.state, tab.window_id))
+local entry = assert(get_tab(sid, saved.state, tab.window_id).nvim)
 assert(entry.block_id == id and entry.ratio == saved.ratio)
 if phase == "restored" then
   assert(placement(sid, id) == "detached")
   local links = saved.links
   must(rex.call("session.attach", { session_id = links.sid }))
-  assert(get_tab(links.sid, state_id(links.sid), links.wid).block_id == links.editor)
+  assert(get_tab(links.sid, state_id(links.sid), links.wid).nvim.block_id == links.editor)
   return "sidebar: state block, editor ID and ratio persisted across restart"
 end
 assert(phase == "exercise")
@@ -156,6 +254,8 @@ assert(action("nvim_toggle", sid, pane).block_id == id)
 assert(nvim(id, "getpid()") == saved.pid, "show after reload should keep the running Neovim")
 local root, focus = panel(sid, tab.window_id)
 assert(root.split.after.block_id == id and root.split.ratio == saved.ratio and focus == id)
+
+check_browser_sidebar(sid, saved.tabs[4])
 
 local sample = cwd .. "/sample.txt"
 local quoted = cwd .. "/it's second.txt"
@@ -222,16 +322,16 @@ must(rex.call("session.transfer_window", {
   session_id = sid, to_session_id = destination, window_id = moving.window_id,
 }))
 eventually("reaper did not close the orphan or clear its entry", function()
-  return not placement(sid, closing_editor) and not get_tab(sid, saved.state, closing.window_id)
+  return not placement(sid, closing_editor) and next(get_tab(sid, saved.state, closing.window_id)) == nil
 end)
 assert(placement(sid, moving_editor) == "detached")
-assert(get_tab(sid, saved.state, moving.window_id).block_id == moving_editor)
+assert(get_tab(sid, saved.state, moving.window_id).nvim.block_id == moving_editor)
 must(rex.session.close_window{ session_id = destination, window_id = moving.window_id })
 eventually("reaper did not clean up after the transferred tab closed", function()
-  return not placement(sid, moving_editor) and not get_tab(sid, saved.state, moving.window_id)
+  return not placement(sid, moving_editor) and next(get_tab(sid, saved.state, moving.window_id)) == nil
 end)
 assert(placement(destination, link_editor) == "placed")
 assert(action("nvim_toggle", sid, id).hidden == id)
 saved.links = { sid = destination, wid = links[1].window_id, editor = link_editor }
 save(saved)
-return "sidebar: reload and width, Leaf and rexdiff, editor, hyperlinks and transfer cleanup passed"
+return "sidebar: independent columns, browser tabs, reaping, Leaf and rexdiff, hyperlinks and transfer cleanup passed"

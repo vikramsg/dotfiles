@@ -35,3 +35,16 @@ pnpm = "12.29.0"
 "github:anomalyco/opencode" = { version = "cli-rs-v0.1.0-preview.9", filter_bins = "opencode-native" }
 # Google Antigravity CLI and TUI. mise installs it once; agy then updates itself in the background.
 agy = "latest"
+
+[tools."http:terminal-browser"]
+version = "0.19.0"
+strip_components = 1
+bin_path = "bin"
+# Mise extracts AppleDouble metadata as files; those files invalidate Electron's signed bundle.
+postinstall = '''if [ "$(uname -s)" = Darwin ]; then find "$MISE_TOOL_INSTALL_PATH/electron/terminal-browser.app" -type f -name '._*' -delete; fi'''
+
+[tools."http:terminal-browser".platforms]
+macos-arm64 = { url = "https://terminal-browser.sh/install/dl/stable/v{{ version }}/terminal-browser-darwin-arm64.tar.gz", checksum = "sha256:ea489bb64aa1b90edbe32b263e8f7ecc9da0e0fda38e200aa7efdb3c436b6e34" }
+macos-x64 = { url = "https://terminal-browser.sh/install/dl/stable/v{{ version }}/terminal-browser-darwin-x64.tar.gz", checksum = "sha256:e8fc0d1a0bedfd26ba4d96267eab0c93bdf5436a73803be94551af1bff776c1e" }
+linux-arm64 = { url = "https://terminal-browser.sh/install/dl/stable/v{{ version }}/terminal-browser-linux-arm64.tar.gz", checksum = "sha256:3788d15c0c80c9db25e0acc4532a7f250b0c692079a8c9aaa517c4bf2d2d644f" }
+linux-x64 = { url = "https://terminal-browser.sh/install/dl/stable/v{{ version }}/terminal-browser-linux-x64.tar.gz", checksum = "sha256:9244661b7905c52df1d54a7b1e8647b316ac81e3173c8b2971b6579772d1da7b" }

@@ -252,6 +252,13 @@ lch:
     uv tool install ./bin/lch --force --no-cache
     @echo "lch config symlink created at ~/.config/lch/config.toml -> {{justfile_directory()}}/lch/config.toml"
 
+# Install the shared X11 clipboard service on Linux.
+lch-xvfb: lch
+    @if [ "$(uname)" = "Linux" ]; then \
+        command -v Xvfb >/dev/null || { echo "Install Xvfb before running just lch-xvfb." >&2; exit 1; }; \
+        "$HOME/.local/bin/lch" install lch-xvfb; \
+    fi
+
 # Install the browser-opener binary and its config without reinstalling LCH.
 [private]
 opener-tunnel-install:
@@ -438,7 +445,7 @@ git-doctor:
         echo "Git identity resolves without printing PII."
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh ziggity pax agy mux-split-go
+all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch lch-xvfb macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh ziggity pax agy mux-split-go
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests
