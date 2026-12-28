@@ -1,15 +1,17 @@
 """In-process CLI peers for the explicit subprocess runner."""
 
 import json
-from pathlib import Path
 from subprocess import CompletedProcess
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
-from state import Env, run_process
+from runtime import Env, run_process
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
-def _herdr(state: dict[str, Any], args: list[str], stdin: str | None) -> Any:
+def _herdr(state: dict[str, Any], args: list[str], stdin: str | None) -> str | dict[str, Any]:
     terminals = state.setdefault("terminals", {})
     doc = state.setdefault("doc", {"version": 0, "value": {"spaces": []}})
     match args:
@@ -28,7 +30,8 @@ def _herdr(state: dict[str, Any], args: list[str], stdin: str | None) -> Any:
                     doc.update(value=params["value"], version=doc["version"] + 1)
             return json.dumps(reply)
         case ["run", *_]:
-            assert "--bg" in args and "--no-parent" in args
+            assert "--bg" in args
+            assert "--no-parent" in args
             number = state["next_terminal"] = state.get("next_terminal", 0) + 1
             address = f"terminal-{number}"
             terminals[address] = {"state": "live", "argv": args[args.index("--") + 1 :]}
@@ -39,16 +42,16 @@ def _herdr(state: dict[str, Any], args: list[str], stdin: str | None) -> Any:
             return "worker screen\n"
         case ["kill", terminal] if terminal in terminals:
             terminals[terminal]["state"] = "finished"
-            return ""
         case ["rm", terminal] if terminal in terminals:
             del terminals[terminal]
-            return ""
         case ["get" | "read" | "kill" | "rm", *_]:
             return "missing"
-    raise AssertionError(args)
+        case _:
+            raise AssertionError(args)
+    return ""
 
 
-def _rex(state: dict[str, Any], args: list[str]) -> Any:
+def _rex(state: dict[str, Any], args: list[str]) -> str | dict[str, Any]:
     blocks = state.setdefault("blocks", {"anchor": "coordinator"})
     match args:
         case ["block", "inspect", block, "--json"]:
@@ -56,7 +59,8 @@ def _rex(state: dict[str, Any], args: list[str]) -> Any:
                 {"session_id": "rex-session", "block": {"window_id": blocks[block]}} if block in blocks else "missing"
             )
         case ["window", "new", "-s", "rex-session", *_]:
-            assert "--focus=false" in args and "--shell" in args
+            assert "--focus=false" in args
+            assert "--shell" in args
             blocks["worker"] = "worker-window"
             return {"window_id": "worker-window", "block_ids": ["worker"]}
         case ["split", "-s", "rex-session", "-b", "worker", "--split=right", *_]:
@@ -67,16 +71,16 @@ def _rex(state: dict[str, Any], args: list[str]) -> Any:
             return {"last_exit": state.get("exits", {}).get(block)}
         case ["block", "close", "-s", "rex-session", "-w", "worker-window", block]:
             del blocks[block]
-            return ""
         case ["window", "close", window]:
             state["blocks"] = {block: owner for block, owner in blocks.items() if owner != window}
-            return ""
         case ["capture", "-b", "worker", "--trim"]:
             return "Rex screen"
-    raise AssertionError(args)
+        case _:
+            raise AssertionError(args)
+    return ""
 
 
-def _opencode(state: dict[str, Any], method: str, path: str, body: dict[str, Any]) -> Any:
+def _opencode(state: dict[str, Any], method: str, path: str, body: dict[str, Any]) -> str | dict[str, Any]:
     sessions = state.setdefault("sessions", {"coordinator": {"id": "coordinator", "time": {}}})
     route, _, query = path.partition("?")
     match method, route.split("/")[2:]:
@@ -100,7 +104,7 @@ def _opencode(state: dict[str, Any], method: str, path: str, body: dict[str, Any
 
 def _session(
     state: dict[str, Any], session: dict[str, Any], method: str, action: list[str], body: dict[str, Any]
-) -> Any:
+) -> str | dict[str, Any]:
     match method, action:
         case "get", []:
             return {"data": session}
@@ -110,7 +114,6 @@ def _session(
             return "denied"
         case "post", ["model" | "move"]:
             session.update(body)
-            return ""
         case "post", ["prompt"]:
             prompts = state.setdefault("prompts", [])
             prompts.append((session["id"], body["text"]))
@@ -121,19 +124,22 @@ def _session(
             return {"data": message}
         case "delete", ["inbox", message]:
             session["inbox"] = [item for item in session.get("inbox", []) if item["id"] != message]
-            return ""
         case ("post", ["permission" | "form", request, "reply"]) | ("delete", ["form", request]):
             state["reply"] = request, body
-            return ""
         case "post", ["interrupt"]:
-            active = state.setdefault("active", [])
-            sid = session["id"]
-            state.setdefault("interrupted", []).append(sid)
-            if sid in active:
-                active.remove(sid)
-                return {"interrupted": True}
-            return {"interrupted": False}
-    raise AssertionError((method, action))
+            return {"interrupted": _interrupt(state, session["id"])}
+        case _:
+            raise AssertionError((method, action))
+    return ""
+
+
+def _interrupt(state: dict[str, Any], sid: str) -> bool:
+    active = state.setdefault("active", [])
+    state.setdefault("interrupted", []).append(sid)
+    if sid not in active:
+        return False
+    active.remove(sid)
+    return True
 
 
 def run_peer(

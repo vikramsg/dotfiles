@@ -1,0 +1,9 @@
+id: no-nested-functions
+language: Python
+severity: error
+message: Move nested functions to module scope.
+rule:
+  kind: function_definition
+  inside:
+    kind: function_definition
+    stopBy: end

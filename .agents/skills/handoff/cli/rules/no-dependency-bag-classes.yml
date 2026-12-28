@@ -1,0 +1,21 @@
+id: no-dependency-bag-classes
+language: Python
+severity: error
+message: Use functions for behavior and reserve classes for domain records, errors, and enums.
+rule:
+  kind: class_definition
+  not:
+    has:
+      field: superclasses
+      has:
+        regex: '^((pydantic\.)?BaseModel|(builtins\.)?Exception|(models\.)?HandoffError|(enum\.)?Enum)$'
+ignores:
+  - tests/**
+---
+id: no-dataclasses
+language: Python
+severity: error
+message: Use a domain model or explicit fixture inputs instead of a dataclass.
+rule:
+  kind: decorator
+  regex: '^@\s*(dataclasses\.)?dataclass(\s*\(|\s*$)'

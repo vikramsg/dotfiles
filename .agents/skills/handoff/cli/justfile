@@ -1,9 +1,11 @@
 default:
     @just --list
 
-# Format check, lint, type check and tests of the handoff CLI
+# Run static checks and tests for the handoff CLI
 check:
     uv run --directory "{{justfile_directory()}}" --frozen ruff format --check .
     uv run --directory "{{justfile_directory()}}" --frozen ruff check .
-    uv run --directory "{{justfile_directory()}}" --frozen ty check --extra-search-path . --extra-search-path tests .
+    uv run --directory "{{justfile_directory()}}" --frozen ty check
+    uv run --directory "{{justfile_directory()}}" --frozen tach check
+    uv run --directory "{{justfile_directory()}}" --frozen ast-grep scan
     uv run --directory "{{justfile_directory()}}" --frozen pytest

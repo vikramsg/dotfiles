@@ -9,10 +9,10 @@ from shutil import which
 from typing import Any
 
 import pytest
-from fakes import run_peer, unexpected_pause
 
 from handoff import run_cli
-from state import Env, output, run_process
+from runtime import Env, output, run_process
+from tests.fakes import run_peer, unexpected_pause
 
 
 def test_uv_script_entrypoint() -> None:
@@ -27,7 +27,7 @@ def test_uv_script_entrypoint() -> None:
 
 
 @pytest.mark.parametrize("native", [True, False])
-def test_open_adopts_bare_worktree(native: bool, checkout: Path, env: Env) -> None:
+def test_open_adopts_bare_worktree(checkout: Path, env: Env, *, native: bool) -> None:
     # GIVEN
     state: dict[str, Any] = {}
     run = partial(run_peer, state)
@@ -73,7 +73,9 @@ def test_open_adopts_bare_worktree(native: bool, checkout: Path, env: Env) -> No
     result = json.loads(opened.getvalue())
     sid = result["worker_session_id"]
     session = state["sessions"][sid]
-    assert result["start_sha"] == head and Path(result["worktree"]) == tree and (tree / "draft").read_text() == "keep"
+    assert result["start_sha"] == head
+    assert Path(result["worktree"]) == tree
+    assert (tree / "draft").read_text() == "keep"
     assert session["title"] == "Feature"
     assert (session["directory"] if native else session["location"]["directory"]) == str(tree)
     assert session.get("parentID") == ("coordinator" if native else None)
@@ -131,9 +133,14 @@ def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: E
 
     # THEN
     assert json.loads(report.getvalue()) == {"branch": branch, "range": scope, "report": "Findings"}
-    assert first == second and scope in first[1] and "just check" in first[1] and "passed" in first[1]
-    assert dead != live and after_stop == {worker["terminal"]}
-    assert not state["terminals"] and not tree.exists()
+    assert first == second
+    assert scope in first[1]
+    assert "just check" in first[1]
+    assert "passed" in first[1]
+    assert dead != live
+    assert after_stop == {worker["terminal"]}
+    assert not state["terminals"]
+    assert not tree.exists()
     assert not (checkout / ".git/handoff/.workers/group").exists()
     assert state["sessions"][worker["worker_session_id"]]["directory"] == str(checkout)
     assert json.loads(removed.getvalue())["session_kept"] == worker["worker_session_id"]
@@ -170,7 +177,8 @@ def test_review_preflight_leaves_saved_reviewer_untouched(checkout: Path, env: E
 
     # THEN
     assert status == 1
-    assert state["active"] == [reviewer] and set(state["sessions"]) == sessions
+    assert state["active"] == [reviewer]
+    assert set(state["sessions"]) == sessions
 
 
 def test_inside_target_refuses_review_and_remove(checkout: Path, env: Env) -> None:
@@ -197,7 +205,9 @@ def test_inside_target_refuses_review_and_remove(checkout: Path, env: Env) -> No
 
     # THEN
     assert (review, remove) == (1, 1)
-    assert tree.exists() and state["terminals"] and not state.get("interrupted")
+    assert tree.exists()
+    assert state["terminals"]
+    assert not state.get("interrupted")
 
 
 def test_model_refusal_does_not_attach_and_can_retry(checkout: Path, env: Env) -> None:
@@ -215,7 +225,8 @@ def test_model_refusal_does_not_attach_and_can_retry(checkout: Path, env: Env) -
 
     # THEN
     assert (refused, opened) == (1, 0)
-    assert pane_before_retry is None and state["terminals"]
+    assert pane_before_retry is None
+    assert state["terminals"]
 
 
 def test_external_wait_and_stop_use_the_last_send(checkout: Path, env: Env) -> None:

@@ -7,7 +7,7 @@ requires-python = ">=3.14"
 dependencies = ["pydantic"]
 
 [dependency-groups]
-dev = ["pytest", "ruff", "ty"]
+dev = ["ast-grep-cli", "pytest", "ruff", "tach", "ty"]
 
 [tool.uv]
 package = false
@@ -21,7 +21,30 @@ target-version = "py314"
 line-length = 120
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+select = ["ALL"]
+ignore = [
+    "COM812", "ISC001", # Ruff formatter owns trailing commas and string layout.
+    "CPY001", # This project does not require per-file copyright notices.
+    "D203", "D213",     # Use D211 and D212 for docstring layout.
+    "EM101", "EM102", "TRY003", # Keep command-specific errors at their raise sites.
+    "S603", # Subprocesses use argument vectors without a shell.
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "S101"]
+
+[tool.ruff.lint.pylint]
+# Effectful functions often take a runner and environment in addition to their operation inputs.
+max-args = 6
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["pydantic.BaseModel"]
+
+[tool.ty.src]
+include = ["*.py", "tests"]
+
+[tool.ty.environment]
+extra-paths = ["."]
 
 [tool.ty.rules]
 all = "error"

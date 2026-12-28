@@ -1,18 +1,21 @@
 """Real Git reachability and worktree effects."""
 
 from functools import partial
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from fakes import run_peer
 
 from git_ops import copy_notes, delete_worktree, prepare_worktree, read_pr, verify_removal
-from state import BareHandle, BranchOrigin, Env, HandoffError, PrOrigin, output, run_process
+from models import BareHandle, BranchOrigin, HandoffError, PrOrigin
+from runtime import Env, output, run_process
+from tests.fakes import run_peer
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.mark.parametrize("local", [True, False])
-def test_explicit_base_prefers_local_then_origin(local: bool, checkout: Path, env: Env, tmp_path: Path) -> None:
+def test_explicit_base_prefers_local_then_origin(checkout: Path, env: Env, tmp_path: Path, *, local: bool) -> None:
     # GIVEN
     tree = tmp_path / "task"
     base = output(run_process(["git", "rev-parse", "HEAD"], env, checkout, None))
@@ -48,7 +51,8 @@ def test_pr_prepares_and_adopts_verified_head(checkout: Path, env: Env, tmp_path
     adopted = prepare_worktree(run, env, checkout, handle, handle, pr)
 
     # THEN
-    assert created.head == adopted.head == head and created.merge_base == adopted.merge_base == base
+    assert created.head == adopted.head == head
+    assert created.merge_base == adopted.merge_base == base
     assert (
         output(run_process(["git", "rev-parse", "--abbrev-ref", "@{upstream}"], env, handle.worktree, None))
         == "origin/task"
@@ -71,7 +75,7 @@ def test_fork_pr_is_refused(checkout: Path, env: Env) -> None:
 
 
 @pytest.mark.parametrize("detached", [True, False])
-def test_unique_work_is_not_safe_to_remove(checkout: Path, env: Env, tmp_path: Path, detached: bool) -> None:
+def test_unique_work_is_not_safe_to_remove(checkout: Path, env: Env, tmp_path: Path, *, detached: bool) -> None:
     # GIVEN
     run = partial(run_peer, {})
     handle = BareHandle(branch="task", worktree=tmp_path / "task", origin=BranchOrigin())
@@ -135,7 +139,8 @@ def test_merged_pr_tip_allows_removal_and_copies_only_notes(checkout: Path, env:
     delete_worktree(run, env, checkout, handle, stale)
 
     # THEN
-    assert stale == "origin/task" and not handle.worktree.exists()
+    assert stale == "origin/task"
+    assert not handle.worktree.exists()
     assert notes["renamed_notes"] == {".agents/note.md": ".agents/note.task.md"}
     assert (checkout / ".agents/note.md").read_text() == "primary"
     assert (checkout / ".agents/note.task.md").read_text() == "worker"

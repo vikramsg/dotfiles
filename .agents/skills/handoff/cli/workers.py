@@ -1,18 +1,30 @@
 """OpenCode session launch, prompts, and observation."""
 
+from __future__ import annotations
+
 import json
 import re
-from collections.abc import Callable, Iterator
-from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote, urlencode
 
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, model_validator
 
-from state import Env, HandoffError, LastSend, Runner, read_state, save_state
+from models import HandoffError
+from runtime import Env, Runner, read_json, save_json
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from pathlib import Path
 
 type RequestKind = Literal["permission", "form"]
 type Reply = Literal["once", "reject", "submit", "cancel"]
+
+
+class LastSend(BaseModel, frozen=True, extra="forbid"):
+    """A submitted message and the worker's idle watermark before submission."""
+
+    message_id: str
+    since_idle: float
 
 
 class SessionNotFoundError(HandoffError):
@@ -20,6 +32,8 @@ class SessionNotFoundError(HandoffError):
 
 
 class ModelId(BaseModel, frozen=True):
+    """A model selection as accepted by OpenCode's session model API."""
+
     provider_id: str = Field(serialization_alias="providerID")
     id: str
     variant: str | None
@@ -34,33 +48,48 @@ class ModelId(BaseModel, frozen=True):
 
 
 class Data[T](BaseModel, frozen=True):
+    """An OpenCode API response envelope."""
+
     data: T
 
 
 class Identity(BaseModel, frozen=True):
+    """The ID returned when only the resource identity is needed."""
+
     id: str
 
 
-class Request(Identity, frozen=True, extra="allow"):
-    pass
+class Request(BaseModel, frozen=True, extra="allow"):
+    """A permission or form with details preserved for the coordinator."""
+
+    id: str
 
 
 class SessionTime(BaseModel, frozen=True):
+    """Server watermarks for when the session last became busy or idle."""
+
     busy: float = 0
     idle: float = 0
 
 
-class Session(Identity, frozen=True):
+class Session(BaseModel, frozen=True):
+    """The session fields used to observe and identify a worker."""
+
+    id: str
     title: str = ""
     time: SessionTime
     outcome: Literal["succeeded", "failed", "interrupted"] | None = None
 
 
 class MessageTime(BaseModel, frozen=True):
+    """The server completion watermark for an assistant message."""
+
     completed: float | None = None
 
 
 class MessagePart(BaseModel, frozen=True):
+    """A message part whose text is required only for text parts."""
+
     type: str
     text: str | None = None
 
@@ -72,16 +101,22 @@ class MessagePart(BaseModel, frozen=True):
 
 
 class AssistantMessage(BaseModel, frozen=True):
+    """The finish reason, completion time and parts of a potential report."""
+
     finish: str | None = None
     time: MessageTime
     content: list[MessagePart]
 
 
 class InterruptResult(BaseModel, frozen=True):
+    """Whether the interrupt API stopped active execution."""
+
     interrupted: bool
 
 
 class SessionState(BaseModel, frozen=True):
+    """A snapshot of a session's work and pending requests."""
+
     session: Session
     active: bool
     inbox: tuple[str, ...]
@@ -205,7 +240,8 @@ def diagnose(run: Runner, env: Env, sid: str) -> dict[str, object]:
     }
 
 
-def answer(
+# The optional message and stdin payload are distinct inputs; keep validation at the request boundary.
+def answer(  # noqa: PLR0913, PLR0917
     run: Runner, env: Env, sid: str, request: str, reply: Reply, message: str | None, text: str
 ) -> dict[str, str]:
     """Find and answer a request in the worker's session tree."""
@@ -235,7 +271,7 @@ def answer(
 
 def send(run: Runner, env: Env, sid: str, text: str, path: Path | None = None) -> LastSend:
     """Record the pre-send idle watermark for a caller that waits."""
-    previous = read_state(path, TypeAdapter(LastSend)) if path else None
+    previous = read_json(path, TypeAdapter(LastSend)) if path else None
     if previous and not _settled(_snapshot(run, env, sid), previous):
         raise HandoffError("previous send is still pending; use wait or stop")
     idle = session(run, env, sid).time.idle
@@ -243,7 +279,7 @@ def send(run: Runner, env: Env, sid: str, text: str, path: Path | None = None) -
     sent = LastSend(message_id=message.id, since_idle=idle)
     if path:
         try:
-            save_state(path, sent)
+            save_json(path, sent)
         except OSError as error:
             raise HandoffError(f"OpenCode accepted {sent.message_id}; could not save it: {error}") from error
     return sent

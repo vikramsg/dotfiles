@@ -1,14 +1,17 @@
 """OpenCode session-tree requests and the last-send idle watermark."""
 
 from functools import partial
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from fakes import complete, run_peer, unexpected_pause
 
-from state import Env, HandoffError, state_matches
+from models import HandoffError
+from runtime import Env, json_matches
+from tests.fakes import complete, run_peer, unexpected_pause
 from workers import answer, diagnose, send, stop, wait
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_wait_ignores_old_idle_and_returns_the_fresh_reply(env: Env, tmp_path: Path) -> None:
@@ -23,7 +26,7 @@ def test_wait_ignores_old_idle_and_returns_the_fresh_reply(env: Env, tmp_path: P
     pause = partial(complete_on_pause, worker)
 
     # WHEN
-    result = wait(run, env, "worker", sent, pause, partial(state_matches, path, sent))
+    result = wait(run, env, "worker", sent, pause, partial(json_matches, path, sent))
 
     # THEN
     assert result == {"message_id": sent.message_id, "kind": "completed", "report": "fresh report"}
@@ -39,7 +42,7 @@ def test_wait_returns_reply_when_message_completion_is_later_than_idle(env: Env,
     worker["message"][0]["time"]["completed"] = worker["time"]["idle"] + 1
 
     # WHEN
-    result = wait(run, env, "worker", sent, unexpected_pause, partial(state_matches, path, sent))
+    result = wait(run, env, "worker", sent, unexpected_pause, partial(json_matches, path, sent))
 
     # THEN
     assert result == {"message_id": sent.message_id, "kind": "completed", "report": "fresh report"}
@@ -59,7 +62,7 @@ def test_diagnose_and_answer_find_nested_request(env: Env, tmp_path: Path) -> No
     sent = send(run, env, "worker", "brief", path)
 
     # WHEN
-    blocked = wait(run, env, "worker", sent, unexpected_pause, partial(state_matches, path, sent))
+    blocked = wait(run, env, "worker", sent, unexpected_pause, partial(json_matches, path, sent))
     snapshot = diagnose(run, env, "worker")
     with pytest.raises(HandoffError):
         answer(run, env, "worker", "stranger", "once", None, "")
@@ -94,7 +97,9 @@ def test_stop_cancels_queued_work_and_interrupts_children_first(env: Env, tmp_pa
     stopped = stop(run, env, "worker")
 
     # THEN
-    assert stopped and worker["inbox"] == [] and state["active"] == []
+    assert stopped
+    assert worker["inbox"] == []
+    assert state["active"] == []
     assert state["interrupted"] == ["child", "worker"]
 
 

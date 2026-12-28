@@ -1,0 +1,60 @@
+source_roots = ["."]
+exclude = ["tests", ".venv"]
+exact = true
+ignore_type_checking_imports = false
+forbid_circular_dependencies = true
+root_module = "forbid"
+
+[[modules]]
+path = "models"
+depends_on = []
+
+[[modules]]
+path = "runtime"
+depends_on = ["models"]
+
+[[modules]]
+path = "git_ops"
+depends_on = ["models", "runtime"]
+
+[[modules]]
+path = "apps"
+depends_on = ["models", "runtime"]
+
+[[modules]]
+path = "workers"
+depends_on = ["models", "runtime"]
+
+[[modules]]
+path = "handoff"
+depends_on = ["models", "runtime", "git_ops", "apps", "workers"]
+
+[[interfaces]]
+from = ["models"]
+expose = [
+    "HandoffError", "Backend", "HerdrPlacement", "RexPlacement", "Placement",
+    "HerdrSplit", "RexSplit", "Split", "BranchOrigin", "PrOrigin", "BareHandle",
+    "WorkerHandle", "Handle",
+]
+
+[[interfaces]]
+from = ["runtime"]
+expose = ["Env", "Runner", "run_process", "output", "read_json", "save_json", "json_matches"]
+
+[[interfaces]]
+from = ["git_ops"]
+expose = [
+    "resolve_checkout", "branch_name", "read_pr", "prepare_worktree", "verify_range",
+    "verify_removal", "copy_notes", "delete_worktree",
+]
+
+[[interfaces]]
+from = ["apps"]
+expose = [
+    "executable", "open_pane", "close_pane", "pane_live", "terminal_live",
+    "capture_screen", "open_split", "close_split", "split_live",
+]
+
+[[interfaces]]
+from = ["workers"]
+expose = ["LastSend", "ModelId", "api", "session", "create_session", "diagnose", "answer", "send", "wait", "stop"]

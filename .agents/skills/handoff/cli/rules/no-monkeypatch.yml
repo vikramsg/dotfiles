@@ -1,0 +1,12 @@
+id: no-monkeypatch
+language: Python
+severity: error
+message: Pass a fake explicitly instead of patching a dependency or environment.
+rule:
+  kind: attribute
+  any:
+    - pattern: monkeypatch.setattr
+    - pattern: monkeypatch.setenv
+    - pattern: monkeypatch.delenv
+    - pattern: mock.patch
+    - pattern: unittest.mock.patch

@@ -1,0 +1,11 @@
+id: no-typing-cast
+language: Python
+severity: error
+message: Use a type that models the input instead of casting.
+rule:
+  kind: call
+  has:
+    field: function
+    any:
+      - pattern: cast
+      - pattern: typing.cast

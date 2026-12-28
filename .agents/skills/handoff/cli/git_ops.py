@@ -1,19 +1,26 @@
 """Worktree creation, review ranges, and safe removal."""
 
+from __future__ import annotations
+
 import filecmp
 import itertools
 import re
 import shutil
 from pathlib import Path
-from subprocess import CompletedProcess
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter
 
-from state import BareHandle, BranchOrigin, Env, Handle, HandoffError, Runner, output
+from models import BareHandle, BranchOrigin, Handle, HandoffError
+from runtime import Env, Runner, output
+
+if TYPE_CHECKING:
+    from subprocess import CompletedProcess
 
 
 class PullRequestHead(BaseModel, frozen=True):
+    """The advertised head and base used to prepare a PR worktree."""
+
     branch: str = Field(alias="headRefName")
     oid: str = Field(alias="headRefOid")
     base: str = Field(alias="baseRefName")
@@ -21,11 +28,15 @@ class PullRequestHead(BaseModel, frozen=True):
 
 
 class PullRequestTip(BaseModel, frozen=True):
+    """The PR tip and state checked before deleting a branch."""
+
     oid: str = Field(alias="headRefOid")
     state: Literal["OPEN", "CLOSED", "MERGED"]
 
 
 class BranchStart(BaseModel, frozen=True):
+    """The resolved commits and refs reported when preparing a worktree."""
+
     source: str
     head: str
     base: str
@@ -88,6 +99,19 @@ def read_pr(run: Runner, env: Env, checkout: Path, number: int) -> PullRequestHe
     return pr
 
 
+def _add_worktree(run: Runner, env: Env, checkout: Path, handle: BareHandle, head: str, upstream: str | None) -> None:
+    branch, tree = handle.branch, handle.worktree
+    tree.parent.mkdir(parents=True, exist_ok=True)
+    if upstream is not None and _has_ref(run, env, checkout, f"refs/heads/{branch}"):
+        if _git(run, env, checkout, "rev-parse", f"refs/heads/{branch}") != head:
+            raise HandoffError(f"local {branch} differs from {upstream}")
+        _git(run, env, checkout, "worktree", "add", "--quiet", str(tree), branch)
+        return
+    _git(run, env, checkout, "worktree", "add", "--quiet", "--no-track", "-b", branch, str(tree), head)
+    if upstream is not None:
+        _git(run, env, checkout, "branch", "--set-upstream-to", upstream, branch)
+
+
 def prepare_worktree(
     run: Runner,
     env: Env,
@@ -123,15 +147,7 @@ def prepare_worktree(
         head = base_sha
     merge_base = _git(run, env, checkout, "merge-base", base_sha, head)
     if saved is None:
-        tree.parent.mkdir(parents=True, exist_ok=True)
-        if pr and _has_ref(run, env, checkout, f"refs/heads/{branch}"):
-            if _git(run, env, checkout, "rev-parse", f"refs/heads/{branch}") != head:
-                raise HandoffError(f"local {branch} differs from {source}")
-            _git(run, env, checkout, "worktree", "add", "--quiet", str(tree), branch)
-        else:
-            _git(run, env, checkout, "worktree", "add", "--quiet", "--no-track", "-b", branch, str(tree), head)
-            if pr:
-                _git(run, env, checkout, "branch", "--set-upstream-to", source, branch)
+        _add_worktree(run, env, checkout, handle, head, source if pr else None)
     return BranchStart(source=source, head=head, base=base, base_sha=base_sha, merge_base=merge_base)
 
 
