@@ -5,8 +5,6 @@
 # ///
 """Run an OpenCode worker in a Git worktree with Herdr or Rex. Requires uv, git, gh and OpenCode."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import os

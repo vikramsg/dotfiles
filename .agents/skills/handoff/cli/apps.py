@@ -1,7 +1,5 @@
 """Place OpenCode terminals in Herdr and Rex without taking focus."""
 
-from __future__ import annotations
-
 import json
 from functools import partial
 from secrets import token_hex

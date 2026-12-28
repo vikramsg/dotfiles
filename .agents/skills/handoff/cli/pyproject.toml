@@ -38,6 +38,8 @@ ignore = [
 max-args = 6
 
 [tool.ruff.lint.flake8-type-checking]
+# Keep TC enabled and guard annotation-only stdlib imports like Path with
+# `if TYPE_CHECKING:` until Ruff changes its Python 3.14 behavior.
 runtime-evaluated-base-classes = ["pydantic.BaseModel"]
 
 [tool.ty.src]

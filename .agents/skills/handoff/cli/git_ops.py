@@ -1,7 +1,5 @@
 """Worktree creation, review ranges, and safe removal."""
 
-from __future__ import annotations
-
 import filecmp
 import itertools
 import re
