@@ -1,204 +1,176 @@
-"""Explicit substitutes for process, pane and timing effects."""
+"""In-process CLI peers for the explicit subprocess runner."""
 
 import json
-import subprocess
-from collections.abc import Callable
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, override
+from subprocess import CompletedProcess
+from typing import Any
+from urllib.parse import parse_qs
 
-from pydantic import Field
-
-from apps import PaneState
-from models import HerdrPlacement
-from services import Commands
+from state import Env, run_process
 
 
-@dataclass(frozen=True)
-class Repo:
-    root: Path
-    origin: Path
-    checkout: Path
-
-    @property
-    def common_dir(self) -> Path:
-        return self.checkout / ".git"
-
-
-class ScriptedCommands(Commands):
-    reply: Callable[[list[str], str | None], subprocess.CompletedProcess[str]]
-    calls: list[tuple[list[str], Path | None, str | None]] = Field(default_factory=list)
-    executables: set[str] = Field(default_factory=lambda: {"agy", "opencode-native"})
-
-    @override
-    def capture(
-        self, argv: list[str], *, cwd: Path | None = None, stdin: str | None = None
-    ) -> subprocess.CompletedProcess[str]:
-        self.calls.append((argv, cwd, stdin))
-        if argv[0] == "git":
-            return super().capture(argv, cwd=cwd, stdin=stdin)
-        return self.reply(argv, stdin)
-
-    @override
-    def executable(self, name: str) -> str:
-        if name not in self.executables:
-            return super().executable(name)
-        return f"/test/bin/{name}"
-
-
-@dataclass
-class Clock:
-    events: list[Callable[[], object]] = field(default_factory=list)
-    elapsed: float = 0
-
-    def now(self) -> float:
-        return self.elapsed
-
-    def pause(self, seconds: float) -> None:
-        self.elapsed += seconds
-        if self.elapsed > 20:
-            raise AssertionError("worker did not settle")
-        if self.events:
-            self.events.pop(0)()
+def _herdr(state: dict[str, Any], args: list[str], stdin: str | None) -> Any:
+    terminals = state.setdefault("terminals", {})
+    doc = state.setdefault("doc", {"version": 0, "value": {"spaces": []}})
+    match args:
+        case ["connect"]:
+            assert stdin is not None
+            call = json.loads(stdin.splitlines()[-1])
+            reply: dict[str, Any] = {"id": call["id"], "result": doc}
+            if call["method"] == "doc.set":
+                params = call["params"]
+                if concurrent := state.pop("concurrent_space", None):
+                    doc["value"]["spaces"].append(concurrent)
+                    doc["version"] += 1
+                    reply = {"id": call["id"], "error": {"data": {"kind": "conflict"}}}
+                else:
+                    assert doc["version"] == params["version"]
+                    doc.update(value=params["value"], version=doc["version"] + 1)
+            return json.dumps(reply)
+        case ["run", *_]:
+            assert "--bg" in args and "--no-parent" in args
+            number = state["next_terminal"] = state.get("next_terminal", 0) + 1
+            address = f"terminal-{number}"
+            terminals[address] = {"state": "live", "argv": args[args.index("--") + 1 :]}
+            return {"address": address}
+        case ["get", terminal, "--json"]:
+            return terminals.get(terminal, "missing")
+        case ["read", terminal, *_] if terminal in terminals:
+            return "worker screen\n"
+        case ["kill", terminal] if terminal in terminals:
+            terminals[terminal]["state"] = "finished"
+            return ""
+        case ["rm", terminal] if terminal in terminals:
+            del terminals[terminal]
+            return ""
+        case ["get" | "read" | "kill" | "rm", *_]:
+            return "missing"
+    raise AssertionError(args)
 
 
-@dataclass
-class Pane:
-    placement: HerdrPlacement = field(default_factory=lambda: HerdrPlacement(terminal="worker", space_id="space"))
-    sent: list[str] = field(default_factory=list)
-    live: bool = True
-    interrupts: int = 0
-    on_interrupt: Callable[[], object] | None = None
-    on_send: Callable[[], object] | None = None
-
-    def send_line(self, text: str) -> None:
-        self.sent.append(text)
-        if self.on_send is not None:
-            self.on_send()
-
-    def interrupt_pane(self) -> None:
-        self.interrupts += 1
-        if self.on_interrupt is not None:
-            self.on_interrupt()
-
-    def process_state(self) -> PaneState:
-        return PaneState(self.live, {"exit": 0} if not self.live else {})
-
-    def capture(self) -> str:
-        return "\n".join(str(line) for line in range(50))
-
-    def diagnostic_fields(self) -> dict[str, Any]:
-        return {"terminal_live": self.live}
-
-    def close(self) -> None:
-        self.live = False
+def _rex(state: dict[str, Any], args: list[str]) -> Any:
+    blocks = state.setdefault("blocks", {"anchor": "coordinator"})
+    match args:
+        case ["block", "inspect", block, "--json"]:
+            return (
+                {"session_id": "rex-session", "block": {"window_id": blocks[block]}} if block in blocks else "missing"
+            )
+        case ["window", "new", "-s", "rex-session", *_]:
+            assert "--focus=false" in args and "--shell" in args
+            blocks["worker"] = "worker-window"
+            return {"window_id": "worker-window", "block_ids": ["worker"]}
+        case ["split", "-s", "rex-session", "-b", "worker", "--split=right", *_]:
+            assert "--focus=false" in args
+            blocks["review"] = "worker-window"
+            return {"block_ids": ["review"]}
+        case ["block", "call", "-b", block, "process"]:
+            return {"last_exit": state.get("exits", {}).get(block)}
+        case ["block", "close", "-s", "rex-session", "-w", "worker-window", block]:
+            del blocks[block]
+            return ""
+        case ["window", "close", window]:
+            state["blocks"] = {block: owner for block, owner in blocks.items() if owner != window}
+            return ""
+        case ["capture", "-b", "worker", "--trim"]:
+            return "Rex screen"
+    raise AssertionError(args)
 
 
-@dataclass
-class SessionScript:
-    sessions: dict[str, dict[str, Any]] = field(
-        default_factory=lambda: {
-            "coordinator": {"id": "coordinator", "time": {}},
-            "worker": {"id": "worker", "time": {}},
-        }
-    )
-    active: set[str] = field(default_factory=set)
-    automations: dict[str, dict[str, Any]] = field(default_factory=dict)
-    prompts: list[tuple[str, str]] = field(default_factory=list)
-    offered: list[dict[str, Any]] = field(default_factory=list)
-    failures: set[str] = field(default_factory=set)
-    on_cancel: Callable[[str], None] | None = None
-
-    def complete(self, session: str, text: str, *, outcome: str = "succeeded", finish: str = "stop") -> None:
-        self.active.discard(session)
-        self.sessions[session].update(time={"idle": len(self.prompts) + 1}, inbox=[], outcome=outcome)
-        self.sessions[session]["message"] = {
-            "id": f"reply-{len(self.prompts)}",
-            "finish": finish,
-            "time": {"completed": 1},
-            "content": [{"type": "text", "text": text}],
-        }
-
-    def reply(self, argv: list[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
-        _, _, method, path, *body = argv
-        if path in self.failures:
-            return subprocess.CompletedProcess(argv, 1, '{"_tag":"Forbidden"}', "HTTP 403")
-        payload = json.loads(body[1]) if body else {}
-        route, _, query = path.partition("?")
-        match method, route:
-            case "get", "/api/model":
-                data = self.offered
-            case "get", "/api/session/active":
-                data = {key: {} for key in self.active}
-            case "get", "/api/session":
-                data = [s for s in self.sessions.values() if s.get("parentID") == query.removeprefix("parentID=")]
-            case "post", "/api/session":
-                sid = f"session-{len(self.sessions)}"
-                data = self.sessions[sid] = {"id": sid, "time": {}, **payload}
-            case "get", "/api/experimental/automation":
-                data = list(self.automations.values())
-            case "post", "/api/experimental/automation":
-                data = self.automations["watch"] = {"id": "watch", **payload}
-            case "delete", "/api/experimental/automation/watch":
-                self.automations.clear()
-                return subprocess.CompletedProcess(argv, 0, "", "")
-            case "post", route if route.startswith("/api/experimental/session/") and route.endswith("/wait"):
-                return subprocess.CompletedProcess(argv, 0, "", "")
-            case _:
-                sid, _, action = route.removeprefix("/api/session/").partition("/")
-                if sid not in self.sessions:
-                    return subprocess.CompletedProcess(argv, 1, '{"_tag":"SessionNotFoundError"}', "HTTP 404")
-                session = self.sessions[sid]
-                match method, action:
-                    case "get", "":
-                        data = session
-                    case "post", "move" | "model":
-                        session.update(payload)
-                        return subprocess.CompletedProcess(argv, 0, "", "")
-                    case "get", "permission" | "form" | "inbox":
-                        data = session.get(action, [])
-                    case "get", "message":
-                        data = [session["message"]] if "message" in session else []
-                    case "post", "prompt":
-                        self.prompts.append((sid, payload["text"]))
-                        data = {"id": f"message-{len(self.prompts)}"}
-                        session.update(inbox=[data], time={"busy": len(self.prompts)})
-                    case "post", "interrupt":
-                        interrupted = sid in self.active
-                        self.active.discard(sid)
-                        return subprocess.CompletedProcess(argv, 0, json.dumps({"interrupted": interrupted}), "")
-                    case "delete", action if action.startswith("inbox/"):
-                        if self.on_cancel is not None:
-                            self.on_cancel(sid)
-                        session["inbox"] = [x for x in session.get("inbox", []) if x["id"] != action.split("/")[1]]
-                        return subprocess.CompletedProcess(argv, 0, "", "")
-                    case "post" | "delete", action if action.startswith(("permission/", "form/")):
-                        session["reply"] = {"path": path, "payload": payload}
-                        return subprocess.CompletedProcess(argv, 0, "", "")
-                    case _:
-                        raise AssertionError(argv)
-        return subprocess.CompletedProcess(argv, 0, json.dumps({"data": data}), "")
+def _opencode(state: dict[str, Any], method: str, path: str, body: dict[str, Any]) -> Any:
+    sessions = state.setdefault("sessions", {"coordinator": {"id": "coordinator", "time": {}}})
+    route, _, query = path.partition("?")
+    match method, route.split("/")[2:]:
+        case "post", ["session"]:
+            sid = f"session-{len(sessions)}"
+            sessions[sid] = {"id": sid, "time": {}, **body}
+            return {"data": {"id": sid}}
+        case "get", ["session"]:
+            parent = parse_qs(query)["parentID"][0]
+            return {"data": [s for s in sessions.values() if s.get("parentID") == parent]}
+        case "get", ["session", "active"]:
+            return {"data": {sid: {} for sid in state.get("active", [])}}
+        case "post", ["experimental", "session", _, "wait"]:
+            return ""
+        case _, ["session", sid, *action] if sid in sessions:
+            return _session(state, sessions[sid], method, action, body)
+        case _, ["session", _, *_]:
+            return "missing"
+    raise AssertionError((method, path))
 
 
-@dataclass
-class GitHubScript:
-    prs: dict[int, dict[str, Any]] = field(default_factory=dict)
-    issues: dict[int, str] = field(default_factory=dict)
+def _session(
+    state: dict[str, Any], session: dict[str, Any], method: str, action: list[str], body: dict[str, Any]
+) -> Any:
+    match method, action:
+        case "get", []:
+            return {"data": session}
+        case "get", ["inbox" | "permission" | "form" | "message" as field]:
+            return {"data": session.get(field, [])}
+        case "post", ["model"] if state.get("deny_model"):
+            return "denied"
+        case "post", ["model" | "move"]:
+            session.update(body)
+            return ""
+        case "post", ["prompt"]:
+            prompts = state.setdefault("prompts", [])
+            prompts.append((session["id"], body["text"]))
+            message = {"id": f"message-{len(prompts)}"}
+            session.setdefault("inbox", []).append(message)
+            if state.get("auto_reply"):
+                complete(session, state["auto_reply"])
+            return {"data": message}
+        case "delete", ["inbox", message]:
+            session["inbox"] = [item for item in session.get("inbox", []) if item["id"] != message]
+            return ""
+        case ("post", ["permission" | "form", request, "reply"]) | ("delete", ["form", request]):
+            state["reply"] = request, body
+            return ""
+        case "post", ["interrupt"]:
+            active = state.setdefault("active", [])
+            sid = session["id"]
+            state.setdefault("interrupted", []).append(sid)
+            if sid in active:
+                active.remove(sid)
+                return {"interrupted": True}
+            return {"interrupted": False}
+    raise AssertionError((method, action))
 
-    def reply(self, argv: list[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
-        match argv[1:]:
-            case ["pr", "view", number, *_]:
-                data = self.prs[int(number)]
-            case ["pr", "list", "--head", branch, *_]:
-                data = [pr for pr in self.prs.values() if pr["headRefName"] == branch]
-            case ["issue", "view", number, *_]:
-                if int(number) not in self.issues:
-                    return subprocess.CompletedProcess(argv, 1, "", "missing issue")
-                data = {"body": self.issues[int(number)]}
-            case ["issue", "edit", number, "--body-file", "-"]:
-                assert stdin is not None
-                self.issues[int(number)] = stdin
-                data = {}
-            case _:
-                raise AssertionError(argv)
-        return subprocess.CompletedProcess(argv, 0, json.dumps(data), "")
+
+def run_peer(
+    state: dict[str, Any], argv: list[str], env: Env, cwd: Path | None, stdin: str | None
+) -> CompletedProcess[str]:
+    """Execute real Git and simulate the terminal, session and PR commands."""
+    match argv:
+        case ["git", *_]:
+            return run_process(argv, env, cwd, stdin)
+        case ["gh", "pr", "view", number, *_]:
+            data = state["prs"][number]
+        case ["gh", "pr", "list", "--head", branch, *_]:
+            data = [pr for pr in state.get("prs", {}).values() if pr["headRefName"] == branch]
+        case ["hc", *args]:
+            data = _herdr(state, args, stdin)
+        case ["rex", *args]:
+            data = _rex(state, args)
+        case ["opencode", "api", method, path, *body]:
+            data = _opencode(state, method, path, json.loads(body[1]) if body else {})
+        case _:
+            raise AssertionError(argv)
+    if data == "missing":
+        return CompletedProcess(argv, 1, '{"_tag":"SessionNotFoundError"}', "not_found")
+    if data == "denied":
+        return CompletedProcess(argv, 1, "", "model not available")
+    return CompletedProcess(argv, 0, data if isinstance(data, str) else json.dumps(data), "")
+
+
+def complete(session: dict[str, Any], report: str) -> None:
+    """Simulate successful OpenCode execution of the queued input."""
+    idle = session["time"].get("idle", 0) + 2
+    session.update(time={"idle": idle, "busy": idle - 1}, outcome="succeeded", inbox=[])
+    session["message"] = [
+        {"finish": "stop", "time": {"completed": idle - 1}, "content": [{"type": "text", "text": report}]}
+    ]
+
+
+def unexpected_pause(seconds: float) -> None:
+    """Fail a test if it enters a polling loop unexpectedly."""
+    raise AssertionError(f"unexpected pause for {seconds}s")

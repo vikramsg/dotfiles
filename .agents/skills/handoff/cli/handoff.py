@@ -3,211 +3,307 @@
 # requires-python = ">=3.14"
 # dependencies = ["pydantic"]
 # ///
-"""Prepare a handoff worktree, run a worker in Herdr or Rex, or review its commits.
-
-Commands can create or remove branches and worktrees, manage worker sessions and panes, and update a configured GitHub
-tracking issue. Requires uv, git, gh, and for worker commands the selected worker CLI and hc or rex.
-
-From the primary dotfiles checkout:
-    .agents/skills/handoff/cli/handoff.py --repo ../evals open update-evals --recipe new-change
-"""
+"""Run an OpenCode worker in a Git worktree with Herdr or Rex. Requires uv, git, gh and OpenCode."""
 
 import argparse
 import json
 import os
+import re
 import sys
-import time
-from datetime import UTC, datetime
+from collections.abc import Callable
+from errno import EEXIST, ENOTEMPTY
+from functools import partial
 from pathlib import Path
-from typing import get_args
+from time import sleep
+from typing import TextIO
 
-from pydantic import JsonValue, TypeAdapter, ValidationError
+from pydantic import TypeAdapter, ValidationError
 
-import git_ops
-from actions import Handoff, WorktreeOnly
-from models import Environment, HandoffError
-from review import ReviewRequest
-from services import Commands, GitHub, OpenCode
-from tracker import Recipe, Stage, track
-from workers import AgyWorker, NativeOpenCode, Reply, Timing, Watches
-
-
-def _reply(args: argparse.Namespace) -> Reply:
-    if args.reply in ("once", "submit") and args.message is not None:
-        raise HandoffError(f"--message goes with reject or cancel; OpenCode passes on no message with {args.reply}")
-    answer = {}
-    if args.reply == "submit":
-        try:
-            answer = TypeAdapter[dict[str, JsonValue]](dict[str, JsonValue]).validate_json(sys.stdin.read())
-        except ValidationError as error:
-            raise HandoffError("form answer on stdin must be a JSON object of field values by key") from error
-    return Reply(decision=args.reply, message=args.message, answer=answer)
+import apps
+import git_ops as git
+import state
+import workers
+from state import Backend, Env, HandoffError, Runner, read_state, save_state
 
 
-def _dispatch(context: Handoff, args: argparse.Namespace) -> dict[str, object]:
-    env = context.env
-    match args.command:
-        case "check":
-            return {**context.check(args.backend).fields(), "checkout": str(env.checkout)}
-        case "worktree":
-            return context.open_worktree(args.branch, args.base, args.pr)
-        case "open":
-            return context.open_worker(
-                args.branch,
-                args.base,
-                args.pr,
-                recipe=args.recipe,
-                issue=args.issue,
-                backend=args.backend,
-                kind=args.worker,
-                model=args.model,
-                title=args.title,
-            )
-    branch = git_ops.branch_name(context.commands, args.branch)
-    if args.command == "track":
-        return track(context.github, env.require(branch), context.today, args.recipe, args.pr, args.issue, args.stage)
-    request = ReviewRequest.parse(args.range, args.verification) if args.command == "review" else None
-    reply = _reply(args) if args.command == "answer" else None
-    handle = env.load(branch, missing_ok=args.command in ("notify", "unwatch"))
-    if handle is None:
-        return {"deleted_watches": Watches(context.api, env.handle_path(branch)).delete()}
-    runtime = context.bind(handle)
-    if args.command == "remove":
-        return context.remove(runtime)
-    if isinstance(runtime, WorktreeOnly):
-        raise HandoffError(f"{branch} has no worker; use open to attach one, or use track or remove")
-    worker = runtime.worker
-    match args.command:
-        case "send":
-            return worker.send(sys.stdin.read())
-        case "diagnose":
-            return worker.diagnostic()
-        case "stop":
-            return runtime.stop()
-        case "unwatch":
-            return {"deleted_watches": worker.unwatch()}
-        case "review":
-            assert request is not None
-            return dict(runtime.review(context, request, resume=args.resume))
-        case "watch" | "notify":
-            if not isinstance(worker, NativeOpenCode):
-                raise HandoffError("agy coordinators use `wait <branch>` as a background command")
-            return (
-                worker.watch(env.checkout, env.cli_path, branch) if args.command == "watch" else worker.notify(branch)
-            )
-        case "wait":
-            if isinstance(worker, NativeOpenCode):
-                raise HandoffError(
-                    "OpenCode coordinators receive native background results; `wait` is for agy coordinators"
-                )
-            return {"branch": branch, **worker.wait()}
-        case "answer":
-            if isinstance(worker, AgyWorker):
-                raise HandoffError("answer replies to OpenCode workers; answer an agy worker's prompts in its pane")
-            assert reply is not None
-            return {"branch": branch, **worker.answer(args.request_id, reply)}
-        case _:
-            raise HandoffError(f"unknown command {args.command}")
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Example: ./handoff.py open feature --base main")
+    parser.add_argument("--repo", type=Path, default=Path("."), help="target checkout")
+    commands = parser.add_subparsers(dest="command", required=True)
+    check = commands.add_parser("check", help="detect the backend and coordinator")
+    attach = commands.add_parser("open", help="attach a worker, creating or adopting a worktree")
+    bare = commands.add_parser("worktree", help="create a worktree without a worker")
+    for command in (check, attach):
+        command.add_argument("--backend", choices=("herdr", "rex"))
+    for command in (attach, bare):
+        target = command.add_mutually_exclusive_group(required=True)
+        target.add_argument("branch", nargs="?")
+        target.add_argument("--pr", type=int)
+        command.add_argument("--base", help="base branch (without --pr)")
+    attach.add_argument("--model", type=workers.ModelId.parse, metavar="PROVIDER/MODEL[#VARIANT]")
+    attach.add_argument("--title", help="session title (defaults to the branch)")
+    review = commands.add_parser("review", help="review commits beside the worker")
+    review.add_argument("branch")
+    review.add_argument("--range", required=True, metavar="BASE..HEAD")
+    review.add_argument("--continue", dest="resume", action="store_true")
+    review.add_argument("--verification", nargs=2, action="append", default=[], metavar=("COMMAND", "RESULT"))
+    for name in ("send", "wait", "diagnose", "stop", "remove"):
+        commands.add_parser(name).add_argument("branch")
+    answer = commands.add_parser("answer", help="answer an OpenCode permission or form")
+    answer.add_argument("branch")
+    answer.add_argument("request_id")
+    answer.add_argument("reply", choices=("once", "reject", "submit", "cancel"))
+    answer.add_argument("--message")
+    return parser
 
 
-def main() -> None:
-    """Parse input, execute a handoff, and print its public JSON result."""
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
-    parser.add_argument("--repo", type=Path, default=Path("."), metavar="PATH", help="target checkout (default: .)")
-    commands_parser = parser.add_subparsers(dest="command", required=True)
-    check_parser = commands_parser.add_parser("check", help="detect app and coordinator; changes nothing")
-    open_parser = commands_parser.add_parser("open", help="prepare a branch and open its worker")
-    worktree_parser = commands_parser.add_parser("worktree", help="prepare a worktree without a worker or pane")
-    for command_parser in (check_parser, open_parser):
-        command_parser.add_argument("--backend", choices=["herdr", "rex"], help="override app detection")
-    for command_parser in (open_parser, worktree_parser):
-        target = command_parser.add_mutually_exclusive_group(required=True)
-        target.add_argument("branch", nargs="?", help="new branch (defaults to starting from origin's default branch)")
-        target.add_argument("--pr", type=int, help="use this PR's head branch")
-        command_parser.add_argument(
-            "--base",
-            metavar="BRANCH",
-            help="start a new branch from local BRANCH or origin/BRANCH; cannot use with --pr",
-        )
-    open_parser.add_argument("--title", default="", help="worker session title (default: branch)")
-    open_parser.add_argument("--worker", choices=["opencode", "agy"], default="opencode", help="worker CLI")
-    open_parser.add_argument("--model", help="OpenCode: provider/model[#variant]; agy: exact ID from agy models")
-    recipes = get_args(Recipe.__value__)
-    open_parser.add_argument("--recipe", required=True, choices=recipes, help="the skill's recipe for this task")
-    open_parser.add_argument("--issue", type=int, help="the GitHub issue the task works on")
-    track_parser = commands_parser.add_parser("track", help="update the handoff's row in the tracking issue")
-    track_parser.add_argument("branch")
-    track_parser.add_argument("--recipe", choices=recipes, help="required when the issue has no row for the branch")
-    track_parser.add_argument("--pr", type=int)
-    track_parser.add_argument("--issue", type=int)
-    track_parser.add_argument("--stage", choices=get_args(Stage.__value__))
-    review_parser = commands_parser.add_parser(
-        "review", help="run a reviewer beside the worker and wait for its report"
+def _coordinator(run: Runner, env: Env, backend: Backend | None) -> tuple[Backend, dict[str, str]]:
+    herdr = bool(env.get("HC_TERMINAL_ID"))
+    rex = env.get("TERM_PROGRAM") == "rex" and bool(env.get("REX_BLOCK"))
+    if backend is None and herdr == rex:
+        raise HandoffError("could not select a backend; pass --backend herdr or --backend rex")
+    backend = backend or ("herdr" if herdr else "rex")
+    if sid := env.get("OPENCODE_SESSION_ID", ""):
+        workers.session(run, env, sid)
+        return backend, {"session_id": sid}
+    if conversation := env.get("ANTIGRAVITY_CONVERSATION_ID", ""):
+        return backend, {"coordinator": "agy", "conversation_id": conversation}
+    raise HandoffError("set OPENCODE_SESSION_ID or ANTIGRAVITY_CONVERSATION_ID")
+
+
+def _open(run: Runner, env: Env, args: argparse.Namespace, primary: Path, common: Path) -> dict[str, object]:
+    if args.pr is not None and args.base is not None:
+        raise HandoffError("--base cannot be used with --pr")
+    pr = git.read_pr(run, env, primary, args.pr) if args.pr is not None else None
+    branch = git.branch_name(run, env, primary, pr.branch if pr else args.branch)
+    origin = (
+        state.PrOrigin(pr=args.pr)
+        if pr
+        else state.BranchOrigin(base=git.branch_name(run, env, primary, args.base) if args.base is not None else None)
     )
-    review_parser.add_argument("branch")
-    review_parser.add_argument("--continue", dest="resume", action="store_true", help="reuse the last reviewer session")
-    review_parser.add_argument(
-        "--range",
-        required=True,
-        metavar="MERGE_BASE..HEAD",
-        help="two full 40-character commit SHAs from git merge-base <base-ref> HEAD and git rev-parse HEAD",
-    )
-    review_parser.add_argument(
-        "--verification",
-        nargs=2,
-        action="append",
-        default=[],
-        metavar=("COMMAND", "RESULT"),
-        help="a check already run and its result; repeat for each",
-    )
-    for name, help_text in (
-        ("send", "send the markdown message on stdin"),
-        ("watch", "OpenCode: watch blocked or persistently queued workers every five minutes"),
-        ("unwatch", "delete the watch"),
-        ("notify", "run by an OpenCode watch"),
-        ("wait", "agy: wait for a turn result, block, failure or exit; run as a background command"),
-        ("diagnose", "read worker state, subagents and screen"),
-        ("stop", "stop an OpenCode watch and interrupt work; leave the pane and worktree"),
-        (
-            "remove",
-            "keep notes and remove the worktree and any worker; discards uncommitted changes and untracked files",
-        ),
-    ):
-        commands_parser.add_parser(name, help=help_text).add_argument("branch")
-    answer_parser = commands_parser.add_parser(
-        "answer", help="OpenCode: reply to a pending permission request or form of the worker or a subagent"
-    )
-    answer_parser.add_argument("branch")
-    answer_parser.add_argument("request_id", help="the request's id, as diagnose prints it")
-    answer_parser.add_argument(
-        "reply",
-        choices=["once", "reject", "submit", "cancel"],
-        help="once or reject a permission; submit a form with its JSON answer on stdin, or cancel it",
-    )
-    answer_parser.add_argument("--message", help="with reject or cancel: a note passed on to the asker")
-    args = parser.parse_args()
+    path = common / "handoff" / f"{branch}.json"
+    saved = read_state(path, TypeAdapter(state.Handle))
+    attach = args.command == "open"
+    if saved is not None and (not attach or not isinstance(saved, state.BareHandle) or saved.branch != branch):
+        raise HandoffError(f"a handoff already exists at {path}")
+    coordinator = _coordinator(run, env, args.backend) if attach else None
+    slug = re.sub(r"[^\w.-]+", "-", branch).strip("-") or "branch"
+    tree = saved.worktree if saved else Path(env["HOME"]) / ".herdr" / "worktrees" / primary.name / slug
+    bare = state.BareHandle(branch=branch, worktree=tree, origin=origin)
+    start = git.prepare_worktree(run, env, primary, bare, saved, pr)
+    if saved is None:
+        save_state(path, bare)
+    result: dict[str, object] = {
+        "branch": branch,
+        "worktree": str(tree),
+        "from": f"{start.source} {start.head}",
+        "start_sha": start.head,
+        "base": {"branch": start.base, "sha": start.base_sha},
+        "review": {"merge_base": start.merge_base},
+    }
+    if coordinator is None:
+        return result
+    backend, identity = coordinator
+    executable = apps.executable(env)
+    parent = identity.get("session_id")
+    native = parent is not None
+    sid = workers.create_session(run, env, tree, args.title or branch, parent=parent)
     try:
-        cwd = Path.cwd()
-        variables = dict(os.environ)
-        commands = Commands(environment=variables)
-        checkout = Path(commands.run(["git", "-C", str(args.repo), "rev-parse", "--show-toplevel"]))
-        common = Path(
-            commands.run(["git", "-C", str(checkout), "rev-parse", "--path-format=absolute", "--git-common-dir"])
+        argv = [executable, *(["mini"] if native else []), "--session", sid]
+        if native:
+            workers.api(run, env, "post", f"/api/session/{sid}/move", {"directory": str(tree)})
+        if model := args.model:
+            payload = {"model": model.model_dump(by_alias=True, exclude_none=True)}
+            workers.api(run, env, "post", f"/api/session/{sid}/model", payload)
+            if native:
+                variant = f"#{model.variant}" if model.variant else ""
+                argv.extend(["--model", f"{model.provider_id}/{model.id}{variant}"])
+        placement = apps.open_pane(run, env, backend, tree, branch, argv)
+        worker = state.WorkerHandle(
+            kind="native" if native else "external",
+            branch=branch,
+            worktree=tree,
+            placement=placement,
+            worker_session_id=sid,
         )
-        context = Handoff(
-            Environment(checkout, cwd, common, Path.home(), Path(__file__).resolve()),
-            commands,
-            GitHub(commands, checkout),
-            OpenCode(commands),
-            Timing(time.sleep, time.monotonic),
-            datetime.now(UTC).date(),
-        )
-        result = _dispatch(context, args)
-    except (HandoffError, OSError) as error:
-        print(json.dumps({"error": str(error)}), file=sys.stderr)
-        sys.exit(1)
-    print(json.dumps(result, indent=2))
+        try:
+            save_state(path, worker)
+        except OSError:
+            apps.close_pane(run, env, placement)
+            raise
+    except (HandoffError, OSError, ValidationError) as error:
+        raise HandoffError(f"{error}; kept worktree {tree} and OpenCode session {sid}") from error
+    owner = (
+        {"coordinator_session_id": parent}
+        if native
+        else {"coordinator": "agy", "coordinator_conversation_id": identity["conversation_id"], "worker": "opencode"}
+    )
+    return {**result, **owner, "backend": backend, "worker_session_id": sid, **placement.model_dump(mode="json")}
+
+
+def _review(
+    run: Runner,
+    env: Env,
+    args: argparse.Namespace,
+    worker: state.WorkerHandle,
+    path: Path,
+    pause: Callable[[float], None],
+) -> dict[str, object]:
+    tree, scope = worker.worktree, args.range
+    git.verify_range(run, env, tree, scope, args.verification)
+    apps.executable(env)
+    if not apps.pane_live(run, env, worker.placement):
+        raise HandoffError("worker pane is not live in its saved space or window")
+    saved = read_state(path, TypeAdapter(state.ReviewSession))
+    if args.resume:
+        if not saved:
+            raise HandoffError("no saved reviewer; run review without --continue")
+        sid = workers.session(run, env, saved.session_id).id
+    else:
+        if saved:
+            workers.stop(run, env, saved.session_id)
+        sid = workers.create_session(run, env, tree, f"Review {worker.branch}")
+    if not args.resume or not saved or not apps.split_live(run, env, worker.placement, saved.split):
+        split = apps.open_split(run, env, tree, worker.placement, sid, saved.split if saved else None)
+        saved = state.ReviewSession(session_id=sid, split=split)
+        try:
+            save_state(path, saved)
+        except OSError:
+            apps.close_split(run, env, worker.placement, split)
+            raise
+    guidance = next(
+        (p for p in (tree / "REVIEW.md", Path(__file__).resolve().parents[4] / "REVIEW.md") if p.is_file()), None
+    )
+    checks = "\n".join(f"- `{command}`: {result}" for command, result in args.verification) or "- None"
+    prompt = f"Review `{scope}` in {tree} (run git there).\n\n"
+    if guidance:
+        prompt += f"Read `{guidance}` and base your review on it.\n\n"
+    sent = workers.send(run, env, sid, prompt + f"Verifications already run (do not repeat):\n{checks}")
+    result = workers.wait(run, env, sid, sent, pause, partial(state.state_matches, path, saved))
+    if result["kind"] != "completed" or not result["report"]:
+        raise HandoffError(f"reviewer {sid} did not produce a report: {result.get('error', result['kind'])}")
+    return {"branch": worker.branch, "range": scope, "report": result["report"]}
+
+
+def _close_review(
+    run: Runner, env: Env, worker: state.WorkerHandle, path: Path, review: state.ReviewSession | None
+) -> None:
+    if review:
+        apps.close_split(run, env, worker.placement, review.split)
+        path.unlink()
+
+
+def _prune_worker_dirs(folder: Path, workers_dir: Path) -> None:
+    while folder != workers_dir:
+        try:
+            folder.rmdir()
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            if error.errno in (ENOTEMPTY, EEXIST):
+                return
+            raise
+        folder = folder.parent
+
+
+def _dispatch(
+    run: Runner, env: Env, args: argparse.Namespace, cwd: Path, stdin: TextIO, pause: Callable[[float], None]
+) -> dict[str, object]:
+    checkout, common, primary = git.resolve_checkout(run, env, cwd / args.repo)
+    if args.command == "check":
+        backend, coordinator = _coordinator(run, env, args.backend)
+        return {"backend": backend, "checkout": str(checkout), **coordinator}
+    if args.command in ("open", "worktree"):
+        return _open(run, env, args, primary, common)
+    branch = git.branch_name(run, env, checkout, args.branch)
+    path = common / "handoff" / f"{branch}.json"
+    handle = read_state(path, TypeAdapter(state.Handle))
+    if not handle or handle.branch != branch:
+        raise HandoffError(f"no matching handoff for {branch} at {path}")
+    if args.command in ("review", "remove") and any(
+        directory.resolve().is_relative_to(handle.worktree.resolve()) for directory in (cwd, checkout)
+    ):
+        raise HandoffError(f"run {args.command} outside {handle.worktree}")
+    workers_dir = common / "handoff" / ".workers"
+    folder = workers_dir / branch / ".state"
+    review_path, send_path = folder / "review.json", folder / "last-send.json"
+    stopped, review = False, None
+    kept: dict[str, object] = {}
+    if isinstance(handle, state.WorkerHandle):
+        sid = handle.worker_session_id
+        match args.command:
+            case "send":
+                sent = workers.send(run, env, sid, stdin.read(), send_path if handle.kind == "external" else None)
+                return {"message_id": sent.message_id}
+            case "wait":
+                if handle.kind == "native":
+                    raise HandoffError("OpenCode coordinators receive native child results")
+                sent = read_state(send_path, TypeAdapter(state.LastSend))
+                if sent is None:
+                    raise HandoffError("no saved send; use send before wait")
+                current = partial(state.state_matches, send_path, sent)
+                return {"branch": branch, **workers.wait(run, env, sid, sent, pause, current)}
+            case "diagnose":
+                placement = handle.placement
+                info = workers.diagnose(run, env, sid)
+                info["screen"] = apps.capture_screen(run, env, placement)
+                if isinstance(placement, state.HerdrPlacement):
+                    info["terminal_live"] = apps.terminal_live(run, env, placement.terminal)
+                return info
+            case "answer":
+                text = stdin.read() if args.reply == "submit" else ""
+                reply = workers.answer(run, env, sid, args.request_id, args.reply, args.message, text)
+                return {"branch": branch, **reply}
+            case "review":
+                return _review(run, env, args, handle, review_path, pause)
+        review = read_state(review_path, TypeAdapter(state.ReviewSession))
+        if review:
+            workers.stop(run, env, review.session_id)
+        stopped = workers.stop(run, env, sid)
+        send_path.unlink(missing_ok=True)
+        if args.command == "stop":
+            _close_review(run, env, handle, review_path, review)
+            return {"interrupted": stopped}
+    elif args.command != "remove":
+        raise HandoffError(f"{branch} has no worker; use open to attach one")
+    stale = git.verify_removal(run, env, primary, handle)
+    notes = git.copy_notes(run, env, primary, handle)
+    if isinstance(handle, state.WorkerHandle):
+        workers.api(run, env, "post", f"/api/session/{handle.worker_session_id}/move", {"directory": str(primary)})
+        _close_review(run, env, handle, review_path, review)
+        apps.close_pane(run, env, handle.placement)
+        kept = {"session_kept": handle.worker_session_id, "session_directory": str(primary), "interrupted": stopped}
+    git.delete_worktree(run, env, primary, handle, stale)
+    path.unlink()
+    _prune_worker_dirs(folder, workers_dir)
+    return {
+        "worktree": str(handle.worktree),
+        "branch_deleted": branch,
+        "remote_ref_dropped": bool(stale),
+        **notes,
+        **kept,
+    }
+
+
+def run_cli(
+    argv: list[str],
+    run: Runner,
+    env: Env,
+    cwd: Path,
+    stdin: TextIO,
+    stdout: TextIO,
+    stderr: TextIO,
+    pause: Callable[[float], None],
+) -> int:
+    """Run a command using the caller's streams, environment and effects."""
+    try:
+        result = _dispatch(run, env, _parser().parse_args(argv), cwd, stdin, pause)
+        print(json.dumps(result, indent=2), file=stdout)
+    except (HandoffError, OSError, ValueError) as error:
+        print(json.dumps({"error": str(error)}), file=stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(run_cli(sys.argv[1:], state.run_process, os.environ, Path.cwd(), sys.stdin, sys.stdout, sys.stderr, sleep))
