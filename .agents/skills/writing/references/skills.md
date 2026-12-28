@@ -1,6 +1,6 @@
 # Writing skills
 
-A skill is read by an agent deciding what to do: whether to load the skill, which workflow to follow and in what order. This recipe covers `SKILL.md`, its frontmatter `description` and the files under its `references/`. The shared rules are in [docs/writing.md](../../../../docs/writing.md).
+A skill is read by an agent deciding what to do: whether to load the skill, which workflow to follow and in what order. This recipe covers `SKILL.md`, its frontmatter `description` and the files under its `references/`.
 
 ## Where a skill lives
 
@@ -10,7 +10,7 @@ A skill is read by an agent deciding what to do: whether to load the skill, whic
 ## Layering
 
 - `SKILL.md` is the only file that holds the order of the work and routes into the references. Only it points to sections of a reference.
-- A reference stands on its own. It never sends its reader to the skill that loads it, a sibling reference or an `AGENTS.md`: no link to them, no "see the skill" and no step number of the skill's `SKILL.md`. A reader who opens only the reference can act on it. A reference about writing skills or `AGENTS.md` files still names them as its subject.
+- A reference stands on its own. Do not link to other docs or send the reader to steps in `SKILL.md`. A reference about writing skills or `AGENTS.md` files still names them as its subject.
 - A workflow that combines steps of `SKILL.md` with sections of a reference is an ordered list in `SKILL.md`, with a link to each reference section it uses.
 - A skill that wraps a CLI or script says when to run its commands and how to act on their output and refusals. The CLI README owns copyable usage and non-obvious caller behaviour; link to it from the skill. Skip details already clear from `--help`, JSON fields or errors. Keep internal steps, state-file layouts and API calls in code or nearby comments.
 

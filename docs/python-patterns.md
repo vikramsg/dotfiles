@@ -18,7 +18,7 @@ Conventions for Python code and pytest tests.
 - Pass IO dependencies explicitly and name the effect in the function name.
 - Add a function when it owns a distinct responsibility, such as a pure transformation or calculation, a real branch, an IO operation, shared production logic or a separate step in an already-complex function. A distinct responsibility can have just one caller.
 - Name the concrete thing the function creates or transforms. Avoid vague `build_*` and `normalize_*` names.
-- Introduce classes for data models, enums, exceptions, framework patterns, or objects that own mutable state or a resource lifecycle. A `@dataclass(frozen=True)` that bundles injected dependencies to group workflow methods is still a function bag. Pass dependencies explicitly to plain functions instead.
+- Introduce classes for data models, enums, exceptions, framework patterns, or objects that own mutable state or a resource lifecycle. Do not use `@dataclass(frozen=True)` as a dependency bag for stateless workflows. Pass dependencies explicitly to plain functions.
 
 ## Tests
 

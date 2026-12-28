@@ -1,10 +1,10 @@
 # Writing docstrings and code comments
 
-A docstring is the contract a caller reads without opening the function. A comment records a reason the code cannot show. This recipe covers docstrings, script and CLI help, and code comments in every language here: Python, Swift, Go, JavaScript and TypeScript, Lua, shell and `justfile` recipes. The shared rules are in [docs/writing.md](../../../../docs/writing.md).
+A docstring is the contract a caller reads without opening the function. A comment records a reason the code cannot show. This recipe covers docstrings, script and CLI help, and code comments in every language here: Python, Swift, Go, JavaScript and TypeScript, Lua, shell and `justfile` recipes.
 
 ## Format
 
-- Use the language's own form: a Python docstring after [PEP 257](https://peps.python.org/pep-0257/), a Go doc comment that starts with the name it documents, `///` in Swift, `/** */` in JavaScript and TypeScript, `--` in Lua, a `#` line above a `justfile` recipe, which `just --list` shows.
+- Use the language's own form: a Python docstring following PEP 257, a Go doc comment that starts with the name it documents, `///` in Swift, `/** */` in JavaScript and TypeScript, `--` in Lua, a `#` line above a `justfile` recipe, which `just --list` shows.
 - Start with a one-line summary. Add detail after a blank line only when the reader needs it.
 - Add a section such as `Args`, `Returns` or `Raises` only when it holds content the reader needs. Skip it when names and types say everything.
 - Line length is the formatter's, such as the 120 columns the Python packages' `pyproject.toml` sets. The Markdown rule against hard-wrapping does not apply in code files.
@@ -22,7 +22,7 @@ Start with the summary line. Add a sentence only for an item below that the sign
 - Ownership and lifetimes: what is kept, for how long, and who removes it.
 - Where another program must agree with it, such as a path or format a second tool also reads.
 
-A one-line docstring is right when that is the whole contract. A concept several functions use is explained once, where it is owned; the others name it and do not explain it again (W-2).
+A one-line docstring is right when that is the whole contract. A concept several functions use is explained once, where it is owned; the others name it and do not explain it again.
 
 ```python
 def worktree_for(self, branch: str) -> Path:
@@ -41,7 +41,7 @@ A runnable script says what it does, what it changes (files, services, other mac
 
 ## Comments
 
-A comment gives the reason next to code that would otherwise look arbitrary: a tool or app constraint, a choice between two correct options, where a number comes from, a case skipped on purpose, a behaviour the next editor must keep. It does not narrate the code, repeat a docstring or record that something changed. A decision the code and names make plain needs no comment (W-9).
+A comment gives the reason next to code that would otherwise look arbitrary: a tool or app constraint, a choice between two correct options, where a number comes from, a case skipped on purpose, a behaviour the next editor must keep. It does not narrate the code, repeat a docstring or record that something changed. A decision the code and names make plain needs no comment.
 
 ```python
 # --no-parent: the worker must outlive the coordinator's terminal.
