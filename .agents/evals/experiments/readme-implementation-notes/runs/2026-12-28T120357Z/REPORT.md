@@ -2,9 +2,7 @@
 
 ## Problem statement
 
-When updating documentation for a code or config change, agents leak implementation notes, internal mechanics, log traces, and over-defensive caveats into committed user-facing files (`README.md`, CLI docs, comments) instead of keeping committed docs focused on how to use the tool and leaving implementation notes in dedicated uncommitted files (such as `.agents/implementation-notes/`).
-
-This experiment tests whether editing `docs/writing.md` and `.agents/skills/writing/references/documentation.md` via Ax GEPA stops that leak without dropping essential user-facing commands, keys, setup steps, or blockers.
+Agents write implementation details into user-facing READMEs instead of sticking to how to use the tool. Can updated writing guidance stop that?
 
 ## Decision
 
