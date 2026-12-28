@@ -78,7 +78,7 @@ The order, the reason a project is missing and the keys each get their own place
 
 **Before:** The README, the setup guide and a code comment each explain how failed uploads back off before retrying, and the copies disagree after one is edited.
 
-**After:** The comment beside the retry loop explains the backoff. The README says only: "Failed uploads retry automatically." The setup guide links to the README.
+**After:** The comment beside the retry loop explains the backoff. The README says only: "Failed uploads retry automatically."
 
 ### W-3: implementation notes in a user doc
 
