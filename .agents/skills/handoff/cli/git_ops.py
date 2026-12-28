@@ -178,13 +178,13 @@ def check_nothing_lost(commands: Commands, github: GitHub, checkout: Path, branc
     # A squash merge does not place the branch's commits on the default branch.
     if any(pr["state"] == "MERGED" and pr["headRefOid"] == tip for pr in prs):
         return on_origin
-    dropped = [] if on_origin else [f"--exclude=origin/{branch}"]
+    base = f"origin/{branch}" if on_origin else f"origin/{default}"
     unique = commands.run(
-        ["git", "log", "--oneline", tip, "--not", f"--exclude={branch}", "--branches", *dropped, "--remotes"],
+        ["git", "log", "--oneline", tip, "--not", base, f"--exclude={branch}", "--branches"],
         cwd=checkout,
     )
     if unique:
-        raise HandoffError(f"{branch} has commits that no surviving branch or remote ref keeps:\n{unique}")
+        raise HandoffError(f"{branch} has commits not kept by {base} or any surviving local branch:\n{unique}")
     return on_origin
 
 

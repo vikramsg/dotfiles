@@ -1082,7 +1082,7 @@ def test_remove_refused_after_the_interrupt_leaves_the_worker_stopped(
     opencode.sessions["ses_reviewer"] = {"id": "ses_reviewer", "parentID": worker, "time": {}, "running": True}
     git.run(["git", "-C", opened["worktree"], "commit", "--quiet", "--allow-empty", "-m", "unpushed"])
 
-    with pytest.raises(HandoffError, match="no surviving branch or remote ref keeps"):
+    with pytest.raises(HandoffError, match="not kept by origin/main or any surviving local branch"):
         actions.remove(env, services, timing, "task")
 
     assert not opencode.sessions[worker]["running"]
@@ -1105,7 +1105,7 @@ def test_remove_refuses_unpushed_commits_alongside_uncommitted_files(
     git.run(["git", "-C", opened["worktree"], "commit", "--quiet", "--allow-empty", "-m", "unpushed"])
     (Path(opened["worktree"]) / "untracked.txt").write_text("untracked")
 
-    with pytest.raises(HandoffError, match="no surviving branch or remote ref keeps"):
+    with pytest.raises(HandoffError, match="not kept by origin/main or any surviving local branch"):
         actions.remove(env, services, timing, "task")
 
     assert (Path(opened["worktree"]) / "untracked.txt").is_file()
@@ -1830,7 +1830,7 @@ def test_remove_a_bare_worktree_refuses_to_lose_unpushed_commits(
     git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "local"], cwd=bare.worktree)
     head = git.run(["git", "rev-parse", "HEAD"], cwd=bare.worktree)
 
-    with pytest.raises(HandoffError, match="no surviving branch or remote ref keeps"):
+    with pytest.raises(HandoffError, match="not kept by origin/main or any surviving local branch"):
         actions.remove(env, services, timing, "task")
 
     assert git.run(["git", "rev-parse", "HEAD"], cwd=bare.worktree) == head
@@ -1859,12 +1859,13 @@ def test_remove_accepts_a_stacked_child_with_no_unique_commits(
     assert git.run(["git", "rev-parse", "refs/heads/parent"], cwd=env.checkout) == parent_tip
 
 
+@pytest.mark.parametrize("stale_branch", ["child", "old-parent"])
 def test_remove_refuses_a_stacked_child_with_a_unique_commit_despite_a_stale_origin_ref(
-    env: Environment, services: Services, timing: WaitTiming, git: Commands, stacked_worktree: Path
+    env: Environment, services: Services, timing: WaitTiming, git: Commands, stacked_worktree: Path, stale_branch: str
 ) -> None:
     git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "child change"], cwd=stacked_worktree)
     child_tip = git.run(["git", "rev-parse", "HEAD"], cwd=stacked_worktree)
-    git.run(["git", "update-ref", "refs/remotes/origin/child", child_tip], cwd=env.checkout)
+    git.run(["git", "update-ref", f"refs/remotes/origin/{stale_branch}", child_tip], cwd=env.checkout)
     saved = git_ops.load_saved_handle(env, "child")
 
     with pytest.raises(HandoffError) as error:
@@ -2233,7 +2234,7 @@ def test_refused_remove_interrupts_the_reviewer_but_keeps_its_split_and_record(
 ) -> None:
     opencode.steer(saved_reviewer.session_id, "pending")
 
-    with pytest.raises(HandoffError, match="no surviving branch or remote ref keeps"):
+    with pytest.raises(HandoffError, match="not kept by origin/main or any surviving local branch"):
         actions.remove(env, services, timing, "task")
 
     assert opencode.session(saved_reviewer.session_id)["outcome"] == "interrupted"
