@@ -4,6 +4,35 @@
 
 On the Mac, safely relaunch each running Rex.app instance to apply native app preferences set by `just rex`.
 
+## Pair a remote Linux host
+
+Rex for Mac can connect to a remote Linux host using Superlogical Networking. On the host, Rex needs `rex-net-pair` next to `rex`. Without it, `server.pairing.open` returns 409: `Pairing needs rex-net-pair, which is not installed`.
+
+The preview installer puts `rex`, `rex-net-pair` and `rex-net-tailscale` in `~/.local/bin` without restarting a running server:
+
+```sh
+curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --user --channel preview
+```
+
+Run the CLI commands below on the Linux host, connected to the Rex server's local Unix socket. Pairing commands sent over a remote connection return 403.
+
+1. On Linux, open a pairing window. Replace `<host-label>` with the name the Mac app should save for the host. Pairing can take up to 30 seconds to start, so allow 35 seconds for the call.
+
+   ```sh
+   rex --timeout 35s api call server.pairing.open '{"name":"<host-label>"}'
+   ```
+
+   The response contains a one-time `rex://pair?...` link valid for five minutes, until `pairing.open_until`. Do not log or save the link.
+
+2. In Rex for Mac, enable **Settings → Developer → Use Superlogical Networking** if it is off. Choose **Add Remote Host…** and paste the link. The app shows a six-digit verification code.
+3. On Linux, repeat `rex api call server.status` until `pairing.request` appears. Check that `pairing.request.code` matches the code in the Mac app. Only then confirm with `pairing.request.device_id`:
+
+   ```sh
+   rex api call server.pairing.confirm '{"device_id":"<device_id>"}'
+   ```
+
+Confirming pairs the Mac and closes the window. To cancel an open window, run `rex api call server.pairing.close` on Linux. To unpair a device, take its `id` from `pairing.devices` in `server.status` and run `rex api call server.pairing.remove '{"device_id":"<device_id>"}'` on Linux.
+
 ## Terminal resume
 
 [init.lua](init.lua) trusts `agy --conversation <uuid>` alongside Rex's built-in rules. It keeps the [wrapper's canonical persistent flags](../bin/osc7577/README.md#antigravity), drops one-shot selectors/prompts/settings and refuses unlisted flags.
