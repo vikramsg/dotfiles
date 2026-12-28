@@ -22,5 +22,5 @@ The brief adds:
 Before reporting the summary to the user:
 
 - Open the cited lines behind each main conclusion and confirm they say what the summary claims.
-- Compare any claim about CI with `gh pr checks <n>`.
+- Compare any claim about CI with `gh pr checks <pr>`, using the PR URL or `-R <owner>/<repo>` with the PR number for companion repositories.
 - Mark which claims you checked, and give the path of the worker's notes.

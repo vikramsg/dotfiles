@@ -118,6 +118,48 @@ def test_worktree_track_and_remove_without_a_coordinator(repo: Repo, cli_env: di
     assert not (state / "hc.json").exists()
 
 
+def test_repo_selects_the_target_checkout_from_outside_it(repo: Repo, cli_env: dict[str, str], git: Commands) -> None:
+    cli = Commands(environment=cli_env)
+    nested = repo.checkout / "subdir"
+    nested.mkdir()
+    argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py"), "--repo", str(nested.relative_to(repo.root))]
+
+    checked = json.loads(cli.run([*argv, "check"], cwd=repo.root))
+    prepared = json.loads(cli.run([*argv, "worktree", "task"], cwd=repo.root))
+
+    assert checked["checkout"] == str(repo.checkout)
+    assert prepared["start_sha"] == git.run(["git", "rev-parse", "main"], cwd=repo.checkout)
+    assert git.run(["git", "symbolic-ref", "--short", "HEAD"], cwd=Path(prepared["worktree"])) == "task"
+    assert (repo.common_dir / "handoff/task.json").is_file()
+
+
+def test_repo_does_not_bypass_refusal_to_review_or_remove_from_inside_the_worktree(
+    repo: Repo, cli_env: dict[str, str], git: Commands
+) -> None:
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "change"], cwd=repo.checkout)
+    git.run(["git", "push", "--quiet", "origin", "main"], cwd=repo.checkout)
+    cli = Commands(environment=cli_env)
+    argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py"), "--repo", str(repo.checkout)]
+    opened = json.loads(cli.run([*argv, "open", "task", "--recipe", "new-change"], cwd=repo.checkout))
+    worktree = Path(opened["worktree"])
+    caller = worktree / "subdir"
+    caller.mkdir()
+    base = git.run(["git", "rev-parse", "HEAD^"], cwd=worktree)
+    scope = f"{base}..{opened['start_sha']}"
+    state_file = Path(cli_env["FAKE_STATE"]) / "opencode.json"
+    state_before = state_file.read_text()
+
+    reviewed = cli.capture([*argv, "review", "task", "--range", scope], cwd=caller)
+    removed = cli.capture([*argv, "remove", "task"], cwd=caller)
+
+    assert (reviewed.returncode, removed.returncode) == (1, 1)
+    assert f"outside {worktree}" in json.loads(reviewed.stderr)["error"]
+    assert f"outside {worktree}" in json.loads(removed.stderr)["error"]
+    assert caller.is_dir()
+    assert (repo.common_dir / "handoff/task.json").is_file()
+    assert state_file.read_text() == state_before
+
+
 def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: dict[str, str], git: Commands) -> None:
     cli = Commands(environment=cli_env)
     argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py")]
@@ -161,7 +203,6 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     assert hc["terminals"]["t101"]["cwd"] == str(worktree)
     prompt = sent["text"]
     assert scope in prompt and str(worktree) in prompt
-    assert "Read REVIEW.md and base your review on it." in prompt
     verification_values = ("just check", "passed", "git diff --check", "no errors")
     positions = [prompt.index(value) for value in verification_values]
     assert positions == sorted(positions)
@@ -182,6 +223,34 @@ def test_review_cli_passes_exact_range_and_repeated_checks(repo: Repo, cli_env: 
     assert follow_up["session"] == reviewer["id"]
     assert new_scope in follow_up["text"] and "`just check` → reran" in follow_up["text"]
     assert json.loads((state / "hc.json").read_text())["terminals"] == hc["terminals"]
+
+
+def test_review_prefers_worktree_guidance_and_falls_back_to_the_script_repository(
+    repo: Repo, cli_env: dict[str, str], git: Commands
+) -> None:
+    cli = Commands(environment=cli_env)
+    argv = [sys.executable, str(Path(__file__).parents[1] / "handoff.py"), "--repo", "checkout"]
+    checkout_review = repo.checkout / "REVIEW.md"
+    checkout_review.write_text("# Coordinator checkout review guidance\n")
+    opened = json.loads(cli.run([*argv, "open", "task", "--recipe", "new-change"], cwd=repo.root))
+    worktree = Path(opened["worktree"])
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "change"], cwd=worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    scope = f"{opened['review']['merge_base']}..{head}"
+    fallback = Path(__file__).resolve().parents[5] / "REVIEW.md"
+
+    cli.run([*argv, "review", "task", "--range", scope], cwd=repo.root)
+    worktree_review = worktree / "REVIEW.md"
+    worktree_review.write_text("# Worktree review guidance\n")
+    cli.run([*argv, "review", "task", "--continue", "--range", scope], cwd=repo.root)
+
+    state = json.loads((Path(cli_env["FAKE_STATE"]) / "opencode.json").read_text())
+    first, follow_up = state["prompts"]
+    assert str(fallback) in first["text"]
+    assert str(checkout_review) not in first["text"]
+    assert str(worktree_review) in follow_up["text"]
+    assert str(fallback) not in follow_up["text"]
+    assert str(checkout_review) not in follow_up["text"]
 
 
 @pytest.mark.parametrize(

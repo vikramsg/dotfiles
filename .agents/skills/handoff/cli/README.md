@@ -1,6 +1,8 @@
 # Handoff CLI
 
-`handoff.py` prepares an isolated Git worktree, optionally with an OpenCode or Antigravity CLI (`agy`) worker in Herdr or Rex. Run it from the coordinator's checkout, directly or with `uv run --no-project --script handoff.py`. It changes no installed configuration. Commands print JSON; an operational refusal prints `{"error": …}` on stderr and exits 1. Use `<command> --help` for syntax.
+`handoff.py` prepares an isolated Git worktree, optionally with an OpenCode or Antigravity CLI (`agy`) worker in Herdr or Rex. Run it directly or with `uv run --no-project --script handoff.py`. It changes no installed configuration. Commands print JSON; an operational refusal prints `{"error": …}` on stderr and exits 1. Use `<command> --help` for syntax.
+
+To target a different checkout, pass `--repo <path>` before the subcommand.
 
 ## Select a worker
 
@@ -38,9 +40,11 @@ OpenCode workers run in `opencode-native`, which `just mise` installs. A worker 
 
 ## Review
 
-`review <branch> --range <merge_base>..<head> [--verification '<command>' '<result>']…` opens a live OpenCode reviewer to the right of the worker without changing focus. Run it from the coordinator's checkout as a background command; it waits for the reviewer and returns `branch`, `range` and `report`. The reviewer uses the worker's worktree and stays visible after the report.
+`review <branch> --range <merge_base>..<head> [--verification '<command>' '<result>']…` opens a live OpenCode reviewer to the right of the worker without changing focus. Run it outside the worker's worktree as a background command; it waits for the reviewer and returns `branch`, `range` and `report`. The reviewer uses the worker's worktree and stays visible after the report.
 
 Pass two full 40-character commit SHAs, with the base an ancestor of the head. Fetch the PR base first, then use the output of `git merge-base origin/<base> HEAD` and `git rev-parse HEAD` in the worker worktree. The reviewer receives the fixed range and any checks already run, as repeated `--verification` command/result pairs. The range stays fixed if the branch moves. An invalid range or a run that ends without a final text reply fails.
+
+The reviewer uses the worker worktree's `REVIEW.md`, falling back to this repository's [`REVIEW.md`](../../../../REVIEW.md) when absent.
 
 For a follow-up round, pass `--continue` with the new `--range` and any updated verification pairs. It sends those inputs to the last reviewer session, reusing its pane or reopening it if closed. Without `--continue`, the command interrupts the previous reviewer and replaces its pane with a fresh session. Both modes require a live worker pane.
 
@@ -66,7 +70,7 @@ The markers and table are appended to a body that has none; text outside the mar
 | `blocked` | A decision or permission is pending |
 | `research` | A research recipe's start and usual stage |
 
-The issue number comes from `HANDOFF_TRACKER_ISSUE`, or else from `.agents/skills/handoff/tracker.json` in the coordinator's checkout, as `{"issue": <n>}`. The file is read only without the variable. With neither, tracking is disabled.
+The issue number comes from `HANDOFF_TRACKER_ISSUE`, or else from `.agents/skills/handoff/tracker.json` in the target checkout, as `{"issue": <n>}`. The file is read only without the variable. With neither, tracking is disabled.
 
 | Command | Tracking |
 | --- | --- |
@@ -135,7 +139,7 @@ An agy worker with queued input, active or unverified background work, or an unr
 
 ## Remove
 
-`remove <branch>` refuses to run from the worktree it would remove. From the coordinator's checkout it:
+Run `remove <branch>` outside the worktree it would remove. The command:
 
 1. If there is a worker, deletes its native watch and interrupts its work. For OpenCode, this interrupts subagents deepest first, then the worker.
 2. Refuses lost commits.

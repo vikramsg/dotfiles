@@ -106,6 +106,7 @@ type TrackerSetting = Annotated[TrackerIssue | TrackerUnset | TrackerInvalid, Fi
 
 class Environment(FrozenModel):
     checkout: Path
+    cwd: Path
     common_dir: Path
     home: Path
     cli_path: Path
@@ -125,6 +126,8 @@ class Environment(FrozenModel):
         cli_path: Path,
         variables: Mapping[str, str],
         tracker_file: Path | None = None,
+        *,
+        cwd: Path | None = None,
     ) -> Environment:
         """`HANDOFF_TRACKER_ISSUE` overrides `tracker_file`, which is read only then; with neither, tracking is unset.
 
@@ -147,6 +150,7 @@ class Environment(FrozenModel):
         return cls(
             tracker=tracker,
             checkout=checkout,
+            cwd=checkout if cwd is None else cwd,
             common_dir=common_dir,
             home=home,
             cli_path=cli_path,
@@ -174,6 +178,16 @@ class Environment(FrozenModel):
 
     def handle_path(self, branch: str) -> Path:
         return self.common_dir / "handoff" / f"{branch}.json"
+
+    def is_inside_worktree(self, worktree: Path) -> bool:
+        worktree = worktree.resolve()
+        return self.cwd.resolve().is_relative_to(worktree) or self.checkout.resolve().is_relative_to(worktree)
+
+    @property
+    def fallback_review_file(self) -> Path | None:
+        # The CLI lives at .agents/skills/handoff/cli/handoff.py in its owning checkout.
+        parents = self.cli_path.parents
+        return parents[4] / "REVIEW.md" if len(parents) > 4 else None
 
 
 class ChildSession(FrozenModel):
@@ -504,11 +518,12 @@ class ReviewRequest(FrozenModel):
         except ValidationError:
             raise HandoffError("--verification requires a non-blank command and result") from None
 
-    def prompt(self, worktree: Path) -> str:
+    def prompt(self, worktree: Path, review_file: Path | None) -> str:
         checks = "\n".join(f"- `{check.command}` → {check.result}" for check in self.verifications) or "- None"
+        guidance = f"Read `{review_file}` and base your review on it.\n\n" if review_file is not None else ""
         return (
             f"Review `{self.commits}` in {worktree} (run git there).\n\n"
-            "Read REVIEW.md and base your review on it.\n\n"
+            f"{guidance}"
             f"Verifications already run (do not repeat):\n{checks}"
         )
 

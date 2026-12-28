@@ -1,7 +1,7 @@
 ---
 name: handoff
 description: >-
-  Use whenever you make changes to files in this repository, such as code, config or docs unless the user asks otherwise.
+  Use whenever you make changes to files in this repository or a managed companion repository (such as ../evals), unless the user asks otherwise.
   For research, read-only questions and discussion, use it only when asked.
 ---
 
@@ -10,6 +10,8 @@ description: >-
 ## CLI
 
 Run `.agents/skills/handoff/cli/handoff.py` (called `handoff` below) from your checkout. See the [CLI README](cli/README.md) for JSON output, options, statuses and refusals.
+
+For a managed companion repository, pass `--repo <path>` before the subcommand on each invocation. From the primary dotfiles checkout, use `handoff --repo ../evals open task --recipe new-change`. From a linked worktree, pass the absolute path to that `evals` checkout.
 
 1. Run `handoff check` and choose the recipe:
    - [New change](references/new-change.md#brief): `open <b> --recipe new-change [--issue <n>]`
@@ -23,6 +25,7 @@ Run `.agents/skills/handoff/cli/handoff.py` (called `handoff` below) from your c
 
 - Only the worker edits, commits and pushes in its worktree. Stay in your checkout and inspect with `git -C <worktree>` and file paths.
 - Send the brief with `handoff send <b>` on stdin (use a quoted heredoc). Include the goal, relevant issue/PR/files, branch and worktree, recipe instructions and task-specific permissions. The worker does not inherit your conversation.
+- For a companion repository, include absolute paths to this repository's `coding` and `writing` skills in the brief. If the target repository has no PR template, include the absolute path to this repository's [PR template](../../../.github/pull_request_template.md).
 - Ask for a few lines per reply, with longer output under uncommitted `.agents/plans/` or `.agents/research/`. For changes, give the worker the `review.merge_base` from `open` and ask for [implementation notes](references/implementation-notes.md) at `.agents/implementation-notes/<b>.md`.
 - After design approval or a skipped checkpoint, the worker runs the requested checks, publishes as the recipe says and reports the PR, checks, conflicts and unverified items. It ends its turn with its design, a blocker or the result. A material scope or UX change needs approval before proceeding.
 - Ask the worker for the commands it ran and their results.
@@ -40,10 +43,10 @@ For research, verify the evidence using the [PR recipe](references/research-pr.m
 1. Judge designs and diffs cold against the user's request, `REVIEW.md`, `coding`, and `writing`—not merely conformance with your own brief or approved plan. Cut any guard, lock, fallback or abstraction that does not serve a stated requirement or observed failure; a worker must check with you before expanding scope or adding guards after design approval.
 2. Read the full diff (past truncated output) plus changed user-facing docs, new/rewritten files, and open PR bodies in full as a first-time reader. Never substitute worker summaries or notes for reading the work yourself; if unread, report the PR as **not yet reviewed**. For a follow-up or rebase also check the [changes since handoff](references/continue-pr.md#follow-up-diff).
 3. Run [`handoff review`](cli/README.md#review) before reporting a PR ready—you planned the work and cannot self-certify it. Batch accepted findings into one message.
-4. Verify the worktree `HEAD` matches the PR head, the worktree is clean, `gh pr checks <n>` passes for that head, and `gh pr view <n> --json mergeable --jq .mergeable` returns `MERGEABLE`. Report what you verified directly, what you took on the worker's word, and worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls). Keep tool failures out of the PR body.
+4. Verify the worktree is clean and `HEAD` matches the PR head. Run `gh pr checks <pr>` and `gh pr view <pr> --json mergeable --jq .mergeable` using the PR URL or `-R <owner>/<repo>` with the PR number for companion repositories. Confirm the checks pass and the PR is `MERGEABLE`. Report what you verified directly, what you took on the worker's word, and worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls). Keep tool failures out of the PR body.
 
 ## Clean up after merge
 
 - If asked to stop, or told the work is done without a merge, use `handoff stop <b>` for a worker and leave the worktree in place.
 - Once merged or when cleanup is requested, run [`handoff remove <b>`](cli/README.md#remove). It preserves ignored notes and OpenCode sessions, discards uncommitted worktree changes, and refuses lost commits. Report `session_kept`, any `renamed_notes`, and tracking failures. On refusal, use the error to decide what needs resolving before retrying.
-- Once merged, use the `deploy` skill.
+- Use the `deploy` skill after a merge in this repository. Skip it for companion repositories; for example, `vikramsg/evals` releases through GitHub Actions.
