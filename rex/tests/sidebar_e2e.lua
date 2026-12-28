@@ -155,34 +155,19 @@ local function check_browser_sidebar(sid, tab)
     end
   end)
 
-  local function check_columns(editor)
-    local columns = {}
-    local function collect(node)
-      if node.block_id then
-        columns[#columns + 1] = node
-      else
-        assert(node.split.direction == "horizontal")
-        collect(node.split.before)
-        collect(node.split.after)
-      end
-    end
-    collect(panel(sid, tab.window_id))
-    assert(columns[1].block_id == pane and columns[#columns].block_id == browser)
-    if editor then
-      assert(#columns == 3 and columns[2].block_id == id)
-      return columns[2].rect[3], columns[3].rect[3]
-    end
-    assert(#columns == 2)
-    return nil, columns[2].rect[3]
+  local function browser_split(ratio)
+    local split = panel(sid, tab.window_id).split
+    assert(split.direction == "horizontal" and split.after.block_id == browser)
+    assert(split.ratio == ratio and math.abs(split.after.rect[3] - (1 - ratio)) < 1e-12)
+    return split.before
   end
 
-  local function check_sizes()
-    local editor_width, browser_width = check_columns(true)
-    assert(math.abs(editor_width - 0.61 * (1 - 0.68)) < 1e-12)
-    assert(math.abs(browser_width - (1 - 0.61)) < 1e-12)
+  local function check_layout(browser_ratio)
+    local editor = browser_split(browser_ratio).split
+    assert(editor.direction == "horizontal" and editor.before.block_id == pane and editor.after.block_id == id)
+    assert(editor.ratio == 0.68 and math.abs(editor.after.rect[3] - browser_ratio * (1 - 0.68)) < 1e-12)
   end
 
-  check_columns(true)
   local function resize(before, after, ratio)
     must(rex.session.resize_pane{
       session_id = sid, direction = "horizontal", before_block_id = before, after_block_id = after, ratio = ratio,
@@ -190,18 +175,35 @@ local function check_browser_sidebar(sid, tab)
   end
   resize(pane, id, 0.68)
   resize(id, browser, 0.61)
-  assert(action(editor_toggle, sid, browser).hidden == id)
-  assert(placement(sid, id) == "detached")
-  local _, browser_width = check_columns(false)
-  assert(math.abs(browser_width - (1 - 0.61)) < 1e-12)
+  for _ = 1, 2 do
+    assert(action(editor_toggle, sid, browser).hidden == id and placement(sid, id) == "detached")
+    assert(browser_split(0.61).block_id == pane)
+    assert(action(editor_toggle, sid, pane).block_id == id)
+    check_layout(0.61)
+  end
+
+  assert(action(editor_toggle, sid, pane).hidden == id)
+  resize(pane, browser, 0.57)
   assert(action(editor_toggle, sid, pane).block_id == id)
-  check_sizes()
+  check_layout(0.57)
   assert(nvim(id, "getpid()") == pid)
+
+  assert(action(editor_toggle, sid, pane).hidden == id)
+  assert(action(browser_toggle, sid, pane).hidden == browser and panel(sid, tab.window_id).block_id == pane)
+  assert(action(editor_toggle, sid, pane).block_id == id)
+  assert(action(browser_toggle, sid, pane).block_id == browser)
+  check_layout(0.57)
+
+  assert(action(browser_toggle, sid, pane).hidden == browser)
+  assert(action(editor_toggle, sid, pane).hidden == id and panel(sid, tab.window_id).block_id == pane)
+  assert(action(browser_toggle, sid, pane).block_id == browser)
+  assert(action(editor_toggle, sid, pane).block_id == id)
+  check_layout(0.57)
 
   assert(action(editor_toggle, sid, browser).hidden == id)
   local sample = cwd .. "/sample.txt"
   assert(action("nvim_open", sid, browser, { path = sample, line = 3 }).block_id == id)
-  check_sizes()
+  check_layout(0.57)
   assert(opened(id, sample, 3))
   assert(action("leaf_diff_toggle", sid, browser).block_id == id)
   assert(float_job(id))
@@ -216,7 +218,7 @@ local function check_browser_sidebar(sid, tab)
   assert(title:find("Rex sidebar fixture", 1, true), "hidden browser is not controllable")
   browser_command("action", "--browser", instance.key, "done")
   assert(action(browser_toggle, sid, pane).block_id == browser)
-  check_sizes()
+  check_layout(0.57)
   local restored = assert(browsers()[1])
   assert(restored.pid == instance.pid and #restored.tabs == #instance.tabs + 2)
 

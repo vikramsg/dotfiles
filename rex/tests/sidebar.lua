@@ -18,14 +18,13 @@ local browser = { block_id = "block:browser", placement = "placed" }
 local state = { block_id = "block:state", placement = "detached", flavor = sidebar.state_flavor }
 local placeholder = "block:placeholder"
 local splits, resizes, last_move, effects = 0, 0, nil, {}
+local next_split = 0
 local function horizontal(before, after, ratio)
+  next_split = next_split + 1
   return { split = {
-    split_id = "split:sidebar", direction = "horizontal", ratio = ratio or 0.5,
+    split_id = "split:" .. next_split, direction = "horizontal", ratio = ratio or 0.5,
     before = before, after = after,
   } }
-end
-local function column(id, before)
-  return horizontal(before, { block_id = id })
 end
 local function remove_pane(node, id)
   if node.block_id == id then return nil end
@@ -47,17 +46,12 @@ local function split_pane(node, anchor, pane, side, ratio)
   end
   return node
 end
-local function measure(node, width, height, placed)
-  node.rect = { 0, 0, width, height }
-  local split = node.split
-  if not split then
+local function collect_blocks(node, placed)
+  if node.block_id then
     placed[#placed + 1] = { block_id = node.block_id }
-  elseif split.direction == "horizontal" then
-    measure(split.before, width * split.ratio, height, placed)
-    measure(split.after, width * (1 - split.ratio), height, placed)
   else
-    measure(split.before, width, height * split.ratio, placed)
-    measure(split.after, width, height * (1 - split.ratio), placed)
+    collect_blocks(node.split.before, placed)
+    collect_blocks(node.split.after, placed)
   end
 end
 local function contains(node, id)
@@ -102,7 +96,7 @@ rex = {
   session = {
     view = function()
       local placed = {}
-      measure(root, 1, 1, placed)
+      collect_blocks(root, placed)
       return { active_window_id = "window:other", windows = {
         { window_id = "window:other", layers = { { kind = "tiled", blocks = { { block_id = "block:other" } } } } },
         { window_id = wid, focused_block_id = focused, layers = {
@@ -163,7 +157,6 @@ sidebar.register_actions()
 local ctx = { session_id = sid, block_id = "block:shell" }
 local function toggle() return actions.nvim_toggle.run(ctx) end
 assert(actions.browser_toggle.title ~= "" and actions.browser_toggle.category == "Sidebar")
-assert(sidebar.classify_sidebar(left, blocks, nil).kind == "absent")
 assert(toggle().block_id == nvim.block_id and root.split.before == left and focused == nvim.block_id)
 assert(#blocks == 3)
 root.split.ratio = 0.73123456789
@@ -171,7 +164,7 @@ local ratio = root.split.ratio
 effects = {}
 assert(toggle().hidden == nvim.block_id and root == left and focused == ctx.block_id)
 assert(table.concat(effects, ",") == "detach_block,set_tab")
-assert(sidebar.classify_sidebar(root, blocks, entry_state.state.tabs[wid].nvim).kind == "hidden")
+assert(entry_state.state.tabs[wid].nvim.hidden and entry_state.state.tabs[wid].nvim.ratio == ratio)
 
 -- Reload keeps the state block, not the Lua action instance.
 entry_state.state.tabs[wid] = entry_state.state.tabs[wid].nvim
@@ -206,17 +199,15 @@ assert(toggle().block_id == nvim.block_id and root.split.ratio == 0.5)
 
 local entry = entry_state.state.tabs[wid].nvim
 assert(entry.ratio == nil)
-assert(sidebar.classify_sidebar(left, blocks, entry).kind == "absent") -- moved outside this tab
-assert(sidebar.classify_sidebar({ block_id = nvim.block_id }, blocks, entry).kind == "shown")
-local nested = sidebar.classify_sidebar(column("block:browser", root), blocks, entry)
-assert(nested.kind == "shown" and nested.ratio == root.split.ratio)
 local with_only_editor = root
 root = { block_id = nvim.block_id }
 local lone_ok = pcall(actions.nvim_toggle.run, { session_id = sid, block_id = nvim.block_id })
 assert(not lone_ok and nvim.placement == "placed" and entry_state.state.tabs[wid].nvim.ratio == nil)
 root = with_only_editor
 rex.session.detach_block{ block_id = nvim.block_id }
-assert(nvim.placement == "detached" and sidebar.classify_sidebar(root, blocks, entry).kind == "absent")
+local preceding_move = last_move
+assert(toggle().block_id == nvim.block_id and last_move == preceding_move) -- a manual detach is not a sidebar hide
+table.remove(blocks)
 rex.block(state.block_id):clear_tab{ session_id = sid, window_id = wid }
 assert(next(rex.block(state.block_id):list_tabs{ session_id = sid }.tabs) == nil)
 
@@ -238,25 +229,40 @@ assert(splits == preceding_splits and resizes == preceding_resizes)
 
 blocks[#blocks + 1] = browser
 remember(browser, "browser")
-local function check_sibling_anchor(kind, id, sibling, side, resize_count)
-  root = horizontal(horizontal(main, editor, 0.68), web, 0.61)
-  local action = actions[kind .. "_toggle"].run
-  preceding_resizes = resizes
-  assert(action(ctx).hidden == id)
-  assert(action(ctx).block_id == id)
-  assert(splits == preceding_splits and last_move.anchor_block_id == sibling and last_move.side == side)
-  assert(resizes == preceding_resizes + resize_count)
-  assert(root.split.before == main and root.split.after.split.before.block_id == editor.block_id)
-  assert(root.split.after.split.after.block_id == web.block_id)
-  measure(root, 1, 1, {})
-  assert(math.abs(editor.rect[3] - 0.1952) < 1e-12 and math.abs(web.rect[3] - 0.39) < 1e-12)
-  assert(action(ctx).hidden == id)
-  preceding_resizes = resizes
-  assert(action(ctx).block_id == id)
-  assert(splits == preceding_splits and resizes == preceding_resizes)
+local toggle_browser = actions.browser_toggle.run
+local function check_layout(browser_ratio)
+  assert(root.split.after.block_id == browser.block_id and root.split.ratio == browser_ratio)
+  assert(root.split.before.split.before == main and root.split.before.split.after.block_id == editor.block_id)
+  assert(root.split.before.split.ratio == 0.68)
 end
-check_sibling_anchor("nvim", nvim.block_id, browser.block_id, "before", 1)
-check_sibling_anchor("browser", browser.block_id, nvim.block_id, "after", 1)
+root = horizontal(horizontal(main, editor, 0.68), web, 0.61)
+for _ = 1, 2 do
+  assert(toggle().hidden == nvim.block_id and root.split.before == main and root.split.ratio == 0.61)
+  assert(toggle().block_id == nvim.block_id)
+  check_layout(0.61)
+end
+assert(splits == preceding_splits and resizes == preceding_resizes)
+assert(last_move.anchor_block_id == main.block_id and last_move.side == "after" and last_move.ratio == 0.68)
+
+assert(toggle().hidden == nvim.block_id)
+root.split.ratio = 0.57
+assert(toggle().block_id == nvim.block_id)
+check_layout(0.57)
+
+assert(toggle().hidden == nvim.block_id)
+assert(toggle_browser(ctx).hidden == browser.block_id and root == main)
+assert(toggle().block_id == nvim.block_id)
+assert(toggle_browser(ctx).block_id == browser.block_id)
+assert(splits == preceding_splits + 1 and last_move.anchor_block_id == placeholder)
+check_layout(0.57)
+
+root = web
+nvim.placement = "detached"
+remember(nvim, "nvim", true, 0.68)
+preceding_splits = splits
+assert(actions.nvim_toggle.run{ session_id = sid, block_id = browser.block_id }.block_id == nvim.block_id)
+assert(splits == preceding_splits and last_move.anchor_block_id == browser.block_id and last_move.side == "before")
+assert(root.split.before.block_id == nvim.block_id and root.split.after == web and root.split.ratio == 1 - 0.68)
 
 local parse = plugin.parse_local_url
 local target = parse("file://localhost/tmp/a%20file#L3")[1]

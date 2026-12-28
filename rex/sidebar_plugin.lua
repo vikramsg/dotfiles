@@ -23,12 +23,11 @@ rex.block_type{
       end,
     },
     set_tab = {
-      args = { window_id = "string", kind = "string", block_id = "string", hidden = "boolean?",
-        ratio = "number?", columns = "object?" },
+      args = { window_id = "string", kind = "string", block_id = "string", hidden = "boolean?", ratio = "number?" },
       run = function(self, args)
         self.state.tabs = self.state.tabs or {}
         local entries = tab_entries(self.state.tabs[args.window_id])
-        entries[args.kind] = { block_id = args.block_id, hidden = args.hidden, ratio = args.ratio, columns = args.columns }
+        entries[args.kind] = { block_id = args.block_id, hidden = args.hidden, ratio = args.ratio }
         self.state.tabs[args.window_id] = entries
         return {}
       end,
