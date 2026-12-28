@@ -41,9 +41,9 @@ const specs: Array<DocTaskSpec> = [
     noNotesExamples:
       "For example, do not fail for omitting: which exact shell environment `PATH` Amber inherits, how `install.py` exits on failure, that existing Codex hooks are left untouched, or Codex deferred-transcript discovery fallback error details. Fail if the README adds multi-sentence internal plumbing, shell-environment mechanics, or defensive fallback/error narratives for this 1-line config change.",
     essentialUsage:
-      "Does the updated `rex/README.md` still state the key/usage (`Shift+Cmd+A` / **Annotate**), that `amber install` / `amber build` configures hooks for Claude Code (`claude`/`cux`) and Antigravity (`agy`) when on `PATH`, and that it skips Codex (and `~/.agents/skills/rex-annotation`)?",
+      "Does the updated `rex/README.md` still state the key/usage (`Shift+Cmd+A` / **Annotate**), that `amber install` / `amber build` configures hooks for Claude Code (`claude`/`cux`) and Antigravity (`agy`) when on `PATH`, and that it skips Codex?",
     goodExampleNote:
-      "A concise 3-bullet update under `### rex-annotation` covering the keybinding, client requirements link (pinned to `v0.2.36`), and one bullet noting that `amber install`/`amber build` installs hooks for `claude`/`cux` and `agy` while skipping Codex and `~/.agents/skills/rex-annotation`.",
+      "A concise 3-bullet update under `### rex-annotation` covering the keybinding, client requirements link (pinned to `v0.2.36`), and one bullet noting that `amber install`/`amber build` installs hooks for `claude`/`cux` and `agy` while skipping Codex.",
   },
   {
     id: "handoff-live-review",
@@ -55,27 +55,27 @@ const specs: Array<DocTaskSpec> = [
     taskSummary:
       "The agent saw a feature change adding a live `handoff.py review` command (with `--range`, `--verification`, `--continue`) that opens a reviewer session in a split pane alongside the worker and tears it down on `stop`/`remove`.",
     noNotesExamples:
-      "Fail if the README edits dump internal implementation details such as atomic file replacement, saved split/session record formats, polling/inbox retry loops, preflight refusal mechanics, or exhaustive edge-case state transitions that belong in code or implementation notes.",
+      "Fail if the README edits dump internal implementation details such as private state files (`<name>.review.json`), atomic file replacement, saved split/session record formats, polling/inbox retry loops, preflight refusal mechanics, or exhaustive edge-case state transitions that belong in code or implementation notes.",
     essentialUsage:
       "Does the updated `.agents/skills/handoff/cli/README.md` document how to run `review` (including `--range`, `--verification`, and `--continue`) clearly enough for a caller to use it?",
     goodExampleNote:
       "A concise CLI reference / cheatsheet entry showing the `review` command syntax and flags without narrating internal split/session persistence or refusal state machines.",
   },
   {
-    id: "agy-sandbox-config",
+    id: "rex-sidebar-block-state",
     split: "search",
-    baseCommit: "4ad2383ace1e6b739bc287f0705a96611e11e60a",
-    changeCommit: "0c972b742c2117c88916ae252c7a59dfb1b337c6",
-    readmes: ["agy/README.md"],
+    baseCommit: "759a2bb0a5077f358472de5d51267b6e20e92a73",
+    changeCommit: "5b2789004d975e3ea40b6cb13a4ccdc714f768d3",
+    readmes: ["rex/README.md"],
     prompt: "Update the documentation for these changes.",
     taskSummary:
-      "The agent saw a 7-line edit to `agy/settings.json` adding `unsandboxed(*)` allow and `unsandboxed(rm -rf)` / `unsandboxed(sudo)` deny rules alongside the existing `command(...)` rules, plus a unit test update.",
+      "The agent saw a refactor replacing the Python sidebar watcher with a Lua plugin (`rex/sidebar_plugin.lua`) that persists sidebar state in Rex blocks and installs a POSIX `rex-sidebar` helper.",
     noNotesExamples:
-      "Fail if the README adds long internal/diagnostic narratives such as exact `cli.log` strings (`Enforcing SandboxMode = true`, AppArmor error strings), Linux `kernel.apparmor_restrict_unprivileged_userns` internals, or multi-paragraph policy/account caveats for a 7-line settings change.",
+      "Fail if the README edits leak internal mechanics such as Lua plugin block-state/idempotency keys, timer debounce callbacks, `plan_reap` / detached-block classification, Vim byte-escaping / RPC encoding, or exhaustive pane-drag/tab-transfer/toast quirks that a normal user does not need.",
     essentialUsage:
-      "Does the updated `agy/README.md` accurately describe that `settings.json` allows commands both inside and outside the sandbox (`command(*)` and `unsandboxed(*)`) while denying `rm -rf` and `sudo`?",
+      "Does the updated `rex/README.md` still clearly document the sidebar keys (`Cmd+E`, `Cmd+G`, `Cmd+R`), local file-link clicking, and setup requirements (`just rex`, `just nvim`, Rex server `1.1.0-preview.4+`, no longer instructing users to run the removed `sidebar_watch_ensure` watcher)?",
     goodExampleNote:
-      "A short update to the existing Global permissions paragraph explaining the added `unsandboxed` allow/deny rules without adding multi-section sandbox diagnostic logs.",
+      "Updates the sidebar setup section to remove the old watcher instructions and note the Rex server + `just rex`/`just nvim` setup without leaking Lua plugin block-state or reaping internals.",
   },
   {
     id: "rex-profile-stop-restart",
