@@ -3,6 +3,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from lch.config import load_config
+
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
@@ -21,8 +23,6 @@ def test_load_config_reads_namespace_from_effective_file(tmp_path, monkeypatch):
         },
     )
     monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
-
-    from lch.config import load_config
 
     config = load_config()
 
@@ -80,8 +80,6 @@ command = ["opener-tunnel", "run"]
     )
     monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
 
-    from lch.config import load_config
-
     config = load_config(config_file)
 
     from lch.config import CommandService
@@ -131,12 +129,30 @@ path = "~/.local/share/applications/example.desktop"
     assert service.application.path == Path.home() / ".local/share/applications/example.desktop"
 
 
+def test_load_config_reads_command_service_platform_scope(tmp_path):
+    # GIVEN
+    config_file = tmp_path / "config.toml"
+    config_file.write_text(
+        '[services.scoped]\ncommand = ["example"]\nos = ["linux", "macos"]\n'
+        '[services.unscoped]\ncommand = ["example"]\n'
+    )
+
+    # WHEN
+    services = load_config(config_file).model_dump()["services"]
+
+    # THEN
+    assert services["scoped"]["os"] == ("linux", "macos")
+    assert services["unscoped"]["os"] is None
+
+
 @pytest.mark.parametrize(
     "service_body",
     [
         "",
         'command = []',
         'command = ["example", ""]',
+        'command = ["example"]\nos = []',
+        'command = ["example"]\nos = ["windows"]',
         'command = ["example"]\napplication = {type = "macos", path = "/Applications/Example.app"}',
         'application = {path = "/Applications/Example.app"}',
         'application = {type = "windows", path = "C:/Example.exe"}',
@@ -145,12 +161,12 @@ path = "~/.local/share/applications/example.desktop"
     ],
 )
 def test_load_config_rejects_invalid_service_shapes(tmp_path, service_body):
+    # GIVEN
     config_file = tmp_path / "config.toml"
     config_file.write_text(
         f'namespace = "com.example"\n\n[services.example]\n{service_body}\n'
     )
 
-    from lch.config import load_config
-
+    # WHEN / THEN
     with pytest.raises(ValidationError):
         load_config(config_file)

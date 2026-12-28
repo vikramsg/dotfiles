@@ -1,4 +1,4 @@
-# Link the Rex config and reload the local Rex server
+# Link the Rex config, install the Linux clipboard service, and reload the local server
 link:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -14,6 +14,13 @@ link:
         ln -s "$SOURCE" "$TARGET"
     fi
     echo "Rex config symlinked at $TARGET -> $SOURCE"
+    if [ "$(uname -s)" = "Linux" ]; then
+        if command -v Xvfb >/dev/null; then
+            "$HOME/.local/bin/lch" install lch-xvfb
+        else
+            echo "Skipping Rex clipboard service: Xvfb is not installed."
+        fi
+    fi
     just --justfile "{{justfile()}}" reload app-settings
 
 # Set Mac app preferences and enable New Quick Switcher; relaunch running apps to apply

@@ -43,7 +43,7 @@ Inside a Leaf or rexdiff float:
 - Clicking a local file link opens it in the tab's sidebar Neovim (supports `:LINE`, `#L<line>`, and `file://` URLs).
 - Requires Rex server `1.1.0-preview.4+`, `just rex`, and `just nvim` on each host, with `~/.local/bin` on the login shell's `PATH`.
 - Run `terminal-browser setup` explicitly to install its agent skills or enable editor image support.
-- On `vm-us`, run `just lch-xvfb` with `Xvfb` and `xclip` installed to share the X11 clipboard on `:99`. New shells use it when `DISPLAY` is unset and the Xvfb socket exists.
+- On Linux, `just rex` installs the shared X11 clipboard service on `:99` when `Xvfb` is installed. Use `xclip` to read the clipboard. New shells use `:99` when `DISPLAY` is unset and the Xvfb socket exists.
 
 ## Plugins
 

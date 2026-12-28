@@ -239,8 +239,8 @@ ghostty:
     ln -sfn {{justfile_directory()}}/ghostty/config ~/.config/ghostty/config
     @echo "Ghostty symlink created at ~/.config/ghostty/config -> {{justfile_directory()}}/ghostty/config"
 
-# Install the sidebar editor, link the Rex config, and reload the local server
-rex: mise mux-split-go
+# Install the sidebar editor and clipboard service, link Rex config, and reload the local server
+rex: mise mux-split-go lch
     just --justfile "{{justfile_directory()}}/bin/rex_sidebar/justfile" install
     just --justfile "{{justfile_directory()}}/rex/justfile" link
 
@@ -251,13 +251,6 @@ lch:
     ln -sfn {{justfile_directory()}}/lch/config.toml ~/.config/lch/config.toml
     uv tool install ./bin/lch --force --no-cache
     @echo "lch config symlink created at ~/.config/lch/config.toml -> {{justfile_directory()}}/lch/config.toml"
-
-# Install the shared X11 clipboard service on Linux.
-lch-xvfb: lch
-    @if [ "$(uname)" = "Linux" ]; then \
-        command -v Xvfb >/dev/null || { echo "Install Xvfb before running just lch-xvfb." >&2; exit 1; }; \
-        "$HOME/.local/bin/lch" install lch-xvfb; \
-    fi
 
 # Install the browser-opener binary and its config without reinstalling LCH.
 [private]

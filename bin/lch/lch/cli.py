@@ -5,6 +5,7 @@ from pathlib import Path
 import click
 
 from lch.config import get_config_file, load_config
+from lch.jobs import UnsupportedServiceError
 from lch.launchd import (
     discover_launchd_jobs,
     format_display_path,
@@ -149,11 +150,13 @@ def launchd_page_command(page: int, page_size: int) -> None:
 @main.command("install")
 @click.argument("job_id")
 def install_command(job_id: str) -> None:
-    """Install a launchd job."""
-    if sys.platform.startswith("linux"):
-        click.echo(str(install_job_systemd(job_id)))
-        return
-    click.echo(str(install_job_launchd(job_id)))
+    """Install a configured service."""
+    install_job = install_job_systemd if sys.platform.startswith("linux") else install_job_launchd
+    try:
+        path = install_job(job_id)
+    except UnsupportedServiceError as error:
+        raise click.ClickException(str(error)) from error
+    click.echo(str(path))
 
 
 @main.command("install-watcher")
@@ -333,7 +336,10 @@ def run_systemd_logs(
 @click.argument("job_id")
 def run_command(job_id: str) -> None:
     """Run a configured job dispatch target."""
-    run_job(job_id)
+    try:
+        run_job(job_id)
+    except UnsupportedServiceError as error:
+        raise click.ClickException(str(error)) from error
 
 
 if __name__ == "__main__":

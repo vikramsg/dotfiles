@@ -62,8 +62,7 @@ lch/config.toml [services.lch-opener-tunnel]
   -> exec configured command: opener-tunnel run
 ```
 
-Command services replace the `lch run` process and directly inherit launchd's
-lifecycle and stdout/stderr.
+Command services replace the `lch run` process and inherit the native service manager's lifecycle and stdout/stderr.
 
 ```text
 lch/config.toml [services.lch-macflow.application]

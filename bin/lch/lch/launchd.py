@@ -287,8 +287,9 @@ def is_job_loaded(label: str) -> bool:
 
 
 def list_known_jobs() -> list[KnownJobStatus]:
+    config = load_config()
     rows: dict[str, KnownJobStatus] = {}
-    for service in list_service_definitions():
+    for service in list_service_definitions(config):
         rows[service.job_id] = KnownJobStatus(
             job_id=service.job_id,
             label=service.label,
@@ -296,7 +297,7 @@ def list_known_jobs() -> list[KnownJobStatus]:
             loaded=is_job_loaded(service.label),
         )
 
-    namespace_prefix = f"{load_config().namespace}."
+    namespace_prefix = f"{config.namespace}."
     discovered_jobs = discover_launchd_jobs(
         search_roots=[get_launchagents_directory()]
     )
@@ -304,6 +305,8 @@ def list_known_jobs() -> list[KnownJobStatus]:
         if not job.label.startswith(namespace_prefix):
             continue
         job_id = job.label.removeprefix(namespace_prefix)
+        if job_id in config.services:
+            continue
         rows.setdefault(
             job_id,
             KnownJobStatus(

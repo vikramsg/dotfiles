@@ -184,8 +184,9 @@ def is_job_loaded(label: str) -> bool:
 
 
 def list_known_jobs() -> list[KnownJobStatus]:
+    config = load_config()
     rows: dict[str, KnownJobStatus] = {}
-    for service in list_service_definitions():
+    for service in list_service_definitions(config):
         rows[service.job_id] = KnownJobStatus(
             job_id=service.job_id,
             label=service.label,
@@ -193,11 +194,13 @@ def list_known_jobs() -> list[KnownJobStatus]:
             loaded=is_job_loaded(service.label),
         )
 
-    namespace_prefix = f"{load_config().namespace}."
+    namespace_prefix = f"{config.namespace}."
     unit_directory = get_systemd_user_directory()
     for path_unit in sorted(unit_directory.glob(f"{namespace_prefix}*.path")):
         label = path_unit.name.removesuffix(".path")
         job_id = label.removeprefix(namespace_prefix)
+        if job_id in config.services:
+            continue
         rows.setdefault(
             job_id,
             KnownJobStatus(
