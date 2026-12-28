@@ -43,6 +43,7 @@ path = "~/Applications/Macflow.app"
 ```
 
 `namespace` is used to derive native labels such as `com.vikramsg.dotfiles.lch-opener-tunnel`.
+Command services can set `os` to a nonempty list of `"macos"` and `"linux"`. When omitted, the command service is available on both platforms. `lch list`, `lch install`, and `lch run` respect this restriction. See [`lch-xvfb` in `config.toml`](config.toml) for a Linux-only example.
 The optional `services` table accepts either a foreground `command` or an
 `application`. Application definitions use a platform discriminator. The
 `macos` type is supported; the reserved `linux` type is parsed but launching it

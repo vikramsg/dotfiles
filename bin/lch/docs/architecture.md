@@ -62,8 +62,7 @@ lch/config.toml [services.lch-opener-tunnel]
   -> exec configured command: opener-tunnel run
 ```
 
-Command services replace the `lch run` process and directly inherit launchd's
-lifecycle and stdout/stderr.
+Command services replace the `lch run` process and inherit the native service manager's lifecycle and stdout/stderr.
 
 ```text
 lch/config.toml [services.lch-macflow.application]
@@ -81,8 +80,7 @@ services. The nested application definition is discriminated by `type`.
 `type = "macos"` is implemented; `type = "linux"` is reserved and validated but
 its runtime lifecycle is not yet implemented.
 
-Persistent services have no `WatchPaths`. They are not added to systemd; the
-existing Linux watcher path is unchanged.
+Persistent services have no `WatchPaths`. On Linux, command services run as `systemd --user` service units without a companion path unit.
 
 ## Discovery and pagination flow
 

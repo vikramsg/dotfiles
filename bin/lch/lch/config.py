@@ -8,12 +8,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 DEFAULT_NAMESPACE = "com.vikramsg.dotfiles"
 NonEmptyString = Annotated[str, Field(min_length=1)]
+ServiceOS = Literal["macos", "linux"]
 
 
 class CommandService(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     command: tuple[NonEmptyString, ...] = Field(min_length=1)
+    os: tuple[ServiceOS, ...] | None = Field(default=None, min_length=1)
 
 
 class ApplicationDefinition(BaseModel):

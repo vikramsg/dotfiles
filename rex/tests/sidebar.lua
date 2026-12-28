@@ -22,8 +22,17 @@ local function column(id, before)
     before = before, after = { block_id = id },
   } }
 end
+local function remove_pane(node, id)
+  if node.block_id == id then return nil end
+  if not node.split then return node end
+  local split = node.split
+  split.before = remove_pane(split.before, id)
+  split.after = remove_pane(split.after, id)
+  if not split.before or not split.after then return split.before or split.after end
+  return node
+end
 rex = {
-  action = function(action) actions[action.name] = action.run end,
+  action = function(action) actions[action.name] = action end,
   block_type = function(spec) methods = spec.methods end,
   on = function(event, handler) handlers[event] = handler end,
   after = function(seconds, callback)
@@ -66,7 +75,7 @@ rex = {
       return state
     end,
     new_split = function(args)
-      assert(args.anchor_id == "split:left" and args.direction == "horizontal" and args.side == "after")
+      assert(args.anchor_id == root.split.split_id and args.direction == "horizontal" and args.side == "after")
       assert(args.ratio == nil)
       if args.focus then
         assert(args.layout.options.cwd == "/repo")
@@ -78,8 +87,8 @@ rex = {
       return { block_ids = { id } }
     end,
     detach_block = function(args)
-      assert(args.block_id == nvim.block_id and root.split.after.block_id == nvim.block_id)
-      root, nvim.placement, focused = root.split.before, "detached", "block:shell"
+      assert(args.block_id == nvim.block_id)
+      root, nvim.placement, focused = remove_pane(root, args.block_id), "detached", "block:shell"
       return {}
     end,
     move_block = function(args)
@@ -105,16 +114,18 @@ rex = {
 local plugin = require("sidebar_plugin")
 sidebar.register_actions()
 local ctx = { session_id = sid, block_id = "block:shell" }
-local function toggle() return actions.nvim_toggle(ctx) end
+local function toggle() return actions.nvim_toggle.run(ctx) end
+assert(actions.browser_toggle.title ~= "" and actions.browser_toggle.category == "Sidebar")
 assert(sidebar.classify_sidebar(left, blocks, nil).kind == "absent")
 assert(toggle().block_id == nvim.block_id and root.split.before == left and focused == nvim.block_id)
 assert(#blocks == 3)
 root.split.ratio = 0.73123456789
 local ratio = root.split.ratio
 assert(toggle().hidden == nvim.block_id and root == left and focused == ctx.block_id)
-assert(sidebar.classify_sidebar(root, blocks, entry_state.state.tabs[wid]).kind == "hidden")
+assert(sidebar.classify_sidebar(root, blocks, entry_state.state.tabs[wid].nvim).kind == "hidden")
 
 -- Reload keeps the state block, not the Lua action instance.
+entry_state.state.tabs[wid] = entry_state.state.tabs[wid].nvim
 package.loaded.sidebar = nil
 require("sidebar").register_actions()
 move_error = "conflict"
@@ -125,10 +136,34 @@ assert(toggle().block_id == nvim.block_id and #blocks == 3)
 assert(root.split.before == left and root.split.after.block_id == nvim.block_id and root.split.ratio == ratio)
 assert(focused == nvim.block_id and left.split.ratio == 0.7)
 
-local entry = entry_state.state.tabs[wid]
+local vertical = { split = {
+  split_id = "split:vertical", direction = "vertical", ratio = 0.25,
+  before = { block_id = nvim.block_id }, after = { block_id = "block:below" },
+} }
+root.split.after = vertical
+assert(toggle().hidden == nvim.block_id and root.split.after.block_id == "block:below")
+assert(entry_state.state.tabs[wid].nvim.ratio == ratio)
+assert(toggle().block_id == nvim.block_id and root.split.ratio == ratio)
+
+vertical.split.before = left
+vertical.split.after = { block_id = nvim.block_id }
+root = vertical
+assert(toggle().hidden == nvim.block_id and root == left)
+local hidden = entry_state.state.tabs[wid].nvim
+assert(hidden.hidden and hidden.ratio == nil)
+assert(toggle().block_id == nvim.block_id and root.split.ratio == 0.5)
+
+local entry = entry_state.state.tabs[wid].nvim
 assert(entry.ratio == nil)
-assert(sidebar.classify_sidebar(left, blocks, entry).kind == "absent") -- moved outside the column
+assert(sidebar.classify_sidebar(left, blocks, entry).kind == "absent") -- moved outside this tab
 assert(sidebar.classify_sidebar({ block_id = nvim.block_id }, blocks, entry).kind == "shown")
+local nested = sidebar.classify_sidebar(column("block:browser", root), blocks, entry)
+assert(nested.kind == "shown" and nested.ratio == root.split.ratio)
+local with_only_editor = root
+root = { block_id = nvim.block_id }
+local lone_ok = pcall(toggle)
+assert(not lone_ok and nvim.placement == "placed" and entry_state.state.tabs[wid].nvim.ratio == nil)
+root = with_only_editor
 rex.session.detach_block{ block_id = nvim.block_id }
 assert(nvim.placement == "detached" and sidebar.classify_sidebar(root, blocks, entry).kind == "absent")
 rex.block(state.block_id):clear_tab{ session_id = sid, window_id = wid }
@@ -146,7 +181,7 @@ for _, rejected in ipairs({ "", "file://other/tmp/a", "https://example.org/a:2",
   assert(not parse(rejected), rejected)
 end
 local orphans = plugin.plan_reap({
-  closed = { block_id = "hidden", ratio = ratio },
+  closed = { nvim = { block_id = "hidden", ratio = ratio }, browser = { block_id = "browser", hidden = true } },
   transferred = { block_id = "moved", ratio = ratio },
   placed = { block_id = "elsewhere", ratio = ratio },
   manual = { block_id = "manually-detached" },
@@ -154,14 +189,17 @@ local orphans = plugin.plan_reap({
   { block_id = "hidden", placement = "detached" }, { block_id = "moved", placement = "detached" },
   { block_id = "elsewhere", placement = "placed" },
   { block_id = "manually-detached", placement = "detached" },
+  { block_id = "browser", placement = "detached" },
 }, {
   { query = "closed", status = "not_found" }, { query = "transferred", status = "resolved" },
   { query = "placed", status = "not_found" },
   { query = "manual", status = "not_found" },
 })
-assert(#orphans == 3 and orphans[1].window_id == "closed" and orphans[1].close == "hidden")
-assert(orphans[2].window_id == "placed" and not orphans[2].close)
-assert(orphans[3].window_id == "manual" and not orphans[3].close)
+assert(#orphans == 3 and orphans[1].window_id == "closed")
+table.sort(orphans[1].close)
+assert(table.concat(orphans[1].close, ",") == "browser,hidden")
+assert(orphans[2].window_id == "placed" and #orphans[2].close == 0)
+assert(orphans[3].window_id == "manual" and #orphans[3].close == 0)
 handlers.window_closed()
 handlers.window_closed()
 timers[1]()

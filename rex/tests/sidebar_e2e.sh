@@ -3,7 +3,7 @@
 set -euo pipefail
 snacks="$(cd "${1:-${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy/snacks.nvim}" && pwd -P)"
 config="$(cd "$(dirname "$0")/.." && pwd -P)"
-# Both the Rex and Neovim Unix sockets need short paths on macOS.
+# Rex, Neovim and the browser need short Unix socket paths on macOS.
 scratch="$(mktemp -d /tmp/rex-e2e.XXXXXX)"
 scratch="$(cd "$scratch" && pwd -P)"
 pid=
@@ -12,6 +12,9 @@ cleanup() {
     if [[ -n $pid ]]; then
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
+    fi
+    if [[ -d $scratch/r ]]; then
+        terminal-browser shutdown >/dev/null 2>&1 || true
     fi
     if (( status )) && [[ -f $scratch/server.log ]]; then grep -Ei 'WARN|ERROR|restor' "$scratch/server.log" >&2 || true; fi
     rm -rf "$scratch"
@@ -23,12 +26,24 @@ trap 'exit 143' TERM
 export REX_CONFIG="$config/init.lua"
 export MISE_GLOBAL_CONFIG_FILE="${MISE_GLOBAL_CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/mise/config.toml}"
 export MISE_DATA_DIR="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}"
+browser="$(mise which terminal-browser)"
+export PATH="$(dirname "$browser"):$PATH"
 export PATH="$config/../bin/rex_sidebar:$PATH"
 export XDG_CONFIG_HOME="$scratch/config" XDG_STATE_HOME="$scratch" XDG_CACHE_HOME="$scratch/cache"
-export XDG_DATA_HOME="$scratch/data" ZDOTDIR="$scratch"
+export XDG_DATA_HOME="$scratch/data" XDG_RUNTIME_DIR="$scratch/r" ZDOTDIR="$scratch"
 export SIDEBAR_E2E_NVIM="$config/../nvim" SIDEBAR_E2E_SNACKS="$snacks"
+# terminal-browser's first run can link agent skills outside XDG directories.
+export HOME="$scratch/home" AGENT_SKILLS_HOME="$scratch/home/.agents/skills"
+export TERMINAL_BROWSER_NO_TELEMETRY=1
 unset REX_BLOCK REX_SESSION REX_CLIENT NVIM NVIM_APPNAME
-mkdir -p "$XDG_CONFIG_HOME/nvim" "$scratch/repo"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME/nvim" "$scratch/repo"
+mkdir -m 700 "$XDG_RUNTIME_DIR"
+editor_root="$XDG_CONFIG_HOME"
+if [[ $(uname -s) == Darwin ]]; then editor_root="$HOME/Library/Application Support"; fi
+editor="$editor_root/Code/User"
+mkdir -p "$editor/globalStorage"
+touch "$editor/globalStorage/state.vscdb"
+printf '{}\n' > "$editor/settings.json"
 cat > "$XDG_CONFIG_HOME/nvim/init.lua" <<'LUA'
 vim.opt.runtimepath:prepend(vim.env.SIDEBAR_E2E_SNACKS)
 vim.opt.runtimepath:prepend(vim.env.SIDEBAR_E2E_NVIM)
@@ -64,6 +79,8 @@ start_server
 test_sidebar hide
 r config reload
 test_sidebar exercise
+test ! -e "$AGENT_SKILLS_HOME/terminal-browser"
+printf '{}\n' | cmp - "$editor/settings.json"
 # Rex batches Lua block state writes.
 sleep 2.5
 kill "$pid"

@@ -65,7 +65,7 @@ Changes are shown relative to the local `main` branch, so lines already committe
 
 ### Rex right sidebar
 
-In Rex's right sidebar, press `e` in Leaf or rexdiff to open the file in this Neovim at the selected line. The keys are in [Rex's README](../rex/README.md#right-sidebar).
+In Rex's right sidebar, press `e` in Leaf or rexdiff to open the file in this Neovim at the selected line. The keys are in [Rex's README](../rex/README.md#right-sidebars).
 
 ### Mac issues
 
@@ -108,7 +108,7 @@ nvim --headless -u init.lua "+lua require('tests.run').run()" +qa
 1. Clipboard / Copy-Paste
 
 If copy-paste stops working on a remote VM (e.g., after SSH changes that break X11 forwarding), Neovim might try to use `xclip` and fail.
-The config is set to use **OSC 52** by default when `$SSH_CONNECTION` or `$HC_TERMINAL_ID` (Herdr app terminals) is set, and on any Linux host without `$DISPLAY` or `$WAYLAND_DISPLAY`. This allows the terminal to handle the clipboard directly.
+Neovim uses **OSC 52** in SSH and Herdr app terminals, in Rex panes on Linux, and on Linux without an X11 or Wayland display. Yanks go to the attached terminal's clipboard.
 If no clipboard provider is found at all, Neovim warns at startup that yanks stay inside Neovim.
 
 If you experience issues:

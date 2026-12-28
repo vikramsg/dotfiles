@@ -20,13 +20,14 @@ rex config reload
 
 Run `just mux-split-go` on each machine where you use these shortcuts. See [mux-split-go](../bin/mux_split_go/README.md) for supported apps and limitations.
 
-## Right sidebar
+## Right sidebars
 
-Each tab can host a Neovim column on the right with Leaf and rexdiff floats overlaid on it.
+Each tab can show Neovim and terminal-browser independently. When both are visible, the order is main panes, Neovim, then terminal-browser.
 
 | Key | Action |
 | --- | --- |
 | `Cmd+E` | Show or hide this tab's Neovim. |
+| `Shift+Cmd+B` | Show or hide this tab's [terminal-browser](https://terminal-browser.sh/). |
 | `Cmd+G` | Open or toggle [Leaf](https://github.com/DeepanshuMishraa/leaf) (`leaf diff --branch`). Replaces **Find Next**. |
 | `Cmd+R` | Open or toggle [rexdiff](https://github.com/rednafi/rexdiff). Replaces **Refresh Sessions**. |
 
@@ -38,9 +39,11 @@ Inside a Leaf or rexdiff float:
 | `q` | Quit the tool and return to Neovim. |
 | `Ctrl+W` or tool key | Hide the float without stopping the tool. |
 
-- Hiding keeps Neovim and its floats running. A Rex server restart ends them.
+- Hiding a sidebar keeps its process running, including Neovim's floats and the browser's tabs. Showing it restores its split ratio. Closing the tab also closes any hidden sidebars, and restarting the Rex server ends the running sidebar processes.
 - Clicking a local file link opens it in the tab's sidebar Neovim (supports `:LINE`, `#L<line>`, and `file://` URLs).
 - Requires Rex server `1.1.0-preview.4+`, `just rex`, and `just nvim` on each host, with `~/.local/bin` on the login shell's `PATH`.
+- Run `terminal-browser setup` explicitly to install its agent skills or enable editor image support.
+- On Linux, `just rex` installs the shared X11 clipboard service on `:99` when `Xvfb` is installed. Use `xclip` to read the clipboard. New shells use `:99` when `DISPLAY` is unset and the Xvfb socket exists.
 
 ## Plugins
 

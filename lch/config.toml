@@ -11,6 +11,10 @@ command = ["opener-tunnel", "run"]
 [services.lch-opencode-resume]
 command = ["opencode-resume", "watch"]
 
+[services.lch-xvfb]
+command = ["Xvfb", ":99", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"]
+os = ["linux"]
+
 # macOS application services launch through LaunchServices so the signed bundle
 # keeps its TCC identity. LCH waits for the app, routes its stdout/stderr to the
 # normal service logs, and terminates the app when the service stops.

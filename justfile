@@ -239,8 +239,8 @@ ghostty:
     ln -sfn {{justfile_directory()}}/ghostty/config ~/.config/ghostty/config
     @echo "Ghostty symlink created at ~/.config/ghostty/config -> {{justfile_directory()}}/ghostty/config"
 
-# Install the sidebar editor, link the Rex config, and reload the local server
-rex: mise mux-split-go
+# Install the sidebar editor and clipboard service, link Rex config, and reload the local server
+rex: mise mux-split-go lch
     just --justfile "{{justfile_directory()}}/bin/rex_sidebar/justfile" install
     just --justfile "{{justfile_directory()}}/rex/justfile" link
 
