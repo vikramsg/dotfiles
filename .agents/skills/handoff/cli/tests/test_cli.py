@@ -15,25 +15,6 @@ from conftest import Repo
 from processes import Commands
 
 
-@pytest.fixture
-def cli_env(repo: Repo, git: Commands) -> dict[str, str]:
-    """An OpenCode coordinator in a Herdr terminal, with the fakes first on `PATH`."""
-    state = repo.root / "state"
-    state.mkdir()
-    (state / "opencode.json").write_text(json.dumps({"sessions": {"ses_coordinator": {"id": "ses_coordinator"}}}))
-    return {
-        **git.environment,
-        "PATH": f"{Path(__file__).parent / 'fakes'}:{git.environment['PATH']}",
-        "HOME": str(repo.root),
-        "FAKE_STATE": str(state),
-        "HC_TERMINAL_ID": "t1",
-        "OPENCODE_SESSION_ID": "ses_coordinator",
-        # The fakes run through uv, which keeps its cache and Pythons under the real home, not the test's.
-        "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", str(Path.home() / ".cache/uv")),
-        "UV_PYTHON_INSTALL_DIR": os.environ.get("UV_PYTHON_INSTALL_DIR", str(Path.home() / ".local/share/uv/python")),
-    }
-
-
 def test_uv_script_entrypoint_reports_the_coordinator(repo: Repo, cli_env: dict[str, str]) -> None:
     script = Path(__file__).parents[1] / "handoff.py"
 
@@ -116,6 +97,99 @@ def test_worktree_track_and_remove_without_a_coordinator(repo: Repo, cli_env: di
     assert "session_kept" not in removed
     assert (state / "opencode.json").read_text() == opencode_before
     assert not (state / "hc.json").exists()
+
+
+@pytest.mark.parametrize("command", [["open", "--recipe", "new-change"], ["worktree"]])
+def test_starts_from_an_unpushed_local_base_in_another_worktree(
+    repo: Repo, cli_env: dict[str, str], git: Commands, local_base: str, command: list[str]
+) -> None:
+    # GIVEN
+    cli = Commands(environment=cli_env)
+    script = str(Path(__file__).parents[1] / "handoff.py")
+
+    # WHEN
+    output = cli.run([sys.executable, script, *command, "task", "--base", "base"], cwd=repo.checkout)
+
+    # THEN
+    result = json.loads(output)
+    assert git.run(["git", "rev-parse", "HEAD"], cwd=Path(result["worktree"])) == local_base
+    assert result["base"] == {"branch": "base", "sha": local_base}
+    assert result["start_sha"] == result["review"]["merge_base"] == local_base
+    assert git.run(["git", "symbolic-ref", "--short", "HEAD"], cwd=repo.checkout) == "main"
+
+
+def test_explicit_local_base_wins_over_a_different_origin_tip(
+    repo: Repo, cli_env: dict[str, str], git: Commands, local_base: str
+) -> None:
+    # GIVEN
+    cli = Commands(environment=cli_env)
+    script = str(Path(__file__).parents[1] / "handoff.py")
+    git.run(["git", "push", "--quiet", "origin", "main:refs/heads/base"], cwd=repo.checkout)
+
+    # WHEN
+    output = cli.run([sys.executable, script, "worktree", "task", "--base", "base"], cwd=repo.checkout)
+
+    # THEN
+    result = json.loads(output)
+    assert result["start_sha"] == local_base
+    assert result["start_sha"] != git.run(["git", "rev-parse", "origin/base"], cwd=repo.checkout)
+
+
+@pytest.mark.parametrize("command", [["open", "--recipe", "new-change"], ["worktree"]])
+def test_starts_from_an_unfetched_origin_base(
+    repo: Repo, cli_env: dict[str, str], git: Commands, command: list[str]
+) -> None:
+    # GIVEN
+    cli = Commands(environment=cli_env)
+    script = str(Path(__file__).parents[1] / "handoff.py")
+    remote_base = git.run(["git", "commit-tree", "main^{tree}", "-p", "main", "-m", "base change"], cwd=repo.origin)
+    git.run(["git", "update-ref", "refs/heads/base", remote_base], cwd=repo.origin)
+
+    # WHEN
+    output = cli.run([sys.executable, script, *command, "task", "--base", "base"], cwd=repo.checkout)
+
+    # THEN
+    result = json.loads(output)
+    assert git.run(["git", "rev-parse", "HEAD"], cwd=Path(result["worktree"])) == remote_base
+    assert result["base"] == {"branch": "base", "sha": remote_base}
+    assert result["start_sha"] == result["review"]["merge_base"] == remote_base
+
+
+@pytest.mark.parametrize("command", [["open", "--recipe", "continue-pr"], ["worktree"]])
+def test_base_and_pr_are_mutually_exclusive(repo: Repo, cli_env: dict[str, str], command: list[str]) -> None:
+    # GIVEN
+    cli = Commands(environment=cli_env)
+    script = str(Path(__file__).parents[1] / "handoff.py")
+
+    # WHEN
+    result = cli.capture([sys.executable, script, *command, "--pr", "7", "--base", "base"], cwd=repo.checkout)
+
+    # THEN
+    assert result.returncode == 1
+    assert "--base cannot be used with --pr" in json.loads(result.stderr)["error"]
+    assert not (repo.common_dir / "handoff").exists()
+    assert not (Path(cli_env["FAKE_STATE"]) / "hc.json").exists()
+
+
+@pytest.mark.parametrize("command", [["open", "--recipe", "new-change"], ["worktree"]])
+@pytest.mark.parametrize("base", ["missing", "bad..base"])
+def test_unusable_base_leaves_no_branch_or_worker(
+    repo: Repo, cli_env: dict[str, str], git: Commands, command: list[str], base: str
+) -> None:
+    # GIVEN
+    cli = Commands(environment=cli_env)
+    script = str(Path(__file__).parents[1] / "handoff.py")
+
+    # WHEN
+    result = cli.capture([sys.executable, script, *command, "task", "--base", base], cwd=repo.checkout)
+
+    # THEN
+    assert result.returncode == 1
+    assert base in json.loads(result.stderr)["error"]
+    assert git.run(["git", "branch", "--list", "task"], cwd=repo.checkout) == ""
+    assert not (repo.root / ".herdr" / "worktrees").exists()
+    assert not (repo.common_dir / "handoff").exists()
+    assert not (Path(cli_env["FAKE_STATE"]) / "hc.json").exists()
 
 
 def test_repo_selects_the_target_checkout_from_outside_it(repo: Repo, cli_env: dict[str, str], git: Commands) -> None:
@@ -321,3 +395,31 @@ def test_answer_refuses_a_message_that_opencode_would_drop(repo: Repo, cli_env: 
 
     assert refused.returncode == 1
     assert "--message" in json.loads(refused.stderr)["error"]
+
+
+@pytest.fixture
+def cli_env(repo: Repo, git: Commands) -> dict[str, str]:
+    """An OpenCode coordinator in a Herdr terminal, with the fakes first on `PATH`."""
+    state = repo.root / "state"
+    state.mkdir()
+    (state / "opencode.json").write_text(json.dumps({"sessions": {"ses_coordinator": {"id": "ses_coordinator"}}}))
+    return {
+        **git.environment,
+        "PATH": f"{Path(__file__).parent / 'fakes'}:{git.environment['PATH']}",
+        "HOME": str(repo.root),
+        "FAKE_STATE": str(state),
+        "HC_TERMINAL_ID": "t1",
+        "OPENCODE_SESSION_ID": "ses_coordinator",
+        # The fakes run through uv, which keeps its cache and Pythons under the real home, not the test's.
+        "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", str(Path.home() / ".cache/uv")),
+        "UV_PYTHON_INSTALL_DIR": os.environ.get("UV_PYTHON_INSTALL_DIR", str(Path.home() / ".local/share/uv/python")),
+    }
+
+
+@pytest.fixture
+def local_base(repo: Repo, git: Commands) -> str:
+    """An unpublished base branch with a commit in its own worktree."""
+    worktree = repo.root / "base-worktree"
+    git.run(["git", "worktree", "add", "--quiet", "-b", "base", str(worktree)], cwd=repo.checkout)
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "base change"], cwd=worktree)
+    return git.run(["git", "rev-parse", "HEAD"], cwd=worktree)

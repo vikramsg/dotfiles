@@ -4,7 +4,6 @@ import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
-from functools import partial
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 
@@ -15,12 +14,13 @@ from models import (
     AgyCoordinator,
     AgyWorkerRef,
     Backend,
+    BranchOrigin,
     BranchStart,
     BranchTarget,
     Coordinator,
     CopiedNotes,
-    DefaultBranchStart,
     Environment,
+    ExplicitBranchStart,
     ExternalWorker,
     Handle,
     HandoffError,
@@ -32,6 +32,8 @@ from models import (
     OpenCodeCoordinator,
     OpenCodeSnapshot,
     OpenCodeWorkerRef,
+    Placement,
+    PrHead,
     PullRequestTarget,
     RequestReply,
     ReviewRequest,
@@ -69,6 +71,79 @@ def check(env: Environment, services: Services, backend_flag: Backend | None) ->
     raise HandoffError("OPENCODE_SESSION_ID and ANTIGRAVITY_CONVERSATION_ID are unset: no coordinator to report to")
 
 
+@dataclass(frozen=True)
+class ResolvedTarget:
+    worktree: Path
+    entry: TrackerEntry
+    source: BranchOrigin | PrHead
+
+    @property
+    def origin(self) -> BranchOrigin | PullRequestTarget:
+        return self.source.target if isinstance(self.source, PrHead) else self.source
+
+
+def _worker_launch(
+    env: Environment,
+    services: Services,
+    coordinator: Coordinator,
+    worker_kind: Literal["opencode", "agy"],
+    raw_model: str | None,
+) -> workers.WorkerLaunch:
+    match worker_kind, coordinator:
+        case "opencode", _:
+            return workers.OpenCodeLaunch.validated(services.opencode, coordinator.opencode_target(), raw_model)
+        case "agy", AgyCoordinator():
+            return workers.AgyLaunch.validated(services.agy, env.home, raw_model)
+        case "agy", OpenCodeCoordinator():
+            raise HandoffError("agy workers require an agy coordinator; OpenCode coordinators use --worker opencode")
+
+
+def _prepare_worktree(
+    env: Environment, services: Services, resolved: ResolvedTarget, created: list[str]
+) -> tuple[Path, BranchStart, bool]:
+    branch = resolved.entry.branch
+    path = env.handle_path(branch)
+    if not path.exists():
+        return resolved.worktree, _add_worktree(env, services, resolved, created), False
+
+    saved = git_ops.load_saved_handle(env, branch)
+    if isinstance(saved, Handle):
+        raise HandoffError(f"a handoff for {branch} already exists: {path}")
+    source = saved.adopt_source(resolved.source)
+    start = git_ops.existing_worktree_start(services.commands, env.checkout, saved, source)
+    return saved.worktree, start, True
+
+
+def _launch_worker_handle(
+    env: Environment,
+    services: Services,
+    coordinator: Coordinator,
+    launch: workers.WorkerLaunch,
+    branch: str,
+    worktree: Path,
+    path: Path,
+    title: str,
+    created: list[str],
+) -> tuple[Handle, Placement]:
+    try:
+        prepared = launch.prepare(worktree, title or branch, path, created)
+        app = services.open_pane(coordinator.backend, worktree, branch, prepared.argv)
+        placement = app.placement
+        created.append(f"pane {placement}")
+        match coordinator, prepared.ref:
+            case OpenCodeCoordinator(), OpenCodeWorkerRef() as ref:
+                ownership: NativeWorker | ExternalWorker = NativeWorker(coordinator=coordinator, worker=ref)
+            case OpenCodeCoordinator(), _:
+                raise HandoffError("native handoff requires an OpenCode worker")
+            case AgyCoordinator(), ref:
+                ownership = ExternalWorker(coordinator=coordinator, worker=ref)
+        handle = Handle(branch=branch, worktree=worktree, ownership=ownership, placement=placement)
+        git_ops.save_handle(env, handle)
+    except (HandoffError, OSError) as error:
+        raise HandoffError(f"{error}. Already created and kept: {'; '.join(created) or 'nothing'}") from error
+    return handle, placement
+
+
 def open_worker(
     env: Environment,
     services: Services,
@@ -83,48 +158,14 @@ def open_worker(
 ) -> dict[str, Any]:
     resolved = _resolve_target(env, services, target, today, recipe, issue)
     coordinator = check(env, services, backend_flag)
-    match worker_kind:
-        case "opencode":
-            launch: workers.WorkerLaunch = workers.OpenCodeLaunch.validated(
-                services.opencode, coordinator.opencode_target(), raw_model
-            )
-        case "agy":
-            if not isinstance(coordinator, AgyCoordinator):
-                raise HandoffError(
-                    "agy workers require an agy coordinator; OpenCode coordinators use --worker opencode"
-                )
-            launch = workers.AgyLaunch.validated(services.agy, env.home, raw_model)
-    branch = resolved.handle.branch
+    launch = _worker_launch(env, services, coordinator, worker_kind, raw_model)
     entry = resolved.entry
-    path = env.handle_path(branch)
+    branch = entry.branch
     created: list[str] = []
-    adopting = path.exists()
-    if adopting:
-        saved = git_ops.load_saved_handle(env, branch)
-        if isinstance(saved, Handle):
-            raise HandoffError(f"a handoff for {branch} already exists: {path}")
-        if saved.origin != resolved.handle.origin:
-            raise HandoffError(f"{branch} was prepared for a different target; use the original branch or PR")
-        worktree = saved.worktree
-        start = git_ops.existing_worktree_start(services.commands, env.checkout, saved, resolved.base)
-    else:
-        worktree = resolved.handle.worktree
-        start = _add_worktree(env, services, resolved, created)
-    try:
-        prepared = launch.prepare(worktree, title or branch, path, created)
-        app = services.open_pane(coordinator.backend, worktree, branch, prepared.argv)
-        created.append(f"pane {app.placement}")
-        match coordinator:
-            case OpenCodeCoordinator():
-                if not isinstance(prepared.ref, OpenCodeWorkerRef):
-                    raise HandoffError("native handoff requires an OpenCode worker")
-                ownership: NativeWorker | ExternalWorker = NativeWorker(coordinator=coordinator, worker=prepared.ref)
-            case AgyCoordinator():
-                ownership = ExternalWorker(coordinator=coordinator, worker=prepared.ref)
-        handle = Handle(branch=branch, worktree=worktree, ownership=ownership, placement=app.placement)
-        git_ops.save_handle(env, handle)
-    except (HandoffError, OSError) as error:
-        raise HandoffError(f"{error}. Already created and kept: {'; '.join(created) or 'nothing'}") from error
+    worktree, start, adopting = _prepare_worktree(env, services, resolved, created)
+    handle, placement = _launch_worker_handle(
+        env, services, coordinator, launch, branch, worktree, env.handle_path(branch), title, created
+    )
 
     # A tracking-issue failure is reported, not raised: the worker and its resources are already running.
     def update_tracker(board: TrackerBoard) -> TrackerBoard:
@@ -138,24 +179,29 @@ def open_worker(
         "branch": branch,
         **start.to_json(),
         "worktree": str(worktree),
-        **app.placement.model_dump(mode="json"),
+        **placement.model_dump(mode="json"),
         "tracker": tracker.model_dump(mode="json"),
     }
-    match ownership:
+    match handle.ownership:
         case NativeWorker(coordinator=parent, worker=ref):
             result.update(worker_session_id=ref.session_id, coordinator_session_id=parent.session_id)
-        case ExternalWorker(coordinator=parent, worker=ref):
+        case ExternalWorker(coordinator=parent, worker=OpenCodeWorkerRef() as ref):
+            result.update(
+                coordinator="agy",
+                coordinator_conversation_id=parent.conversation_id,
+                worker=ref.kind,
+                worker_session_id=ref.session_id,
+            )
+        case ExternalWorker(coordinator=parent, worker=AgyWorkerRef() as ref):
             result.update(coordinator="agy", coordinator_conversation_id=parent.conversation_id, worker=ref.kind)
             result.update(ref.to_json())
             result.pop("kind")
-            if isinstance(ref, OpenCodeWorkerRef):
-                result["worker_session_id"] = result.pop("session_id")
     return result
 
 
 def open_worktree(env: Environment, services: Services, target: HandoffTarget, today: date) -> dict[str, Any]:
     resolved = _resolve_target(env, services, target, today)
-    handle = resolved.handle
+    handle = WorktreeHandle(branch=resolved.entry.branch, worktree=resolved.worktree, origin=resolved.origin)
     path = env.handle_path(handle.branch)
     if path.exists():
         raise HandoffError(f"a handoff for {handle.branch} already exists: {path}")
@@ -174,14 +220,6 @@ def open_worktree(env: Environment, services: Services, target: HandoffTarget, t
     }
 
 
-@dataclass(frozen=True)
-class ResolvedTarget:
-    handle: WorktreeHandle
-    entry: TrackerEntry
-    base: str
-    prepare_branch: Callable[[list[str]], BranchStart]
-
-
 def _resolve_target(
     env: Environment,
     services: Services,
@@ -190,39 +228,40 @@ def _resolve_target(
     recipe: HandoffRecipe | None = None,
     issue: int | None = None,
 ) -> ResolvedTarget:
-    commands, checkout = services.commands, env.checkout
+    commands = services.commands
     match target:
-        case BranchTarget(branch=branch):
+        case BranchTarget(branch=branch, origin=origin):
             recipe = recipe or "new-change"
             if TrackerEntry.works_on_pr(recipe):
                 raise HandoffError(f"{recipe} opens an existing PR: use open --pr <n>")
             git_ops.validate_branch(commands, branch)
-            base = git_ops.default_branch(commands, checkout)
-            prepare_branch = partial(git_ops.prepare_new_branch, commands, checkout, branch, base)
-            origin = DefaultBranchStart()
+            if isinstance(origin, ExplicitBranchStart):
+                git_ops.validate_branch(commands, origin.branch)
+            source: BranchOrigin | PrHead = origin
             pr = None
         case PullRequestTarget(number=pr):
             recipe = recipe or "continue-pr"
             if not TrackerEntry.works_on_pr(recipe):
                 raise HandoffError(f"{recipe} starts a new branch: use open <branch>, not --pr")
-            head = git_ops.pr_head(services.github, pr)
-            branch, base = head.branch, head.base
+            source = git_ops.pr_head(services.github, target)
+            branch = source.branch
             git_ops.validate_branch(commands, branch)
-            prepare_branch = partial(git_ops.prepare_pr_branch, commands, checkout, head)
-            origin = target
     return ResolvedTarget(
-        handle=WorktreeHandle(branch=branch, worktree=env.worktree_for(branch), origin=origin),
+        worktree=env.worktree_for(branch),
         entry=TrackerEntry.started(branch, recipe, pr, issue, None, today),
-        base=base,
-        prepare_branch=prepare_branch,
+        source=source,
     )
 
 
 def _add_worktree(env: Environment, services: Services, target: ResolvedTarget, created: list[str]) -> BranchStart:
-    branch, worktree = target.handle.branch, target.handle.worktree
+    branch, worktree = target.entry.branch, target.worktree
     if worktree.exists():
         raise HandoffError(f"{worktree} already exists")
-    start = target.prepare_branch(created)
+    match target.source:
+        case PrHead() as head:
+            start = git_ops.prepare_pr_branch(services.commands, env.checkout, head, created)
+        case origin:
+            start = git_ops.prepare_new_branch(services.commands, env.checkout, branch, origin, created)
     try:
         worktree.parent.mkdir(parents=True, exist_ok=True)
         services.commands.run(["git", "worktree", "add", "--quiet", str(worktree), branch], cwd=env.checkout)
@@ -517,8 +556,8 @@ def _remove_worker(env: Environment, services: Services, timing: WaitTiming, han
 
 def _check_remove(env: Environment, services: Services, handle: SavedHandle) -> bool:
     commands = services.commands
-    on_origin = git_ops.check_nothing_lost(commands, services.github, env.checkout, handle.branch)
-    git_ops.check_head_kept(commands, handle.worktree, handle.branch, on_origin)
+    on_origin, verified_refs = git_ops.check_nothing_lost(commands, services.github, env.checkout, handle.branch)
+    git_ops.check_head_kept(commands, handle.worktree, verified_refs)
     return on_origin
 
 

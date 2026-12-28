@@ -8,6 +8,7 @@ Run these examples from this directory. Pass `--repo <path>` before the subcomma
 ./handoff.py check
 ./handoff.py worktree task
 ./handoff.py open task --recipe new-change
+./handoff.py open child --base parent --recipe new-change
 ./handoff.py send task < brief.md
 ```
 
@@ -28,9 +29,10 @@ List `--model` IDs with `opencode api get /api/model` or `agy models`. `just mis
 ```sh
 worktree=/path/to/worker
 pr_base=main
+pr_head=task  # branch, commit SHA, or HEAD
 git -C "$worktree" fetch origin "$pr_base"
-base=$(git -C "$worktree" merge-base "origin/$pr_base" HEAD)
-head=$(git -C "$worktree" rev-parse HEAD)
+head=$(git -C "$worktree" rev-parse "$pr_head")
+base=$(git -C "$worktree" merge-base "origin/$pr_base" "$head")
 ./handoff.py review task --range "$base..$head" --verification 'just check' 'passed'
 ./handoff.py review task --continue --range "$base..$head"
 ```

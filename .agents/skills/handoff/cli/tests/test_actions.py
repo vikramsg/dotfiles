@@ -17,9 +17,12 @@ import git_ops
 from models import (
     AgyCoordinator,
     AgyWorkerRef,
+    BranchOrigin,
     BranchTarget,
+    DefaultBranchStart,
     Environment,
     ExitedPane,
+    ExplicitBranchStart,
     FormCancel,
     FormSubmit,
     Handle,
@@ -43,61 +46,6 @@ from models import (
 from processes import Commands
 from services import Services
 from workers import WaitTiming
-
-
-@pytest.fixture
-def opened(env: Environment, services: Services) -> dict[str, Any]:
-    """An OpenCode worker for branch `task`, opened by the OpenCode coordinator."""
-    return actions.open_worker(
-        env, services, None, BranchTarget(branch="task"), "", "opencode", None, "new-change", None, date(2026, 12, 11)
-    )
-
-
-@pytest.fixture
-def handle(env: Environment, opencode: FakeOpenCode, herdr: FakeApp) -> Handle:
-    """A saved handle for branch `task`'s OpenCode worker `ses_worker`, with no branch or worktree behind it."""
-    opencode.sessions["ses_worker"] = {"id": "ses_worker", "title": "task", "parentID": "ses_coordinator", "time": {}}
-    worktree = env.worktree_for("task")
-    handle = Handle(
-        branch="task",
-        worktree=worktree,
-        ownership=NativeWorker(
-            coordinator=OpenCodeCoordinator(backend="herdr", session_id="ses_coordinator"),
-            worker=OpenCodeWorkerRef(session_id="ses_worker"),
-        ),
-        placement=herdr.open_pane(worktree, "task", []).placement,
-    )
-    git_ops.save_handle(env, handle)
-    return handle
-
-
-@pytest.fixture
-def pushed_task(repo: Repo, git: Commands) -> str:
-    """Branch `task` with one commit, on origin only; returns its head."""
-    checkout = str(repo.checkout)
-    git.run(["git", "-C", checkout, "switch", "--quiet", "-c", "task"])
-    (repo.checkout / "change.txt").write_text("change")
-    git.run(["git", "-C", checkout, "add", "change.txt"])
-    git.run(["git", "-C", checkout, "commit", "--quiet", "-m", "change"])
-    git.run(["git", "-C", checkout, "push", "--quiet", "origin", "task"])
-    head = git.run(["git", "-C", checkout, "rev-parse", "HEAD"])
-    git.run(["git", "-C", checkout, "switch", "--quiet", "main"])
-    git.run(["git", "-C", checkout, "branch", "--quiet", "-D", "task"])
-    git.run(["git", "-C", checkout, "branch", "-dr", "origin/task"])
-    return head
-
-
-@pytest.fixture
-def tracked_env(repo: Repo, github: FakeGitHub) -> Environment:
-    """The OpenCode coordinator's environment with issue 5 as the tracking issue."""
-    github.issues[5] = ""
-    return Environment.from_values(
-        repo.checkout,
-        repo.common_dir,
-        repo.root,
-        Path("/cli/handoff.py"),
-        {"HC_TERMINAL_ID": "t0", "OPENCODE_SESSION_ID": "ses_coordinator", "HANDOFF_TRACKER_ISSUE": "5"},
-    )
 
 
 @pytest.mark.parametrize(
@@ -1082,7 +1030,7 @@ def test_remove_refused_after_the_interrupt_leaves_the_worker_stopped(
     opencode.sessions["ses_reviewer"] = {"id": "ses_reviewer", "parentID": worker, "time": {}, "running": True}
     git.run(["git", "-C", opened["worktree"], "commit", "--quiet", "--allow-empty", "-m", "unpushed"])
 
-    with pytest.raises(HandoffError, match="not on origin/main"):
+    with pytest.raises(HandoffError, match="not kept by origin/main or any surviving local branch"):
         actions.remove(env, services, timing, "task")
 
     assert not opencode.sessions[worker]["running"]
@@ -1105,7 +1053,7 @@ def test_remove_refuses_unpushed_commits_alongside_uncommitted_files(
     git.run(["git", "-C", opened["worktree"], "commit", "--quiet", "--allow-empty", "-m", "unpushed"])
     (Path(opened["worktree"]) / "untracked.txt").write_text("untracked")
 
-    with pytest.raises(HandoffError, match="not on origin/main"):
+    with pytest.raises(HandoffError, match="not kept by origin/main or any surviving local branch"):
         actions.remove(env, services, timing, "task")
 
     assert (Path(opened["worktree"]) / "untracked.txt").is_file()
@@ -1184,6 +1132,49 @@ def test_remove_refuses_a_detached_commit_kept_only_by_the_origin_ref_it_drops(
     assert Path(worktree).is_dir()
     assert env.handle_path("task").is_file()
     assert not herdr.panes[0].closed
+
+
+def test_remove_refuses_a_detached_commit_kept_only_by_another_stale_origin_ref(
+    env: Environment, services: Services, timing: WaitTiming, git: Commands, opened: dict[str, Any]
+) -> None:
+    # GIVEN
+    worktree = Path(opened["worktree"])
+    git.run(["git", "switch", "--quiet", "--detach"], cwd=worktree)
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "detached change"], cwd=worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    git.run(["git", "update-ref", "refs/remotes/origin/old-parent", head], cwd=env.checkout)
+
+    # WHEN
+    with pytest.raises(HandoffError) as error:
+        actions.remove(env, services, timing, "task")
+
+    # THEN
+    assert "detached change" in str(error.value)
+    assert git.run(["git", "rev-parse", "HEAD"], cwd=worktree) == head
+    assert env.handle_path("task").is_file()
+
+
+def test_remove_accepts_a_published_branch_detached_at_newer_origin_main(
+    env: Environment, services: Services, timing: WaitTiming, repo: Repo, git: Commands, opened: dict[str, Any]
+) -> None:
+    # GIVEN
+    worktree = Path(opened["worktree"])
+    local_main = git.run(["git", "rev-parse", "refs/heads/main"], cwd=repo.checkout)
+    git.run(["git", "push", "--quiet", "origin", "task"], cwd=repo.checkout)
+    newer_main = git.run(["git", "commit-tree", "main^{tree}", "-p", "main", "-m", "newer main"], cwd=repo.origin)
+    git.run(["git", "update-ref", "refs/heads/main", newer_main], cwd=repo.origin)
+    git.run(["git", "fetch", "--quiet", "--refmap=", "origin", "refs/heads/main"], cwd=repo.checkout)
+    git.run(["git", "switch", "--quiet", "--detach", newer_main], cwd=worktree)
+
+    # WHEN
+    removed = actions.remove(env, services, timing, "task")
+
+    # THEN
+    assert removed["branch_deleted"] == "task"
+    assert not worktree.exists()
+    assert not env.handle_path("task").exists()
+    assert git.run(["git", "rev-parse", "refs/heads/main"], cwd=repo.checkout) == local_main
+    assert git.run(["git", "rev-parse", "refs/remotes/origin/main"], cwd=repo.checkout) == newer_main
 
 
 def test_remove_accepts_a_merged_pr_at_the_branch_head(
@@ -1524,26 +1515,6 @@ def test_remove_of_a_branch_without_a_row_leaves_the_issue_unedited(
     assert github.issues[5] == "Notes without a table.\n"
 
 
-@pytest.fixture
-def bare(env: Environment, services: Services) -> WorktreeHandle:
-    actions.open_worktree(env, services, BranchTarget(branch="task"), date(2026, 12, 11))
-    handle = git_ops.load_saved_handle(env, "task")
-    assert isinstance(handle, WorktreeHandle)
-    return handle
-
-
-@pytest.fixture
-def task_pr(github: FakeGitHub, pushed_task: str) -> PullRequestTarget:
-    github.prs[7] = {
-        "headRefName": "task",
-        "headRefOid": pushed_task,
-        "baseRefName": "main",
-        "isCrossRepository": False,
-        "state": "OPEN",
-    }
-    return PullRequestTarget(number=7)
-
-
 def test_bare_pr_preparation_starts_at_pr_head_and_tracks_it(
     tracked_env: Environment,
     services: Services,
@@ -1638,6 +1609,56 @@ def test_open_refuses_to_adopt_a_worktree_prepared_for_a_different_pr(
     assert list(opencode.sessions) == ["ses_coordinator"]
     saved = git_ops.load_saved_handle(env, "task")
     assert isinstance(saved, WorktreeHandle) and saved.origin == task_pr
+
+
+@pytest.mark.parametrize("origin", [DefaultBranchStart(), ExplicitBranchStart(branch="base")])
+def test_open_adopts_a_worktree_using_its_saved_base(
+    env: Environment, services: Services, git: Commands, origin: BranchOrigin
+) -> None:
+    # GIVEN
+    today = date(2026, 12, 11)
+    base_worktree = env.home / "base-worktree"
+    git.run(["git", "worktree", "add", "--quiet", "-b", "base", str(base_worktree)], cwd=env.checkout)
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "base change"], cwd=base_worktree)
+    fork_point = git.run(["git", "rev-parse", "HEAD"], cwd=base_worktree)
+    prepared = actions.open_worktree(
+        env, services, BranchTarget(branch="task", origin=ExplicitBranchStart(branch="base")), today
+    )
+    worktree = Path(prepared["worktree"])
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "task change"], cwd=worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "new base change"], cwd=base_worktree)
+    base_tip = git.run(["git", "rev-parse", "HEAD"], cwd=base_worktree)
+
+    # WHEN
+    opened = actions.open_worker(
+        env, services, None, BranchTarget(branch="task", origin=origin), "", "opencode", None, "new-change", None, today
+    )
+
+    # THEN
+    assert opened["worktree"] == prepared["worktree"]
+    assert opened["start_sha"] == head
+    assert opened["base"] == {"branch": "base", "sha": base_tip}
+    assert opened["review"] == {"merge_base": fork_point}
+
+
+def test_open_refuses_to_adopt_a_worktree_with_a_different_explicit_base(
+    env: Environment, services: Services, git: Commands, opencode: FakeOpenCode
+) -> None:
+    # GIVEN
+    today = date(2026, 12, 11)
+    git.run(["git", "branch", "base"], cwd=env.checkout)
+    actions.open_worktree(env, services, BranchTarget(branch="task", origin=ExplicitBranchStart(branch="base")), today)
+    saved = git_ops.load_saved_handle(env, "task")
+    requested = BranchTarget(branch="task", origin=ExplicitBranchStart(branch="main"))
+
+    # WHEN
+    with pytest.raises(HandoffError, match="different target"):
+        actions.open_worker(env, services, None, requested, "", "opencode", None, "new-change", None, today)
+
+    # THEN
+    assert git_ops.load_saved_handle(env, "task") == saved
+    assert list(opencode.sessions) == ["ses_coordinator"]
 
 
 @pytest.mark.parametrize("switch", [["--detach"], ["-c", "another"]])
@@ -1778,11 +1799,48 @@ def test_remove_a_bare_worktree_refuses_to_lose_unpushed_commits(
     git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "local"], cwd=bare.worktree)
     head = git.run(["git", "rev-parse", "HEAD"], cwd=bare.worktree)
 
-    with pytest.raises(HandoffError, match="has commits that are not on"):
+    with pytest.raises(HandoffError, match="not kept by origin/main or any surviving local branch"):
         actions.remove(env, services, timing, "task")
 
     assert git.run(["git", "rev-parse", "HEAD"], cwd=bare.worktree) == head
     assert git_ops.load_saved_handle(env, "task") == bare
+
+
+def test_remove_accepts_a_stacked_child_with_no_unique_commits(
+    env: Environment, services: Services, timing: WaitTiming, git: Commands, stacked_worktree: Path
+) -> None:
+    # GIVEN
+    parent_tip = git.run(["git", "rev-parse", "refs/heads/parent"], cwd=env.checkout)
+
+    # WHEN
+    removed = actions.remove(env, services, timing, "child")
+
+    # THEN
+    assert removed["branch_deleted"] == "child"
+    assert not stacked_worktree.exists()
+    assert git.run(["git", "branch", "--list", "child"], cwd=env.checkout) == ""
+    assert git.run(["git", "rev-parse", "refs/heads/parent"], cwd=env.checkout) == parent_tip
+
+
+@pytest.mark.parametrize("stale_branch", ["child", "old-parent"])
+def test_remove_refuses_a_stacked_child_with_a_unique_commit_despite_a_stale_origin_ref(
+    env: Environment, services: Services, timing: WaitTiming, git: Commands, stacked_worktree: Path, stale_branch: str
+) -> None:
+    # GIVEN
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "child change"], cwd=stacked_worktree)
+    child_tip = git.run(["git", "rev-parse", "HEAD"], cwd=stacked_worktree)
+    git.run(["git", "update-ref", f"refs/remotes/origin/{stale_branch}", child_tip], cwd=env.checkout)
+    saved = git_ops.load_saved_handle(env, "child")
+
+    # WHEN
+    with pytest.raises(HandoffError) as error:
+        actions.remove(env, services, timing, "child")
+
+    # THEN
+    assert "child change" in str(error.value)
+    assert "parent change" not in str(error.value)
+    assert git.run(["git", "rev-parse", "HEAD"], cwd=stacked_worktree) == child_tip
+    assert git_ops.load_saved_handle(env, "child") == saved
 
 
 def test_remove_from_the_target_worktree_keeps_it_and_its_notes(
@@ -1901,39 +1959,6 @@ def test_review_refuses_a_worktree_without_a_worker(
     with pytest.raises(HandoffError, match="has no worker"):
         actions.review(env, services, timing, bare.branch, ReviewRequest.from_cli(f"{'a' * 40}..{'b' * 40}", []))
     assert calls == []
-
-
-@pytest.fixture
-def review_request(opened: dict[str, Any], git: Commands) -> ReviewRequest:
-    worktree = Path(opened["worktree"])
-    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "review me"], cwd=worktree)
-    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
-    return ReviewRequest.from_cli(f"{opened['start_sha']}..{head}", [])
-
-
-@pytest.fixture
-def review_path(env: Environment) -> Path:
-    return HandoffFiles(handle_path=env.handle_path("task")).review_path
-
-
-@pytest.fixture
-def saved_reviewer(
-    env: Environment,
-    services: Services,
-    timing: WaitTiming,
-    opencode: FakeOpenCode,
-    review_request: ReviewRequest,
-    review_path: Path,
-) -> ReviewSession:
-    def finish_review(session_id: str) -> None:
-        if session_id in opencode.active():
-            opencode.complete(session_id, "Review complete")
-
-    opencode.on_wait = finish_review
-    actions.review(env, services, timing, "task", review_request)
-    saved = git_ops.load_review(review_path)
-    assert saved is not None
-    return saved
 
 
 def test_fresh_review_cancels_queued_input_interrupts_and_replaces_the_split(
@@ -2142,10 +2167,130 @@ def test_refused_remove_interrupts_the_reviewer_but_keeps_its_split_and_record(
 ) -> None:
     opencode.steer(saved_reviewer.session_id, "pending")
 
-    with pytest.raises(HandoffError, match="not on origin/main"):
+    with pytest.raises(HandoffError, match="not kept by origin/main or any surviving local branch"):
         actions.remove(env, services, timing, "task")
 
     assert opencode.session(saved_reviewer.session_id)["outcome"] == "interrupted"
     assert git_ops.load_review(review_path) == saved_reviewer
     assert herdr.panes[0].live_splits == {saved_reviewer.split}
     assert not herdr.panes[0].closed
+
+
+@pytest.fixture
+def opened(env: Environment, services: Services) -> dict[str, Any]:
+    """An OpenCode worker for branch `task`, opened by the OpenCode coordinator."""
+    return actions.open_worker(
+        env, services, None, BranchTarget(branch="task"), "", "opencode", None, "new-change", None, date(2026, 12, 11)
+    )
+
+
+@pytest.fixture
+def handle(env: Environment, opencode: FakeOpenCode, herdr: FakeApp) -> Handle:
+    """A saved handle for branch `task`'s OpenCode worker `ses_worker`, with no branch or worktree behind it."""
+    opencode.sessions["ses_worker"] = {"id": "ses_worker", "title": "task", "parentID": "ses_coordinator", "time": {}}
+    worktree = env.worktree_for("task")
+    handle = Handle(
+        branch="task",
+        worktree=worktree,
+        ownership=NativeWorker(
+            coordinator=OpenCodeCoordinator(backend="herdr", session_id="ses_coordinator"),
+            worker=OpenCodeWorkerRef(session_id="ses_worker"),
+        ),
+        placement=herdr.open_pane(worktree, "task", []).placement,
+    )
+    git_ops.save_handle(env, handle)
+    return handle
+
+
+@pytest.fixture
+def pushed_task(repo: Repo, git: Commands) -> str:
+    """Branch `task` with one commit, on origin only; returns its head."""
+    checkout = str(repo.checkout)
+    git.run(["git", "-C", checkout, "switch", "--quiet", "-c", "task"])
+    (repo.checkout / "change.txt").write_text("change")
+    git.run(["git", "-C", checkout, "add", "change.txt"])
+    git.run(["git", "-C", checkout, "commit", "--quiet", "-m", "change"])
+    git.run(["git", "-C", checkout, "push", "--quiet", "origin", "task"])
+    head = git.run(["git", "-C", checkout, "rev-parse", "HEAD"])
+    git.run(["git", "-C", checkout, "switch", "--quiet", "main"])
+    git.run(["git", "-C", checkout, "branch", "--quiet", "-D", "task"])
+    git.run(["git", "-C", checkout, "branch", "-dr", "origin/task"])
+    return head
+
+
+@pytest.fixture
+def tracked_env(repo: Repo, github: FakeGitHub) -> Environment:
+    """The OpenCode coordinator's environment with issue 5 as the tracking issue."""
+    github.issues[5] = ""
+    return Environment.from_values(
+        repo.checkout,
+        repo.common_dir,
+        repo.root,
+        Path("/cli/handoff.py"),
+        {"HC_TERMINAL_ID": "t0", "OPENCODE_SESSION_ID": "ses_coordinator", "HANDOFF_TRACKER_ISSUE": "5"},
+    )
+
+
+@pytest.fixture
+def bare(env: Environment, services: Services) -> WorktreeHandle:
+    actions.open_worktree(env, services, BranchTarget(branch="task"), date(2026, 12, 11))
+    handle = git_ops.load_saved_handle(env, "task")
+    assert isinstance(handle, WorktreeHandle)
+    return handle
+
+
+@pytest.fixture
+def task_pr(github: FakeGitHub, pushed_task: str) -> PullRequestTarget:
+    github.prs[7] = {
+        "headRefName": "task",
+        "headRefOid": pushed_task,
+        "baseRefName": "main",
+        "isCrossRepository": False,
+        "state": "OPEN",
+    }
+    return PullRequestTarget(number=7)
+
+
+@pytest.fixture
+def stacked_worktree(env: Environment, services: Services, git: Commands) -> Path:
+    """An unpublished child whose only change is a commit on its unpublished parent."""
+    today = date(2026, 12, 11)
+    parent = actions.open_worktree(env, services, BranchTarget(branch="parent"), today)
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "parent change"], cwd=Path(parent["worktree"]))
+    child = actions.open_worktree(
+        env, services, BranchTarget(branch="child", origin=ExplicitBranchStart(branch="parent")), today
+    )
+    return Path(child["worktree"])
+
+
+@pytest.fixture
+def review_request(opened: dict[str, Any], git: Commands) -> ReviewRequest:
+    worktree = Path(opened["worktree"])
+    git.run(["git", "commit", "--quiet", "--allow-empty", "-m", "review me"], cwd=worktree)
+    head = git.run(["git", "rev-parse", "HEAD"], cwd=worktree)
+    return ReviewRequest.from_cli(f"{opened['start_sha']}..{head}", [])
+
+
+@pytest.fixture
+def review_path(env: Environment) -> Path:
+    return HandoffFiles(handle_path=env.handle_path("task")).review_path
+
+
+@pytest.fixture
+def saved_reviewer(
+    env: Environment,
+    services: Services,
+    timing: WaitTiming,
+    opencode: FakeOpenCode,
+    review_request: ReviewRequest,
+    review_path: Path,
+) -> ReviewSession:
+    def finish_review(session_id: str) -> None:
+        if session_id in opencode.active():
+            opencode.complete(session_id, "Review complete")
+
+    opencode.on_wait = finish_review
+    actions.review(env, services, timing, "task", review_request)
+    saved = git_ops.load_review(review_path)
+    assert saved is not None
+    return saved

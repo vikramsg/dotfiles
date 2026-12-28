@@ -25,7 +25,9 @@ import actions
 import git_ops
 from models import (
     BranchTarget,
+    DefaultBranchStart,
     Environment,
+    ExplicitBranchStart,
     FormCancel,
     FormSubmit,
     HandoffError,
@@ -54,8 +56,13 @@ def main() -> None:
         command_parser.add_argument("--backend", choices=["herdr", "rex"], help="override app detection")
     for command_parser in (open_parser, worktree_parser):
         target = command_parser.add_mutually_exclusive_group(required=True)
-        target.add_argument("branch", nargs="?", help="new branch from origin's default branch")
+        target.add_argument("branch", nargs="?", help="new branch (defaults to starting from origin's default branch)")
         target.add_argument("--pr", type=int, help="use this PR's head branch")
+        command_parser.add_argument(
+            "--base",
+            metavar="BRANCH",
+            help="start a new branch from local BRANCH or origin/BRANCH; cannot use with --pr",
+        )
     open_parser.add_argument("--title", default="", help="worker session title (default: branch)")
     open_parser.add_argument("--worker", choices=["opencode", "agy"], default="opencode", help="worker CLI")
     open_parser.add_argument("--model", help="OpenCode: provider/model[#variant]; agy: exact ID from agy models")
@@ -77,7 +84,7 @@ def main() -> None:
         "--range",
         required=True,
         metavar="MERGE_BASE..HEAD",
-        help="two full 40-character commit SHAs from git merge-base origin/<base> HEAD and git rev-parse HEAD",
+        help="two full 40-character commit SHAs from git merge-base <base-ref> HEAD and git rev-parse HEAD",
     )
     review_parser.add_argument(
         "--verification",
@@ -139,7 +146,7 @@ def main() -> None:
                     env,
                     services,
                     args.backend,
-                    handoff_target(args.branch, args.pr),
+                    handoff_target(args.branch, args.pr, args.base),
                     args.title,
                     args.worker,
                     args.model,
@@ -148,7 +155,7 @@ def main() -> None:
                     today,
                 )
             case "worktree":
-                result = actions.open_worktree(env, services, handoff_target(args.branch, args.pr), today)
+                result = actions.open_worktree(env, services, handoff_target(args.branch, args.pr, args.base), today)
             case "track":
                 result = actions.track(env, services, today, args.branch, args.recipe, args.pr, args.issue, args.stage)
             case "review":
@@ -184,9 +191,12 @@ def main() -> None:
     print(json.dumps(result, indent=2))
 
 
-def handoff_target(branch: str, pr: int | None) -> HandoffTarget:
+def handoff_target(branch: str, pr: int | None, base: str | None) -> HandoffTarget:
     if pr is None:
-        return BranchTarget(branch=branch)
+        origin = DefaultBranchStart() if base is None else ExplicitBranchStart(branch=base)
+        return BranchTarget(branch=branch, origin=origin)
+    if base is not None:
+        raise HandoffError("--base cannot be used with --pr")
     if pr <= 0:
         raise HandoffError("--pr requires a positive PR number")
     return PullRequestTarget(number=pr)

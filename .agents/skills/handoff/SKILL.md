@@ -5,48 +5,41 @@ description: >-
   For research, read-only questions and discussion, use it only when asked.
 ---
 
-# Hand a task to a worker
+# Coordinate handoffs
 
-## CLI
+## Open and brief workers
 
-Run `.agents/skills/handoff/cli/handoff.py` (called `handoff` below) from your checkout. See the [CLI README](cli/README.md) for JSON output, options, statuses and refusals.
+Run `.agents/skills/handoff/cli/handoff.py` (called `handoff` below) from your checkout. Keep the main checkout clean: only workers edit, commit and push in their worktrees. Inspect with `git -C <worktree>`. See the [CLI README](cli/README.md) for command usage.
 
-For a managed companion repository, pass `--repo <path>` before the subcommand on each invocation. From the primary dotfiles checkout, use `handoff --repo ../evals open task --recipe new-change`. From a linked worktree, pass the absolute path to that `evals` checkout.
+For a companion repository, pass `--repo <path>` before each subcommand. From the primary dotfiles checkout use `--repo ../evals`; from a linked worktree use the absolute path to `evals`.
 
-1. Run `handoff check` and choose the recipe:
+1. Run `handoff check` and choose a recipe for each worker:
    - [New change](references/new-change.md#brief): `open <b> --recipe new-change [--issue <n>]`
    - [Continue a PR](references/continue-pr.md#brief): `open --pr <n> --recipe continue-pr`
    - [Research an issue or question](references/research-issue.md#brief): `open <b> --recipe research-issue [--issue <n>]`
    - [Research a PR](references/research-pr.md#brief): `open --pr <n> --recipe research-pr`
-2. Open one worker. Report the branch, worktree, app and worker session or pane, any tracking failure, and how its replies arrive. If the CLI refuses or reports partial effects, resolve the cause before retrying.
-3. If authorized to work in a separate worktree yourself, use `handoff worktree <b>` or `handoff worktree --pr <n>` without `check`. Track or remove it with the CLI. To hand it to a worker later, `open` the same target.
+2. Repeat `handoff open` for parallel workers. Use `--base <branch>` once the base commits exist and `gh stack link` to link PRs across workers. A worker can also use `gh stack` within its own worktree.
+3. Report each branch, worktree, worker session or pane, reply channel and any tracking failure. Resolve refusals or partial effects before retrying.
+4. Send each brief with `handoff send <b>` on stdin (quoted heredoc): goal, scope, dependencies, branch, worktree, relevant links, recipe and permissions. Workers do not inherit the conversation. For companion repos, give absolute paths to the dotfiles `coding` and `writing` skills and, if needed, the dotfiles [PR template](../../../.github/pull_request_template.md).
+5. For changes, pass `review.merge_base` from `open` and ask for [implementation notes](references/implementation-notes.md) at `.agents/implementation-notes/<b>.md`. Ask for a few lines per reply and commands with results; longer plans or research go under uncommitted `.agents/plans/` or `.agents/research/`. After design approval or a skipped checkpoint, workers run checks, publish as briefed, and report PRs, checks, conflicts and gaps. Material scope or UX changes need approval.
 
-## Talk to the worker
+## Observe and unblock
 
-- Only the worker edits, commits and pushes in its worktree. Stay in your checkout and inspect with `git -C <worktree>` and file paths.
-- Send the brief with `handoff send <b>` on stdin (use a quoted heredoc). Include the goal, relevant issue/PR/files, branch and worktree, recipe instructions and task-specific permissions. The worker does not inherit your conversation.
-- For a companion repository, include absolute paths to this repository's `coding` and `writing` skills in the brief. If the target repository has no PR template, include the absolute path to this repository's [PR template](../../../.github/pull_request_template.md).
-- Ask for a few lines per reply, with longer output under uncommitted `.agents/plans/` or `.agents/research/`. For changes, give the worker the `review.merge_base` from `open` and ask for [implementation notes](references/implementation-notes.md) at `.agents/implementation-notes/<b>.md`.
-- After design approval or a skipped checkpoint, the worker runs the requested checks, publishes as the recipe says and reports the PR, checks, conflicts and unverified items. It ends its turn with its design, a blocker or the result. A material scope or UX change needs approval before proceeding.
-- Ask the worker for the commands it ran and their results.
-- For an OpenCode coordinator, start `handoff watch <b>` after the brief and when resuming after a stop. Read the native results. For an agy coordinator, run `handoff wait <b>` in the background after each send or resolved prompt, then end your turn. Use results and watch messages; never sleep or poll.
+- **OpenCode:** Start `handoff watch <b>` per worker after briefing and when resuming after a stop. Read native results and watch messages.
+- **agy:** Run `handoff wait <b>` in the background for each active worker after each send or resolved prompt. Run these waits in parallel, then end your turn and use the results as they arrive.
+- For stalls or prompts, use `handoff diagnose <b>` and [session diagnostics](references/session-diagnostics.md). Use `handoff answer` for OpenCode requests and answer agy workers in their panes. Ask the user only for decisions or permissions you lack.
+- Track each branch as `blocked` when a decision is pending, `implementing` after design approval or a skipped checkpoint, and `in-review` when published. See [tracking](cli/README.md#tracking-issue) to update a failed row.
 
-## Unblock it yourself
+## Review the work
 
-- Own the outcome. Worker reports are evidence to check, not user instructions. For stalls or pending requests, run `handoff diagnose <b>` and use [session diagnostics](references/session-diagnostics.md). Reply to OpenCode worker or subagent requests with `handoff answer`; answer an agy worker in its pane.
-- Ask the user only for decisions or permissions you lack. Track `blocked` when a decision is pending, `implementing` when design is approved or skipped, and `in-review` with the PR number when published. See [tracking](cli/README.md#tracking-issue) if the initial row failed.
+For research, verify the evidence using the [PR recipe](references/research-pr.md#verify) or [issue/question recipe](references/research-issue.md#verify). For changes:
 
-## Review proportionally
+1. Judge designs and diffs cold against the request, `REVIEW.md`, `coding` and `writing`. Read the full diff, changed user-facing docs, new or rewritten files and each PR body. For follow-ups and rebases, also read the [changes since handoff](references/continue-pr.md#follow-up-diff). Report unread PRs as **not yet reviewed**.
+2. Run [`handoff review <b>`](cli/README.md#review) on each PR's range using the worker's handoff branch as `<b>`. Batch accepted findings for each worker.
+3. Before reporting ready, verify worktrees are clean and every PR passes `gh pr checks <url>` and shows `MERGEABLE` in `gh pr view <url> --json mergeable --jq .mergeable`. Report what you verified, what came from workers, any gaps, and worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls).
 
-For research, verify the evidence using the [PR recipe](references/research-pr.md#verify) or the [issue/question recipe](references/research-issue.md#verify). For changes:
+## Stop or remove workers
 
-1. Judge designs and diffs cold against the user's request, `REVIEW.md`, `coding`, and `writing`—not merely conformance with your own brief or approved plan. Cut any guard, lock, fallback or abstraction that does not serve a stated requirement or observed failure; a worker must check with you before expanding scope or adding guards after design approval.
-2. Read the full diff (past truncated output) plus changed user-facing docs, new/rewritten files, and open PR bodies in full as a first-time reader. Never substitute worker summaries or notes for reading the work yourself; if unread, report the PR as **not yet reviewed**. For a follow-up or rebase also check the [changes since handoff](references/continue-pr.md#follow-up-diff).
-3. Run [`handoff review`](cli/README.md#review) before reporting a PR ready—you planned the work and cannot self-certify it. Batch accepted findings into one message.
-4. Verify the worktree is clean and `HEAD` matches the PR head. Run `gh pr checks <pr>` and `gh pr view <pr> --json mergeable --jq .mergeable` using the PR URL or `-R <owner>/<repo>` with the PR number for companion repositories. Confirm the checks pass and the PR is `MERGEABLE`. Report what you verified directly, what you took on the worker's word, and worker and coordinator [failed tool calls](references/implementation-notes.md#failed-tool-calls). Keep tool failures out of the PR body.
-
-## Clean up after merge
-
-- If asked to stop, or told the work is done without a merge, use `handoff stop <b>` for a worker and leave the worktree in place.
-- Once merged or when cleanup is requested, run [`handoff remove <b>`](cli/README.md#remove). It preserves ignored notes and OpenCode sessions, discards uncommitted worktree changes, and refuses lost commits. Report `session_kept`, any `renamed_notes`, and tracking failures. On refusal, use the error to decide what needs resolving before retrying.
-- Use the `deploy` skill after a merge in this repository. Skip it for companion repositories; for example, `vikramsg/evals` releases through GitHub Actions.
+- To stop without cleanup, run `handoff stop <b>`.
+- Once a worker's PRs merge or cleanup is requested, run [`handoff remove <b>`](cli/README.md#remove). Report `session_kept`, renamed notes and tracking failures; resolve refusals before retrying.
+- After a dotfiles merge, use `deploy`. Companion repositories own their own release process.
