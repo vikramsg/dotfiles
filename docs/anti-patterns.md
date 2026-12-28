@@ -24,6 +24,7 @@ Each entry names the principle it breaks and the question to answer, not a fix, 
 | AP-17 | Production code whose only caller is a test: a function, parameter, branch or module that no production caller uses | Ownership | Which production caller needs it in the same change? |
 | AP-18 | A guard for a state the types or an earlier check already rule out, or the same check repeated at several layers | Ownership, types model reality | Where does the check belong, and what type lets downstream code rely on it? |
 | AP-19 | A safety flag, option or mode that every caller sets the same way | Types model reality, explicit effects | Which caller needs the other setting? |
+| AP-20 | A class or struct (even immutable) that holds injected dependencies like clients, commands or paths solely to hang stateless workflow methods off it | Ownership, explicit inputs | Does this type own real state or an open resource, or should these be plain functions taking explicit arguments? |
 
 ## Examples
 

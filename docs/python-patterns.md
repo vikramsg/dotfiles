@@ -1,6 +1,6 @@
 # Python patterns
 
-Conventions for Python code and pytest tests. See the [cross-language anti-patterns](anti-patterns.md) for ownership, boundaries and effects.
+Conventions for Python code and pytest tests.
 
 ## Domain models
 
@@ -18,7 +18,7 @@ Conventions for Python code and pytest tests. See the [cross-language anti-patte
 - Pass IO dependencies explicitly and name the effect in the function name.
 - Add a function when it owns a distinct responsibility, such as a pure transformation or calculation, a real branch, an IO operation, shared production logic or a separate step in an already-complex function. A distinct responsibility can have just one caller.
 - Name the concrete thing the function creates or transforms. Avoid vague `build_*` and `normalize_*` names.
-- Introduce classes for models, framework patterns or state ownership. Do not use them to group stateless functions or for test convenience.
+- Use classes for data models, enums, exceptions, framework patterns, or objects that own mutable state or an open resource. Do not bundle injected dependencies on a `@dataclass(frozen=True)` just to hang stateless workflow methods on `self`—write plain functions taking explicit arguments.
 
 ## Tests
 
@@ -27,7 +27,7 @@ Conventions for Python code and pytest tests. See the [cross-language anti-patte
 - Mirror production paths in test filenames.
 - Reuse shared setup through fixtures ([PY-1](#py-1-example)). Return concrete data, models or files rather than callables.
 - Put fixtures shared across test modules in their nearest common `conftest.py`. Let pytest discover that file; never import it.
-- Put a fake used by one test module in that module below the tests. Put shared fakes in `fakes.py` in the nearest common test package. See [AP-13](anti-patterns.md) for dependency replacement in tests.
+- Put a fake used by one test module in that module below the tests. Put shared fakes in `fakes.py` in the nearest common test package.
 - Add tests for new logic and bug regressions. Type- or representation-only refactors need no new tests when existing tests cover the affected behaviour.
 - When a refactor breaks behaviour, fix the code rather than changing assertions to match it. Delete an assertion only when it checked an internal detail that changed.
 - Do not assert `isinstance` on declared fields or assert on logs, comments, docstrings or implementation text.

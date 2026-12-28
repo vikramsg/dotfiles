@@ -1,6 +1,6 @@
 # Writing documentation
 
-Documentation describes the system as it is and how to operate it, for a reader who arrives months later with only the document and its links. It is not a record of the change that produced it. This recipe covers `README.md` files and files under `docs/`. The shared rules, including where each kind of content [belongs](../../../../docs/writing.md#where-content-goes), are in [docs/writing.md](../../../../docs/writing.md).
+Documentation describes the system as it is and how to operate it, for a reader who arrives months later with only the document and its links. It is not a record of the change that produced it. This recipe covers `README.md` files and files under `docs/`.
 
 ## Where a tool's docs go
 

@@ -1,6 +1,6 @@
 # Writing PR descriptions
 
-Fill the [PR template](../../../../.github/pull_request_template.md) in its section order, replacing each hint comment with content. Skip preambles and keep prose brief while preserving the constraints, scope, numbers and failure conditions a reviewer needs. Follow the shared rules in [docs/writing.md](../../../../docs/writing.md). Keep the implementation notes' `## Failed tool calls` table out of the PR body.
+Fill `.github/pull_request_template.md` in section order, replacing each hint comment with content. Skip preambles and keep prose brief while preserving the constraints, scope, numbers and failure conditions a reviewer needs. Keep the implementation notes' `## Failed tool calls` table out of the PR body.
 
 ## Summary
 

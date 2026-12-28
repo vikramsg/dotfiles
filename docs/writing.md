@@ -28,8 +28,8 @@ Each anti-pattern below names the question to answer, not a fix, because the fix
 | When an agent takes on a task and the order of its work | A skill |
 | What a change does and why, and what it leaves out | PR description |
 | Decisions taken while implementing, what was tried, the checks run and their results, reviewer findings and how they were handled | Implementation notes |
-| A change to agent instructions made because the user corrected an agent, and that correction | [Agent notes](agents/agent-notes.md) |
-| Findings and takeaways from a survey of agent work | [Agent retro](agents/agent-retro.md) |
+| A change to agent instructions made because the user corrected an agent, and that correction | `docs/agents/agent-notes.md` |
+| Findings and takeaways from a survey of agent work | `docs/agents/agent-retro.md` |
 
 ## Anti-patterns
 
@@ -48,9 +48,10 @@ Each anti-pattern below names the question to answer, not a fix, because the fix
 
 ## Format
 
+- Only top-level docs (`AGENTS.md`, `REVIEW.md`, `SKILL.md` and READMEs) link to other docs. Reference docs under `docs/` and `references/` stand on their own without cross-linking other docs.
 - Do not hard-wrap Markdown: one paragraph, list item or table row per line. Wrapped lines turn every edit into a diff of the lines around it and break when edited.
 - A list item that needs a second paragraph or several facts becomes a heading with its own list.
-- Link to the file or page that owns a value instead of copying a value the reader does not need on the spot. Keys, sizes and times the reader acts on stay in the text (WP2, WP3).
+- Keep keys, timeouts and sizes the reader acts on directly in the text. For values they only look up occasionally, name the config file or code that defines them instead of copying the value (WP2, WP3).
 
 ## Examples
 
@@ -77,7 +78,7 @@ The order, the reason a project is missing and the keys each get their own place
 
 **Before:** The README, the setup guide and a code comment each explain how failed uploads back off before retrying, and the copies disagree after one is edited.
 
-**After:** The comment beside the retry loop explains the backoff. The README says only: "Failed uploads retry automatically." The setup guide links to the README.
+**After:** The comment beside the retry loop explains the backoff. The README says only: "Failed uploads retry automatically."
 
 ### W-3: implementation notes in a user doc
 
