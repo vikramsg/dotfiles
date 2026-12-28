@@ -14,12 +14,16 @@ local blocks = {
   { block_id = "block:shell", placement = "placed", flavor = "com.superlogical.terminal.shell" },
 }
 local nvim = { block_id = "block:nvim", placement = "placed" }
+local browser = { block_id = "block:browser", placement = "placed" }
 local state = { block_id = "block:state", placement = "detached", flavor = sidebar.state_flavor }
 local placeholder = "block:placeholder"
-local function column(id, before)
+local splits, resizes, last_move, effects = 0, 0, nil, {}
+local next_split = 0
+local function horizontal(before, after, ratio)
+  next_split = next_split + 1
   return { split = {
-    split_id = "split:sidebar", direction = "horizontal", ratio = 0.5,
-    before = before, after = { block_id = id },
+    split_id = "split:" .. next_split, direction = "horizontal", ratio = ratio or 0.5,
+    before = before, after = after,
   } }
 end
 local function remove_pane(node, id)
@@ -30,6 +34,29 @@ local function remove_pane(node, id)
   split.after = remove_pane(split.after, id)
   if not split.before or not split.after then return split.before or split.after end
   return node
+end
+local function split_pane(node, anchor, pane, side, ratio)
+  if (node.block_id or node.split.split_id) == anchor then
+    if side == "before" then return horizontal(pane, node, ratio) end
+    return horizontal(node, pane, ratio)
+  end
+  if node.split then
+    node.split.before = split_pane(node.split.before, anchor, pane, side, ratio)
+    node.split.after = split_pane(node.split.after, anchor, pane, side, ratio)
+  end
+  return node
+end
+local function collect_blocks(node, placed)
+  if node.block_id then
+    placed[#placed + 1] = { block_id = node.block_id }
+  else
+    collect_blocks(node.split.before, placed)
+    collect_blocks(node.split.after, placed)
+  end
+end
+local function contains(node, id)
+  if node.block_id then return node.block_id == id end
+  return contains(node.split.before, id) or contains(node.split.after, id)
 end
 rex = {
   action = function(action) actions[action.name] = action end,
@@ -50,6 +77,7 @@ rex = {
       for name, method in pairs(methods) do
         handle[name] = function(_, args)
           assert(args.session_id == sid)
+          if name == "set_tab" then effects[#effects + 1] = name end
           return method.run(entry_state, args)
         end
       end
@@ -57,7 +85,7 @@ rex = {
     end
     if id == placeholder then
       return { close = function()
-        root = root.split.before
+        root = remove_pane(root, id)
         return {}
       end }
     end
@@ -66,8 +94,17 @@ rex = {
   end,
   layout = { block = function(spec) return spec end },
   session = {
-    describe_block = function() return { block = { window_id = wid } } end,
-    view = function() return { windows = { { window_id = wid, layers = { { kind = "tiled", layout = root } } } } } end,
+    view = function()
+      local placed = {}
+      collect_blocks(root, placed)
+      return { active_window_id = "window:other", windows = {
+        { window_id = "window:other", layers = { { kind = "tiled", blocks = { { block_id = "block:other" } } } } },
+        { window_id = wid, focused_block_id = focused, layers = {
+          { kind = "tiled", layout = root, blocks = placed },
+          { kind = "floating", blocks = { { block_id = "block:float" } } },
+        } },
+      } }
+    end,
     list_blocks = function() return { blocks = blocks } end,
     new_block = function(args)
       assert(args.session_id == sid and args.flavor == state.flavor)
@@ -75,32 +112,36 @@ rex = {
       return state
     end,
     new_split = function(args)
-      assert(args.anchor_id == root.split.split_id and args.direction == "horizontal" and args.side == "after")
-      assert(args.ratio == nil)
+      splits = splits + 1
+      assert(args.direction == "horizontal" and args.ratio == nil)
       if args.focus then
         assert(args.layout.options.cwd == "/repo")
         blocks[#blocks + 1] = nvim
         focused = nvim.block_id
       end
       local id = args.focus and nvim.block_id or placeholder
-      root = column(id, root)
+      root = split_pane(root, args.anchor_id, { block_id = id }, args.side)
       return { block_ids = { id } }
     end,
     detach_block = function(args)
-      assert(args.block_id == nvim.block_id)
-      root, nvim.placement, focused = remove_pane(root, args.block_id), "detached", "block:shell"
+      effects[#effects + 1] = "detach_block"
+      local block = args.block_id == nvim.block_id and nvim or browser
+      assert(args.block_id == block.block_id)
+      root, block.placement, focused = remove_pane(root, args.block_id), "detached", "block:shell"
       return {}
     end,
     move_block = function(args)
-      assert(args.block_id == nvim.block_id and args.anchor_block_id == placeholder)
+      last_move = args
       if move_error then return nil, move_error end
-      nvim.placement = "placed"
-      -- Closing the placeholder promotes the surviving column.
-      root = column(placeholder, column(args.block_id, root.split.before))
+      local block = args.block_id == nvim.block_id and nvim or browser
+      assert(args.block_id == block.block_id and contains(root, args.anchor_block_id))
+      block.placement = "placed"
+      root = split_pane(root, args.anchor_block_id, { block_id = args.block_id }, args.side, args.ratio)
       return {}
     end,
     resize_pane = function(args)
-      assert(root.split.after.block_id == args.after_block_id and args.before_block_id == "block:shell")
+      assert(contains(root.split.after, args.after_block_id) and contains(root.split.before, args.before_block_id))
+      resizes = resizes + 1
       root.split.ratio = args.ratio
       return {}
     end,
@@ -116,13 +157,14 @@ sidebar.register_actions()
 local ctx = { session_id = sid, block_id = "block:shell" }
 local function toggle() return actions.nvim_toggle.run(ctx) end
 assert(actions.browser_toggle.title ~= "" and actions.browser_toggle.category == "Sidebar")
-assert(sidebar.classify_sidebar(left, blocks, nil).kind == "absent")
 assert(toggle().block_id == nvim.block_id and root.split.before == left and focused == nvim.block_id)
 assert(#blocks == 3)
 root.split.ratio = 0.73123456789
 local ratio = root.split.ratio
+effects = {}
 assert(toggle().hidden == nvim.block_id and root == left and focused == ctx.block_id)
-assert(sidebar.classify_sidebar(root, blocks, entry_state.state.tabs[wid].nvim).kind == "hidden")
+assert(table.concat(effects, ",") == "detach_block,set_tab")
+assert(entry_state.state.tabs[wid].nvim.hidden and entry_state.state.tabs[wid].nvim.ratio == ratio)
 
 -- Reload keeps the state block, not the Lua action instance.
 entry_state.state.tabs[wid] = entry_state.state.tabs[wid].nvim
@@ -132,7 +174,9 @@ move_error = "conflict"
 local ok, err = pcall(toggle)
 assert(not ok and err == move_error and root == left and nvim.placement == "detached")
 move_error = nil
+local preceding_splits = splits
 assert(toggle().block_id == nvim.block_id and #blocks == 3)
+assert(splits == preceding_splits + 1 and last_move.anchor_block_id == placeholder)
 assert(root.split.before == left and root.split.after.block_id == nvim.block_id and root.split.ratio == ratio)
 assert(focused == nvim.block_id and left.split.ratio == 0.7)
 
@@ -155,19 +199,82 @@ assert(toggle().block_id == nvim.block_id and root.split.ratio == 0.5)
 
 local entry = entry_state.state.tabs[wid].nvim
 assert(entry.ratio == nil)
-assert(sidebar.classify_sidebar(left, blocks, entry).kind == "absent") -- moved outside this tab
-assert(sidebar.classify_sidebar({ block_id = nvim.block_id }, blocks, entry).kind == "shown")
-local nested = sidebar.classify_sidebar(column("block:browser", root), blocks, entry)
-assert(nested.kind == "shown" and nested.ratio == root.split.ratio)
 local with_only_editor = root
 root = { block_id = nvim.block_id }
-local lone_ok = pcall(toggle)
+local lone_ok = pcall(actions.nvim_toggle.run, { session_id = sid, block_id = nvim.block_id })
 assert(not lone_ok and nvim.placement == "placed" and entry_state.state.tabs[wid].nvim.ratio == nil)
 root = with_only_editor
 rex.session.detach_block{ block_id = nvim.block_id }
-assert(nvim.placement == "detached" and sidebar.classify_sidebar(root, blocks, entry).kind == "absent")
+local preceding_move = last_move
+assert(toggle().block_id == nvim.block_id and last_move == preceding_move) -- a manual detach is not a sidebar hide
+table.remove(blocks)
 rex.block(state.block_id):clear_tab{ session_id = sid, window_id = wid }
 assert(next(rex.block(state.block_id):list_tabs{ session_id = sid }.tabs) == nil)
+
+local main = { block_id = ctx.block_id }
+local editor = { block_id = nvim.block_id }
+local web = { block_id = browser.block_id }
+local function remember(block, kind, hidden, saved_ratio)
+  rex.block(state.block_id):set_tab{
+    session_id = sid, window_id = wid, kind = kind, block_id = block.block_id, hidden = hidden, ratio = saved_ratio,
+  }
+end
+root = main
+remember(nvim, "nvim", true, 0.73)
+preceding_splits = splits
+local preceding_resizes = resizes
+assert(actions.nvim_toggle.run{ session_id = sid, block_id = "block:float" }.block_id == nvim.block_id)
+assert(last_move.anchor_block_id == main.block_id and last_move.side == "after" and last_move.ratio == 0.73)
+assert(splits == preceding_splits and resizes == preceding_resizes)
+
+blocks[#blocks + 1] = browser
+remember(browser, "browser")
+local toggle_browser = actions.browser_toggle.run
+local function check_layout(browser_ratio)
+  assert(root.split.after.block_id == browser.block_id and root.split.ratio == browser_ratio)
+  assert(root.split.before.split.before == main and root.split.before.split.after.block_id == editor.block_id)
+  assert(root.split.before.split.ratio == 0.68)
+end
+root = horizontal(horizontal(main, editor, 0.68), web, 0.61)
+for _ = 1, 2 do
+  assert(toggle().hidden == nvim.block_id and root.split.before == main and root.split.ratio == 0.61)
+  assert(toggle().block_id == nvim.block_id)
+  check_layout(0.61)
+end
+assert(splits == preceding_splits and resizes == preceding_resizes)
+assert(last_move.anchor_block_id == main.block_id and last_move.side == "after" and last_move.ratio == 0.68)
+
+assert(toggle().hidden == nvim.block_id)
+root.split.ratio = 0.57
+assert(toggle().block_id == nvim.block_id)
+check_layout(0.57)
+
+assert(toggle().hidden == nvim.block_id)
+assert(toggle_browser(ctx).hidden == browser.block_id and root == main)
+assert(toggle().block_id == nvim.block_id)
+assert(toggle_browser(ctx).block_id == browser.block_id)
+assert(splits == preceding_splits + 1 and last_move.anchor_block_id == placeholder)
+check_layout(0.57)
+
+local browser_column = { split = {
+  split_id = "split:browser", direction = "vertical", ratio = 0.4,
+  before = { block_id = "block:above-browser" }, after = web,
+} }
+root.split.after = browser_column
+preceding_splits = splits
+assert(toggle().hidden == nvim.block_id)
+assert(toggle().block_id == nvim.block_id)
+assert(splits == preceding_splits and last_move.anchor_block_id == main.block_id and last_move.side == "after")
+assert(root.split.before.split.after.block_id == nvim.block_id and root.split.before.split.ratio == 0.68)
+assert(root.split.after == browser_column and root.split.ratio == 0.57 and browser_column.split.ratio == 0.4)
+
+root = web
+nvim.placement = "detached"
+remember(nvim, "nvim", true, 0.68)
+preceding_splits = splits
+assert(actions.nvim_toggle.run{ session_id = sid, block_id = browser.block_id }.block_id == nvim.block_id)
+assert(splits == preceding_splits and last_move.anchor_block_id == browser.block_id and last_move.side == "before")
+assert(root.split.before.block_id == nvim.block_id and root.split.after == web and root.split.ratio == 1 - 0.68)
 
 local parse = plugin.parse_local_url
 local target = parse("file://localhost/tmp/a%20file#L3")[1]
