@@ -23,7 +23,7 @@ local function must(result, err)
   return result
 end
 
-function pure.index_blocks(blocks)
+function M.index_blocks(blocks)
   local detached, state_id = {}, nil
   for _, block in ipairs(blocks) do
     if block.placement == "detached" then detached[block.block_id] = true end
@@ -32,13 +32,13 @@ function pure.index_blocks(blocks)
   return detached, state_id
 end
 
-function M.state_block(blocks)
-  local _, state_id = pure.index_blocks(blocks)
-  return state_id
-end
-
 function M.was_hidden(entry)
   return entry.hidden or entry.ratio ~= nil
+end
+
+local function index_anchor(node, first_block)
+  if node.block_id then return { mode = "direct", anchor_id = node.block_id } end
+  return { mode = "placeholder", anchor_id = node.split.split_id, resize_before = first_block }
 end
 
 function pure.index_panes(root)
@@ -50,7 +50,7 @@ function pure.index_panes(root)
     end
     local split = node.split
     local horizontal = split.direction == "horizontal"
-    -- Save the pane's share at its nearest horizontal split, even on the left.
+    -- Store the other side's share at the nearest horizontal split: Rex's ratio is the before pane's share.
     local first = walk(split.before, horizontal and 1 - split.ratio or ratio, in_right_subtree)
     walk(split.after, horizontal and split.ratio or ratio, in_right_subtree or (horizontal and node == root))
     return first
@@ -59,23 +59,22 @@ function pure.index_panes(root)
   local left = split and split.direction == "horizontal" and split.before
   local first_block = walk(root, nil, false)
   return {
-    panes = panes, only_pane = root.block_id, first_block = first_block,
-    anchor_id = root.block_id or split.split_id,
-    left_anchor_id = left and (left.block_id or left.split.split_id) or nil,
+    panes = panes, only_pane = root.block_id,
+    anchor = index_anchor(root, first_block),
+    left_anchor = left and index_anchor(left, first_block) or nil,
   }
 end
 
-function pure.parse_anchor(root, browser_id)
+local function parse_anchor(root, browser_id)
   local browser = root.panes[browser_id]
-  local id = browser and browser.in_right_subtree and root.left_anchor_id or root.anchor_id
+  local anchor = browser and browser.in_right_subtree and root.left_anchor or root.anchor
   local side = browser and browser_id == root.only_pane and "before" or "after"
-  -- Both possible split anchors contain the layout's first pane.
-  return { anchor_id = id, resize_before = not root.panes[id] and root.first_block or nil }, side
+  return anchor, side
 end
 
-function pure.parse_placement(anchor, side, saved_ratio)
+local function parse_placement(anchor, side, saved_ratio)
   return {
-    mode = anchor.resize_before and "placeholder" or "direct",
+    mode = anchor.mode,
     anchor_id = anchor.anchor_id, side = side, resize_before = anchor.resize_before,
     ratio = saved_ratio and side == "before" and 1 - saved_ratio or saved_ratio,
   }
@@ -92,9 +91,9 @@ function pure.plan_sidebar(root, detached, entries, kind, focused)
     }
   end
   local browser = kind == "nvim" and entries.browser
-  local anchor, side = pure.parse_anchor(root, browser and browser.block_id or nil)
+  local anchor, side = parse_anchor(root, browser and browser.block_id or nil)
   if detached[id] and M.was_hidden(entry) then
-    return { kind = "hidden", block_id = id, placement = pure.parse_placement(anchor, side, entry.ratio) }
+    return { kind = "hidden", block_id = id, placement = parse_placement(anchor, side, entry.ratio) }
   end
   return { kind = "absent", anchor_id = anchor.anchor_id, side = side }
 end
@@ -123,7 +122,7 @@ local function read_tab(ctx, kind)
   local view = must(rex.session.view{ session_id = session_id })
   local window_id, layout, focused = tab_layout(view, ctx.block_id)
   local blocks = must(rex.session.list_blocks{ session_id = session_id }).blocks or {}
-  local detached, state_id = pure.index_blocks(blocks)
+  local detached, state_id = M.index_blocks(blocks)
   local entries = {}
   if state_id then
     entries = must(rex.block(state_id):get_tab{ session_id = session_id, window_id = window_id }).entries

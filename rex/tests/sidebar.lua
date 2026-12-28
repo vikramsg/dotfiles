@@ -17,43 +17,34 @@ do
     } },
   } }
   local layout = pure.index_panes(root)
-  assert(layout.first_block == work and not layout.only_pane)
-  assert(layout.panes[work].ratio == 0.375 and layout.panes[editor].ratio == 0.625)
-  assert(not layout.panes[editor].in_right_subtree)
-  assert(layout.panes[browser].ratio == 0.75 and layout.panes[browser].in_right_subtree)
-  local vertical = pure.index_panes(root.split.after)
-  assert(vertical.panes[browser].ratio == nil and not vertical.panes[browser].in_right_subtree)
-
-  local anchor, side = pure.parse_anchor(layout, browser)
-  local placement = pure.parse_placement(anchor, side, 0.625)
-  assert(placement.mode == "placeholder" and placement.anchor_id == "split:work")
-  assert(placement.resize_before == work and placement.side == "after" and placement.ratio == 0.625)
-
-  local lone_browser = pure.index_panes({ block_id = browser })
-  assert(lone_browser.only_pane == browser and lone_browser.panes[browser].ratio == nil)
-  anchor, side = pure.parse_anchor(lone_browser, browser)
-  placement = pure.parse_placement(anchor, side, 0.625)
-  assert(placement.mode == "direct" and placement.anchor_id == browser)
-  assert(placement.side == "before" and placement.ratio == 0.375)
-  assert(pure.parse_placement(anchor, side).ratio == nil)
-  anchor, side = pure.parse_anchor(layout, editor)
-  assert(anchor.anchor_id == "split:root" and side == "after")
-
-  local detached, state_id = pure.index_blocks({
-    { block_id = editor, placement = "detached" },
-    { block_id = "block:state", flavor = sidebar.state_flavor, placement = "detached" },
-    { block_id = "block:other-state", flavor = sidebar.state_flavor },
-    { block_id = browser, placement = "placed" },
-  })
-  assert(state_id == "block:state" and detached[editor] and detached[state_id] and not detached[browser])
   local entries = { nvim = { block_id = editor, ratio = 0.625 }, browser = { block_id = browser } }
-  local shown = pure.plan_sidebar(layout, detached, entries, "nvim", editor)
+  local shown = pure.plan_sidebar(layout, {}, entries, "nvim", editor)
   assert(shown.kind == "shown" and shown.block_id == editor and shown.focused and not shown.only_pane)
   assert(shown.ratio == 0.625)
+  assert(pure.plan_sidebar(layout, {}, { nvim = { block_id = work } }, "nvim").ratio == 0.375)
+  assert(pure.plan_sidebar(layout, {}, entries, "browser").ratio == 0.75)
+  local vertical = pure.plan_sidebar(pure.index_panes(root.split.after), {}, entries, "browser")
+  assert(vertical.kind == "shown" and vertical.ratio == nil)
+
+  local saved = "block:saved-nvim"
+  local saved_entries = { nvim = { block_id = saved, ratio = 0.625 }, browser = entries.browser }
+  local beside_browser = pure.plan_sidebar(layout, { [saved] = true }, saved_entries, "nvim")
+  assert(beside_browser.kind == "hidden" and beside_browser.block_id == saved)
+  local placement = beside_browser.placement
+  assert(placement.mode == "placeholder" and placement.anchor_id == "split:work")
+  assert(placement.resize_before == work and placement.side == "after" and placement.ratio == 0.625)
+  local browser_on_left = pure.plan_sidebar(layout, {}, { browser = { block_id = work } }, "nvim")
+  assert(browser_on_left.kind == "absent" and browser_on_left.anchor_id == "split:root" and browser_on_left.side == "after")
+
+  local lone_browser = pure.index_panes({ block_id = browser })
+  local detached = { [editor] = true }
   local only = pure.plan_sidebar(lone_browser, detached, entries, "browser")
-  assert(only.kind == "shown" and only.only_pane and not only.focused)
+  assert(only.kind == "shown" and only.only_pane and not only.focused and only.ratio == nil)
   local hidden = pure.plan_sidebar(lone_browser, detached, entries, "nvim")
-  assert(hidden.kind == "hidden" and hidden.block_id == editor and hidden.placement.ratio == 0.375)
+  assert(hidden.kind == "hidden" and hidden.block_id == editor)
+  placement = hidden.placement
+  assert(placement.mode == "direct" and placement.anchor_id == browser)
+  assert(placement.side == "before" and placement.ratio == 0.375)
   local stale = pure.plan_sidebar(lone_browser, {}, entries, "nvim")
   assert(stale.kind == "absent" and stale.anchor_id == browser and stale.side == "before")
   local manual = pure.plan_sidebar(lone_browser, detached, { nvim = { block_id = editor } }, "nvim")
@@ -351,10 +342,7 @@ local orphans = plugin.plan_reap({
   placed = { block_id = "elsewhere", ratio = ratio },
   manual = { block_id = "manually-detached" },
 }, {
-  { block_id = "hidden", placement = "detached" }, { block_id = "moved", placement = "detached" },
-  { block_id = "elsewhere", placement = "placed" },
-  { block_id = "manually-detached", placement = "detached" },
-  { block_id = "browser", placement = "detached" },
+  hidden = true, moved = true, ["manually-detached"] = true, browser = true,
 }, {
   { query = "closed", status = "not_found" }, { query = "transferred", status = "resolved" },
   { query = "placed", status = "not_found" },

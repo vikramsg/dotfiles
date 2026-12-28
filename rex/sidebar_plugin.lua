@@ -48,11 +48,7 @@ rex.block_type{
   },
 }
 
-function M.plan_reap(tabs, blocks, resolutions)
-  local detached = {}
-  for _, block in ipairs(blocks) do
-    if block.placement == "detached" then detached[block.block_id] = true end
-  end
+function M.plan_reap(tabs, detached, resolutions)
   local orphans = {}
   for _, resolution in ipairs(resolutions) do
     if resolution.status == "not_found" then
@@ -70,8 +66,7 @@ end
 local function reap_session(session_id)
   local blocks, err = rex.session.list_blocks{ session_id = session_id }
   if err and err:find("code=session_not_found", 1, true) then return end
-  blocks = must(blocks, err).blocks or {}
-  local state_id = sidebar.state_block(blocks)
+  local detached, state_id = sidebar.index_blocks(must(blocks, err).blocks or {})
   if not state_id then return end
   local state = rex.block(state_id)
   local tabs = must(state:list_tabs{ session_id = session_id }).tabs
@@ -79,7 +74,7 @@ local function reap_session(session_id)
   for window_id in pairs(tabs) do queries[#queries + 1] = window_id end
   if #queries == 0 then return end
   local resolved = must(rex.call("target.resolve", { kinds = { "window" }, queries = queries }))
-  for _, orphan in ipairs(M.plan_reap(tabs, blocks, resolved.results)) do
+  for _, orphan in ipairs(M.plan_reap(tabs, detached, resolved.results)) do
     for _, id in ipairs(orphan.close) do must(rex.block(id):close{ session_id = session_id }) end
     must(state:clear_tab{ session_id = session_id, window_id = orphan.window_id })
   end
