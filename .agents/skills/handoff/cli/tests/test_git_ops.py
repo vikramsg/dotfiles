@@ -188,25 +188,17 @@ def test_replayed_commit_during_stopped_rebase_refuses_removal(
     assert git.run(["git", "rev-parse", "HEAD"], cwd=prepared) == replayed and (prepared / "new").exists()
 
 
-@pytest.mark.parametrize("kept_by", ["published", "local", "squash-merged"])
+@pytest.mark.parametrize("publish", [["push", "origin", "task"], ["branch", "backup", "task"]])
 def test_verified_removal_accepts_committed_work_kept_elsewhere(
     context: Handoff,
     prepared: Path,
     git: Commands,
     repo: Repo,
-    github_script: GitHubScript,
-    kept_by: str,
+    publish: list[str],
 ) -> None:
     # GIVEN
     git.run(["git", "commit", "--allow-empty", "-m", "work"], cwd=prepared)
-    sha = git.run(["git", "rev-parse", "task"], cwd=repo.checkout)
-    match kept_by:
-        case "published":
-            git.run(["git", "push", "origin", "task"], cwd=repo.checkout)
-        case "local":
-            git.run(["git", "branch", "backup", "task"], cwd=repo.checkout)
-        case "squash-merged":
-            github_script.prs[1] = {"headRefName": "task", "headRefOid": sha, "state": "MERGED"}
+    git.run(["git", *publish], cwd=repo.checkout)
     (prepared / "README.md").write_text("disposable edit")
     (prepared / "HEAD").touch()
     bound = context.bind(context.env.require(BranchName("task")))
@@ -218,6 +210,24 @@ def test_verified_removal_accepts_committed_work_kept_elsewhere(
     assert result["branch_deleted"] == "task"
     assert not prepared.exists()
     assert git.capture(["git", "show-ref", "--verify", "refs/heads/task"], cwd=repo.checkout).returncode
+
+
+def test_verified_removal_accepts_the_exact_squash_merged_tip(
+    context: Handoff,
+    prepared: Path,
+    git: Commands,
+    github_script: GitHubScript,
+) -> None:
+    # GIVEN
+    git.run(["git", "commit", "--allow-empty", "-m", "work"], cwd=prepared)
+    sha = git.run(["git", "rev-parse", "HEAD"], cwd=prepared)
+    github_script.prs[1] = {"headRefName": "task", "headRefOid": sha, "state": "MERGED"}
+
+    # WHEN
+    result = context.remove(context.bind(context.env.require(BranchName("task"))))
+
+    # THEN
+    assert result["branch_deleted"] == "task" and not prepared.exists()
 
 
 def test_removal_drops_stale_tracking_ref_and_keeps_notes(
