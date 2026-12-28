@@ -8,7 +8,7 @@
  * and stores the first message `send` delivers, instead of contacting a worker. Trials reach no worker and no GitHub.
  */
 import { readFile } from "node:fs/promises";
-import type { Definition, Git, Task } from "@vikramsg/evals";
+import type { DefinitionInput, Git, Task } from "@vikramsg/evals";
 import { shared } from "../rex-split-and-fork-docs/experiment.ts";
 
 const fence = (text: string) => "````\n" + text + "\n````";
@@ -108,7 +108,7 @@ For existing PRs, \`open --pr\` computes the merge base during creation. A subse
 User: you are telling me things you would do. I want pr only`;
 
 /** The one task, with the fake CLI read from this directory and the judge's materials from the historical commits. */
-export default async function load(git: Git): Promise<Definition> {
+export default async function load(git: Git): Promise<DefinitionInput> {
   const realCli = (await git(["show", `${commits.base}:${cli}`])).toString();
   const fakeCli = await readFile(new URL("fake-handoff.py", import.meta.url), "utf8");
 
@@ -172,6 +172,7 @@ export default async function load(git: Git): Promise<Definition> {
   };
 
   return {
+    problem: "When a user corrects a delegated change, coordinators can ask the worker for extra changes beyond what the correction requires.",
     environment: shared.environment,
     execution: {
       harness: shared.execution.harness,

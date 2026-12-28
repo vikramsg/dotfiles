@@ -11,7 +11,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
-import type { Definition, FileEdit, FixtureSource, Git, Rubric, Task } from "@vikramsg/evals";
+import type { DefinitionInput, FileEdit, FixtureSource, Git, Rubric, Task } from "@vikramsg/evals";
 import { shared } from "../rex-split-and-fork-docs/experiment.ts";
 
 const editablePaths = ["REVIEW.md", "docs/writing.md", ".opencode/agents/reviewer.md"];
@@ -127,7 +127,7 @@ async function rubric(git: Git, review: Review, prompt: string): Promise<Rubric>
   };
 }
 
-export default async function load(git: Git): Promise<Definition> {
+export default async function load(git: Git): Promise<DefinitionInput> {
   const prompts = z
     .record(z.string(), z.object({ prompt: z.string(), replacedSentence: z.string() }))
     .parse(JSON.parse(await readFile(new URL("prompts.json", import.meta.url), "utf8")));
@@ -156,6 +156,7 @@ export default async function load(git: Git): Promise<Definition> {
   }
   return {
     ...shared,
+    problem: "Reviewers let documentation through that repeats how the code works even though code comments already explain it.",
     // Every task has its own fixture; the definition's is the first search task's.
     execution: { harness: { ...shared.execution.harness, agent: "reviewer" }, fixture: first },
     judgment: {},

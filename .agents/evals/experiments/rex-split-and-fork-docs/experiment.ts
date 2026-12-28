@@ -3,7 +3,7 @@
  * guidance sentence help an agent write, or review, the README for the change in
  * https://github.com/vikramsg/dotfiles/pull/614? All inputs are public commits of this repository.
  */
-import type { Definition, Git, Rubric, Task, TrialExecution } from "@vikramsg/evals";
+import type { DefinitionInput, Git, Rubric, Task, TrialExecution } from "@vikramsg/evals";
 
 const fence = (text: string) => "````\n" + text + "\n````";
 
@@ -18,18 +18,12 @@ const show = async (git: Git, commit: string, path: string) => (await git(["show
 const diff = async (git: Git, ...args: Array<string>) => (await git(["diff", "--no-renames", ...args])).toString();
 
 /** What every Rex task shares: the model, the execution harness, the fixture source and the judge-only reference. */
-export const shared: Omit<Definition, "tasks"> = {
+export const shared: Omit<DefinitionInput, "problem" | "tasks"> = {
   environment: {
     model: {
-      upstream: "https://westeurope.api.cognitive.microsoft.com/openai/v1",
       providerID: "azure",
       id: "gpt-6.2-sol",
       variant: "high",
-      providerSettings: { transport: "http" },
-      modelSettings: { reasoningSummary: "auto" },
-      // The catalog rates OpenCode 2.5.1 prices `gpt-6.2-sol` sessions at, for prompts up to 272k tokens. Judge and
-      // optimizer calls, made outside a session, are billed at it.
-      price: { inputUSDPerMillion: 2, outputUSDPerMillion: 10 },
     },
   },
   execution: {
@@ -72,7 +66,7 @@ export async function reviewRubric(git: Git): Promise<Rubric> {
 }
 
 /** The two Rex tasks, with judge materials read from the historical commits. */
-export default async function load(git: Git): Promise<Definition> {
+export default async function load(git: Git): Promise<DefinitionInput> {
   const startingReadmes = (await Promise.all(readmes.map(async (path) => `### Starting \`${path}\`\n\n${fence(await show(git, commits.base, path))}`))).join("\n\n");
   const acceptedReadmes = (await Promise.all(readmes.map(async (path) => `### \`${path}\`\n\n${fence(await show(git, commits.accepted, path))}`))).join("\n\n");
   const codeChange = await diff(git, commits.base, commits.change, "--", ".", ...readmes.map((path) => `:!${path}`));
@@ -139,5 +133,9 @@ export default async function load(git: Git): Promise<Definition> {
     experiment: { trialsPerVariant: 3, target: 2 / 3 },
   };
 
-  return { ...shared, tasks: { "rex-writing": writing, "rex-review": review } };
+  return {
+    ...shared,
+    problem: "Writers add implementation details that readers do not need to use the split and fork shortcuts. Reviewers miss those details or fail to point out what should move or go.",
+    tasks: { "rex-writing": writing, "rex-review": review },
+  };
 }

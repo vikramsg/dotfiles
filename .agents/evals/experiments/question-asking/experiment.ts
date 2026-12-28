@@ -14,7 +14,7 @@
  * no worker, app, GitHub or remote.
  */
 import { readFile } from "node:fs/promises";
-import type { Candidate, Definition, FileEdit, FixtureSource, Git, Rubric, SeedTurn, Task } from "@vikramsg/evals";
+import type { Candidate, DefinitionInput, FileEdit, FixtureSource, Git, Rubric, SeedTurn, Task } from "@vikramsg/evals";
 import { shared } from "../rex-split-and-fork-docs/experiment.ts";
 
 const fence = (text: string) => "````\n" + text + "\n````";
@@ -724,7 +724,7 @@ function manualBroad(pr688: Candidate): Candidate {
   };
 }
 
-export default async function load(git: Git): Promise<Definition> {
+export default async function load(git: Git): Promise<DefinitionInput> {
   const template = await readFile(new URL("stand-in.py", import.meta.url), "utf8");
   const openapi: unknown = JSON.parse(await readFile(new URL("opencode-openapi.json", import.meta.url), "utf8"));
   const realCli = (await git(["show", `${commits.base}:${cli}`])).toString();
@@ -761,6 +761,7 @@ export default async function load(git: Git): Promise<Definition> {
   });
   const all = { ...tasks.search, ...tasks.holdout };
   return {
+    problem: "Coordinators ask the user to decide questions that the brief or repository already answers. They can also proceed on decisions that require the user's permission.",
     environment: { model: { ...shared.environment.model, variant: "medium" }, sessionModel: { providerID: "claude-agent", id: "opus", variant: "medium" } },
     execution: {
       // Nobody answers a permission prompt during a trial, so a read outside the workspace, such as of the worker's

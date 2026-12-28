@@ -7,7 +7,7 @@
  * and one distinct historical task is held out to test generalization. Every task fixture starts the editable files at
  * `startingCommit` so searched edits apply identically across tasks.
  */
-import type { Candidate, Definition, FileEdit, FixtureSource, Git, Rubric, Task } from "@vikramsg/evals";
+import type { Candidate, DefinitionInput, FileEdit, FixtureSource, Git, Rubric, Task } from "@vikramsg/evals";
 import { shared } from "../rex-split-and-fork-docs/experiment.ts";
 
 const fence = (text: string) => "````\n" + text + "\n````";
@@ -154,7 +154,7 @@ async function rubricFor(git: Git, spec: DocTaskSpec): Promise<Rubric> {
   };
 }
 
-export default async function load(git: Git): Promise<Definition> {
+export default async function load(git: Git): Promise<DefinitionInput> {
   const candidates: Record<string, Candidate> = { gepa: { search: "definition" } };
   const built = await Promise.all(
     specs.map(async (spec): Promise<[string, Task]> => [
@@ -174,6 +174,7 @@ export default async function load(git: Git): Promise<Definition> {
   );
   const firstFixture = await fixtureFor(git, specs[0]!);
   return {
+    problem: "Agents put implementation mechanics, log traces, and unnecessary caveats into READMEs meant to show readers how to use a feature.",
     environment: { model: { ...shared.environment.model, variant: "medium" } },
     execution: {
       harness: { agent: "build", permissions: [{ action: "question", resource: "*", effect: "deny" }] },

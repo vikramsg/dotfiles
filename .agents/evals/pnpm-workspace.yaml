@@ -1,9 +1,7 @@
 allowBuilds:
   "@parcel/watcher": false
-  "@ax-llm/ax": false
 minimumReleaseAgeExclude:
-  - "@vikramsg/evals@0.1.0"
-  - "@ax-llm/ax@25.6.6"
+  - "@vikramsg/evals@0.3.0"
 permissions:
   "@vikramsg/evals":
     skills: false
