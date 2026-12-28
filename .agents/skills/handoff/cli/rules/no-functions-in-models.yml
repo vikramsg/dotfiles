@@ -3,7 +3,7 @@ language: Python
 severity: error
 message: Keep standalone functions out of the shared domain models.
 files:
-  - src/models.py
+  - src/handoff/models.py
 rule:
   kind: function_definition
   not:

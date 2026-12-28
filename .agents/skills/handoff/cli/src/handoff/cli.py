@@ -1,8 +1,3 @@
-#!/usr/bin/env -S uv run --no-project --script
-# /// script
-# requires-python = ">=3.14"
-# dependencies = ["pydantic"]
-# ///
 """Run an OpenCode worker in a Git worktree with Herdr or Rex. Requires uv, git, gh and OpenCode."""
 
 import argparse
@@ -18,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from apps import (
+from handoff.apps import (
     capture_screen,
     close_pane,
     close_split,
@@ -29,7 +24,7 @@ from apps import (
     split_live,
     terminal_live,
 )
-from git_ops import (
+from handoff.git_ops import (
     branch_name,
     copy_notes,
     delete_worktree,
@@ -39,7 +34,7 @@ from git_ops import (
     verify_range,
     verify_removal,
 )
-from models import (
+from handoff.models import (
     Backend,
     BareHandle,
     BranchOrigin,
@@ -50,8 +45,8 @@ from models import (
     Split,
     WorkerHandle,
 )
-from runtime import Env, Runner, json_matches, read_json, run_process, save_json
-from workers import (
+from handoff.runtime import Env, Runner, json_matches, read_json, run_process, save_json
+from handoff.workers import (
     LastSend,
     ModelId,
     answer,
@@ -78,7 +73,7 @@ class ReviewSession(BaseModel, frozen=True, extra="forbid"):
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__, epilog="Example: ./handoff.py open feature --base main")
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Example: handoff open feature --base main")
     parser.add_argument("--repo", type=Path, default=Path(), help="target checkout")
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("check", help="detect the backend and coordinator")
@@ -222,7 +217,7 @@ def _review(
             close_split(run, env, worker.placement, split)
             raise
     guidance = next(
-        (p for p in (tree / "REVIEW.md", Path(__file__).resolve().parents[5] / "REVIEW.md") if p.is_file()), None
+        (p for p in (tree / "REVIEW.md", Path(__file__).resolve().parents[6] / "REVIEW.md") if p.is_file()), None
     )
     checks = "\n".join(f"- `{command}`: {result}" for command, result in args.verification) or "- None"
     prompt = f"Review `{scope}` in {tree} (run git there).\n\n"
@@ -383,5 +378,6 @@ def run_cli(  # noqa: PLR0913, PLR0917
     return 0
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Run the console command with the caller's environment and streams."""
     sys.exit(run_cli(sys.argv[1:], run_process, os.environ, Path.cwd(), sys.stdin, sys.stdout, sys.stderr, sleep))

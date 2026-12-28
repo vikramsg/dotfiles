@@ -5,9 +5,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from git_ops import copy_notes, delete_worktree, prepare_worktree, read_pr, verify_removal
-from models import BareHandle, BranchOrigin, HandoffError, PrOrigin
-from runtime import Env, output, run_process
+from handoff.git_ops import copy_notes, delete_worktree, prepare_worktree, read_pr, verify_removal
+from handoff.models import BareHandle, BranchOrigin, HandoffError, PrOrigin
+from handoff.runtime import Env, output, run_process
 from tests.fakes import run_peer
 
 if TYPE_CHECKING:

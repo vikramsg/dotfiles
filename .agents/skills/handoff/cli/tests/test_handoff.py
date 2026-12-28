@@ -10,17 +10,25 @@ from typing import Any
 
 import pytest
 
-from handoff import run_cli
-from runtime import Env, output, run_process
+from handoff.cli import run_cli
+from handoff.runtime import Env, output, run_process
 from tests.fakes import run_peer, unexpected_pause
 
 
-def test_uv_script_entrypoint() -> None:
+def test_uv_console_entrypoint(tmp_path: Path) -> None:
     # GIVEN
-    script = Path(__file__).resolve().parents[1] / "src/handoff.py"
+    project = Path(__file__).resolve().parents[1]
+    uv = which("uv")
+    assert uv is not None
 
     # WHEN
-    result = subprocess.run([str(script), "--help"], capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [uv, "run", "--project", str(project), "--frozen", "handoff", "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
     # THEN
     assert result.returncode == 0, result.stderr

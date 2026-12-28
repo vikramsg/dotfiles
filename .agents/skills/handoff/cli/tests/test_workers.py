@@ -5,10 +5,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from models import HandoffError
-from runtime import Env, json_matches
+from handoff.models import HandoffError
+from handoff.runtime import Env, json_matches
+from handoff.workers import answer, diagnose, send, stop, wait
 from tests.fakes import complete, run_peer, unexpected_pause
-from workers import answer, diagnose, send, stop, wait
 
 if TYPE_CHECKING:
     from pathlib import Path

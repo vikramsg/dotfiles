@@ -9,7 +9,7 @@ rule:
       field: superclasses
       kind: argument_list
 files:
-  - src/**/*.py
+  - src/handoff/**/*.py
 ---
 id: no-dataclasses
 language: Python

@@ -5,31 +5,31 @@ forbid_circular_dependencies = true
 root_module = "forbid"
 
 [[modules]]
-path = "models"
+path = "handoff.models"
 depends_on = []
 
 [[modules]]
-path = "runtime"
-depends_on = ["models"]
+path = "handoff.runtime"
+depends_on = ["handoff.models"]
 
 [[modules]]
-path = "git_ops"
-depends_on = ["models", "runtime"]
+path = "handoff.git_ops"
+depends_on = ["handoff.models", "handoff.runtime"]
 
 [[modules]]
-path = "apps"
-depends_on = ["models", "runtime"]
+path = "handoff.apps"
+depends_on = ["handoff.models", "handoff.runtime"]
 
 [[modules]]
-path = "workers"
-depends_on = ["models", "runtime"]
+path = "handoff.workers"
+depends_on = ["handoff.models", "handoff.runtime"]
 
 [[modules]]
-path = "handoff"
-depends_on = ["models", "runtime", "git_ops", "apps", "workers"]
+path = "handoff.cli"
+depends_on = ["handoff.models", "handoff.runtime", "handoff.git_ops", "handoff.apps", "handoff.workers"]
 
 [[interfaces]]
-from = ["models"]
+from = ["handoff.models"]
 expose = [
     "HandoffError", "Backend", "HerdrPlacement", "RexPlacement", "Placement",
     "HerdrSplit", "RexSplit", "Split", "BranchOrigin", "PrOrigin", "BareHandle",
@@ -37,25 +37,25 @@ expose = [
 ]
 
 [[interfaces]]
-from = ["runtime"]
+from = ["handoff.runtime"]
 expose = ["Env", "Runner", "run_process", "output", "read_json", "save_json", "json_matches"]
 
 [[interfaces]]
-from = ["git_ops"]
+from = ["handoff.git_ops"]
 expose = [
     "resolve_checkout", "branch_name", "read_pr", "prepare_worktree", "verify_range",
     "verify_removal", "copy_notes", "delete_worktree",
 ]
 
 [[interfaces]]
-from = ["apps"]
+from = ["handoff.apps"]
 expose = [
     "executable", "open_pane", "close_pane", "pane_live", "terminal_live",
     "capture_screen", "open_split", "close_split", "split_live",
 ]
 
 [[interfaces]]
-from = ["workers"]
+from = ["handoff.workers"]
 expose = [
     "LastSend", "ModelId", "session", "create_session", "move_session", "set_session_model",
     "diagnose", "answer", "send", "wait", "stop",

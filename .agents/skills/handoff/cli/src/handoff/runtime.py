@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
-from models import HandoffError
+from handoff.models import HandoffError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

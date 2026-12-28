@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import AliasPath, BaseModel, Field, TypeAdapter
 
-from models import Backend, HandoffError, HerdrPlacement, HerdrSplit, Placement, RexPlacement, RexSplit, Split
-from runtime import Env, Runner, output
+from handoff.models import Backend, HandoffError, HerdrPlacement, HerdrSplit, Placement, RexPlacement, RexSplit, Split
+from handoff.runtime import Env, Runner, output
 
 if TYPE_CHECKING:
     from collections.abc import Callable

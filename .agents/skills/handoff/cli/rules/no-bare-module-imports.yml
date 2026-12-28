@@ -3,14 +3,29 @@ language: Python
 severity: error
 message: Import individual names so Tach can check the module's public interface.
 files:
-  - src/**/*.py
+  - src/handoff/**/*.py
 rule:
-  kind: import_statement
-  has:
-    field: name
-    any:
-      - regex: '^(models|runtime|git_ops|apps|workers)$'
-      - kind: aliased_import
-        has:
-          field: name
-          regex: '^(models|runtime|git_ops|apps|workers)$'
+  any:
+    - all:
+        - kind: import_statement
+        - has:
+            field: name
+            any:
+              - regex: '^handoff\.(models|runtime|git_ops|apps|workers)$'
+              - kind: aliased_import
+                has:
+                  field: name
+                  regex: '^handoff\.(models|runtime|git_ops|apps|workers)$'
+    - all:
+        - kind: import_from_statement
+        - has:
+            field: module_name
+            regex: '^(handoff|\.)$'
+        - has:
+            field: name
+            any:
+              - regex: '^(models|runtime|git_ops|apps|workers)$'
+              - kind: aliased_import
+                has:
+                  field: name
+                  regex: '^(models|runtime|git_ops|apps|workers)$'

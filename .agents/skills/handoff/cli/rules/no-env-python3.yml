@@ -1,7 +1,7 @@
 id: no-env-python3
 language: Python
 severity: error
-message: Use the uv script shebang and inline metadata for executable Python scripts.
+message: Register CLI commands in pyproject.toml and run them with uv.
 rule:
   kind: comment
   regex: '^#!/usr/bin/env python3$'

@@ -3,14 +3,14 @@
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from apps import capture_screen, close_pane, close_split, open_pane, open_split, split_live, terminal_live
-from models import HerdrPlacement, HerdrSplit, RexSplit
+from handoff.apps import capture_screen, close_pane, close_split, open_pane, open_split, split_live, terminal_live
+from handoff.models import HerdrPlacement, HerdrSplit, RexSplit
 from tests.fakes import run_peer
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from runtime import Env
+    from handoff.runtime import Env
 
 
 def test_herdr_edits_only_its_space_and_reaps_terminals(env: Env, tmp_path: Path) -> None:

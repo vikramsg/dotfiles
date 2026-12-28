@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter
 
-from models import BareHandle, BranchOrigin, Handle, HandoffError
-from runtime import Env, Runner, output
+from handoff.models import BareHandle, BranchOrigin, Handle, HandoffError
+from handoff.runtime import Env, Runner, output
 
 if TYPE_CHECKING:
     from subprocess import CompletedProcess

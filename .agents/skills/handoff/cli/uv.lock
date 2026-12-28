@@ -60,9 +60,9 @@ wheels = [
 ]
 
 [[package]]
-name = "handoff-skill-cli"
-version = "0"
-source = { virtual = "." }
+name = "handoff"
+version = "0.1.0"
+source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
 ]

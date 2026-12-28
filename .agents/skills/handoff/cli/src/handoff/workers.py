@@ -7,8 +7,8 @@ from urllib.parse import quote, urlencode
 
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, model_validator
 
-from models import HandoffError
-from runtime import Env, Runner, read_json, save_json
+from handoff.models import HandoffError
+from handoff.runtime import Env, Runner, read_json, save_json
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
