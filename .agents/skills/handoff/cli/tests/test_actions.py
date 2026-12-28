@@ -1274,6 +1274,29 @@ def test_remove_refuses_a_detached_commit_kept_only_by_another_stale_origin_ref(
     assert env.handle_path("task").is_file()
 
 
+def test_remove_accepts_a_published_branch_detached_at_newer_origin_main(
+    env: Environment, services: Services, timing: WaitTiming, repo: Repo, git: Commands, opened: dict[str, Any]
+) -> None:
+    # Given
+    worktree = Path(opened["worktree"])
+    local_main = git.run(["git", "rev-parse", "refs/heads/main"], cwd=repo.checkout)
+    git.run(["git", "push", "--quiet", "origin", "task"], cwd=repo.checkout)
+    newer_main = git.run(["git", "commit-tree", "main^{tree}", "-p", "main", "-m", "newer main"], cwd=repo.origin)
+    git.run(["git", "update-ref", "refs/heads/main", newer_main], cwd=repo.origin)
+    git.run(["git", "fetch", "--quiet", "--refmap=", "origin", "refs/heads/main"], cwd=repo.checkout)
+    git.run(["git", "switch", "--quiet", "--detach", newer_main], cwd=worktree)
+
+    # When
+    removed = actions.remove(env, services, timing, "task")
+
+    # Then
+    assert removed["branch_deleted"] == "task"
+    assert not worktree.exists()
+    assert not env.handle_path("task").exists()
+    assert git.run(["git", "rev-parse", "refs/heads/main"], cwd=repo.checkout) == local_main
+    assert git.run(["git", "rev-parse", "refs/remotes/origin/main"], cwd=repo.checkout) == newer_main
+
+
 def test_remove_accepts_a_merged_pr_at_the_branch_head(
     git: Commands, env: Environment, services: Services, timing: WaitTiming, github: FakeGitHub, opened: dict[str, Any]
 ) -> None:

@@ -556,8 +556,8 @@ def _remove_worker(env: Environment, services: Services, timing: WaitTiming, han
 
 def _check_remove(env: Environment, services: Services, handle: SavedHandle) -> bool:
     commands = services.commands
-    on_origin, base = git_ops.check_nothing_lost(commands, services.github, env.checkout, handle.branch)
-    git_ops.check_head_kept(commands, handle.worktree, base)
+    on_origin, verified_refs = git_ops.check_nothing_lost(commands, services.github, env.checkout, handle.branch)
+    git_ops.check_head_kept(commands, handle.worktree, verified_refs)
     return on_origin
 
 

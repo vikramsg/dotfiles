@@ -166,33 +166,38 @@ def check_review_range(commands: Commands, worktree: Path, commits: ReviewRange)
         raise HandoffError(f"{commits.merge_base} is not an ancestor of {commits.head}")
 
 
-def check_nothing_lost(commands: Commands, github: GitHub, checkout: Path, branch: str) -> tuple[bool, str]:
-    """Refuse loss of commits; return whether the branch exists on origin and the verified origin ref."""
+def check_nothing_lost(commands: Commands, github: GitHub, checkout: Path, branch: str) -> tuple[bool, tuple[str, ...]]:
+    """Refuse loss of commits; return whether the branch exists on origin and the fetched origin refs."""
     default = default_branch(commands, checkout)
     fetch_branch(commands, checkout, default)
+    verified_refs = (f"origin/{default}",)
     on_origin = branch_on_origin(commands, checkout, branch)
     if on_origin:
         fetch_branch(commands, checkout, branch)
-    base = f"origin/{branch}" if on_origin else f"origin/{default}"
+        verified_refs += (f"origin/{branch}",)
     tip = commands.run(["git", "-C", str(checkout), "rev-parse", f"refs/heads/{branch}"])
     prs = github.pull_requests_for_head(branch)
     # A squash merge does not place the branch's commits on the default branch.
     if any(pr["state"] == "MERGED" and pr["headRefOid"] == tip for pr in prs):
-        return on_origin, base
+        return on_origin, verified_refs
     unique = commands.run(
-        ["git", "log", "--oneline", tip, "--not", base, f"--exclude={branch}", "--branches"],
+        ["git", "log", "--oneline", tip, "--not", *verified_refs, f"--exclude={branch}", "--branches"],
         cwd=checkout,
     )
     if unique:
-        raise HandoffError(f"{branch} has commits not kept by {base} or any surviving local branch:\n{unique}")
-    return on_origin, base
+        refs = ", ".join(verified_refs)
+        raise HandoffError(f"{branch} has commits not kept by {refs} or any surviving local branch:\n{unique}")
+    return on_origin, verified_refs
 
 
-def check_head_kept(commands: Commands, worktree: Path, base: str) -> None:
-    """Refuse detached commits outside local branches and the verified origin ref."""
-    detached = commands.run(["git", "-C", str(worktree), "log", "--oneline", "HEAD", "--not", base, "--branches"])
+def check_head_kept(commands: Commands, worktree: Path, verified_refs: tuple[str, ...]) -> None:
+    """Refuse detached commits outside local branches and the verified origin refs."""
+    detached = commands.run(
+        ["git", "-C", str(worktree), "log", "--oneline", "HEAD", "--not", *verified_refs, "--branches"]
+    )
     if detached:
-        raise HandoffError(f"{worktree} has commits at HEAD not kept by {base} or any local branch:\n{detached}")
+        refs = ", ".join(verified_refs)
+        raise HandoffError(f"{worktree} has commits at HEAD not kept by {refs} or any local branch:\n{detached}")
 
 
 def copy_notes(commands: Commands, worktree: Path, checkout: Path, branch: str) -> CopiedNotes:
