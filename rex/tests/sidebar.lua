@@ -256,6 +256,18 @@ assert(toggle_browser(ctx).block_id == browser.block_id)
 assert(splits == preceding_splits + 1 and last_move.anchor_block_id == placeholder)
 check_layout(0.57)
 
+local browser_column = { split = {
+  split_id = "split:browser", direction = "vertical", ratio = 0.4,
+  before = { block_id = "block:above-browser" }, after = web,
+} }
+root.split.after = browser_column
+preceding_splits = splits
+assert(toggle().hidden == nvim.block_id)
+assert(toggle().block_id == nvim.block_id)
+assert(splits == preceding_splits and last_move.anchor_block_id == main.block_id and last_move.side == "after")
+assert(root.split.before.split.after.block_id == nvim.block_id and root.split.before.split.ratio == 0.68)
+assert(root.split.after == browser_column and root.split.ratio == 0.57 and browser_column.split.ratio == 0.4)
+
 root = web
 nvim.placement = "detached"
 remember(nvim, "nvim", true, 0.68)

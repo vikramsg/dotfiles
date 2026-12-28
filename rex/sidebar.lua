@@ -60,7 +60,7 @@ local function sidebar_anchor(root, entries, kind)
   local browser_id = entries.browser.block_id
   if root.block_id == browser_id then return root, "before" end
   local split = root.split
-  if split and split.direction == "horizontal" and split.after.block_id == browser_id then
+  if split and split.direction == "horizontal" and find_pane(split.after, browser_id) then
     return split.before, "after"
   end
   return root, "after"
