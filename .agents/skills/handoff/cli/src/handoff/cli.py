@@ -96,14 +96,17 @@ def _parser() -> argparse.ArgumentParser:
     )
     attach.add_argument("--title", help="session title (defaults to the branch)")
     review = commands.add_parser(
-        "review", help="review commits beside the worker", description="Run from outside the worker's worktree."
+        "review",
+        help="review commits beside the worker",
+        description="Run in the background from outside the worker's worktree.",
     )
     review.add_argument("branch", help="worker branch")
     review.add_argument(
         "--range",
         required=True,
         metavar="BASE..HEAD",
-        help="two distinct full commit SHAs; base must be an ancestor of head",
+        help="two distinct full commit SHAs: HEAD is the worker's current commit, and BASE is its merge base "
+        "with the PR's base branch. BASE must be an ancestor of HEAD.",
     )
     review.add_argument("--continue", dest="resume", action="store_true", help="reuse the previous reviewer session")
     review.add_argument(
@@ -135,11 +138,14 @@ def _parser() -> argparse.ArgumentParser:
         help="interrupt the worker and close the review split",
         description="Interrupt the worker and reviewer and close the review split. Keep the worker and worktree.",
     )
+    default_note_dirs = ", ".join(f"{directory}/" for directory in HandoffConfig().note_dirs)
     remove = commands.add_parser(
         "remove",
         help="remove the worktree and local branch",
         description="Run from outside the target worktree after finishing or aborting any rebase. "
-        "Removal discards uncommitted changes and untracked files except preserved notes, and refuses to lose commits.",
+        f"Copies Git-ignored files from the configured note directories (default: {default_note_dirs}) "
+        "to the primary checkout and keeps the worker's OpenCode session there. "
+        "Discards uncommitted changes and remaining untracked files, and refuses to lose commits.",
     )
     for command in (send_command, wait_command, diagnose_command, stop_command):
         command.add_argument("branch", help="worker branch")
