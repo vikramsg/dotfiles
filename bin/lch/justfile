@@ -1,0 +1,15 @@
+run := "uv run --project ../.. --frozen"
+lint := "../../scripts/lint/python"
+
+default:
+    @just --list
+
+# Run static checks and tests.
+check:
+    {{run}} ruff format --config {{lint}}/ruff.toml --check .
+    {{run}} ruff check --config {{lint}}/ruff.toml .
+    {{run}} ty check --config-file {{lint}}/ty.toml .
+    {{run}} tach check
+    {{run}} ast-grep scan --config {{lint}}/sgconfig.yml .
+    {{run}} python {{lint}}/check.py --prod lch
+    {{run}} pytest

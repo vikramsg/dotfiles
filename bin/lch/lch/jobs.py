@@ -1,49 +1,56 @@
+"""Identify configured services and dispatch foreground commands."""
+
+from __future__ import annotations
+
+import os
 import re
-import sys
-from dataclasses import dataclass
+from typing import TYPE_CHECKING, NoReturn
 
-from lch.config import CommandService, LchConfig, Service, ServiceOS, load_config
+from pydantic import BaseModel
+
+from lch.config import CommandService, Service
+
+if TYPE_CHECKING:
+    from lch.config import LchConfig, LchSettings, ServiceOS
 
 
-@dataclass(frozen=True)
-class ServiceDefinition:
+class JobIdentity(BaseModel, frozen=True):
+    """A job ID and its label in the configured namespace."""
+
     job_id: str
     label: str
+
+
+class ServiceDefinition(JobIdentity):
+    """A configured service paired with its installed job identity."""
+
     service: Service
 
 
-@dataclass(frozen=True)
-class JobIdentity:
-    job_id: str
-    label: str
+class KnownJobStatus(JobIdentity):
+    """An installed or configured job's presence on disk and in its manager."""
+
+    installed: bool
+    loaded: bool
 
 
 class UnsupportedServiceError(ValueError):
     """A configured service excludes the current OS."""
 
 
-def _current_os() -> ServiceOS | None:
-    if sys.platform == "darwin":
-        return "macos"
-    if sys.platform.startswith("linux"):
-        return "linux"
-    return None
-
-
 def _supports_os(service: Service, current_os: ServiceOS | None) -> bool:
     return not isinstance(service, CommandService) or service.os is None or current_os in service.os
 
 
-def get_job_identity(job_id: str) -> JobIdentity:
+def get_job_identity(job_id: str, config: LchConfig) -> JobIdentity:
+    """Validate a job ID before using it to name native files."""
     if re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", job_id) is None:
         raise ValueError(f"Invalid job ID: {job_id}")
-    return JobIdentity(job_id=job_id, label=f"{load_config().namespace}.{job_id}")
+    return JobIdentity(job_id=job_id, label=f"{config.namespace}.{job_id}")
 
 
-def list_service_definitions(config: LchConfig | None = None) -> list[ServiceDefinition]:
+def list_service_definitions(config: LchConfig, current_os: ServiceOS | None) -> list[ServiceDefinition]:
     """List configured services supported on the current OS."""
-    config = config if config is not None else load_config()
-    current_os = _current_os()
     return [
         ServiceDefinition(
             job_id=service_id,
@@ -55,13 +62,24 @@ def list_service_definitions(config: LchConfig | None = None) -> list[ServiceDef
     ]
 
 
-def get_service_definition(job_id: str) -> ServiceDefinition:
+def get_service_definition(job_id: str, config: LchConfig, settings: LchSettings) -> ServiceDefinition:
     """Look up a configured service and require support for the current OS."""
-    config = load_config()
     service = config.services.get(job_id)
     if service is None:
         raise KeyError(f"Unknown job: {job_id}")
-    current_os = _current_os()
+    current_os = settings.service_os
     if not _supports_os(service, current_os):
-        raise UnsupportedServiceError(f"{job_id} is not supported on {current_os or sys.platform}")
+        raise UnsupportedServiceError(f"{job_id} is not supported on {current_os or settings.platform}")
     return ServiceDefinition(job_id=job_id, label=f"{config.namespace}.{job_id}", service=service)
+
+
+def run_command_service(service: CommandService, settings: LchSettings) -> NoReturn:
+    """Replace LCH so the native manager keeps the same PID and log streams."""
+    command = list(service.command)
+    configured_path = settings.tool_path(command[0])
+    if configured_path.exists():
+        executable = configured_path.absolute()
+        command[0] = str(executable)
+    else:
+        executable = settings.find_executable(command[0])
+    os.execv(executable, command)

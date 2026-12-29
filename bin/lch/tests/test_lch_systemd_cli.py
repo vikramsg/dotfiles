@@ -1,275 +1,151 @@
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+import pytest
 from click.testing import CliRunner
 
+from lch.cli import lch_app
+from lch.config import CommandService, LchConfig
+from lch.systemd import install_job, install_watcher, list_known_jobs
 
-def write_config(path: Path, payload: dict) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f'namespace = "{payload["namespace"]}"\n')
-    return path
+if TYPE_CHECKING:
+    from .fakes import NativeCommands
 
 
-def test_systemd_install_watcher_writes_explicit_dispatch_command(
-    tmp_path, monkeypatch
-):
-    config_file = write_config(
-        tmp_path / ".config/lch/config.toml", {"namespace": "com.example"}
-    )
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
+def test_systemd_install_watcher_writes_explicit_dispatch_command(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("linux")
+    config = LchConfig(namespace="com.example")
+    watched = settings.home / "watched"
 
-    import lch.systemd as systemd_module
-
-    monkeypatch.setattr(systemd_module.sys, "platform", "linux")
-    calls: list[list[str]] = []
-    monkeypatch.setattr(
-        systemd_module.subprocess,
-        "run",
-        lambda command, **_kwargs: calls.append(command),
-    )
-
-    path_unit = systemd_module.install_watcher(
+    # WHEN
+    path = install_watcher(
         "lch-example-watcher",
-        watch_path=tmp_path / "watched",
-        dispatch_command=["/usr/local/bin/example", "run", "source"],
+        config,
+        settings,
+        watch_path=watched,
+        dispatch_command=("/usr/local/bin/example", "run", "source"),
     )
-    service_unit = path_unit.with_suffix(".service")
 
-    assert "PathModified=" + str(tmp_path / "watched") in path_unit.read_text()
-    assert "ExecStart=/usr/local/bin/example run source" in service_unit.read_text()
-    assert calls == [
-        ["systemctl", "--user", "daemon-reload"],
-        [
-            "systemctl",
-            "--user",
-            "enable",
-            "--now",
-            "com.example.lch-example-watcher.path",
-        ],
+    # THEN
+    assert f"PathModified={watched.resolve()}" in path.read_text(encoding="utf-8")
+    assert "ExecStart=/usr/local/bin/example run source" in path.with_suffix(".service").read_text(encoding="utf-8")
+    assert native_commands.calls("systemctl") == [
+        ["--user", "daemon-reload"],
+        ["--user", "enable", "--now", "com.example.lch-example-watcher.path"],
     ]
 
 
-def test_systemd_list_includes_installed_generic_watchers_without_duplicates(
-    tmp_path, monkeypatch
-):
-    config_file = write_config(
-        tmp_path / ".config/lch/config.toml", {"namespace": "com.example"}
+def test_systemd_list_includes_installed_generic_watchers_without_duplicates(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("linux")
+    config = LchConfig(
+        namespace="com.example",
+        services={"lch-example-watcher": CommandService(command=("example", "run"))},
     )
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
-
-    import lch.systemd as systemd_module
-
-    unit_directory = tmp_path / ".config/systemd/user"
+    unit_directory = settings.home / ".config/systemd/user"
     unit_directory.mkdir(parents=True)
-    for label in [
-        "com.example.lch-screenshot-clipboard",
-        "com.example.lch-example-watcher",
-    ]:
-        (unit_directory / f"{label}.path").write_text("")
-    monkeypatch.setattr(
-        systemd_module,
-        "is_job_loaded",
-        lambda label: label == "com.example.lch-example-watcher",
-    )
+    for label in ("com.example.lch-screenshot-clipboard", "com.example.lch-example-watcher"):
+        (unit_directory / f"{label}.path").touch()
+    (unit_directory / "com.example.lch-example-watcher.service").touch()
+    native_commands.mark_loaded("com.example.lch-example-watcher.path")
 
-    jobs = systemd_module.list_known_jobs()
+    # WHEN
+    jobs = list_known_jobs(config, settings)
 
-    assert [job.job_id for job in jobs] == [
-        "lch-example-watcher",
-        "lch-screenshot-clipboard",
+    # THEN
+    assert [(job.job_id, job.installed, job.loaded) for job in jobs] == [
+        ("lch-example-watcher", True, True),
+        ("lch-screenshot-clipboard", True, False),
     ]
-    assert jobs[0].installed is True
-    assert jobs[0].loaded is True
-    assert jobs[1].installed is True
-    assert jobs[1].loaded is False
 
 
-def test_cli_install_uses_systemd_on_linux(monkeypatch):
-    import lch.cli as cli_module
+def test_cli_install_uses_systemd_on_linux(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("linux")
+    settings.config_file.parent.mkdir(parents=True)
+    settings.config_file.write_text('[services.lch-screenshot-clipboard]\ncommand = ["example"]\n', encoding="utf-8")
 
-    monkeypatch.setattr(cli_module.sys, "platform", "linux")
-    monkeypatch.setattr(cli_module, "install_job_systemd", lambda job_id: Path(f"/tmp/{job_id}.path"))
-    monkeypatch.setattr(
-        cli_module,
-        "install_job_launchd",
-        lambda _job_id: (_ for _ in ()).throw(AssertionError("launchd install should not be used on linux")),
-    )
+    # WHEN
+    result = CliRunner().invoke(lch_app(), ["install", "lch-screenshot-clipboard"], obj=settings)
 
-    runner = CliRunner()
-    result = runner.invoke(cli_module.main, ["install", "lch-screenshot-clipboard"])
-
-    assert result.exit_code == 0
-    assert result.output.splitlines() == ["/tmp/lch-screenshot-clipboard.path"]
+    # THEN
+    assert result.exit_code == 0, result.output
+    unit_path = settings.home / ".config/systemd/user/com.vikramsg.dotfiles.lch-screenshot-clipboard.service"
+    assert Path(result.output.strip()) == unit_path
+    assert unit_path.is_file()
+    assert not (settings.home / "Library").exists()
 
 
-def test_cli_status_uses_systemd_on_linux(monkeypatch):
-    import lch.cli as cli_module
+def test_cli_status_uses_systemd_on_linux(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("linux")
+    label = "com.vikramsg.dotfiles.lch-screenshot-clipboard"
+    native_commands.mark_loaded(f"{label}.service")
 
-    monkeypatch.setattr(cli_module.sys, "platform", "linux")
-    monkeypatch.setattr(cli_module, "status_job_systemd", lambda _job_id: "loaded")
-    monkeypatch.setattr(
-        cli_module,
-        "status_job_launchd",
-        lambda _job_id: (_ for _ in ()).throw(AssertionError("launchd status should not be used on linux")),
-    )
+    # WHEN
+    result = CliRunner().invoke(lch_app(), ["status", "lch-screenshot-clipboard"], obj=settings)
 
-    runner = CliRunner()
-    result = runner.invoke(cli_module.main, ["status", "lch-screenshot-clipboard"])
-
-    assert result.exit_code == 0
+    # THEN
+    assert result.exit_code == 0, result.output
     assert result.output.splitlines() == ["loaded"]
-
-
-def test_cli_logs_runs_journalctl_on_linux(monkeypatch):
-    import lch.cli as cli_module
-
-    monkeypatch.setattr(cli_module.sys, "platform", "linux")
-    monkeypatch.setattr(
-        cli_module,
-        "logs_job_systemd",
-        lambda _job_id: (
-            "journalctl --user -u com.vikramsg.dotfiles.lch-example-watcher.service",
-            "journalctl --user -u com.vikramsg.dotfiles.lch-example-watcher.path",
-        ),
-    )
-
-    calls: list[list[str]] = []
-
-    def fake_run(command: list[str], *, check: bool, text: bool) -> object:
-        calls.append(command)
-        assert check is True
-        assert text is True
-
-        class Result:
-            returncode = 0
-
-        return Result()
-
-    monkeypatch.setattr(cli_module.subprocess, "run", fake_run)
-
-    runner = CliRunner()
-    result = runner.invoke(
-        cli_module.main, ["logs", "lch-example-watcher", "--lines", "50"]
-    )
-
-    assert result.exit_code == 0
-    assert calls == [
-        [
-            "journalctl",
-            "--user",
-            "-n",
-            "50",
-            "-u",
-            "com.vikramsg.dotfiles.lch-example-watcher.service",
-            "-u",
-            "com.vikramsg.dotfiles.lch-example-watcher.path",
-        ]
+    assert native_commands.calls("systemctl") == [
+        ["--user", "is-active", f"{label}.path"],
+        ["--user", "is-active", f"{label}.service"],
     ]
 
 
-def test_cli_logs_can_follow_journalctl_on_linux(monkeypatch):
-    import lch.cli as cli_module
+@pytest.mark.parametrize("follow_flags", [[], ["--follow"]])
+def test_cli_logs_runs_journalctl_on_linux(native_commands: NativeCommands, follow_flags: list[str]) -> None:
+    # GIVEN
+    settings = native_commands.settings("linux")
+    label = "com.vikramsg.dotfiles.lch-example-watcher"
+    journal_follow = ["-f"] if follow_flags else []
 
-    monkeypatch.setattr(cli_module.sys, "platform", "linux")
-    monkeypatch.setattr(
-        cli_module,
-        "logs_job_systemd",
-        lambda _job_id: (
-            "journalctl --user -u com.vikramsg.dotfiles.lch-example-watcher.service",
-            "journalctl --user -u com.vikramsg.dotfiles.lch-example-watcher.path",
-        ),
+    # WHEN
+    result = CliRunner().invoke(
+        lch_app(), ["logs", "lch-example-watcher", "--lines", "50", *follow_flags], obj=settings
     )
 
-    calls: list[list[str]] = []
-
-    def fake_run(command: list[str], *, check: bool, text: bool) -> object:
-        calls.append(command)
-        assert check is True
-        assert text is True
-
-        class Result:
-            returncode = 0
-
-        return Result()
-
-    monkeypatch.setattr(cli_module.subprocess, "run", fake_run)
-
-    runner = CliRunner()
-    result = runner.invoke(
-        cli_module.main,
-        ["logs", "lch-example-watcher", "--follow", "--lines", "50"],
-    )
-
-    assert result.exit_code == 0
-    assert calls == [
-        [
-            "journalctl",
-            "--user",
-            "-n",
-            "50",
-            "-f",
-            "-u",
-            "com.vikramsg.dotfiles.lch-example-watcher.service",
-            "-u",
-            "com.vikramsg.dotfiles.lch-example-watcher.path",
-        ]
+    # THEN
+    assert result.exit_code == 0, result.output
+    assert native_commands.calls("journalctl") == [
+        ["--user", "-n", "50", *journal_follow, "-u", f"{label}.service", "-u", f"{label}.path"],
     ]
 
 
-def test_cli_logs_can_print_journalctl_commands_on_linux(monkeypatch):
-    import lch.cli as cli_module
+def test_cli_logs_can_print_journalctl_commands(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("linux")
+    label = "com.vikramsg.dotfiles.lch-example-watcher"
 
-    monkeypatch.setattr(cli_module.sys, "platform", "linux")
-    monkeypatch.setattr(
-        cli_module,
-        "logs_job_systemd",
-        lambda _job_id: (
-            "journalctl --user -u com.vikramsg.dotfiles.lch-example-watcher.service",
-            "journalctl --user -u com.vikramsg.dotfiles.lch-example-watcher.path",
-        ),
-    )
+    # WHEN
+    result = CliRunner().invoke(lch_app(), ["logs", "lch-example-watcher", "--paths"], obj=settings)
 
-    runner = CliRunner()
-    result = runner.invoke(cli_module.main, ["logs", "lch-example-watcher", "--paths"])
-
-    assert result.exit_code == 0
-    assert result.output.splitlines() == [
-        "journalctl --user -u com.vikramsg.dotfiles.lch-example-watcher.service",
-        "journalctl --user -u com.vikramsg.dotfiles.lch-example-watcher.path",
-    ]
+    # THEN
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [f"journalctl --user -u {label}.service", f"journalctl --user -u {label}.path"]
+    assert not (native_commands.directory / "journalctl.calls").exists()
 
 
-def test_systemd_install_runs_a_configured_command_service_and_keeps_it_running(tmp_path, monkeypatch):
-    config_file = tmp_path / ".config/lch/config.toml"
-    config_file.parent.mkdir(parents=True)
-    config_file.write_text(
-        'namespace = "com.example"\n[services.lch-watcher]\ncommand = ["example-watcher", "watch"]\n'
-    )
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
+def test_systemd_install_runs_a_configured_command_service_and_keeps_it_running(
+    native_commands: NativeCommands,
+) -> None:
+    # GIVEN
+    settings = native_commands.settings("linux")
+    config = LchConfig(namespace="com.example", services={"lch-watcher": CommandService(command=("example", "watch"))})
 
-    import lch.systemd as systemd_module
+    # WHEN
+    unit_path = install_job("lch-watcher", config, settings)
 
-    monkeypatch.setattr(systemd_module.sys, "platform", "linux")
-    calls: list[list[str]] = []
-
-    def fake_run(command, *, check, text, capture_output=False):
-        calls.append(command)
-
-        class Result:
-            returncode = 0
-
-        return Result()
-
-    monkeypatch.setattr(systemd_module.subprocess, "run", fake_run)
-
-    unit_path = systemd_module.install_job("lch-watcher")
-
-    assert unit_path == tmp_path / ".config/systemd/user/com.example.lch-watcher.service"
-    unit = unit_path.read_text()
-    assert f"ExecStart={tmp_path}/.local/bin/lch run lch-watcher" in unit
+    # THEN
+    assert unit_path == settings.home / ".config/systemd/user/com.example.lch-watcher.service"
+    unit = unit_path.read_text(encoding="utf-8")
+    assert f"ExecStart={settings.home}/.local/bin/lch run lch-watcher" in unit
     assert "Restart=always" in unit
     assert "WantedBy=default.target" in unit
-    assert ["systemctl", "--user", "enable", "com.example.lch-watcher.service"] in calls
-    assert ["systemctl", "--user", "restart", "com.example.lch-watcher.service"] in calls
+    assert native_commands.calls("systemctl") == [
+        ["--user", "daemon-reload"],
+        ["--user", "enable", "com.example.lch-watcher.service"],
+        ["--user", "restart", "com.example.lch-watcher.service"],
+    ]

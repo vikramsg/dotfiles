@@ -1,56 +1,37 @@
-import os
+"""Translate LCH jobs into systemd user units."""
+
+from __future__ import annotations
+
 import shlex
 import subprocess
-import sys
-from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from lch.config import CommandService, load_config
-from lch.jobs import JobIdentity, ServiceDefinition, get_job_identity, get_service_definition
-from lch.jobs import list_service_definitions
+from pydantic import BaseModel
 
-# Seconds systemd waits before restarting a command service that exited, as launchd's
-# ThrottleInterval does for the same services on macOS.
-SERVICE_RESTART_SECONDS = 10
+from lch.config import SERVICE_RESTART_SECONDS, CommandService
+from lch.jobs import KnownJobStatus, get_job_identity, get_service_definition, list_service_definitions
+
+if TYPE_CHECKING:
+    from lch.config import LchConfig, LchSettings
+    from lch.jobs import JobIdentity, ServiceDefinition
 
 
-@dataclass(frozen=True)
-class JobUnitPaths:
+class _JobUnitPaths(BaseModel, frozen=True):
     path_unit: Path
     service_unit: Path
 
 
-@dataclass(frozen=True)
-class KnownJobStatus:
-    job_id: str
-    label: str
-    installed: bool
-    loaded: bool
+def _unit_directory(home: Path) -> Path:
+    return home / ".config/systemd/user"
 
 
-def get_home_directory(home: Path | None = None) -> Path:
-    if home is not None:
-        return home.expanduser()
-    return Path(os.environ.get("HOME", str(Path.home()))).expanduser()
+def _job_unit_paths(job: JobIdentity, home: Path) -> _JobUnitPaths:
+    directory = _unit_directory(home)
+    return _JobUnitPaths(path_unit=directory / f"{job.label}.path", service_unit=directory / f"{job.label}.service")
 
 
-def get_systemd_user_directory() -> Path:
-    return get_home_directory() / ".config/systemd/user"
-
-
-def get_lch_executable_path() -> Path:
-    return Path(os.environ.get("LCH_BIN_PATH", str(get_home_directory() / ".local/bin/lch"))).expanduser()
-
-
-def get_job_unit_paths(job: JobIdentity | ServiceDefinition) -> JobUnitPaths:
-    unit_directory = get_systemd_user_directory()
-    return JobUnitPaths(
-        path_unit=unit_directory / f"{job.label}.path",
-        service_unit=unit_directory / f"{job.label}.service",
-    )
-
-
-def build_path_unit(job: JobIdentity, *, watch_path: Path) -> str:
+def _path_unit_text(job: JobIdentity, watch_path: Path) -> str:
     return "\n".join(
         [
             "[Unit]",
@@ -68,17 +49,16 @@ def build_path_unit(job: JobIdentity, *, watch_path: Path) -> str:
     )
 
 
-def build_command_service_unit(service: ServiceDefinition, *, executable_path: Path) -> str:
-    """A unit that keeps `lch run <service>` running, which execs the configured command."""
+def _command_service_unit_text(service: ServiceDefinition, settings: LchSettings) -> str:
     # User units start with systemd's minimal PATH; tools install into ~/.local/bin.
-    path = f"{get_home_directory() / '.local/bin'}:/usr/local/bin:/usr/bin:/bin"
+    path = f"{settings.home / '.local/bin'}:/usr/local/bin:/usr/bin:/bin"
     return "\n".join(
         [
             "[Unit]",
             f"Description={service.label}",
             "",
             "[Service]",
-            f"ExecStart={executable_path} run {service.job_id}",
+            f"ExecStart={settings.tool_path('lch')} run {service.job_id}",
             f"Environment=PATH={path}",
             "Restart=always",
             f"RestartSec={SERVICE_RESTART_SECONDS}",
@@ -90,7 +70,7 @@ def build_command_service_unit(service: ServiceDefinition, *, executable_path: P
     )
 
 
-def build_watcher_service_unit(job: JobIdentity, *, dispatch_command: list[str]) -> str:
+def _watcher_service_unit_text(job: JobIdentity, dispatch_command: tuple[str, ...]) -> str:
     return "\n".join(
         [
             "[Unit]",
@@ -104,118 +84,100 @@ def build_watcher_service_unit(job: JobIdentity, *, dispatch_command: list[str])
     )
 
 
-def install_job(job_id: str) -> Path:
-    if not sys.platform.startswith("linux"):
-        raise RuntimeError("systemd jobs can only be installed on Linux")
+def _is_job_loaded(label: str, systemctl: Path) -> bool:
+    return any(
+        subprocess.run([systemctl, "--user", "is-active", unit], capture_output=True, check=False).returncode == 0
+        for unit in (f"{label}.path", f"{label}.service")
+    )
 
-    service = get_service_definition(job_id)
+
+def install_job(job_id: str, config: LchConfig, settings: LchSettings) -> Path:
+    """Install and start a persistent systemd unit for a configured command."""
+    if settings.service_os != "linux":
+        raise RuntimeError("systemd jobs can only be installed on Linux")
+    service = get_service_definition(job_id, config, settings)
     if not isinstance(service.service, CommandService):
-        raise RuntimeError(f"{job_id}: only command services can be installed on Linux")
-    paths = get_job_unit_paths(service)
+        raise TypeError(f"{job_id}: only command services can be installed on Linux")
+    systemctl = settings.find_executable("systemctl")
+    paths = _job_unit_paths(service, settings.home)
     paths.service_unit.parent.mkdir(parents=True, exist_ok=True)
-    paths.service_unit.write_text(build_command_service_unit(service, executable_path=get_lch_executable_path()))
-    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, text=True)
-    # restart: a reinstall picks up a newly installed version of the command.
-    subprocess.run(["systemctl", "--user", "enable", f"{service.label}.service"], check=True, text=True)
-    subprocess.run(["systemctl", "--user", "restart", f"{service.label}.service"], check=True, text=True)
+    paths.service_unit.write_text(_command_service_unit_text(service, settings), encoding="utf-8")
+    subprocess.run([systemctl, "--user", "daemon-reload"], check=True)
+    subprocess.run([systemctl, "--user", "enable", paths.service_unit.name], check=True)
+    # A reinstall picks up a newly installed version of the configured command.
+    subprocess.run([systemctl, "--user", "restart", paths.service_unit.name], check=True)
     return paths.service_unit
 
 
 def install_watcher(
-    job_id: str, *, watch_path: Path, dispatch_command: list[str]
+    job_id: str, config: LchConfig, settings: LchSettings, *, watch_path: Path, dispatch_command: tuple[str, ...]
 ) -> Path:
-    if not sys.platform.startswith("linux"):
+    """Install a systemd path unit and its oneshot dispatch service."""
+    if settings.service_os != "linux":
         raise RuntimeError("systemd jobs can only be installed on Linux")
-
-    job = get_job_identity(job_id)
-    paths = get_job_unit_paths(job)
+    job = get_job_identity(job_id, config)
+    paths = _job_unit_paths(job, settings.home)
+    systemctl = settings.find_executable("systemctl")
     paths.path_unit.parent.mkdir(parents=True, exist_ok=True)
-    paths.path_unit.write_text(
-        build_path_unit(job, watch_path=watch_path.expanduser().resolve())
-    )
-    paths.service_unit.write_text(
-        build_watcher_service_unit(job, dispatch_command=dispatch_command)
-    )
-    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, text=True)
-    subprocess.run(
-        ["systemctl", "--user", "enable", "--now", f"{job.label}.path"],
-        check=True,
-        text=True,
-    )
+    paths.path_unit.write_text(_path_unit_text(job, settings.expand_path(watch_path).resolve()), encoding="utf-8")
+    paths.service_unit.write_text(_watcher_service_unit_text(job, dispatch_command), encoding="utf-8")
+    subprocess.run([systemctl, "--user", "daemon-reload"], check=True)
+    subprocess.run([systemctl, "--user", "enable", "--now", paths.path_unit.name], check=True)
     return paths.path_unit
 
 
-def uninstall_job(job_id: str) -> Path:
-    job = get_job_identity(job_id)
-    paths = get_job_unit_paths(job)
-
-    for unit in (f"{job.label}.path", f"{job.label}.service"):
-        subprocess.run(
-            ["systemctl", "--user", "disable", "--now", unit],
-            check=False,
-            text=True,
-            capture_output=True,
-        )
-    if paths.path_unit.exists():
-        paths.path_unit.unlink()
-    if paths.service_unit.exists():
-        paths.service_unit.unlink()
-    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, text=True)
+def uninstall_job(job_id: str, config: LchConfig, settings: LchSettings) -> Path:
+    """Disable and remove both native unit paths when present."""
+    job = get_job_identity(job_id, config)
+    paths = _job_unit_paths(job, settings.home)
+    systemctl = settings.find_executable("systemctl")
+    for path in (paths.path_unit, paths.service_unit):
+        subprocess.run([systemctl, "--user", "disable", "--now", path.name], capture_output=True, check=False)
+    for path in (paths.path_unit, paths.service_unit):
+        path.unlink(missing_ok=True)
+    subprocess.run([systemctl, "--user", "daemon-reload"], check=True)
     return paths.path_unit
 
 
-def status_job(job_id: str) -> str:
-    job = get_job_identity(job_id)
-    return "loaded" if is_job_loaded(job.label) else "not loaded"
+def status_job(job_id: str, config: LchConfig, settings: LchSettings) -> str:
+    """Report loaded if either the path unit or service unit is active."""
+    job = get_job_identity(job_id, config)
+    return "loaded" if _is_job_loaded(job.label, settings.find_executable("systemctl")) else "not loaded"
 
 
-def is_job_loaded(label: str) -> bool:
-    """A path job is loaded when its .path unit is active; a command service, when its .service is."""
-    for unit in (f"{label}.path", f"{label}.service"):
-        result = subprocess.run(
-            ["systemctl", "--user", "is-active", unit],
-            check=False,
-            text=True,
-            capture_output=True,
-        )
-        if result.returncode == 0:
-            return True
-    return False
-
-
-def list_known_jobs() -> list[KnownJobStatus]:
-    config = load_config()
+def list_known_jobs(config: LchConfig, settings: LchSettings) -> list[KnownJobStatus]:
+    """Merge configured services with installed path units in the LCH namespace."""
     rows: dict[str, KnownJobStatus] = {}
-    for service in list_service_definitions(config):
-        rows[service.job_id] = KnownJobStatus(
-            job_id=service.job_id,
-            label=service.label,
-            installed=get_job_unit_paths(service).service_unit.exists(),
-            loaded=is_job_loaded(service.label),
-        )
+    services = list_service_definitions(config, settings.service_os)
+    if services:
+        systemctl = settings.find_executable("systemctl")
+        for service in services:
+            rows[service.job_id] = KnownJobStatus(
+                job_id=service.job_id,
+                label=service.label,
+                installed=_job_unit_paths(service, settings.home).service_unit.exists(),
+                loaded=_is_job_loaded(service.label, systemctl),
+            )
 
     namespace_prefix = f"{config.namespace}."
-    unit_directory = get_systemd_user_directory()
-    for path_unit in sorted(unit_directory.glob(f"{namespace_prefix}*.path")):
-        label = path_unit.name.removesuffix(".path")
+    directory = _unit_directory(settings.home)
+    for path_unit in sorted(directory.glob(f"{namespace_prefix}*.path")):
+        label = path_unit.stem
         job_id = label.removeprefix(namespace_prefix)
-        if job_id in config.services:
-            continue
-        rows.setdefault(
-            job_id,
-            KnownJobStatus(
-                job_id=job_id,
-                label=label,
-                installed=True,
-                loaded=is_job_loaded(label),
-            ),
-        )
+        if job_id not in config.services:
+            rows.setdefault(
+                job_id,
+                KnownJobStatus(
+                    job_id=job_id,
+                    label=label,
+                    installed=True,
+                    loaded=_is_job_loaded(label, settings.find_executable("systemctl")),
+                ),
+            )
     return [rows[job_id] for job_id in sorted(rows)]
 
 
-def logs_job(job_id: str) -> tuple[str, str]:
-    job = get_job_identity(job_id)
-    return (
-        f"journalctl --user -u {job.label}.service",
-        f"journalctl --user -u {job.label}.path",
-    )
+def logs_job(job_id: str, config: LchConfig) -> tuple[str, str]:
+    """Return the journal unit names for both kinds of LCH unit."""
+    job = get_job_identity(job_id, config)
+    return f"{job.label}.service", f"{job.label}.path"

@@ -1,0 +1,54 @@
+source_roots = ["."]
+exclude = ["tests"]
+exact = true
+ignore_type_checking_imports = false
+forbid_circular_dependencies = true
+root_module = "forbid"
+
+[[modules]]
+path = "ocost.cli"
+depends_on = ["ocost.api", "ocost.models", "ocost.render", "ocost.report", "ocost.window"]
+
+[[modules]]
+path = "ocost.api"
+depends_on = ["ocost.models", "ocost.window"]
+
+[[modules]]
+path = "ocost.render"
+depends_on = ["ocost.models", "ocost.window"]
+
+[[modules]]
+path = "ocost.report"
+depends_on = ["ocost.models"]
+
+[[modules]]
+path = "ocost.models"
+depends_on = []
+
+[[modules]]
+path = "ocost.window"
+depends_on = []
+
+[[interfaces]]
+from = ["ocost.cli"]
+expose = ["main"]
+
+[[interfaces]]
+from = ["ocost.api"]
+expose = ["API", "APIError", "Connection"]
+
+[[interfaces]]
+from = ["ocost.render"]
+expose = ["render_report"]
+
+[[interfaces]]
+from = ["ocost.report"]
+expose = ["ProjectSelectionError", "exclude_projects", "resolve_projects"]
+
+[[interfaces]]
+from = ["ocost.models"]
+expose = ["Activity", "ModelUsage", "Project", "ProjectUsage", "Report", "Stats", "StatsResponse", "Tokens"]
+
+[[interfaces]]
+from = ["ocost.window"]
+expose = ["Window"]

@@ -1,0 +1,38 @@
+source_roots = ["."]
+exclude = ["tests"]
+exact = true
+ignore_type_checking_imports = false
+forbid_circular_dependencies = true
+root_module = "forbid"
+
+[[modules]]
+path = "opener_tunnel.config"
+depends_on = []
+
+[[modules]]
+path = "opener_tunnel.server"
+depends_on = []
+
+[[modules]]
+path = "opener_tunnel.supervisor"
+depends_on = []
+
+[[modules]]
+path = "opener_tunnel.cli"
+depends_on = ["opener_tunnel.config", "opener_tunnel.server", "opener_tunnel.supervisor"]
+
+[[interfaces]]
+from = ["opener_tunnel.cli"]
+expose = ["main"]
+
+[[interfaces]]
+from = ["opener_tunnel.config"]
+expose = ["ConfigError", "load_config"]
+
+[[interfaces]]
+from = ["opener_tunnel.server"]
+expose = ["UnixSocketServer"]
+
+[[interfaces]]
+from = ["opener_tunnel.supervisor"]
+expose = ["Supervisor", "stop_on_signals"]

@@ -48,7 +48,7 @@ uv run --group dev pytest
 Thin native lifecycle adapter that installs and manages launchd/systemd watchers and configured services.
 
 - Install: `uv tool install ./bin/lch --force`
-- Test: from `bin/lch`, run `uv run pytest`
+- Check and test: `just --justfile bin/lch/justfile check`
 - Docs: `bin/lch/README.md`, `lch/README.md`
 
 ## gh-stats
@@ -68,6 +68,8 @@ to send one newline-terminated URL to `~/.opener.sock` and requires the Mac's
 success acknowledgement before returning success.
 
 See `bin/opener_tunnel/README.md` and `opener_tunnel/config.toml`.
+
+- Check and test: `just --justfile bin/opener_tunnel/justfile check`
 
 ---
 
