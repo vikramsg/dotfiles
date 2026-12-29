@@ -8,10 +8,8 @@ import signal
 import subprocess
 import time
 from contextlib import suppress
-from functools import partial
 from math import ceil
 from pathlib import Path
-from threading import Event
 from typing import TYPE_CHECKING, Literal
 from xml.parsers.expat import ExpatError
 
@@ -53,6 +51,15 @@ class PaginatedLaunchdJobs(BaseModel, frozen=True):
     total_items: int
     total_pages: int
     items: list[DiscoveredLaunchdJob]
+
+
+class _StopRequest:
+    def __init__(self) -> None:
+        self.requested = False
+
+    def request(self, _signum: int, _frame: FrameType | None) -> None:
+        # A signal can interrupt the main thread while it holds a lock.
+        self.requested = True
 
 
 def _job_paths(job: JobIdentity, home: Path) -> JobPaths:
@@ -140,10 +147,6 @@ def _application_pids(executable_path: Path) -> set[int]:
             case [pid, command] if pid.isdigit() and command.rstrip() == str(executable_path):
                 pids.add(int(pid))
     return pids
-
-
-def _request_stop(stopping: Event, _signum: int, _frame: FrameType | None) -> None:
-    stopping.set()
 
 
 def format_display_path(path: Path, home: Path) -> str:
@@ -309,10 +312,9 @@ def run_macos_application(
     paths.stdout_log_path.parent.mkdir(parents=True, exist_ok=True)
     paths.stdout_log_path.touch(exist_ok=True)
     paths.stderr_log_path.touch(exist_ok=True)
-    stopping = Event()
-    request_stop = partial(_request_stop, stopping)
-    previous_term = signal.signal(signal.SIGTERM, request_stop)
-    previous_interrupt = signal.signal(signal.SIGINT, request_stop)
+    stopping = _StopRequest()
+    previous_term = signal.signal(signal.SIGTERM, stopping.request)
+    previous_interrupt = signal.signal(signal.SIGINT, stopping.request)
     command = [
         open_executable,
         "-W",
@@ -325,16 +327,16 @@ def run_macos_application(
     ]
     try:
         with subprocess.Popen(command) as process:
-            while process.poll() is None and not stopping.wait(0.1):
-                pass
-            if stopping.is_set():
+            while not stopping.requested and process.poll() is None:
+                time.sleep(0.1)
+            if stopping.requested:
                 try:
                     stop_application(executable_path)
                 finally:
                     if process.poll() is None:
                         process.terminate()
             return_code = process.wait()
-            if return_code and not stopping.is_set():
+            if return_code and not stopping.requested:
                 raise subprocess.CalledProcessError(return_code, command)
     finally:
         signal.signal(signal.SIGTERM, previous_term)

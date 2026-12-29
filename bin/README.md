@@ -61,15 +61,10 @@ Summarize merged pull requests by week, repository, or both using the authentica
 
 ## opener-tunnel and xdg-open
 
-Run `just opener-tunnel` on the Mac to install the config-driven listener and
-LCH service. The service uses the existing private `vm` SSH alias and writes the
-SSH process's output to its LCH logs. The VM-side `xdg-open` wrapper continues
-to send one newline-terminated URL to `~/.opener.sock` and requires the Mac's
-success acknowledgement before returning success.
-
-See `bin/opener_tunnel/README.md` and `opener_tunnel/config.toml`.
+Open URLs from the remote VM in the Mac's browser.
 
 - Check and test: `just --justfile bin/opener_tunnel/justfile check`
+- Docs: [opener-tunnel and xdg-open](opener_tunnel/README.md)
 
 ---
 

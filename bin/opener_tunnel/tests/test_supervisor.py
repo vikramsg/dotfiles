@@ -1,11 +1,10 @@
 import re
 import signal
 import sys
-import threading
 
 import pytest
 
-from opener_tunnel.supervisor import Supervisor
+from opener_tunnel.supervisor import run_supervisor, stop_on_signals
 
 
 def test_tunnel_exit_makes_supervisor_exit_and_close_the_listener() -> None:
@@ -15,7 +14,7 @@ def test_tunnel_exit_makes_supervisor_exit_and_close_the_listener() -> None:
     command = ["ssh", "-N", "vm"]
 
     # WHEN
-    result = Supervisor(server, command, threading.Event(), start_process=tunnel.start).run()
+    result = run_supervisor(server, command, lambda: False, start_process=tunnel.start)
 
     # THEN
     assert result == 1
@@ -29,11 +28,9 @@ def test_stop_request_terminates_and_waits_for_the_tunnel() -> None:
     # GIVEN
     server = FakeServer()
     tunnel = FakeTunnel(running_polls=100)
-    stop_event = threading.Event()
-    stop_event.set()
 
     # WHEN
-    result = Supervisor(server, ["ssh"], stop_event, start_process=tunnel.start).run()
+    result = run_supervisor(server, ["ssh"], lambda: True, start_process=tunnel.start)
 
     # THEN
     assert result == 0
@@ -49,7 +46,7 @@ def test_real_tunnel_process_exit_is_reported() -> None:
     command = [sys.executable, "-c", "raise SystemExit(3)"]
 
     # WHEN
-    result = Supervisor(server, command, threading.Event(), poll_interval=0.01).run()
+    result = run_supervisor(server, command, lambda: False, poll_interval=0.01)
 
     # THEN
     assert result == 1
@@ -62,15 +59,30 @@ def test_listener_closes_when_termination_fails() -> None:
     tunnel = FakeTunnel(running_polls=100)
     message = "could not terminate tunnel"
     tunnel.terminate_error = OSError(message)
-    stop_event = threading.Event()
-    stop_event.set()
 
     # WHEN
     with pytest.raises(OSError, match=re.escape(message)):
-        Supervisor(server, ["ssh"], stop_event, start_process=tunnel.start).run()
+        run_supervisor(server, ["ssh"], lambda: True, start_process=tunnel.start)
 
     # THEN
     assert server.closed
+
+
+@pytest.mark.parametrize("stop_signal", [signal.SIGTERM, signal.SIGINT])
+def test_stop_signals_request_shutdown_and_restore_previous_handler(stop_signal: signal.Signals) -> None:
+    # GIVEN
+    previous_handler = signal.getsignal(stop_signal)
+
+    # WHEN
+    with stop_on_signals() as stop_requested:
+        initially_requested = stop_requested()
+        signal.raise_signal(stop_signal)
+        requested_after_signal = stop_requested()
+
+    # THEN
+    assert not initially_requested
+    assert requested_after_signal
+    assert signal.getsignal(stop_signal) == previous_handler
 
 
 class FakeServer:

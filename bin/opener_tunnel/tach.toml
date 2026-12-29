@@ -35,4 +35,4 @@ expose = ["UnixSocketServer"]
 
 [[interfaces]]
 from = ["opener_tunnel.supervisor"]
-expose = ["Supervisor", "stop_on_signals"]
+expose = ["run_supervisor", "stop_on_signals"]

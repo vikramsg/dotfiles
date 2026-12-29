@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 from pydantic import BaseModel
@@ -40,6 +41,22 @@ class UnsupportedServiceError(ValueError):
 
 def _supports_os(service: Service, current_os: ServiceOS | None) -> bool:
     return not isinstance(service, CommandService) or service.os is None or current_os in service.os
+
+
+def _exec_from_path(command: list[str], environ: dict[str, str]) -> NoReturn:
+    first_exec_error: OSError | None = None
+    last_lookup_error: OSError = FileNotFoundError(command[0])
+    for directory in os.get_exec_path(environ):
+        executable = (Path(directory) / command[0]).absolute()
+        try:
+            os.execv(executable, command)
+        except (FileNotFoundError, NotADirectoryError) as error:
+            last_lookup_error = error
+        except OSError as error:
+            if first_exec_error is None:
+                first_exec_error = error
+    # Like execvp, prefer an execution error to a later missing PATH entry.
+    raise first_exec_error or last_lookup_error
 
 
 def get_job_identity(job_id: str, config: LchConfig) -> JobIdentity:
@@ -80,6 +97,7 @@ def run_command_service(service: CommandService, settings: LchSettings) -> NoRet
     if configured_path.exists():
         executable = configured_path.absolute()
         command[0] = str(executable)
-    else:
-        executable = settings.find_executable(command[0])
-    os.execv(executable, command)
+        os.execv(executable, command)
+    if "/" in command[0]:
+        os.execv(Path(command[0]).absolute(), command)
+    _exec_from_path(command, settings.environ)

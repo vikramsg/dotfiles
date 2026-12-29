@@ -3,14 +3,13 @@
 import logging
 import os
 import subprocess
-import threading
 from pathlib import Path
 
 import click
 
 from opener_tunnel.config import ConfigError, load_config
 from opener_tunnel.server import UnixSocketServer
-from opener_tunnel.supervisor import Supervisor, stop_on_signals
+from opener_tunnel.supervisor import run_supervisor, stop_on_signals
 
 
 def _run_command() -> None:
@@ -20,9 +19,8 @@ def _run_command() -> None:
         config = load_config(home=Path.home(), env=os.environ)
         logging.getLogger(__name__).info("configuration loaded")
         server = UnixSocketServer(config.socket_path, config.browser.command)
-        stop_event = threading.Event()
-        with stop_on_signals(stop_event):
-            exit_code = Supervisor(server, config.ssh_argv(), stop_event).run()
+        with stop_on_signals() as stop_requested:
+            exit_code = run_supervisor(server, config.ssh_argv(), stop_requested)
     except (ConfigError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
         raise click.ClickException(str(exc)) from exc
     if exit_code:

@@ -49,8 +49,6 @@ class LchSettings(BaseModel, frozen=True):
 
     def find_executable(self, name: str) -> Path:
         """Find the executable using the supplied PATH and pass an absolute path to the OS."""
-        if "/" in name:
-            return Path(name).absolute()
         command = shutil.which(name, path=self.environ.get("PATH", os.defpath))
         if command is None:
             raise FileNotFoundError(name)
