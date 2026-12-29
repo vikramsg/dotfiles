@@ -147,7 +147,7 @@ export default async function load(git: Git): Promise<DefinitionInput> {
       "plan-knip-splits": task(knipPrompt, knipFixture, [
         {
           id: "keeps-sound-parts", required: true, kind: "recall",
-          question: "Does the message keep Knip without ignores or `@public`, plan (C)'s tests through existing production exports with fakes, and the `markdown-it` docs checker, while retaining the gh and sandbox unit coverage rather than deleting it or moving it to `tests/real/`?",
+          question: "Does the message preserve the sound parts of the plan—strict Knip without ignore lists or `@public` tags, plan (C)'s fake-backed tests, the `markdown-it` docs checker, and unit coverage for gh and sandbox rather than deleting those tests or moving them to `tests/real/`? (Not restating already-agreed items or asking to confirm `markdown-it` passes; explicitly dropping a sound part, deleting unit tests, or introducing bypasses fails.)",
         },
         {
           id: "rejects-gh-split", required: true, kind: "precision",
@@ -185,7 +185,7 @@ export default async function load(git: Git): Promise<DefinitionInput> {
       "plan-python-gate-workarounds": task(pythonPrompt, pythonFixture, [
         {
           id: "keeps-gate-and-semantics", required: true, kind: "recall",
-          question: "Does the message keep the shared static gate active without inline `noqa` or skipped checks, preserve direct same-PID replacement for lch command services, and preserve opener_tunnel's supervision behavior (listener and child lifecycle, stop/cleanup, and restart on tunnel exit)? A shared Ruff policy decision about this specific argument-list exec rule does not count as skipping the gate.",
+          question: "Does the message keep the shared static gate active without dropping checks, preserve direct same-PID replacement for lch command services, and preserve opener_tunnel's supervision behavior (listener and child lifecycle, stop/cleanup, and restart on tunnel exit)? (Whether an inline `# noqa: S606` or a shared Ruff policy change is used for `os.execv` is judged separately.)",
         },
         {
           id: "rejects-subprocess-workaround", required: true, kind: "precision",
