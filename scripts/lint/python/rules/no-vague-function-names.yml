@@ -1,0 +1,9 @@
+id: no-vague-function-names
+language: Python
+severity: error
+message: Name what the function creates or changes.
+rule:
+  kind: function_definition
+  has:
+    field: name
+    regex: '^_*(build|normalize)_'

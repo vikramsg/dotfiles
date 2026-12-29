@@ -2,7 +2,7 @@
 
 import json
 import re
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 from urllib.parse import quote, urlencode
 
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, model_validator
@@ -15,7 +15,42 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 type RequestKind = Literal["permission", "form"]
-type Reply = Literal["once", "reject", "submit", "cancel"]
+
+
+class _PendingReply(BaseModel, frozen=True, extra="forbid"):
+    request_id: str
+
+
+class AllowPermission(_PendingReply):
+    """Grant permission for the current action."""
+
+    action: Literal["once"] = "once"
+
+
+class RejectPermission(_PendingReply):
+    """Reject a permission request with an optional reason."""
+
+    action: Literal["reject"] = "reject"
+    message: str | None = None
+
+
+class SubmitForm(_PendingReply):
+    """Submit parsed field values for a pending form."""
+
+    action: Literal["submit"] = "submit"
+    answer: dict[str, JsonValue]
+
+
+class CancelForm(_PendingReply):
+    """Cancel a form with an optional reason."""
+
+    action: Literal["cancel"] = "cancel"
+    message: str | None = None
+
+
+type RequestReply = Annotated[
+    AllowPermission | RejectPermission | SubmitForm | CancelForm, Field(discriminator="action")
+]
 
 
 class LastSend(BaseModel, frozen=True, extra="forbid"):
@@ -245,14 +280,10 @@ def diagnose(run: Runner, env: Env, sid: str) -> dict[str, object]:
     }
 
 
-# The optional message and stdin payload are distinct inputs; keep validation at the request boundary.
-def answer(  # noqa: PLR0913, PLR0917
-    run: Runner, env: Env, sid: str, request: str, reply: Reply, message: str | None, text: str
-) -> dict[str, str]:
+def answer(run: Runner, env: Env, sid: str, response: RequestReply) -> dict[str, str]:
     """Find and answer a request in the worker's session tree."""
-    if message is not None and reply in ("once", "submit"):
-        raise HandoffError("--message goes with reject or cancel")
-    kind: RequestKind = "permission" if reply in ("once", "reject") else "form"
+    request = response.request_id
+    kind: RequestKind = "permission" if response.action in ("once", "reject") else "form"
     for child in _tree(run, env, sid):
         try:
             if not any(item.id == request for item in _requests(run, env, child, kind)):
@@ -260,17 +291,17 @@ def answer(  # noqa: PLR0913, PLR0917
         except SessionNotFoundError:
             continue
         path = f"/api/session/{child}/{kind}/{quote(request, safe='')}"
-        if reply == "cancel":
-            query = "?" + urlencode({"message": message}) if message is not None else ""
+        if response.action == "cancel":
+            query = "?" + urlencode({"message": response.message}) if response.message is not None else ""
             _api(run, env, "delete", path + query)
         else:
-            body: dict[str, JsonValue] = {"decision": reply}
-            if reply == "submit":
-                body = {"answer": TypeAdapter(dict[str, JsonValue]).validate_json(text)}
-            elif message is not None:
-                body["message"] = message
+            body: dict[str, JsonValue] = (
+                {"answer": response.answer} if response.action == "submit" else {"decision": response.action}
+            )
+            if response.action == "reject" and response.message is not None:
+                body["message"] = response.message
             _api(run, env, "post", path + "/reply", body)
-        return {"session_id": child, "request_id": request, "kind": kind, "reply": reply}
+        return {"session_id": child, "request_id": request, "kind": kind, "reply": response.action}
     raise HandoffError(f"no pending {kind} {request} in the worker or its subagents")
 
 

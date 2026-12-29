@@ -15,6 +15,7 @@ package = false
 dev = [
     "markdown-it-py[linkify]>=4.2,<5",
     "pytest",
+    "vulture",
 ]
 
 [tool.pytest.ini_options]

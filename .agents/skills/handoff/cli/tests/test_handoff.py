@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from handoff.cli import run_cli
+from handoff.cli import Invocation, StandardStreams, run_cli
 from handoff.config import HandoffConfig
 from handoff.runtime import Env, output, run_process
 from tests.fakes import run_peer, unexpected_pause
@@ -44,13 +44,10 @@ def test_open_adopts_bare_worktree(checkout: Path, env: Env, *, native: bool) ->
     out, err = StringIO(), StringIO()
     assert (
         run_cli(
-            [*repo, "worktree", "task"],
+            Invocation(argv=[*repo, "worktree", "task"], cwd=checkout.parent),
             run,
             {"HOME": env["HOME"], "PATH": env["PATH"]},
-            checkout.parent,
-            StringIO(),
-            out,
-            err,
+            StandardStreams(StringIO(), out, err),
             unexpected_pause,
         )
         == 0
@@ -67,13 +64,12 @@ def test_open_adopts_bare_worktree(checkout: Path, env: Env, *, native: bool) ->
     # WHEN
     opened = StringIO()
     status = run_cli(
-        [*repo, "open", "task", "--title", "Feature", "--model", "p/model/name#high"],
+        Invocation(
+            argv=[*repo, "open", "task", "--title", "Feature", "--model", "p/model/name#high"], cwd=checkout.parent
+        ),
         run,
         coordinator,
-        checkout.parent,
-        StringIO(),
-        opened,
-        err,
+        StandardStreams(StringIO(), opened, err),
         unexpected_pause,
     )
 
@@ -97,12 +93,15 @@ def test_open_adopts_bare_worktree(checkout: Path, env: Env, *, native: bool) ->
 def test_check_accepts_backend_override(checkout: Path, env: Env) -> None:
     # GIVEN
     run = partial(run_peer, {})
-    out, err = StringIO(), StringIO()
+    out = StringIO()
+    streams = StandardStreams(StringIO(), out, StringIO())
     both = {**env, "TERM_PROGRAM": "rex", "REX_BLOCK": "anchor"}
 
     # WHEN
-    refused = run_cli(["check"], run, both, checkout, StringIO(), out, err, unexpected_pause)
-    accepted = run_cli(["check", "--backend", "rex"], run, both, checkout, StringIO(), out, err, unexpected_pause)
+    refused = run_cli(Invocation(argv=["check"], cwd=checkout), run, both, streams, unexpected_pause)
+    accepted = run_cli(
+        Invocation(argv=["check", "--backend", "rex"], cwd=checkout), run, both, streams, unexpected_pause
+    )
 
     # THEN
     assert (refused, accepted) == (1, 0)
@@ -114,7 +113,16 @@ def test_review_json_includes_cold_review_reminder(checkout: Path, env: Env) -> 
     branch = "task"
     run = partial(run_peer, {"auto_reply": "Findings"})
     out, err = StringIO(), StringIO()
-    assert run_cli(["open", branch], run, env, checkout, StringIO(), out, err, unexpected_pause) == 0
+    assert (
+        run_cli(
+            Invocation(argv=["open", branch], cwd=checkout),
+            run,
+            env,
+            StandardStreams(StringIO(), out, err),
+            unexpected_pause,
+        )
+        == 0
+    )
     worker = json.loads(out.getvalue())
     tree = Path(worker["worktree"])
     guidance = tree / "REVIEW.md"
@@ -126,7 +134,11 @@ def test_review_json_includes_cold_review_reminder(checkout: Path, env: Env) -> 
 
     # WHEN
     status = run_cli(
-        ["review", branch, "--range", scope], run, env, checkout, StringIO(), report, err, unexpected_pause
+        Invocation(argv=["review", branch, "--range", scope], cwd=checkout),
+        run,
+        env,
+        StandardStreams(StringIO(), report, err),
+        unexpected_pause,
     )
 
     # THEN
@@ -147,44 +159,51 @@ def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: E
     state: dict[str, Any] = {"auto_reply": "Findings"}
     run = partial(run_peer, state)
     out, err = StringIO(), StringIO()
-    assert run_cli(["open", branch], run, env, checkout, StringIO(), out, err, unexpected_pause) == 0
+    assert (
+        run_cli(
+            Invocation(argv=["open", branch], cwd=checkout),
+            run,
+            env,
+            StandardStreams(StringIO(), out, err),
+            unexpected_pause,
+        )
+        == 0
+    )
     worker = json.loads(out.getvalue())
     tree = Path(worker["worktree"])
-    custom_notes = ".agents/custom"
-    (tree / custom_notes).mkdir(parents=True)
-    (tree / custom_notes / "draft.md").write_text("keep")
+    note_dirs = (".agents/custom", ".agents/other")
+    for directory in note_dirs:
+        (tree / directory).mkdir(parents=True)
+        (tree / directory / "draft.md").write_text("keep")
     (tree / ".agents/plans").mkdir()
     (tree / ".agents/plans/draft.md").touch()
     output(run_process(["git", "commit", "--allow-empty", "-qm", "Reviewed change"], env, tree, None))
     head = output(run_process(["git", "rev-parse", "HEAD"], env, tree, None))
     scope = f"{worker['start_sha']}..{head}"
     review = ["review", branch, "--range", scope, "--verification", "just check", "passed"]
-    assert run_cli(review, run, env, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
+    streams = StandardStreams(StringIO(), StringIO(), err)
+    assert run_cli(Invocation(argv=review, cwd=checkout), run, env, streams, unexpected_pause) == 0
     [dead] = set(state["terminals"]) - {worker["terminal"]}
     state["terminals"][dead]["state"] = "finished"
 
     # WHEN
-    assert run_cli([*review, "--continue"], run, env, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
+    assert run_cli(Invocation(argv=[*review, "--continue"], cwd=checkout), run, env, streams, unexpected_pause) == 0
     [live] = set(state["terminals"]) - {worker["terminal"]}
     first, second = state["prompts"]
-    assert run_cli(["stop", branch], run, env, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
+    assert run_cli(Invocation(argv=["stop", branch], cwd=checkout), run, env, streams, unexpected_pause) == 0
     after_stop = set(state["terminals"])
     output(run_process(["git", "push", "-q", "origin", branch], env, tree, None))
     sibling = checkout.parent / "sibling"
     output(run_process(["git", "worktree", "add", "-qb", "sibling", str(sibling)], env, checkout, None))
-    assert run_cli(review, run, env, sibling, StringIO(), StringIO(), err, unexpected_pause) == 0
+    assert run_cli(Invocation(argv=review, cwd=sibling), run, env, streams, unexpected_pause) == 0
     removed = StringIO()
     assert (
         run_cli(
-            ["remove", branch],
+            Invocation(argv=["remove", branch], cwd=sibling, config=HandoffConfig(note_dirs=note_dirs)),
             run,
             env,
-            sibling,
-            StringIO(),
-            removed,
-            err,
+            StandardStreams(StringIO(), removed, err),
             unexpected_pause,
-            config=HandoffConfig(note_dirs=(custom_notes,)),
         )
         == 0
     )
@@ -201,7 +220,7 @@ def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: E
     assert not (checkout / ".git/handoff/.workers/group").exists()
     assert state["sessions"][worker["worker_session_id"]]["directory"] == str(checkout)
     assert json.loads(removed.getvalue())["session_kept"] == worker["worker_session_id"]
-    assert (checkout / custom_notes / "draft.md").read_text() == "keep"
+    assert [(checkout / directory / "draft.md").read_text() for directory in note_dirs] == ["keep", "keep"]
     assert not (checkout / ".agents/plans").exists()
 
 
@@ -211,28 +230,34 @@ def test_review_preflight_leaves_saved_reviewer_untouched(checkout: Path, env: E
     state: dict[str, Any] = {"auto_reply": "Findings"}
     run = partial(run_peer, state)
     out, err = StringIO(), StringIO()
-    assert run_cli(["open", "task"], run, env, checkout, StringIO(), out, err, unexpected_pause) == 0
+    assert (
+        run_cli(
+            Invocation(argv=["open", "task"], cwd=checkout),
+            run,
+            env,
+            StandardStreams(StringIO(), out, err),
+            unexpected_pause,
+        )
+        == 0
+    )
     worker = json.loads(out.getvalue())
     tree = Path(worker["worktree"])
     output(run_process(["git", "commit", "--allow-empty", "-qm", "Review me"], env, tree, None))
     head = output(run_process(["git", "rev-parse", "HEAD"], env, tree, None))
     review = ["review", "task", "--range", f"{worker['start_sha']}..{head}"]
-    assert run_cli(review, run, env, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
+    invocation = Invocation(argv=review, cwd=checkout)
+    streams = StandardStreams(StringIO(), StringIO(), err)
+    assert run_cli(invocation, run, env, streams, unexpected_pause) == 0
     [(reviewer, _)] = state["prompts"]
     state["active"] = [reviewer]
     sessions = set(state["sessions"])
     if missing == "pane":
         state["terminals"][worker["terminal"]]["state"] = "finished"
     else:
-        git = which("git", path=env["PATH"])
-        assert git is not None
-        home = Path(env["HOME"])
-        (home / "opencode-native").unlink()
-        (home / "git").symlink_to(git)
-        env = {**env, "PATH": str(home)}
+        (Path(env["PATH"]) / "opencode-native").unlink()
 
     # WHEN
-    status = run_cli(review, run, env, checkout, StringIO(), StringIO(), err, unexpected_pause)
+    status = run_cli(invocation, run, env, streams, unexpected_pause)
 
     # THEN
     assert status == 1
@@ -245,22 +270,29 @@ def test_inside_target_refuses_review_and_remove(checkout: Path, env: Env) -> No
     state: dict[str, Any] = {}
     run = partial(run_peer, state)
     out = StringIO()
-    assert run_cli(["open", "task"], run, env, checkout, StringIO(), out, StringIO(), unexpected_pause) == 0
+    assert (
+        run_cli(
+            Invocation(argv=["open", "task"], cwd=checkout),
+            run,
+            env,
+            StandardStreams(StringIO(), out, StringIO()),
+            unexpected_pause,
+        )
+        == 0
+    )
     tree = Path(json.loads(out.getvalue())["worktree"])
     prefix = ["--repo", str(checkout)]
+    streams = StandardStreams(StringIO(), StringIO(), StringIO())
 
     # WHEN
     review = run_cli(
-        [*prefix, "review", "task", "--range", "invalid"],
+        Invocation(argv=[*prefix, "review", "task", "--range", "invalid"], cwd=tree),
         run,
         env,
-        tree,
-        StringIO(),
-        StringIO(),
-        StringIO(),
+        streams,
         unexpected_pause,
     )
-    remove = run_cli([*prefix, "remove", "task"], run, env, tree, StringIO(), StringIO(), StringIO(), unexpected_pause)
+    remove = run_cli(Invocation(argv=[*prefix, "remove", "task"], cwd=tree), run, env, streams, unexpected_pause)
 
     # THEN
     assert (review, remove) == (1, 1)
@@ -273,14 +305,18 @@ def test_model_refusal_does_not_attach_and_can_retry(checkout: Path, env: Env) -
     # GIVEN
     state: dict[str, Any] = {"deny_model": True}
     run = partial(run_peer, state)
-    out, err = StringIO(), StringIO()
+    streams = StandardStreams(StringIO(), StringIO(), StringIO())
 
     # WHEN
     refused = run_cli(
-        ["open", "task", "--model", "provider/model"], run, env, checkout, StringIO(), out, err, unexpected_pause
+        Invocation(argv=["open", "task", "--model", "provider/model"], cwd=checkout),
+        run,
+        env,
+        streams,
+        unexpected_pause,
     )
     pane_before_retry = state.get("terminals")
-    opened = run_cli(["open", "task"], run, env, checkout, StringIO(), out, err, unexpected_pause)
+    opened = run_cli(Invocation(argv=["open", "task"], cwd=checkout), run, env, streams, unexpected_pause)
 
     # THEN
     assert (refused, opened) == (1, 0)
@@ -293,16 +329,26 @@ def test_external_wait_and_stop_use_the_last_send(checkout: Path, env: Env) -> N
     state: dict[str, Any] = {"auto_reply": "Done"}
     run = partial(run_peer, state)
     agy = {**env, "OPENCODE_SESSION_ID": "", "ANTIGRAVITY_CONVERSATION_ID": "conversation"}
-    err = StringIO()
-    assert run_cli(["open", "task"], run, agy, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
+    streams = StandardStreams(StringIO(), StringIO(), StringIO())
+    assert run_cli(Invocation(argv=["open", "task"], cwd=checkout), run, agy, streams, unexpected_pause) == 0
     sent = StringIO()
-    assert run_cli(["send", "task"], run, agy, checkout, StringIO("brief"), sent, err, unexpected_pause) == 0
+    assert (
+        run_cli(
+            Invocation(argv=["send", "task"], cwd=checkout),
+            run,
+            agy,
+            StandardStreams(StringIO("brief"), sent, streams.stderr),
+            unexpected_pause,
+        )
+        == 0
+    )
 
     # WHEN
     out = StringIO()
-    waited = run_cli(["wait", "task"], run, agy, checkout, StringIO(), out, err, unexpected_pause)
-    stopped = run_cli(["stop", "task"], run, agy, checkout, StringIO(), StringIO(), err, unexpected_pause)
-    waited_after_stop = run_cli(["wait", "task"], run, agy, checkout, StringIO(), StringIO(), err, unexpected_pause)
+    wait = Invocation(argv=["wait", "task"], cwd=checkout)
+    waited = run_cli(wait, run, agy, StandardStreams(StringIO(), out, streams.stderr), unexpected_pause)
+    stopped = run_cli(Invocation(argv=["stop", "task"], cwd=checkout), run, agy, streams, unexpected_pause)
+    waited_after_stop = run_cli(wait, run, agy, streams, unexpected_pause)
 
     # THEN
     assert (waited, stopped, waited_after_stop) == (0, 0, 1)
@@ -313,3 +359,77 @@ def test_external_wait_and_stop_use_the_last_send(checkout: Path, env: Env) -> N
         "report": "Done",
     }
     assert state["terminals"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "stdin", "payload"),
+    [
+        (["approval", "once"], "", {"decision": "once"}),
+        (["approval", "reject", "--message", "Not ready"], "", {"decision": "reject", "message": "Not ready"}),
+        (["survey", "submit"], '{"choices":["A",null]}', {"answer": {"choices": ["A", None]}}),
+        (["survey", "cancel", "--message", "Stale + outdated"], "", {"message": ["Stale + outdated"]}),
+    ],
+)
+def test_answer_cli_delivers_action_to_pending_request(
+    checkout: Path,
+    env: Env,
+    worker_state: dict[str, Any],
+    arguments: list[str],
+    stdin: str,
+    payload: dict[str, object],
+) -> None:
+    # GIVEN
+    worker = worker_state["sessions"]["session-1"]
+    worker["permission"] = [{"id": "approval"}]
+    worker["form"] = [{"id": "survey"}]
+    run = partial(run_peer, worker_state)
+    out, err = StringIO(), StringIO()
+    streams = StandardStreams(StringIO(stdin), out, err)
+
+    # WHEN
+    result = run_cli(Invocation(argv=["answer", "task", *arguments], cwd=checkout), run, env, streams, unexpected_pause)
+
+    # THEN
+    assert result == 0, err.getvalue()
+    reply = json.loads(out.getvalue())
+    assert (reply["request_id"], reply["reply"]) == (arguments[0], arguments[1])
+    assert worker_state["reply"] == (arguments[0], payload)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "stdin", "error"),
+    [
+        (["once", "--message", "reason"], "", "--message goes with reject or cancel"),
+        (["submit", "--message", "reason"], "", "--message goes with reject or cancel"),
+        (["submit"], "{", "Invalid JSON"),
+        (["submit"], "[]", "Input should be an object"),
+    ],
+)
+def test_answer_cli_validates_before_request_lookup(
+    checkout: Path, env: Env, worker_state: dict[str, Any], arguments: list[str], stdin: str, error: str
+) -> None:
+    # GIVEN
+    run = partial(run_peer, worker_state)
+    err = StringIO()
+    streams = StandardStreams(StringIO(stdin), StringIO(), err)
+    invocation = Invocation(argv=["answer", "task", "missing-request", *arguments], cwd=checkout)
+
+    # WHEN
+    result = run_cli(invocation, run, env, streams, unexpected_pause)
+
+    # THEN
+    assert result == 1
+    assert error in json.loads(err.getvalue())["error"]
+    assert "reply" not in worker_state
+
+
+@pytest.fixture
+def worker_state(checkout: Path, env: Env) -> dict[str, Any]:
+    state: dict[str, Any] = {}
+    err = StringIO()
+    streams = StandardStreams(StringIO(), StringIO(), err)
+    result = run_cli(
+        Invocation(argv=["open", "task"], cwd=checkout), partial(run_peer, state), env, streams, unexpected_pause
+    )
+    assert result == 0, err.getvalue()
+    return state

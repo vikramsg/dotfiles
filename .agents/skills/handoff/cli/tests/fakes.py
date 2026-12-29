@@ -96,7 +96,8 @@ def _opencode(state: dict[str, Any], method: str, path: str, body: dict[str, Any
         case "post", ["experimental", "session", _, "wait"]:
             return ""
         case _, ["session", sid, *action] if sid in sessions:
-            return _session(state, sessions[sid], method, action, body)
+            payload = parse_qs(query, keep_blank_values=True) if method == "delete" and action[:1] == ["form"] else body
+            return _session(state, sessions[sid], method, action, payload)
         case _, ["session", _, *_]:
             return "missing"
     raise AssertionError((method, path))

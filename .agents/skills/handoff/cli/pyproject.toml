@@ -12,7 +12,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [dependency-groups]
-dev = ["ast-grep-cli", "pytest", "ruff", "tach", "ty"]
+dev = ["ast-grep-cli", "pytest", "ruff", "tach", "ty", "vulture"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/handoff"]

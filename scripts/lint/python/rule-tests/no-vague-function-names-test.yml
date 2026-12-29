@@ -1,0 +1,10 @@
+id: no-vague-function-names
+valid:
+  - 'def from_payload(value): return value'
+  - 'def rebuild_index(value): return value'
+invalid:
+  - 'def build_payload(value): return value'
+  - |
+    class Clock:
+        async def _normalize_time(self, value):
+            return value

@@ -77,6 +77,7 @@ expose = [
 [[interfaces]]
 from = ["handoff.workers"]
 expose = [
-    "LastSend", "ModelId", "session", "create_session", "move_session", "set_session_model",
+    "AllowPermission", "CancelForm", "LastSend", "ModelId", "RejectPermission", "RequestReply", "SubmitForm",
+    "session", "create_session", "move_session", "set_session_model",
     "diagnose", "answer", "send", "wait", "stop",
 ]

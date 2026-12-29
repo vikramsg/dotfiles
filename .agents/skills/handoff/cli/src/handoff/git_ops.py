@@ -13,7 +13,6 @@ from handoff.models import BareHandle, BranchOrigin, Handle, HandoffError
 from handoff.runtime import Env, Runner, output
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from subprocess import CompletedProcess
 
 
@@ -70,6 +69,19 @@ def _fetch(run: Runner, env: Env, checkout: Path, branch: str) -> str:
     return _git(run, env, checkout, "rev-parse", ref)
 
 
+def _add_worktree(run: Runner, env: Env, checkout: Path, handle: BareHandle, head: str, upstream: str | None) -> None:
+    branch, tree = handle.branch, handle.worktree
+    tree.parent.mkdir(parents=True, exist_ok=True)
+    if upstream is not None and _has_ref(run, env, checkout, f"refs/heads/{branch}"):
+        if _git(run, env, checkout, "rev-parse", f"refs/heads/{branch}") != head:
+            raise HandoffError(f"local {branch} differs from {upstream}")
+        _git(run, env, checkout, "worktree", "add", "--quiet", str(tree), branch)
+        return
+    _git(run, env, checkout, "worktree", "add", "--quiet", "--no-track", "-b", branch, str(tree), head)
+    if upstream is not None:
+        _git(run, env, checkout, "branch", "--set-upstream-to", upstream, branch)
+
+
 def resolve_checkout(run: Runner, env: Env, repo: Path) -> tuple[Path, Path, Path]:
     """Return the selected checkout, shared Git directory and primary checkout."""
     checkout = Path(_git(run, env, repo, "rev-parse", "--show-toplevel"))
@@ -96,19 +108,6 @@ def read_pr(run: Runner, env: Env, checkout: Path, number: int) -> PullRequestHe
     if pr.fork:
         raise HandoffError(f"PR {number}'s head is in a fork")
     return pr
-
-
-def _add_worktree(run: Runner, env: Env, checkout: Path, handle: BareHandle, head: str, upstream: str | None) -> None:
-    branch, tree = handle.branch, handle.worktree
-    tree.parent.mkdir(parents=True, exist_ok=True)
-    if upstream is not None and _has_ref(run, env, checkout, f"refs/heads/{branch}"):
-        if _git(run, env, checkout, "rev-parse", f"refs/heads/{branch}") != head:
-            raise HandoffError(f"local {branch} differs from {upstream}")
-        _git(run, env, checkout, "worktree", "add", "--quiet", str(tree), branch)
-        return
-    _git(run, env, checkout, "worktree", "add", "--quiet", "--no-track", "-b", branch, str(tree), head)
-    if upstream is not None:
-        _git(run, env, checkout, "branch", "--set-upstream-to", upstream, branch)
 
 
 def prepare_worktree(
@@ -202,11 +201,13 @@ def verify_removal(run: Runner, env: Env, checkout: Path, handle: Handle) -> str
     return stale
 
 
-def copy_notes(run: Runner, env: Env, checkout: Path, handle: Handle, note_dirs: Sequence[str]) -> dict[str, object]:
+def copy_notes(
+    run: Runner, env: Env, checkout: Path, handle: Handle, note_dir: str, *other_dirs: str
+) -> dict[str, object]:
     """Keep ignored notes from the given directories, renaming conflicting copies."""
-    if not note_dirs:
-        return {"copied_notes": [], "identical_notes": [], "renamed_notes": {}}
-    ignored = _git(run, env, handle.worktree, "ls-files", "-oi", "--exclude-standard", "-z", "--", *note_dirs)
+    ignored = _git(
+        run, env, handle.worktree, "ls-files", "-oi", "--exclude-standard", "-z", "--", note_dir, *other_dirs
+    )
     copied, identical, renamed = [], [], {}
     tag = handle.branch.replace("/", "-")
     for note in map(Path, filter(None, ignored.split("\0"))):
