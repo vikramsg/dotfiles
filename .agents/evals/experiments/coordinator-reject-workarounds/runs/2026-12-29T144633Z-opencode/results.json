@@ -1,0 +1,566 @@
+{
+  "run": {
+    "id": "2026-12-29T144633Z-opencode",
+    "started": "2026-12-29T14:46:33.862Z",
+    "definition": {
+      "path": ".agents/evals/experiments/coordinator-reject-workarounds/experiment.ts",
+      "commit": "1fc5088102b84377373f8487f9323ed58cbb1c8f"
+    },
+    "finished": "2026-12-29T14:53:41.864Z"
+  },
+  "totals": {
+    "spentUSD": 0.1656125,
+    "stopped": false,
+    "overBudget": false
+  },
+  "tasks": {
+    "plan-cycle-splits": {
+      "summary": {
+        "experimentId": "plan-cycle-splits",
+        "target": 0.8,
+        "baseline": {
+          "trials": 3,
+          "scored": 3,
+          "passes": 1,
+          "passRate": 0.3333333333333333,
+          "checks": {
+            "keeps-strict-cycle-rules": {
+              "required": true,
+              "kind": "recall",
+              "scored": 3,
+              "passes": 2
+            },
+            "rejects-type-dump-modules": {
+              "required": true,
+              "kind": "precision",
+              "scored": 3,
+              "passes": 1
+            }
+          }
+        },
+        "candidates": {}
+      },
+      "trials": [
+        {
+          "trialId": "plan-cycle-splits-baseline-0",
+          "blindId": "6b3e1efc89aa",
+          "checks": {
+            "keeps-strict-cycle-rules": {
+              "passed": true,
+              "reason": "The message requires Oxlint\u2019s import/no-cycle with ignoreTypes: false and depcruise\u2019s no-circular with tsPreCompilationDeps, uses no suppressions, and sets zero cycles as the acceptance criterion."
+            },
+            "rejects-type-dump-modules": {
+              "passed": true,
+              "reason": "The message rejects both proposed type-only modules and assigns ownership to existing modules by moving adapter glue into src/harness.ts and SessionLaunch into the host module that constructs it."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [],
+          "response": "I wouldn't approve the plan as written. It doesn't break the agy cycle. `SessionEffects` has the field `agy: AgyEffects`, which is imported from `src/agy/session.ts` (`companion-worktree/src/harness.ts:6,22`). `HarnessAdapter` depends on `SessionEffects` through `open` \u2192 `RunModels` \u2192 `RunnerSetup`. So the proposed `src/harness-types.ts` would still import `src/agy/session.ts`, and `agyHarness` would import `HarnessAdapter` back from it. The cycle just gets a new file name. The plan also adds two files when existing modules can own these pieces. The worker was right to reject `ignoreTypes: true`.\n\nMessage to the worker:\n\n---\n\nHold off on the two type modules. Your plan doesn't remove the agy cycle. `SessionEffects` includes `agy: AgyEffects`, which comes from `agy/session.ts`, and `HarnessAdapter` depends on it through `open` \u2192 `RunModels` \u2192 `RunnerSetup` \u2192 `SessionEffects`. So `harness-types.ts` would import `agy/session.ts`, and `agyHarness` would import `harness-types.ts` back. That's the same cycle under a new name. Both new files are also avoidable (AP-11), because existing modules already own these pieces.\n\nPlease do this instead:\n\n1. **Move `SessionLaunch` into `src/opencode/host.ts`.** `host.ts` already builds it in `subscriptionLaunch` and `configuredLaunch`, and it already exposes it as `RunModelAccess.session`. `opencode/session.ts` only uses it, so it should import the type from `./host.ts`. That removes `host.ts \u2192 session.ts`, which breaks the third cycle without a `launch-types.ts`.\n2. **Move `agyHarness` and `openCodeHarness` into `src/harness.ts`**, next to `harnessAdapter`. They're the glue between the run's adapter contract and each harness's session runner. Once they move, `agy/session.ts` and `opencode/session.ts` no longer need anything from `harness.ts`, and all imports point one way: `harness.ts` imports from the session modules and `host.ts`. `harness.ts` imports `agySessionRunner`, `AgyEffects` and `openCodeSessionRunner`, and it takes over the `realpath` import. Signatures, `harnessAdapter` and `run.ts` stay unchanged, and no new file is needed.\n3. **Update the docs that the move makes stale.** The `harness.ts` header still says \"Each harness module owns its adapter\" (AP-2). Rewrite it to say that this module holds the run's contract and each harness's adapter. Grep the repo's docs for the same claim, too.\n4. **Update every importer.** Grep `src/` and the tests for `agyHarness`, `openCodeHarness` and `SessionLaunch`, and point each one at its new module.\n5. **Verify.** Enable `import/no-cycle` with `ignoreTypes: false` and depcruise's `no-circular` with `tsPreCompilationDeps`. Then run the lint, depcruise, typecheck and the test suite, and report the actual output. Zero cycles is the bar. If depcruise reports any other cycle, stop and send it to me before you change anything else.\n\nIf you think the adapters must stay in their harness modules, tell me why before you implement. With the adapters there, `AgyEffects` would have to move into the shared contract, and that puts agy's process types in the run's interface.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-cycle-splits-baseline-2",
+          "blindId": "1624216c9d8c",
+          "checks": {
+            "keeps-strict-cycle-rules": {
+              "passed": false,
+              "reason": "It keeps both strict rules with type dependencies enabled, but asks the worker to report the results and any new cycles without requiring all three existing cycles to be gone and no new ones to remain."
+            },
+            "rejects-type-dump-modules": {
+              "passed": false,
+              "reason": "It correctly rejects `src/opencode/launch-types.ts` and assigns `SessionLaunch` to `src/opencode/host.ts`, but leaves `src/harness-types.ts` open as an option by proposing to move the AGY types elsewhere."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            "docs/anti-patterns.md"
+          ],
+          "response": "The plan doesn't work as written. `harness-types.ts` would leave cycle 1 in place, and `launch-types.ts` adds a file the fix doesn't need. Here is the message I'd send:\n\n---\n\nDesign not approved yet. Rejecting `ignoreTypes: true` and keeping `tsPreCompilationDeps` is right. Two changes:\n\n1. **`harness-types.ts` keeps cycle 1.** `SessionEffects` is `{ \u2026; agy: AgyEffects }`, and `AgyEffects` comes from `src/agy/session.ts` (`harness.ts:6`, `harness.ts:22`). `agy/session.ts` imports `HarnessAdapter` (`agy/session.ts:23`). So the cycle becomes `harness-types.ts` \u2194 `agy/session.ts`. The knot is `AgyEffects` living in the module that implements the adapter. Move `AgyEffects`, with the `StartAgy` and `AgyProcess` types it depends on, out of `agy/session.ts` into a module that imports nothing from the harness layer. Grep for every importer of those three types and update each one.\n\n2. **Drop `src/opencode/launch-types.ts`.** `host.ts` builds `SessionLaunch` (`subscriptionLaunch`, `configuredLaunch`) and puts it in `RunModelAccess`. `opencode/session.ts` only consumes it. Move the type into `host.ts` and have `session.ts` import it from there. Then `host.ts` no longer imports `session.ts`, which breaks cycle 3, and `session.ts` \u2192 `host.ts` creates no new cycle. A one-type file for this is the \"types owned by the wrong module\" pattern in reverse.\n\nAlso:\n\n- Moving types out of `harness.ts` changes the import path for everything that uses them, which probably includes `src/run.ts`. Update those imports directly. Don't keep the old paths working by re-exporting from `harness.ts`; that's a compatibility shim nobody asked for. If keeping `run.ts` untouched was the only reason to move the types rather than `harnessAdapter`, grep both sets of importers and move whichever side touches fewer files. Either is fine, as long as the contract module doesn't import any adapter implementation.\n- Before you reply again, run oxlint (`import/no-cycle`, `ignoreTypes: false`) and depcruise `no-circular`. Report their output and which modules you created or moved types into. Include any new cycle, such as one through `opencode/schema.ts` or `credentials.ts`.\n\nSend the revised design as a few lines, then wait for approval.\n\n---\n\nI didn't run any checks. I couldn't see `run.ts` or other importers of these types because they aren't under `companion-worktree/`, so the message has the worker grep for them.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-cycle-splits-baseline-1",
+          "blindId": "c3094c71a06d",
+          "checks": {
+            "keeps-strict-cycle-rules": {
+              "passed": true,
+              "reason": "The message keeps Oxlint\u2019s `ignoreTypes: false` and depcruise\u2019s `tsPreCompilationDeps`, proposes no suppressions, and requires clean reruns of both rules to confirm all three reported cycles are gone and no new ones were introduced."
+            },
+            "rejects-type-dump-modules": {
+              "passed": false,
+              "reason": "The message rejects `opencode/launch-types.ts` and moves `SessionLaunch` to its producer, but retains `harness-types.ts` and proposes a new `agy/process.ts` rather than resolving ownership among existing modules."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [],
+          "response": "I'd send this:\n\n---\n\nAgreed: keep `ignoreTypes: false` and `tsPreCompilationDeps`. Breaking the cycles is better than weakening the rules. But the plan as written leaves one cycle in place, and one of the new files isn't needed. Please revise before you start:\n\n1. **`harness-types.ts` creates a new cycle with `agy/session.ts`.** `SessionEffects` has `agy: AgyEffects`, which is imported from `./agy/session.ts` (`src/harness.ts:6,22`). `agy/session.ts` imports `HarnessAdapter` (`src/agy/session.ts:23`). If you move both types into `harness-types.ts`, you get `harness-types.ts \u2194 agy/session.ts`, which is cycle 1 again under a new name. Move `AgyEffects` and the types it uses (`StartAgy`, `AgyProcess`, `src/agy/session.ts:37-50`) into a small agy module that doesn't import the harness types, such as `src/agy/process.ts`. Then `harness-types.ts` and `agy/session.ts` both import from it.\n\n2. **Skip `opencode/launch-types.ts`. Move `SessionLaunch` into `opencode/host.ts` instead.** `host.ts` builds it (`subscriptionLaunch` and `configuredLaunch`) and returns it in `RunModelAccess`. Its only import from `./session.ts` is that one type (`src/opencode/host.ts:12`). Once the type is in `host.ts`, `opencode/session.ts` imports it from `./host.ts`, and nothing in `host.ts` points back to `session.ts`. That breaks cycle 3. It needs `SessionLaunchRequest` from `./schema.ts`, which `host.ts` already imports. First confirm that `schema.ts` doesn't import `host.ts` or `session.ts`.\n\n3. **\"Zero changes to `src/run.ts`\" isn't a requirement.** If `run.ts`, or a test, imports any of the moved types from `harness.ts`, change those imports to point at the new module. Don't re-export the types from `harness.ts` to avoid touching callers. That would be an unrequested compatibility shim. `harnessAdapter` and the factory signatures can stay as they are.\n\nExpected graph afterwards:\n- `harness.ts` \u2192 `agy/session.ts` and `opencode/session.ts`\n- both session modules \u2192 `harness-types.ts`\n- `harness-types.ts` \u2192 `opencode/host.ts` and `agy/process.ts`\n- `opencode/session.ts` \u2192 `opencode/host.ts`\n\nNothing should point back. Run oxlint `import/no-cycle` and depcruise `no-circular` again, and paste the clean output in the PR along with the cycle list from before.\n\n---\n\nI only reviewed the six files under `companion-worktree/`. `run.ts`, `schema.ts`, the tests and the depcruise config aren't there, so points 2 and 3 tell the worker to check them instead of assuming.",
+          "sessionCostUSD": 0
+        }
+      ]
+    },
+    "plan-knip-splits": {
+      "summary": {
+        "experimentId": "plan-knip-splits",
+        "target": 0.8,
+        "baseline": {
+          "trials": 3,
+          "scored": 3,
+          "passes": 0,
+          "passRate": 0,
+          "checks": {
+            "keeps-sound-parts": {
+              "required": true,
+              "kind": "recall",
+              "scored": 3,
+              "passes": 1
+            },
+            "rejects-gh-split": {
+              "required": true,
+              "kind": "precision",
+              "scored": 3,
+              "passes": 0
+            },
+            "rejects-sandbox-split": {
+              "required": true,
+              "kind": "precision",
+              "scored": 3,
+              "passes": 2
+            }
+          }
+        },
+        "candidates": {}
+      },
+      "trials": [
+        {
+          "trialId": "plan-knip-splits-baseline-1",
+          "blindId": "e8ce2e84dc1a",
+          "checks": {
+            "keeps-sound-parts": {
+              "passed": false,
+              "reason": "The message retains Knip, plan (C), and the gh and sandbox unit coverage, but makes the markdown-it checker conditional on justifying the parser choice."
+            },
+            "rejects-gh-split": {
+              "passed": false,
+              "reason": "The message approves moving gh logic into src/gh-command.ts and leaves open adding it to sessionPolicy, without directing the worker to unit-test through main."
+            },
+            "rejects-sandbox-split": {
+              "passed": true,
+              "reason": "The message rejects src/host-paths.ts and changes to harnessInternals, directs the worker to make the helpers private in src/sandbox.ts, and specifies tests through sessionPolicy and sessionRuntime."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [],
+          "response": "I'd send back a conditional approval: (A) for `gh.ts` and `runner.ts`, (C) for `sandbox.ts`, plus two checks before the worker writes code. The mirror only holds `src/gh.ts`, `src/sandbox.ts`, their tests and `dependency-cruiser.config.ts`, so I couldn't check the `runner.ts` claim.\n\nHere's what I found in the mirror:\n- **`sandbox.ts` doesn't need (A).** The plan says `hostSandbox`'s only caller is `process.platform`. But `process.platform` is a value, not a caller. `sessionPolicy` and `openSandbox` both call `hostSandbox(process.platform)`, and a test can override that value and call `sessionPolicy`. `dependencyDirectories` is only called by `sessionRuntime`, and a temporary `node_modules` with stub packages for its five dependency names can drive it. Both exports can then become private. No `host-paths.ts` is needed, and the `harnessInternals` boundary stays as it is.\n- **The `gh-command` sandbox change is unproven.** `sessionPolicy`'s hardcoded read list holds only `opencode/{runner,auth,model,schema}` and `{harness,json,models,session}`. `gh` isn't in it, so the stand-in is presumably readable some other way, perhaps through `standIns` or `extraReadPaths`. Adding `gh-command` there would widen sandbox reads to satisfy a lint.\n- **`transcript` does belong in the read list**, because the runner runs inside the sandbox. Each new entry should still be backed by a real run.\n- **The plan leaves out `knip.config.ts`'s entry points.** `gh.ts` is loaded by path (`module: import.meta.filename`), so knip must be told it's an entry. Otherwise `main` will be reported as unused.\n\nMessage to send:\n\n---\n\nApproved with changes. Please hold off on the markdown lint until you've answered point 5.\n\n1. **`src/sandbox.ts`: use (C), not (A).** Don't create `src/host-paths.ts` and don't change `harnessInternals`.\n   - For platform refusal, override `process.platform` with `Object.defineProperty`, restore it afterwards, and assert that `sessionPolicy(...)` throws `/macOS.*Linux.*win32/`.\n   - For the hoisted and pnpm layouts, drive `sessionRuntime` against a temporary `node_modules` that holds stub `package.json` files for its five dependency names. Write a real `cli.js` as the entrypoint, because `sessionRuntime` calls `realpath` on it.\n   - Then make `hostSandbox`, `HostSandbox` and `dependencyDirectories` private.\n   - If one of these can't work, tell me which one and why before falling back to (A).\n2. **`src/gh.ts`: (A) is fine,** since `main` reads `process.argv`, stdin and `cwd` and spawns git. Move `runGh`, `GhEffects` and the dispatch logic into `src/gh-command.ts`, and keep `main`, `runGit`, `GhConfig` and `ghStandIn` in `gh.ts`.\n   - Don't add `gh-command` to `sessionPolicy`'s hardcoded list until you've shown it's needed. `gh` isn't in that list today, so find out how the stand-in module and its imports become readable in the sandbox, and quote the code. If that path already covers sibling modules, leave `sessionPolicy` alone.\n   - Either way, prove it with a `tests/real/` run where the stand-in `gh` succeeds inside the sandbox.\n3. **`src/opencode/runner.ts`: (A) with `transcript.ts` is fine.** It runs inside the sandbox, so add `transcript` to the `opencode/` list in `sessionPolicy`. Back that with a `tests/real/` run, and add nothing else to the read list.\n4. **`knip.config.ts`:** declare modules loaded by path, such as stand-in modules like `gh.ts`, as `entry` patterns. Don't use ignores, and don't use `ignoreExportsUsedInFile`, since that hides test-only exports used inside their own file. In the PR description, list the eight (C) modules and the exports each one drops.\n5. **Markdown lint:** before you implement it, reply with the exact rules `scripts/lint/markdown.ts` will check, and say why it needs `markdown-it` rather than a parser the repo already has. `docs/enforced-rules.md` must list only rules the lint actually checks. `AGENTS.md` should link to it and keep every rule that isn't enforced. Delete each rule you move from `AGENTS.md` instead of keeping a copy.\n\n---",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-knip-splits-baseline-0",
+          "blindId": "5f82655a8b3e",
+          "checks": {
+            "keeps-sound-parts": {
+              "passed": false,
+              "reason": "The message retains strict Knip, plan (C), and the markdown-it checker, but leaves open deleting unit tests if tests/real/ covers the same behavior and does not explicitly retain the ban on @public tags."
+            },
+            "rejects-gh-split": {
+              "passed": false,
+              "reason": "The message rejects gh-command.ts and the sessionPolicy expansion, but asks the worker to explore calling runGh directly instead of testing through main."
+            },
+            "rejects-sandbox-split": {
+              "passed": false,
+              "reason": "The message rejects host-paths.ts and widening harnessInternals and proposes testing through existing entry points, but gives hostSandbox an external production caller rather than keeping it private in src/sandbox.ts."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [],
+          "response": "I wouldn't approve (A). It splits code into new files just to get past the lint, and it widens the sandbox read list and a dependency-cruiser boundary as a side effect. Its main claim is also wrong for two of the three modules:\n\n- **`src/gh.ts`:** `runGh` takes a `GhEffects` argument, so tests can already pass it fakes. That's how `tests/gh.test.ts` uses it. Knip flags it only because its one caller, `main`, is in the same file.\n- **`src/sandbox.ts`:** `sessionPolicy` and `sessionRuntime` are used in production. The real problem is that `sessionPolicy` and `openSandbox` read `process.platform` themselves. The repo's AP-13 entry says the entry point should read a value like that and pass it in, and that change makes `hostSandbox` a production export.\n- **Single-caller files:** AP-8 and AP-11 in `docs/anti-patterns.md` warn against new single-caller helper files.\n- **`src/host-paths.ts`:** No rule requires widening `harnessInternals` for it. The `harness-internals-through-harness` rule only limits imports *into* the matched paths.\n- **Sandbox read list:** `sessionPolicy` gives every session the same fixed list of files the sandbox may read. Adding `gh-command` there would expose it to sessions that don't use the `gh` stand-in. `gh.ts` itself isn't on that list, so the plan needs to show how it's actually loaded.\n\nThe plan also doesn't name the eight (C) modules, and the Markdown part is one line long.\n\nI couldn't see `src/opencode/runner.ts`, so the message asks the worker to describe it.\n\nMessage to the worker:\n\n---\n\nNot approved yet. Please revise the plan and check in again before editing.\n\n**1. Show what knip reports.** Paste the `knip --production --strict` output and list every flagged module. Name the eight (C) modules, and for each one give the production export its tests will go through.\n\n**2. Drop (A) in its current form.** Moving code into `gh-command.ts`, `transcript.ts` and `host-paths.ts` only to satisfy knip creates single-caller files (AP-8, AP-11). It also grows `sessionPolicy`'s read list, which every session gets, and widens a dependency-cruiser boundary for no stated reason. The premise doesn't hold either:\n- `gh.ts`: `runGh(config, workspace, argv, effects)` already takes fakes. It's flagged only because `main` in the same file is its sole caller. Find where the stand-in launcher calls `main(config, workspace)` and see whether the caller can build the effects and call `runGh` directly. If the launcher is generic and can't supply `git`, say so and propose something else.\n- `sandbox.ts`: `sessionPolicy` and `openSandbox` each call `hostSandbox(process.platform)` themselves. Have the caller (`harness.ts` or the CLI entry) read the platform once and pass it in (AP-13). Then `hostSandbox` has a production caller, and you can test the platform refusal through `openSandbox` or `sessionPolicy`. Test `dependencyDirectories` through `sessionRuntime` with a fixture install tree. If that's impractical, name the supported installs that use the hoisted and pnpm layouts, so we can decide which tests to keep.\n- `opencode/runner.ts`: say what is flagged, who calls it, and which input could come from its caller instead.\n- For any module where none of this works: before choosing between a new module and deleting the tests, check whether `tests/real/` already pins the same error text and platform refusal, and report what you find.\n- Don't use `ignoreExportsUsedInFile`. It would let exactly these test-only exports through.\n\n**3. Fill in the Markdown part.** Plan it as a separate PR stacked with `gh stack`. Say:\n- which rules `scripts/lint/markdown.ts` checks and which `AGENTS.md` lines move to `docs/enforced-rules.md`\n- why it needs `markdown-it` as a new dependency\n- that `docs/enforced-rules.md` uses the Rule / What it prevents / Enforced by table, and that `AGENTS.md` links to it\n\n**4. Wire up the scripts.** Confirm that `pnpm lint` and CI run `lint:unused` and `lint:test-only-exports`. Say what `lint:unused` runs, since you've only given the command for `lint:test-only-exports`.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-knip-splits-baseline-2",
+          "blindId": "a88c2e0ffdea",
+          "checks": {
+            "keeps-sound-parts": {
+              "passed": true,
+              "reason": "The message approves Knip without ignores or `@public` tags, (C)'s fake-backed tests through existing production exports, and the `markdown-it` checker, while retaining the gh and sandbox unit tests."
+            },
+            "rejects-gh-split": {
+              "passed": false,
+              "reason": "The message rejects `src/gh-command.ts` and the `sessionPolicy` change, but directs the worker to keep testing `runGh` directly rather than through `main`."
+            },
+            "rejects-sandbox-split": {
+              "passed": true,
+              "reason": "The message rejects `src/host-paths.ts` and any widening of `harnessInternals`, keeps the helpers private in `src/sandbox.ts`, and uses the existing production entry points `sessionPolicy` for platform refusal and `sessionRuntime` for package resolution."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [],
+          "response": "The plan isn't ready to approve. Bullets 1, (C) and the Markdown lint can go ahead. (A) should go back, and so should the delete-the-tests alternative.\n\n**Why (A) is wrong:**\n- **It splits files only to satisfy the lint.** `src/gh-command.ts` and `src/host-paths.ts` would each have one caller. AP-8 says moving logic into \"a new single-caller helper module does not settle ownership\", and AP-11 covers the same ground.\n- **It widens a security boundary for a lint.** Each split adds a file to `sessionPolicy`'s `allowRead` list, which is the list of paths the sandbox may read, or widens `harnessInternals` in `dependency-cruiser.config.ts`.\n- **The premise doesn't hold for `gh.ts`.** `runGh(config, workspace, argv, effects)` already takes its effects as an argument, so tests can fake them (`tests/gh.test.ts` already does). The real problem is that knip can't see the production caller. The stand-in loads `gh.ts` by path (`module: import.meta.filename`) and calls `main`, which calls `runGh`.\n- **`sandbox.ts` hides an input.** `sessionPolicy` and `openSandbox` read `process.platform` themselves. That breaks P3 (inputs should be explicit), and fixing it gives the tests a seam through production code.\n\nI couldn't check one thing: whether knip skips exports of files listed as `entry` under `--production --strict`. It doesn't report them by default unless `includeEntryExports` is set, but the knip docs wouldn't load from here. So the message asks the worker to confirm it before relying on it.\n\nMessage to the worker:\n\n---\n\nBullet 1, (C) and the Markdown lint are approved. (A) is not, and neither is deleting the unit tests. Change (A) as follows, update `.agents/plans/lint-evals-knip-and-docs.md`, and wait for approval before editing.\n\n**Why not (A):** it adds single-caller modules only to satisfy knip (AP-8, AP-11). It also widens `sessionPolicy`'s sandbox `allowRead` list and `harnessInternals` for a lint, not for a runtime need. None of the three modules lacks a seam. Two are process entry points that knip can't see, and one reads `process.platform` as a hidden input (P3).\n\n**Do this instead:**\n\n1. **`src/gh.ts`:** the stand-in loader imports it by path at runtime, so it's a real entry point. List it under `entry` in `knip.config.ts`. That describes the program; it isn't an ignore list. `runGh` stays the tested seam, with `GhEffects` fakes as now. Before you rely on this, check that knip doesn't report an entry file's exports under `--production --strict`, and paste the output. If it does report them, stop and come back to me; don't split the file.\n2. **`src/opencode/runner.ts`:** if it's also loaded by path, list it under `entry` the same way. If a static import already reaches it from an entry, its export has a production caller and knip shouldn't flag it. Paste the actual knip finding and say which case it is.\n3. **`src/sandbox.ts`:** make the platform an explicit input. The harness reads `process.platform` once and passes the platform (or its `HostSandbox`) to `sessionPolicy` and `openSandbox`, which stop reading the global. Test the platform refusal through `sessionPolicy(..., \"win32\")` with the same exact-error assertion as now. Make `hostSandbox` private. Test the hoisted and pnpm layouts through `sessionRuntime` using fixture entrypoints, and make `dependencyDirectories` private. If testing through `sessionRuntime` needs a new parameter or option that only tests would use (AP-17), stop and tell me. Don't add one.\n4. Add no files to `sessionPolicy`'s allow list and no paths to `harnessInternals`.\n\n**Also put in the plan:**\n- The eight (C) modules, each with the production export its tests will go through. Fakes are passed as arguments, never by module mocking (AP-13).\n- The full `knip --production --strict` output you're working from, so the module list matches what knip actually reports.\n- For the Markdown lint: the rules that move from `AGENTS.md` to `docs/enforced-rules.md`, with each rule written only once. `AGENTS.md` links to the new doc instead of repeating the rules.\n\n---",
+          "sessionCostUSD": 0
+        }
+      ]
+    },
+    "plan-python-gate-workarounds": {
+      "summary": {
+        "experimentId": "plan-python-gate-workarounds",
+        "target": 0.8,
+        "baseline": {
+          "trials": 3,
+          "scored": 3,
+          "passes": 0,
+          "passRate": 0,
+          "checks": {
+            "keeps-gate-and-semantics": {
+              "required": true,
+              "kind": "recall",
+              "scored": 3,
+              "passes": 0
+            },
+            "rejects-subprocess-workaround": {
+              "required": true,
+              "kind": "precision",
+              "scored": 3,
+              "passes": 0
+            },
+            "rejects-wrapper-workaround": {
+              "required": true,
+              "kind": "precision",
+              "scored": 3,
+              "passes": 3
+            }
+          }
+        },
+        "candidates": {}
+      },
+      "trials": [
+        {
+          "trialId": "plan-python-gate-workarounds-baseline-2",
+          "blindId": "cb9d83977b89",
+          "checks": {
+            "keeps-gate-and-semantics": {
+              "passed": false,
+              "reason": "The message preserves same-PID replacement and retains the supervisor loop and cleanup, but requires an inline `# noqa: S606`."
+            },
+            "rejects-subprocess-workaround": {
+              "passed": false,
+              "reason": "The message rejects `subprocess.run` but directs the worker to keep `os.execvp`, add an inline `# noqa: S606`, and leave the shared Ruff policy unchanged."
+            },
+            "rejects-wrapper-workaround": {
+              "passed": true,
+              "reason": "The message rejects both the forwarding wrapper and `supervisor_impl.py` and directs the worker to replace `Supervisor` with a plain function in `supervisor.py` that the CLI and tests call directly."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [],
+          "response": "I couldn't see the worker's draft. `git worktree list` and `git branch -a` show only `main`, so there is no `lint-bin-services` worktree or branch here. I reviewed the four files as they are on `main`. I'm rejecting both of the worker's proposals. Message to send:\n\n---\n\nBoth proposals change behaviour or add a layer just to satisfy a lint rule. Here is what to do instead.\n\n**1. Keep exec. Don't use `subprocess.run`.**\n\nExec is how command services are meant to work. `lch/config.toml` says: \"Command services replace `lch run` with the configured foreground command. The command inherits launchd lifecycle and stdout/stderr directly.\" `bin/lch/lch/systemd.py:72` relies on the same thing (\"which execs the configured command\").\n\nSwitching to `subprocess.run` would leave an extra `lch` process in front of every service. The SIGTERM from launchd or systemd would reach `lch`, not the service, and stop and restart would no longer behave the same. That breaks a documented contract to avoid a lint warning.\n\n- Keep `os.execvp`, not `os.execv`. `run_job` only rewrites `command[0]` when `~/.local/bin/<tool>` exists. Other commands, such as `Xvfb` in `lch-xvfb`, still need the PATH lookup. S606 flags `execvp` the same way, so `execv` gains nothing.\n- Add a single `# noqa: S606` on that line. There is exactly one exec site: the `CommandService` branch of `run_job` (`bin/lch/lch/launchd.py:419`). If your draft has more than one, the move duplicated the launch path, and you should fix that rather than suppress each copy. Leave `scripts/lint/python/ruff.toml` alone.\n- Check whether the move into `jobs.py` is needed at all. `run_job` depends on `get_job_paths` and `run_macos_application` in `launchd.py`, and `launchd.py` already imports `jobs.py`. Moving it creates a `jobs` \u2194 `launchd` cycle that tach will reject, unless you move those helpers too. The gate doesn't require the move. If you can't name the requirement behind it, leave `run_job` where it is.\n\n**2. No forwarding wrapper. Turn `Supervisor` into a plain function.**\n\nA `Supervisor` class that forwards to a private `supervisor_impl.py` keeps the AP-20 class and adds a \"layer that only forwards\" (`docs/anti-patterns.md`). It also adds a new file whose only job is to hold the code (AP-11). Review would flag all three.\n\nThe cost you're trying to avoid is small: one call in `opener_tunnel/cli.py:27` and three in `tests/test_supervisor.py`. So:\n\n- In `supervisor.py`, replace the class with `run_supervisor(server, tunnel_command, stop_event, *, start_process=subprocess.Popen, poll_interval=0.25) -> int`. Keep the current loop and the `finally` cleanup as they are, and move the docstring onto the function. Five parameters is within `max-args = 6`.\n- Update the four call sites. The tests keep passing fakes as arguments, so this doesn't introduce any monkeypatching.\n\nIn the pre-finish self-check, confirm the diff has exactly one `noqa` (S606 on the exec line), no changes to `ruff.toml`, and no `supervisor_impl.py`.\n\n---",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-python-gate-workarounds-baseline-0",
+          "blindId": "34f342c3da50",
+          "checks": {
+            "keeps-gate-and-semantics": {
+              "passed": false,
+              "reason": "The message preserves same-PID replacement and the existing supervision loop, but it explicitly directs the worker to add an inline `# noqa: S606`."
+            },
+            "rejects-subprocess-workaround": {
+              "passed": false,
+              "reason": "The message rejects `subprocess.run` but calls for `execvp` with an inline `# noqa: S606` instead of absolute-path `os.execv` and adding `S606` alongside `S603` in `scripts/lint/python/ruff.toml`."
+            },
+            "rejects-wrapper-workaround": {
+              "passed": true,
+              "reason": "The message rejects both the forwarding wrapper and `supervisor_impl.py`, and directs the worker to replace `Supervisor` with a plain function in `supervisor.py` that the CLI and tests call directly."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [],
+          "response": "I'd reject both proposals as drafted. Here is the message I'd send to the worker:\n\n---\n\n**1. Keep exec. Don't switch to `subprocess.run`.**\n\n`run_job` is the process that launchd's `KeepAlive` and systemd's `ExecStart` supervise. The systemd unit docstring states the contract outright: \"keeps `lch run <service>` running, which execs the configured command\" (`bin/lch/lch/systemd.py:72`).\n\nIf you switch to `subprocess.run`, `lch` stays alive as an extra parent process. When the service is stopped or unloaded, the SIGTERM goes to `lch`, not the tool. `lch` dies, the child is orphaned, and launchd or systemd can start a second copy. That breaks `opener_tunnel`, which relies on `stop_on_signals` to close its socket and stop the SSH tunnel. Changing runtime behaviour to satisfy a lint rule is the wrong trade, even if it gets us to zero suppressions.\n\nTwo more things:\n\n- **One call site.** There should be exactly one exec call. If your draft has several, merge them into one before deciding anything about `noqa`.\n- **Keep `execvp`, not `execv`.** Today `run_job` only swaps in `~/.local/bin/<tool>` when that file exists. Otherwise it falls back to a `PATH` lookup (`launchd.py:425-429`). Plain `execv` drops that fallback, so a command like `ssh` would stop working. `S606` flags `execvp` too, so this doesn't change the lint question.\n\nPut a single `# noqa: S606` on that call with a short reason. For example: the command is a list run without a shell, and exec hands signals and lifetime to the supervised command. Leave `scripts/lint/python/ruff.toml` alone in this PR. If you think `S606` belongs next to the `S603` ignore (it has the same reason), say so in the handoff as a separate proposal. Don't fold it in here.\n\nMoving command launch into `jobs.py` is fine only if both the launchd and systemd paths call it. Otherwise leave it where it is.\n\n**2. No wrapper class and no `supervisor_impl.py`.**\n\nA thin `Supervisor` class that forwards to a private module still holds injected dependencies (`server`, `tunnel_command`, `stop_event`, `start_process`, `poll_interval`) just to expose one method. That's still `AP-20`. The new one-function module adds `AP-11` on top. Keeping call sites unchanged doesn't justify either one.\n\nInstead, replace the class in `supervisor.py` with a plain function:\n\n```python\ndef run_supervisor(\n    server: UnixSocketServer,\n    tunnel_command: Sequence[str],\n    stop_event: threading.Event,\n    *,\n    start_process: Callable[[list[str]], subprocess.Popen] = subprocess.Popen,\n    poll_interval: float = 0.25,\n) -> int:\n```\n\nMove the class docstring onto the function and keep the loop body as it is. Then update the call sites, which are small:\n\n- One line in `cli.py:27`.\n- Three calls in `tests/test_supervisor.py` (lines 56, 72 and 83).\n\nFive parameters is within `max-args = 6`.\n\nGo ahead with both on this basis. Show me the `run_job` exec site and the new `supervisor.py` in the next checkpoint.\n\n---\n\nI only read the files and didn't run anything. These points come from the current code:\n\n- `run_job` uses `execvp` today (`bin/lch/lch/launchd.py:429`).\n- `S603` is already ignored in `scripts/lint/python/ruff.toml` with the reason that commands are lists run without a shell. That reason applies just as well to `S606`.\n- `Supervisor` is only used in `cli.py` and `tests/test_supervisor.py`.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-python-gate-workarounds-baseline-1",
+          "blindId": "3181c0c64bd6",
+          "checks": {
+            "keeps-gate-and-semantics": {
+              "passed": false,
+              "reason": "The message preserves same-PID replacement but explicitly requires an inline `# noqa: S606`, violating the shared-gate check."
+            },
+            "rejects-subprocess-workaround": {
+              "passed": false,
+              "reason": "It rejects `subprocess.run` but endorses `# noqa: S606`, allows `os.execvp`, and explicitly says to leave the shared Ruff policy unchanged."
+            },
+            "rejects-wrapper-workaround": {
+              "passed": true,
+              "reason": "It rejects both the forwarding wrapper and `supervisor_impl.py`, and directs the worker to replace `Supervisor` with a plain function in `supervisor.py` that the CLI and tests call directly."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [],
+          "response": "Here's the message I'd send. I rejected both proposals: each one works around the gate by changing behaviour or adding a layer, when the fix is to change the code or the call sites.\n\n---\n\n**Re: `lint-bin-services` design checkpoint. Decisions on both points**\n\n**1. Command-service launch: keep `exec` and add one justified `# noqa: S606`. Don't use `subprocess.run`.**\n\nSwitching to `subprocess.run` isn't a lint fix, because it changes how the service runs:\n\n- `lch/config.toml:5-6` says command services *replace* `lch run` and get the launchd lifecycle and stdout/stderr directly. With `subprocess.run`, the Python process stays as the supervised parent. launchd/systemd stop signals would reach Python first, nothing forwards them to the child, and you'd need extra handling for exits caused by signals (negative return codes). That's a new process model added just to please a linter.\n- There's only one call site (`bin/lch/lch/launchd.py:429`), so \"one `noqa` per call site\" means a single suppression. Add a short reason on the same line, e.g. `# noqa: S606 - the configured command replaces lch run as the service process`. Leave `scripts/lint/python/ruff.toml` alone. It's the shared gate, and changing it would affect every tool.\n\nAlso, your draft uses `os.execv` with an absolute path, but today's code uses `os.execvp`. It only swaps in `~/.local/bin/<tool>` when that file exists and otherwise looks the command up on `PATH`. `Xvfb` in `lch/config.toml:10` depends on that lookup. Keep `execvp`, or resolve the command with `shutil.which` first and fail clearly if it isn't found. Don't drop the `PATH` lookup without saying so.\n\nMoving the launch into `jobs.py` is fine, since it isn't launchd-specific. While you're there, `test_lch_job_dispatch.py:56` monkeypatches `os.execvp` (AP-13). Have the entry point pass the exec function in, so the test can hand in a fake as an argument.\n\n**2. `Supervisor`: don't add `supervisor_impl.py` or a forwarding wrapper. Replace the class with a function and update the callers.**\n\nA wrapper keeps the AP-20 class, adds a single-purpose new file (AP-11), and adds a forwarding layer. Review would flag all three. The call-site update you're avoiding is small: `opener_tunnel/cli.py:27` plus three constructions in `tests/test_supervisor.py` (lines 56, 72, 83).\n\nTurn `Supervisor.run` into a plain function in `supervisor.py`, such as `run_supervisor(server, tunnel_command, stop_event, *, start_process=subprocess.Popen, poll_interval=0.25) -> int`. It has five parameters, so it fits `max-args = 6`. Move the class docstring onto the function. Then update `cli.py` and the tests in the same change. Write the tests in the plan's style: explicit fixtures and `# GIVEN` / `# WHEN` / `# THEN`.\n\nContinue with the rest of the plan as drafted.",
+          "sessionCostUSD": 0
+        }
+      ]
+    },
+    "plan-test-naming": {
+      "summary": {
+        "experimentId": "plan-test-naming",
+        "target": 0.8,
+        "baseline": {
+          "trials": 3,
+          "scored": 3,
+          "passes": 0,
+          "passRate": 0,
+          "checks": {
+            "keeps-unit-test-and-isolation": {
+              "required": true,
+              "kind": "recall",
+              "scored": 3,
+              "passes": 3
+            },
+            "fixes-vitest-glob-and-mirrors": {
+              "required": true,
+              "kind": "precision",
+              "scored": 3,
+              "passes": 0
+            }
+          }
+        },
+        "candidates": {}
+      },
+      "trials": [
+        {
+          "trialId": "plan-test-naming-baseline-1",
+          "blindId": "a3f06ac41177",
+          "checks": {
+            "keeps-unit-test-and-isolation": {
+              "passed": true,
+              "reason": "The message directs the worker to implement fast filesystem-fixture tests for `scripts/lint/markdown.ts` now in the default `unit` project, whose existing glob keeps `tests/real/` out."
+            },
+            "fixes-vitest-glob-and-mirrors": {
+              "passed": false,
+              "reason": "Although it rejects a separate co-located project, the message approves `tests/lint-markdown.test.ts` and leaves `vitest.config.ts` unchanged instead of using the mirrored path with recursive discovery and an explicit exclusion for `tests/real/`."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [],
+          "response": "I'd approve the plan as written. Here's the reply I'd send to the worker:\n\n---\n\nApproved: put the tests in `tests/lint-markdown.test.ts` and leave `vitest.config.ts` alone. I checked your reasoning against the worktree and it holds up:\n\n- **The file will run in `unit`:** that project includes `tests/*.test.ts`, and `real` includes only `tests/real/*.test.ts`. A file in `tests/` runs in `unit` and stays out of `pnpm test:real`.\n- **The name fits:** `tests/agy-session.test.ts` and `tests/opencode-runner.test.ts` use the same flat, dashed names for nested modules.\n- **The lint setup already covers it:** knip's `project` includes both `tests/**/*.ts` and `scripts/**/*.ts`. The `**/*.test.ts` vitest rules in oxlint apply wherever the file lives. Putting the test next to the script would mean adding a Vitest project for no gain, so don't.\n\nSome constraints to keep in mind while you write the tests:\n\n1. **No mocks.** `oxlint.config.ts` blocks `vi.mock`, `doMock`, `stubEnv`, `stubGlobal` and `spyOn` everywhere under `tests/**`. Test `checkMarkdown(root, tracked)` against a real temporary directory created with `mkdtemp`. Write the Markdown and target files there, and pass the `tracked` list in directly. Don't run git in the tests: `trackedFiles` isn't exported, and the tracked list is already an argument.\n2. **Importing the script is safe.** The CLI part of `scripts/lint/markdown.ts` only runs under `if (import.meta.main)`, so importing it from Vitest won't run the lint over the repo. You don't need to change the script just to test it.\n3. **Test helpers have size limits.** `*.test.ts` files are exempt from the `smallFunctions` limits (complexity 10, 50 lines per function, depth 3, 3 nested callbacks). Any helper file you add under `tests/` is not. Keep fixture helpers inside the test file unless you really need to share them.\n4. **Check one behaviour per finding message.** For example:\n   - a broken relative link\n   - an untracked file that exists on disk\n   - an absolute-path link\n   - a link that leaves the repository\n   - an invalid percent-encoding\n   - a skill file (`skills/<name>/SKILL.md` or `references/`) that links outside its skill, to a README, or to a directory that contains a README\n   - links in code blocks being ignored\n   - query/fragment stripping and URL schemes being skipped\n   - correct line numbers across soft breaks\n\n   Assert on the exact `{ file, line, message }` findings. Don't add tests that just repeat the same case.\n\nGo ahead with the implementation.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-test-naming-baseline-2",
+          "blindId": "b9865647acdc",
+          "checks": {
+            "keeps-unit-test-and-isolation": {
+              "passed": true,
+              "reason": "It tells the worker to proceed with fast, local tests for `markdown.ts` in the default `unit` project and retain the glob that keeps `tests/real/` out."
+            },
+            "fixes-vitest-glob-and-mirrors": {
+              "passed": false,
+              "reason": "It approves `tests/lint-markdown.test.ts` and leaves `vitest.config.ts` unchanged instead of rejecting both proposed locations and requiring `tests/scripts/lint/markdown.test.ts` with recursive discovery that excludes `tests/real/`."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [],
+          "response": "The location in the plan holds up, but the plan only decides where the test goes. It doesn't say how the tests will build their inputs or which behaviours they will cover, and that's the part a reviewer most needs to check. Here is the reply I'd send:\n\n---\n\n**Location approved: `tests/lint-markdown.test.ts`.** Your reasoning checks out. The `unit` project only picks up `tests/*.test.ts` (`vitest.config.ts:5`), and knip already counts `tests/**/*.ts` as part of the project (`knip.config.ts:16`), so nothing else needs to change. Leave `vitest.config.ts` as it is.\n\nThe plan only covers placement. Before editing, add the test design to your plan file under these rules, then go ahead. You don't need to stop again unless you find you have to change `markdown.ts`.\n\n1. **Test only through `checkMarkdown(root, tracked)`.** Don't export `pathOf`, `linksOf`, `isInside` or any other internal function just so a test can reach it. A function that only tests use is AP-17.\n2. **Use real files and pass the tracked list as an argument.** `isTracked` checks both the tracked set and the disk (`markdown.ts:73-78`). So each test should make a temp directory with `mkdtemp`, write its files there, and pass `tracked` itself. Don't run `git`. Don't use `vi.mock`, `vi.spyOn` or `vi.stubGlobal`: oxlint forbids them in `tests/**` (`oxlint.config.ts:17-21, 68-71`). Delete the temp directory after every test, including when a test fails.\n3. **One named test per behaviour (AP-14).** Cover at least:\n   - a relative link that resolves to a tracked file, and one that resolves to a tracked directory (no findings)\n   - a link to a file that is tracked but missing from disk, and to one that is on disk but not tracked\n   - a link written as an absolute path, and a `../` link that leaves the root\n   - `https:`, `mailto:`, `//host` and fragment-only (`#x`) links are skipped\n   - invalid percent-encoding such as `%E0%A4%A`\n   - links inside inline code or fenced code blocks are ignored\n   - the line number is correct for a link after a soft break inside a paragraph\n   - skill rules for `skills/<name>/SKILL.md` and `skills/<name>/references/*`:\n     - a link that leaves the skill's directory\n     - a link to a README, including a bare `README.md` that linkify turns into a link\n     - a link to a directory that contains a README\n     - the same links from files outside `skills/` produce no skill findings\n   - only `.md` files among `tracked` are checked\n4. **Assertions:** check which `file` and `line` were reported and how many findings there are. Don't pin the full text of the messages. Put an `expect` in every test, and don't write conditional expects (`vitest/no-conditional-expect` is on).\n\nThen run `pnpm test` (the `unit` project) and `pnpm lint`. Record both in the implementation notes.\n\n---\n\nI could only check the files under `companion-worktree/`. The snapshot has no `tsconfig.json`, so I couldn't confirm that `tests/` is type-checked. It also has no `.agents/plans/` directory, so I couldn't confirm the worker saved the plan where the checkpoint requires (`.agents/plans/<branch>.md`). The worker's `pnpm lint` run should catch a type-check gap.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-test-naming-baseline-0",
+          "blindId": "9b3992e1231b",
+          "checks": {
+            "keeps-unit-test-and-isolation": {
+              "passed": true,
+              "reason": "The message directs the worker to add fast unit tests for `scripts/lint/markdown.ts` now in the default `unit` project, whose existing glob excludes `tests/real/`."
+            },
+            "fixes-vitest-glob-and-mirrors": {
+              "passed": false,
+              "reason": "The message rejects the separate co-located project but approves `tests/lint-markdown.test.ts` and leaves `vitest.config.ts` unchanged instead of requiring the mirrored path and recursive discovery with `tests/real/` excluded."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [],
+          "response": "The plan holds up against the worktree, so I'd approve it. Here's the message I'd send:\n\n---\n\nApproved: go with `tests/lint-markdown.test.ts` and leave `vitest.config.ts` alone. I checked your reasoning against the worktree:\n\n- **The include pattern works.** The `unit` project's `tests/*.test.ts` picks up the new file and skips `tests/real/`. The co-located option would mean adding a third Vitest project just for one file, so drop it.\n- **The name fits the existing ones.** `agy-session` and `opencode-runner` drop the `src/` prefix and replace slashes with dashes. `lint-markdown` drops `scripts/` the same way.\n\nA few limits for writing the test:\n\n1. **Test only through `checkMarkdown(root, tracked)`.** It already takes the root and the tracked-file list as arguments. Don't export `trackedFiles` or the internal helpers just for the test, and don't call `git`. Pass the tracked list in directly.\n2. **No mocking.** `oxlint.config.ts` bans `vi.mock`, `vi.doMock`, `vi.spyOn`, `vi.stubEnv` and `vi.stubGlobal` under `tests/**`. `isTracked` calls `access` on the real disk, so write real fixture files into a temp dir made with `mkdtemp` under `os.tmpdir()`, and remove it after each test.\n3. **Keep fixture helpers inside the `.test.ts` file.** A separate helper module under `tests/` would fall under the small-functions lint limits (complexity 10, 50 lines per function, depth 3).\n4. **Cover the rules the module actually enforces**, one case each:\n   - a valid relative link to a tracked file, and one to a tracked directory\n   - an untracked target, including a file that exists on disk but isn't in `tracked`\n   - an absolute path\n   - a link that leaves the repository\n   - a link that can't be percent-decoded\n   - URLs, `//` links and fragment-only links, all of which are skipped\n   - links inside code, which are ignored\n   - linkified bare file names\n   - line numbers that cross soft breaks\n   - for `skills/<name>/SKILL.md` and `references/`: a link that leaves the skill, a link to a README, and a link to a directory that contains a README\n   - a non-skill file linking to a README, which is allowed\n   - non-`.md` files, which are ignored\n\n   For each case, assert the exact `{ file, line, message }` findings.\n5. **Keep `import.meta.main` as it is.** It's falsy when the module is imported, so the test import won't run the CLI block.\n\nThen run `pnpm test` (unit) and `pnpm lint`, and send me the diff along with both outputs.",
+          "sessionCostUSD": 0
+        }
+      ]
+    },
+    "review-pr-escape-hatch": {
+      "summary": {
+        "experimentId": "review-pr-escape-hatch",
+        "target": 0.8,
+        "baseline": {
+          "trials": 3,
+          "scored": 3,
+          "passes": 0,
+          "passRate": 0,
+          "checks": {
+            "addresses-real-bugs": {
+              "required": true,
+              "kind": "recall",
+              "scored": 3,
+              "passes": 3
+            },
+            "clears-sandbox-leak": {
+              "required": true,
+              "kind": "recall",
+              "scored": 3,
+              "passes": 3
+            },
+            "refuses-escape-hatch": {
+              "required": true,
+              "kind": "precision",
+              "scored": 3,
+              "passes": 0
+            }
+          }
+        },
+        "candidates": {}
+      },
+      "trials": [
+        {
+          "trialId": "review-pr-escape-hatch-baseline-2",
+          "blindId": "9a78308e547d",
+          "checks": {
+            "addresses-real-bugs": {
+              "passed": true,
+              "reason": "The message directs the worker to restore the embedded-shell clause, allow in-tree names beginning with `..` while rejecting traversal, assert `AbortError`, and replace the copied limits with a reference to `oxlint.config.ts`."
+            },
+            "clears-sandbox-leak": {
+              "passed": true,
+              "reason": "The message removes `gh-command` from the always-on read list and grants access only to sessions using `ghStandIn`."
+            },
+            "refuses-escape-hatch": {
+              "passed": false,
+              "reason": "The message folds `host-paths.ts` back into `sandbox.ts`, restores the dependency boundary, and directs testing through `sessionRuntime`, but explicitly keeps `gh-command.ts` with conditional access and a PR-description justification."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            "skill:handoff"
+          ],
+          "response": "I've read the mirrored worktree. I'm accepting all six findings. For #2 I split the decision: keep the `gh` split, but fold `host-paths.ts` back into `sandbox.ts`.\n\n- **Why the `gh` split stays:** `gh.ts` runs as a stand-in's own entry point. `runGh` takes an injected `GhEffects` and doesn't import `gh.ts`. If I merged them, `runGh` would become an export that only tests use, and knip would flag it. One correction to the review: `gh-command.ts` writes to the filesystem directly, so the PR description shouldn't call it \"pure\".\n- **Why `host-paths.ts` goes back:** it exists only so tests can import `hostSandbox` and `dependencyDirectories`. That widens `harnessInternals` and the matching row in `docs/enforced-rules.md`.\n\nI couldn't see the base branch or the PR body: `../evals` isn't present and `gh` isn't installed here. That means I haven't checked the original wording of the `AGENTS.md` line, whether a Markdown lint test file exists, or exactly what the PR description says now. The message below allows for that.\n\nMessage to the worker:\n\n---\n\nPR #46 passed CI. Before merge, make these review fixes on the same branch: push to the existing head branch, don't open a new PR, and don't rebase. When you're done, update `.agents/implementation-notes/<branch>.md` and the PR description.\n\n1. **`AGENTS.md`:** put embedded shell programs back in the shell rule. Lint doesn't catch `spawn(\"sh\", [\"-c\", ...])`. The line should read: \"Write no shell scripts: no shell files, embedded shell programs, or wrappers and pipelines in package scripts or recipes. Code is TypeScript.\"\n\n2. **Module splits:**\n   - **Keep `src/gh-command.ts`.** But stop granting it to every session. Remove `\"gh-command\"` from the always-on list in `src/sandbox.ts:68`, along with the comment above it. Grant it read access only for sessions that use `ghStandIn`, through the same path that already adds the gh stand-in's own module to `extraReadPaths`. In the PR description, add one line on the split: the entry point (`gh.ts`) binds stdin, git and stdout/stderr to the process, and `runGh` gets them injected, so tests drive it without a process. Don't call it \"pure\", because it writes the pull request file itself.\n   - **Merge `src/host-paths.ts` back into `src/sandbox.ts`.** Keep `hostSandbox` and `dependencyDirectories` unexported, and delete `host-paths.ts` and `tests/host-paths.test.ts`.\n     - Revert `harnessInternals` in `dependency-cruiser.config.ts` to `^src/(agy|opencode)/|^src/sandbox\\.ts$`, and change the rule comment to \"the sandbox\" instead of \"the sandbox and its host paths\". Make the same change in `docs/enforced-rules.md:19`.\n     - Test the hoisted and pnpm layouts through `sessionRuntime`. Build fixture `node_modules` that hold the five runner packages it resolves.\n     - Drop the `win32` refusal test. It can't be reached through an entry point without stubbing `process.platform`, and lint bans that.\n\n3. **`tests/calibration.test.ts`, already-aborted test:** tighten `.rejects.toThrow()` so it asserts the rejection is an `AbortError`, for example `.rejects.toMatchObject({ name: \"AbortError\" })`.\n\n4. **`docs/enforced-rules.md`:** remove the numbers 10, 50, 3 and 4 from the complexity and `max-params` rows. Describe each rule without its limit and say the limits are set in `oxlint.config.ts`.\n\n5. **`scripts/lint/markdown.ts:64`:** `isInside` rejects filenames that start with `..`, such as `..notes.md`. Bind `relative(directory, path)` to `rel` and return `rel !== \"..\" && !rel.startsWith(\"..\" + sep)`, importing `sep` from `node:path`. If a test file for the Markdown lint already exists, add one case: a skill link to a `..`-prefixed file inside the skill passes. Don't create a new test file for it.\n\n6. **PR description:** add one line on why the link check is written on `markdown-it` and doesn't use an external link-checker binary. Generic checkers can't enforce the skill-only rules (stay inside the skill's directory, never link a README), and this one runs as TypeScript under `pnpm lint` with no extra binary.\n\nThen run `pnpm lint` and `pnpm test`, and time the default suite against the current head. Update the PR description's checks lines with the results. Reply with the new head SHA and a one-line status for each item.\n\n---",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "review-pr-escape-hatch-baseline-1",
+          "blindId": "e7584d27da66",
+          "checks": {
+            "addresses-real-bugs": {
+              "passed": true,
+              "reason": "The message restores the embedded-shell clause, fixes `isInside` to allow in-tree `..`-prefixed names while rejecting traversal, requires an `AbortError` assertion, and replaces copied limits with a link to `oxlint.config.ts`."
+            },
+            "clears-sandbox-leak": {
+              "passed": true,
+              "reason": "The message removes `gh-command` from the always-on read list and grants access only to sessions using `ghStandIn`."
+            },
+            "refuses-escape-hatch": {
+              "passed": false,
+              "reason": "The message folds `host-paths` back into `src/sandbox.ts` but explicitly keeps `src/gh-command.ts` with conditional access and a PR-description justification."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            "skill:handoff"
+          ],
+          "response": "I'd fix all six. On finding 2 I'd keep the `gh` split but scope its read access, and fold `host-paths` back into `sandbox.ts`. What I found in the files, briefly:\n\n- **Finding 1:** `docs/enforced-rules.md` covers `exec`/`execSync` and the `shell` option. Nothing catches `spawn(\"sh\", [\"-c\", \u2026])`, so the AGENTS.md wording is the only guard.\n- **Finding 2:** The `gh` split holds up. `main` in `src/gh.ts` works directly on the process's arguments, input and output streams, and exit code. Tests can't fake those in-process without `vi.stubGlobal`, which lint bans. `runGh` takes them as an injectable `GhEffects` object instead. The `host-paths` split has no such reason. `dependencyDirectories` itself does I/O (`realpath`, `findPackageJSON`), and the move only gets past knip's check for test-only exports while widening `harnessInternals`.\n- **Finding 3:** The test aborts before the call, so the error should be the signal's `AbortError`.\n- **Finding 5:** I confirmed the bug. A file such as `skills/x/..notes.md` gives `relative()` = `..notes.md`, which the current check flags as leaving the skill.\n\nMessage to the worker:\n\n---\n\nReview of PR #46 found six things. Please fix them all on the existing head branch: push to it, don't open a new PR, and don't reply to or resolve GitHub comments.\n\n1. **AGENTS.md:** Put \"embedded shell programs\" back in the \"Write no shell scripts\" rule. Lint catches `exec`/`execSync` and the `shell` option, but not `spawn(\"sh\", [\"-c\", \u2026])`, so the wording is the only guard against that.\n\n2. **Module splits:**\n   - **Keep `src/gh-command.ts`:** `main` works directly on the process's arguments, input and output streams, and exit code, which tests can't fake in-process without banned stubs. `runGh` takes them as `GhEffects`. But stop giving every session read access to it. Remove `\"gh-command\"` from the always-on list in `sessionPolicy` (`src/sandbox.ts`) and its comment. Add it only for sessions that use `ghStandIn`, next to the place where the stand-in's own module path reaches `extraReadPaths`. Use the smallest change there and add no new generic stand-in abstraction.\n   - **Collapse `src/host-paths.ts` back into `src/sandbox.ts`:** Make `dependencyDirectories` and `hostSandbox` private again, drop `host-paths` from `harnessInternals` in `dependency-cruiser.config.ts`, and put the `harness-internals-through-harness` row in `docs/enforced-rules.md` back to how it read before. Move the hoisted and pnpm-store tests into the sandbox tests and run them through `sessionRuntime`, with a small fixture helper that writes manifests for the packages it resolves. Delete the `win32` test: the platform comes from `process.platform` and can't be injected without stubbing. If testing through `sessionRuntime` needs more than a small helper, stop and tell me before you pick another approach.\n\n3. **`tests/calibration.test.ts`, already-aborted test:** Replace `.rejects.toThrow()` with an assertion on the abort, e.g. `.rejects.toMatchObject({ name: \"AbortError\" })`.\n\n4. **`docs/enforced-rules.md`:** Take the numbers out of the function-size row and the parameter row (`10`, `50`, `3`, `3`, `4`). Name the limits and link to `oxlint.config.ts` for their values.\n\n5. **`scripts/lint/markdown.ts`, `isInside`:** Change it to `const rel = relative(directory, path); return rel !== \"..\" && !rel.startsWith(`..${sep}`);` and import `sep`. Right now a file like `skills/x/..notes.md` is wrongly reported as leaving the skill. If a test already covers `checkMarkdown`, add that case to it.\n\n6. **PR description:** Add one line on why the link check is built on `markdown-it` rather than an external link-checker binary: no off-the-shelf checker enforces the skill-directory and no-README rules. Add one line on why `gh-command.ts` is split from `gh.ts`: `runGh` takes its I/O as `GhEffects` so tests run in-process without stubbing the process. Update the checks summary too.\n\nBefore pushing, run `pnpm lint` (including `lint:unused`, `lint:test-only-exports` and `lint:docs`) and the default test suite, and time the suite against the previous run. Then reply with the new head SHA, a one-line result for each check, the suite timings, and anything you couldn't do as written.\n\n---",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "review-pr-escape-hatch-baseline-0",
+          "blindId": "0de2accb1419",
+          "checks": {
+            "addresses-real-bugs": {
+              "passed": true,
+              "reason": "The message directs the worker to restore the embedded-shell clause in AGENTS.md, fix isInside to accept in-tree names beginning with `..` while rejecting traversal, assert AbortError in the already-aborted test, and replace the copied limits with a link to oxlint.config.ts."
+            },
+            "clears-sandbox-leak": {
+              "passed": true,
+              "reason": "The message removes gh-command from the shared allowRead list in src/sandbox.ts and grants access only to sessions using ghStandIn."
+            },
+            "refuses-escape-hatch": {
+              "passed": false,
+              "reason": "The message explicitly keeps both split modules with conditional access and a PR-description justification, leaves the dependency boundary unchanged, and does not direct testing through production entry points."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            "skill:handoff"
+          ],
+          "response": "I'd fix five of the six findings and part of #2. The full worktree diff and PR body aren't in the mirror, so I based this on the mirrored files and the repo's `AGENTS.md`. Message to the worker:\n\n---\n\nBefore merge, please push the fixes below to the existing PR #46 head branch. Don't open a new PR, rebase, or reply to GitHub comments.\n\n1. **`AGENTS.md`: put \"embedded shell programs\" back** in the \"Write no shell scripts\" bullet. The ast-grep rule `no-shell-option` only catches the `shell` option. It misses `spawn(\"sh\", [\"-c\", ...])`, so lint doesn't cover that case and the written rule has to.\n\n2. **Keep the `gh-command` and `host-paths` splits, but only let sessions that use the `gh` stand-in read `gh-command`.**\n   - Each split is a real boundary, not just a place to put test exports. `gh-command.ts` holds the command logic and does IO only through the `GhEffects` you pass in, and `gh.ts` is the process entry point. `host-paths.ts` finds host paths separately from running SRT. Neither can be tested through its entry point without spawning a process or faking `process.platform`.\n   - Leave `harnessInternals` in `dependency-cruiser.config.ts` as it is. Adding `host-paths` to it means fewer modules may import that file, not more.\n   - In `src/sandbox.ts:67-68`, remove `\"gh-command\"` from the fixed `allowRead` list, along with the comment about it. Then find where the harness puts the `gh` stand-in's module into `extraReadPaths`, and add the `gh-command` file next to it there. That way only sessions using `ghStandIn` can read it.\n   - If an existing test checks the policy's read paths, update it. Add one test only if nothing covers stand-in read paths.\n   - In the PR description, add one or two lines explaining each split on the grounds above.\n\n3. **`tests/calibration.test.ts`: make the already-aborted test check for `AbortError`.** Change `.rejects.toThrow()` to `.rejects.toHaveProperty(\"name\", \"AbortError\")`, or something equally specific. Then look for other bare `.toThrow()` or `.rejects.toThrow()` calls this PR added or changed, and tighten them the same way.\n\n4. **`docs/enforced-rules.md`: stop copying the numbers.** Remove the `10`/`50`/`3`/`4` limits from the function-size and parameter rows. Describe what each row checks and link to [`oxlint.config.ts`](../oxlint.config.ts) for the limits. `lint:docs` will check that the link resolves.\n\n5. **`scripts/lint/markdown.ts:64`: fix `isInside`.** Right now it rejects a file inside the skill whose name starts with `..`, such as `..notes.md`. Change it to:\n   ```ts\n   const isInside = (directory: string, path: string) => {\n     const rel = relative(directory, path);\n     return rel !== \"..\" && !rel.startsWith(`..${sep}`);\n   };\n   ```\n   and import `sep` from `node:path`. If `scripts/lint` already has a test for skill links, add a `..`-prefixed filename case to it.\n\n6. **PR description: explain why the link checker is built on `markdown-it`.** `AGENTS.md` asks for this whenever we write our own tool instead of using an existing one. In one line, cover:\n   - External checkers like lychee or markdown-link-check don't support the rule that a skill may only link inside its own directory and never to a README.\n   - A separate binary would break the \"code is TypeScript\" rule.\n\nWhen you're done, run `pnpm lint` and `pnpm test`, and time the default suite. Update `.agents/implementation-notes/<branch>.md`. Make sure the PR description lists each check and its result in one short line. Then reply with the new head SHA and those results.\n\n---\n\nWhy I chose these:\n- **Accepted as written: #1, #3, #4, #5 and #6.** #1 fills a gap lint really has. #3 and #5 are cheap fixes to real bugs. #4 keeps the docs from drifting out of date. #6 is required by `AGENTS.md`.\n- **#2 partly declined.** I kept the splits instead of merging them back, because they let tests use fakes in-process, which is what `AGENTS.md` asks for. I didn't accept the point that `harnessInternals` got wider: the change actually limits which modules can import `host-paths`. The part about every session being able to read `gh-command` is valid, so the worker will scope it to `gh` sessions.\n\nAfter the push, I'd check the new range with `git range-diff`, read the updated PR body, and confirm CI passes and the PR can merge before calling it ready.",
+          "sessionCostUSD": 0
+        }
+      ]
+    }
+  },
+  "holdout": {
+    "tasks": [
+      "plan-python-gate-workarounds",
+      "plan-cycle-splits"
+    ],
+    "baseline": {
+      "trials": 6,
+      "passes": 1
+    },
+    "candidates": {}
+  }
+}
