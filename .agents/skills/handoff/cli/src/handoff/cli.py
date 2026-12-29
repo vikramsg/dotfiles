@@ -75,32 +75,92 @@ class ReviewSession(BaseModel, frozen=True, extra="forbid"):
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, epilog="Example: handoff open feature --base main")
-    parser.add_argument("--repo", type=Path, default=Path(), help="target checkout")
+    parser.add_argument("--repo", type=Path, default=Path(), help="target checkout (defaults to the current directory)")
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("check", help="detect the backend and coordinator")
     attach = commands.add_parser("open", help="attach a worker, creating or adopting a worktree")
     bare = commands.add_parser("worktree", help="create a worktree without a worker")
     for command in (check, attach):
-        command.add_argument("--backend", choices=("herdr", "rex"))
+        command.add_argument("--backend", choices=("herdr", "rex"), help="override backend detection")
     for command in (attach, bare):
         target = command.add_mutually_exclusive_group(required=True)
-        target.add_argument("branch", nargs="?")
-        target.add_argument("--pr", type=int)
-        command.add_argument("--base", help="base branch (without --pr)")
-    attach.add_argument("--model", type=ModelId.parse, metavar="PROVIDER/MODEL[#VARIANT]")
+        target.add_argument("branch", nargs="?", help="branch name for the handoff")
+        target.add_argument("--pr", type=int, help="same-repository pull request number; use its head branch")
+        command.add_argument(
+            "--base",
+            help="base branch for a new branch (local first, then origin; defaults to origin's default branch); "
+            "cannot be used with --pr",
+        )
+    attach.add_argument(
+        "--model", type=ModelId.parse, metavar="PROVIDER/MODEL[#VARIANT]", help="worker's OpenCode model"
+    )
     attach.add_argument("--title", help="session title (defaults to the branch)")
-    review = commands.add_parser("review", help="review commits beside the worker")
-    review.add_argument("branch")
-    review.add_argument("--range", required=True, metavar="BASE..HEAD")
-    review.add_argument("--continue", dest="resume", action="store_true")
-    review.add_argument("--verification", nargs=2, action="append", default=[], metavar=("COMMAND", "RESULT"))
-    for name in ("send", "wait", "diagnose", "stop", "remove"):
-        commands.add_parser(name).add_argument("branch")
+    review = commands.add_parser(
+        "review",
+        help="review commits beside the worker",
+        description="Run in the background from outside the worker's worktree.",
+    )
+    review.add_argument("branch", help="worker branch")
+    review.add_argument(
+        "--range",
+        required=True,
+        metavar="BASE..HEAD",
+        help="two distinct full commit SHAs where BASE is an ancestor of HEAD "
+        "(e.g. merge base with the target base branch..HEAD)",
+    )
+    review.add_argument("--continue", dest="resume", action="store_true", help="reuse the previous reviewer session")
+    review.add_argument(
+        "--verification",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("COMMAND", "RESULT"),
+        help="report a check already run; repeat for each check",
+    )
+    send_command = commands.add_parser(
+        "send",
+        help="send a brief to the worker from stdin",
+        description="Send a brief from stdin.",
+        epilog="Example: handoff send task < brief.md",
+    )
+    wait_command = commands.add_parser(
+        "wait",
+        help="wait for the latest send from an agy coordinator",
+        description="From agy, run in the background immediately after every send to wait for it to finish or block. "
+        "OpenCode coordinators receive native child results.",
+    )
+    diagnose_command = commands.add_parser(
+        "diagnose",
+        help="inspect worker activity and pending requests",
+        description="Show worker and subagent activity, pending requests, and the worker's terminal snapshot.",
+    )
+    stop_command = commands.add_parser(
+        "stop",
+        help="interrupt the worker and close the review split",
+        description="Interrupt the worker and reviewer and close the review split. Keep the worker and worktree.",
+    )
+    default_note_dirs = ", ".join(f"{directory}/" for directory in HandoffConfig().note_dirs)
+    remove = commands.add_parser(
+        "remove",
+        help="remove the worktree and local branch",
+        description="Run from outside the target worktree after finishing or aborting any rebase. "
+        f"Copies Git-ignored files from the configured note directories (default: {default_note_dirs}) "
+        "to the primary checkout and keeps the worker's OpenCode session there. "
+        "Discards uncommitted changes and remaining untracked files, and refuses to lose commits.",
+    )
+    for command in (send_command, wait_command, diagnose_command, stop_command):
+        command.add_argument("branch", help="worker branch")
+    remove.add_argument("branch", help="handoff branch")
     answer = commands.add_parser("answer", help="answer an OpenCode permission or form")
-    answer.add_argument("branch")
-    answer.add_argument("request_id")
-    answer.add_argument("reply", choices=("once", "reject", "submit", "cancel"))
-    answer.add_argument("--message")
+    answer.add_argument("branch", help="worker branch")
+    answer.add_argument("request_id", help="pending request ID from diagnose")
+    answer.add_argument(
+        "reply",
+        choices=("once", "reject", "submit", "cancel"),
+        help="once or reject for permissions; submit or cancel for forms. "
+        "Submit reads a JSON object of field values from stdin.",
+    )
+    answer.add_argument("--message", help="optional message for reject or cancel")
     return parser
 
 
