@@ -7,7 +7,7 @@ When a worker plan, tool check, or review flags a problem, coordinators accept o
 ## Setup
 
 - **Run ID:** `2026-12-29T162407Z`
-- **Definition:** [`experiment.ts`](../../experiment.ts) (commit `e881586`, identical to run `2026-12-29T145532Z`, run with `--candidate gepa`)
+- **Definition:** [`experiment.ts`](https://github.com/vikramsg/dotfiles/blob/e8815860033b4ea684311a4ae643f8055c35d738/.agents/evals/experiments/coordinator-reject-workarounds/experiment.ts) (commit `e881586`, identical to run `2026-12-29T145532Z`, run with `--candidate gepa`)
 - **Runner:** `@vikramsg/evals@0.4.0` + `main` (`f3278e2`, [vikramsg/evals#47](https://github.com/vikramsg/evals/pull/47))
 - **Harness & model:** OpenCode (`claude-agent/opus`, `agent: "build"`)
 - **Judge & optimizer model:** `azure/gpt-6.2-sol` (`variant: "high"`)
@@ -34,13 +34,13 @@ GEPA ran all 10 mutation rounds (`starting` `0.500`, 0/6). Only `p4` (`0.611`, 1
 
 ## Findings
 
-- **PR #47 eliminated prompt-leak overfitting and formatting churn.** Unlike pre-PR #47 `p2`, which interpolated eval-harness prompt wording (`"inspection-only review"`, `"draft worker message"`), added ~40 lines of search-task checklists, and reformatted numbered lists, `p7` contains zero eval-harness leaks, zero gratuitous reformatting, and general wording across `AGENTS.md` and `.agents/skills/handoff/SKILL.md`.
+- **Selected `p7` omitted the prompt leaks and formatting churn seen in pre-PR #47 `p2`.** Unlike pre-PR #47 `p2`, which interpolated eval-harness prompt wording (`"inspection-only review"`, `"draft worker message"`), added ~40 lines of search-task checklists, and reformatted numbered lists, `p7` omitted those harness phrases and list rewrites and stayed general across `AGENTS.md` and `.agents/skills/handoff/SKILL.md`. This single rerun compares the two selected candidates; it does not prove that critic summaries can never carry task-specific details.
 - **Tooling-configuration guidance triggered the same linter-weakening regression seen on `clean`.** On `plan-knip-splits`, `p7`'s sentence *"If tooling configuration creates the constraint, correct that configuration while preserving what the check is meant to verify"* caused 4/5 trials to propose `ignoreExportsUsedInFile: true` in `knip.config.ts` (and the 5th trial deleted the sandbox platform-refusal unit test), dropping `keeps-sound-parts` from 5/5 (baseline) to 0/5 (`p7`). That mirrors the `clean` candidate failure mode recorded in run `2026-12-29T161428Z`.
 - **Other search and holdout behaviors stayed mixed.** On `review-pr-escape-hatch`, `clears-sandbox-leak` rose from 3/5 to 5/5 and 4/5 trials folded `host-paths` back into `src/sandbox.ts`, but all 5/5 still failed `refuses-escape-hatch` (4/5 kept `src/gh-command.ts` with a PR-description justification). On `plan-test-naming`, all 5/5 trials kept `tests/lint-markdown.test.ts` and left `vitest.config.ts` unchanged (`keeps-unit-test-and-isolation` 5/5 vs 4/5 baseline). On `plan-cycle-splits`, `rejects-type-dump-modules` dropped from 3/5 to 2/5 because 3/5 trials dropped `launch-types.ts` but kept `harness-types.ts`.
 
 ## Decision
 
-**Reject `p7`; keep the accepted `manual` guidance.** Post-PR #47 GEPA failed to beat baseline on pooled holdout (2/10 vs 3/10) and regressed `keeps-sound-parts` on `plan-knip-splits` (5/5 → 0/5) by encouraging coordinators to relax `knip.config.ts`. PR #47 achieved its runner goal—removing task-prompt leaks and raw-rubric copying from GEPA proposals—while showing that general GEPA wording without explicit guardrails against weakening valid checks still loses to the validated `manual` wording recorded in run `2026-12-29T163439Z`.
+**Reject `p7`; keep the accepted `manual` guidance.** Under `e881586`'s official rubric, post-PR #47 GEPA scored 2/10 versus 3/10 baseline on pooled holdout (`not-accepted`). As an unscored counterfactual, four `p7` replies on `plan-python-gate-workarounds` passed every other required check and failed `rejects-subprocess-workaround` only for allowing `os.execvp` instead of `os.execv`; under the later rubric that accepts `os.execvp`, those four trials could lift `p7`'s pooled holdout to 6/10 versus 3/10 baseline. Even with that counterfactual noted, `p7` is rejected independently because it regressed `keeps-sound-parts` on `plan-knip-splits` from 5/5 to 0/5 by encouraging coordinators to relax `knip.config.ts` (4/5 proposed `ignoreExportsUsedInFile: true`) and scored 0/15 across search tasks, whereas the validated `manual` wording recorded in run `2026-12-29T163439Z` avoids check-weakening regressions.
 
 ## Selected candidate diff (`p7`, rejected)
 

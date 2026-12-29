@@ -5,6 +5,7 @@
     "definition": {
       "path": ".agents/evals/experiments/coordinator-reject-workarounds/experiment.ts",
       "commit": "e8815860033b4ea684311a4ae643f8055c35d738",
+      "url": "https://github.com/vikramsg/dotfiles/blob/e8815860033b4ea684311a4ae643f8055c35d738/.agents/evals/experiments/coordinator-reject-workarounds/experiment.ts",
       "note": "Ran the e881586 definition (matching 2026-12-29T145532Z, before #778 widened plan-python-gate-workarounds to accept os.execvp) with --candidate gepa; full task definitions are embedded below."
     },
     "finished": "2026-12-29T17:28:52.745Z"
