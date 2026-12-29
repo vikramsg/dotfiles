@@ -437,10 +437,11 @@ git-doctor:
 all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost herdr-profile rex-profile bin zsh ziggity pax agy mux-split-go
     @echo "All dotfiles symlinked successfully!"
 
-# Run Python tests
+# Run repo-level Python script tests; check changed packages separately.
 python-tests:
     @echo "Running Python tests using uv dev group..."
     uv run --group dev pytest
+    @echo 'Run package checks only for tools you changed: just --justfile bin/<tool>/justfile check (or test if there is no check recipe).'
 
 # Check tracked Markdown links and skill boundaries
 lint-markdown-docs:

@@ -26,7 +26,9 @@ uv tool install ./bin/opener_tunnel --force --no-cache
 uv tool install ./bin/gh_stats --force --no-cache
 ```
 
-Each tool keeps its own package-local tests under `bin/<tool>/tests`.
+Each tool owns its tests under `bin/<tool>/tests`. Run `just --justfile bin/<tool>/justfile check` only for tools you change. Use `test` where there is no `check` recipe.
+
+From the repo root, `just python-tests` runs only the repo-level script tests in `tests/unit/scripts`.
 
 ## macflow
 
@@ -36,12 +38,6 @@ capture, overlays, and the draggable screenshot shelf.
 - Install: `just macflow`
 - Test: `just --justfile bin/macflow/justfile test`
 - Docs: `bin/macflow/README.md`, `macflow/README.md`
-
-Run the workspace's Python tests from repo root:
-
-```bash
-uv run --group dev pytest
-```
 
 ## lch
 
