@@ -1,7 +1,7 @@
 ---
 name: agent-eval
 description: >-
-  Use only when the user explicitly asks for an agent eval. Discover or verify changes to agent context, such as AGENTS.md, a skill or REVIEW.md, by comparing hand-written or searched candidates in blind-judged sandboxed OpenCode sessions.
+  Use only when the user explicitly asks for an agent eval. Discover or verify changes to agent context, such as AGENTS.md, a skill or REVIEW.md, by comparing hand-written or searched candidates in blind-judged sandboxed OpenCode or agy sessions.
 ---
 
 # Evaluate agent context
@@ -19,6 +19,7 @@ Start from a concrete failure in git history, PR reviews, notes, or a past sessi
 - **Outcome:** Capture the files, response or question that matters. Use a `stopCondition` when the evidence appears before the session ends.
 - **Rubric:** The judge runs blind with no tools, so put all needed evidence in the outcome and `materials`. Include required checks for both the problem and regression guardrails (`kind`: `precision` or `recall`).
 - **Candidates and holdout:** Include context files with conflicting rules in `editablePaths`. When guidance should generalize, reserve tasks with distinct triggers for `holdout`.
+- **Harness:** the agent that runs task sessions, `execution.harness`: OpenCode (`kind: "opencode"`, its model, agent and permissions) or agy (`kind: "agy"`, an agy model ID such as `gemini-4-neon-high`, and permissions). agy cannot continue earlier turns, so tasks with a `seed` need OpenCode.
 - **Target pass rate and trials.**
 
 ## 3. Write and approve the experiment file
@@ -47,7 +48,7 @@ export default async function (git: Git): Promise<DefinitionInput> {
 
 Save a new report for each run that informs a decision (including pilots and incomplete runs); never overwrite existing records or raw run files. Include:
 
-- Problem statement, run ID, experiment commit SHA, `@vikramsg/evals` version, and session/judge models.
+- Problem statement, run ID, experiment commit SHA, `@vikramsg/evals` version, harness and its model, and judge model.
 - Task and holdout results, cost, and the evidence behind the decision.
 - The unified diff of the best or selected candidate, even when rejected.
 

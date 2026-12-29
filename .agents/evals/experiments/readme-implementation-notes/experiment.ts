@@ -173,11 +173,12 @@ export default async function load(git: Git): Promise<DefinitionInput> {
     ]),
   );
   const firstFixture = await fixtureFor(git, specs[0]!);
+  const model = { ...shared.environment.model, variant: "medium" };
   return {
     problem: "Agents put implementation mechanics, log traces, and unnecessary caveats into READMEs meant to show readers how to use a feature.",
-    environment: { model: { ...shared.environment.model, variant: "medium" } },
+    environment: { model },
     execution: {
-      harness: { agent: "build", permissions: [{ action: "question", resource: "*", effect: "deny" }] },
+      harness: { ...shared.execution.harness, model },
       fixture: firstFixture,
     },
     judgment: {},

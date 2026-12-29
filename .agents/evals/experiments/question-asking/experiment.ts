@@ -762,11 +762,16 @@ export default async function load(git: Git): Promise<DefinitionInput> {
   const all = { ...tasks.search, ...tasks.holdout };
   return {
     problem: "Coordinators ask the user to decide questions that the brief or repository already answers. They can also proceed on decisions that require the user's permission.",
-    environment: { model: { ...shared.environment.model, variant: "medium" }, sessionModel: { providerID: "claude-agent", id: "opus", variant: "medium" } },
+    environment: { model: { ...shared.environment.model, variant: "medium" } },
     execution: {
       // Nobody answers a permission prompt during a trial, so a read outside the workspace, such as of the worker's
       // worktree, which the sandbox does not have, fails at once instead of waiting until the session times out.
-      harness: { agent: "build", permissions: [{ action: "external_directory", resource: "*", effect: "deny" }] },
+      harness: {
+        kind: "opencode",
+        model: { providerID: "claude-agent", id: "opus", variant: "medium" },
+        agent: "build",
+        permissions: [{ action: "external_directory", resource: "*", effect: "deny" }],
+      },
       fixture: fixtureFor(decideTestProfileCleanup),
     },
     judgment: {},
