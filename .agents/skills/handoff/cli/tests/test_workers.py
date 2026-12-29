@@ -7,7 +7,7 @@ import pytest
 
 from handoff.models import HandoffError
 from handoff.runtime import Env, json_matches
-from handoff.workers import answer, diagnose, send, stop, wait
+from handoff.workers import RequestReply, answer, diagnose, send, stop, wait
 from tests.fakes import complete, run_peer, unexpected_pause
 
 if TYPE_CHECKING:
@@ -23,7 +23,7 @@ def test_wait_ignores_old_idle_and_returns_the_fresh_reply(env: Env, tmp_path: P
     sent = send(run, env, "worker", "brief", path)
     with pytest.raises(HandoffError):
         send(run, env, "worker", "overlap", path)
-    pause = partial(complete_on_pause, worker)
+    pause = CompleteOnPause(worker)
 
     # WHEN
     result = wait(run, env, "worker", sent, pause, partial(json_matches, path, sent))
@@ -65,20 +65,23 @@ def test_diagnose_and_answer_find_nested_request(env: Env, tmp_path: Path) -> No
     blocked = wait(run, env, "worker", sent, unexpected_pause, partial(json_matches, path, sent))
     snapshot = diagnose(run, env, "worker")
     with pytest.raises(HandoffError):
-        answer(run, env, "worker", "stranger", "once", None, "")
-    reply = answer(run, env, "worker", "a/b", "submit", None, '{"choice":"A"}')
+        answer(run, env, "worker", RequestReply(request_id="stranger", action="once", message=None, text=""))
+    reply = answer(
+        run, env, "worker", RequestReply(request_id="a/b", action="submit", message=None, text='{"choice":"A"}')
+    )
 
     # THEN
     assert blocked["kind"] == snapshot["status"] == "blocked"
-    subagents = snapshot["subagents"]
-    assert isinstance(subagents, list)
-    assert {
-        "session_id": "nested",
-        "title": "",
-        "status": "blocked",
-        "permissions": [],
-        "forms": [{"id": "a/b", "title": "Which?"}],
-    } in subagents
+    assert snapshot["subagents"] == [
+        {
+            "session_id": "nested",
+            "title": "",
+            "status": "blocked",
+            "permissions": [],
+            "forms": [{"id": "a/b", "title": "Which?"}],
+        },
+        {"session_id": "child", "title": "", "status": "idle", "permissions": [], "forms": []},
+    ]
     assert reply["session_id"] == "nested"
     assert state["reply"] == ("a%2Fb", {"answer": {"choice": "A"}})
 
@@ -103,7 +106,12 @@ def test_stop_cancels_queued_work_and_interrupts_children_first(env: Env, tmp_pa
     assert state["interrupted"] == ["child", "worker"]
 
 
-def complete_on_pause(worker: dict[str, Any], seconds: float) -> None:
+class CompleteOnPause:
     """Deliver a new reply only after the first observation."""
-    assert seconds > 0
-    complete(worker, "fresh report")
+
+    def __init__(self, worker: dict[str, Any]) -> None:
+        self.worker = worker
+
+    def __call__(self, seconds: float) -> None:
+        assert seconds > 0
+        complete(self.worker, "fresh report")

@@ -9,9 +9,9 @@ from errno import EEXIST, ENOTEMPTY
 from functools import partial
 from pathlib import Path
 from time import sleep
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from handoff.apps import (
     capture_screen,
@@ -50,6 +50,7 @@ from handoff.runtime import Env, Runner, json_matches, read_json, run_process, s
 from handoff.workers import (
     LastSend,
     ModelId,
+    RequestReply,
     answer,
     create_session,
     diagnose,
@@ -73,7 +74,23 @@ class ReviewSession(BaseModel, frozen=True, extra="forbid"):
     split: Split
 
 
-def _parser() -> argparse.ArgumentParser:
+class Invocation(BaseModel, frozen=True):
+    """Arguments, working directory and settings for a CLI invocation."""
+
+    argv: list[str]
+    cwd: Path
+    config: HandoffConfig = Field(default_factory=HandoffConfig)
+
+
+class StandardStreams(NamedTuple):
+    """The input, output and error streams for a CLI invocation."""
+
+    stdin: TextIO
+    stdout: TextIO
+    stderr: TextIO
+
+
+def _parser(config: HandoffConfig) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, epilog="Example: handoff open feature --base main")
     parser.add_argument("--repo", type=Path, default=Path(), help="target checkout (defaults to the current directory)")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -139,7 +156,7 @@ def _parser() -> argparse.ArgumentParser:
         help="interrupt the worker and close the review split",
         description="Interrupt the worker and reviewer and close the review split. Keep the worker and worktree.",
     )
-    default_note_dirs = ", ".join(f"{directory}/" for directory in HandoffConfig().note_dirs)
+    default_note_dirs = ", ".join(f"{directory}/" for directory in config.note_dirs)
     remove = commands.add_parser(
         "remove",
         help="remove the worktree and local branch",
@@ -332,7 +349,8 @@ def _remove(
     if isinstance(handle, WorkerHandle):
         stopped, review = _interrupt_worker(run, env, handle, folder)
     stale = verify_removal(run, env, primary, handle)
-    notes = copy_notes(run, env, primary, handle, note_dirs)
+    first_dir, *other_dirs = note_dirs
+    notes = copy_notes(run, env, primary, handle, first_dir, *other_dirs)
     kept: dict[str, object] = {}
     if isinstance(handle, WorkerHandle):
         move_session(run, env, handle.worker_session_id, primary)
@@ -385,7 +403,12 @@ def _message_worker(
         sent = send(run, env, handle.worker_session_id, stdin.read(), send_path)
         return {"message_id": sent.message_id}
     text = stdin.read() if args.reply == "submit" else ""
-    reply = answer(run, env, handle.worker_session_id, args.request_id, args.reply, args.message, text)
+    reply = answer(
+        run,
+        env,
+        handle.worker_session_id,
+        RequestReply(request_id=args.request_id, action=args.reply, message=args.message, text=text),
+    )
     return {"branch": handle.branch, **reply}
 
 
@@ -432,26 +455,20 @@ def _dispatch(
             return _observe_worker(run, env, args, handle, folder, pause)
 
 
-# Keep each stream and external effect independently injectable at the entry point.
-def run_cli(  # noqa: PLR0913, PLR0917
-    argv: list[str],
+def run_cli(
+    invocation: Invocation,
     run: Runner,
     env: Env,
-    cwd: Path,
-    stdin: TextIO,
-    stdout: TextIO,
-    stderr: TextIO,
+    streams: StandardStreams,
     pause: Callable[[float], None],
-    *,
-    config: HandoffConfig | None = None,
 ) -> int:
     """Run a command using the caller's streams, environment and effects."""
     try:
-        args = _parser().parse_args(argv, namespace=argparse.Namespace(cwd=cwd))
-        result = _dispatch(run, env, args, stdin, pause, config if config is not None else HandoffConfig())
-        print(json.dumps(result, indent=2), file=stdout)
+        args = _parser(invocation.config).parse_args(invocation.argv, namespace=argparse.Namespace(cwd=invocation.cwd))
+        result = _dispatch(run, env, args, streams.stdin, pause, invocation.config)
+        print(json.dumps(result, indent=2), file=streams.stdout)
     except (HandoffError, OSError, ValueError) as error:
-        print(json.dumps({"error": str(error)}), file=stderr)
+        print(json.dumps({"error": str(error)}), file=streams.stderr)
         return 1
     return 0
 
@@ -460,14 +477,10 @@ def main() -> None:
     """Run the console command with the caller's environment and streams."""
     sys.exit(
         run_cli(
-            sys.argv[1:],
+            Invocation(argv=sys.argv[1:], cwd=Path.cwd()),
             run_process,
             os.environ,
-            Path.cwd(),
-            sys.stdin,
-            sys.stdout,
-            sys.stderr,
+            StandardStreams(sys.stdin, sys.stdout, sys.stderr),
             sleep,
-            config=HandoffConfig(),
         )
     )

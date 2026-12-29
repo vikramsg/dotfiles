@@ -1,0 +1,27 @@
+id: no-branch-assertions
+valid:
+  - |
+    def test_input():
+        if ready:
+            value = 1
+        assert value == 1
+  - |
+    def assert_positive(value):
+        if ready:
+            assert value > 0
+invalid:
+  - |
+    def test_input():
+        if ready:
+            value = 1
+        elif missing:
+            assert value == 0
+        else:
+            with context:
+                assert value == 2
+  - |
+    class TestInputs:
+        async def test_matches(self):
+            match value:
+                case "available":
+                    assert response

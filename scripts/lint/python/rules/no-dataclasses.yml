@@ -1,0 +1,7 @@
+id: no-dataclasses
+language: Python
+severity: error
+message: Use a domain model or explicit fixture inputs instead of a dataclass.
+rule:
+  kind: decorator
+  regex: '^@\s*(dataclasses\.)?dataclass(\s*\(|\s*$)'

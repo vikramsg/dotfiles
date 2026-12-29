@@ -8,4 +8,5 @@ check:
     uv run --directory "{{justfile_directory()}}" --frozen ty check
     uv run --directory "{{justfile_directory()}}" --frozen tach check
     uv run --directory "{{justfile_directory()}}" --frozen ast-grep scan
+    uv run --directory "{{justfile_directory()}}" --frozen python ../../../../scripts/lint/python/check.py
     uv run --directory "{{justfile_directory()}}" --frozen pytest

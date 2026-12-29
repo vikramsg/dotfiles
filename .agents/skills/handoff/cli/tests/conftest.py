@@ -1,6 +1,6 @@
 """Disposable Git repositories and service state shared by the tests."""
 
-import os
+from shutil import which
 from typing import TYPE_CHECKING
 
 import pytest
@@ -13,10 +13,13 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def env(tmp_path: Path) -> dict[str, str]:
+    git = which("git")
+    assert git is not None
+    (tmp_path / "git").symlink_to(git)
     (tmp_path / "opencode-native").touch(mode=0o700)
     return {
         "HOME": str(tmp_path),
-        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "PATH": str(tmp_path),
         "GIT_CONFIG_GLOBAL": "/dev/null",
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_AUTHOR_NAME": "Test",

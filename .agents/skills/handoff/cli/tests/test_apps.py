@@ -19,11 +19,9 @@ def test_herdr_edits_only_its_space_and_reaps_terminals(env: Env, tmp_path: Path
     state: dict[str, Any] = {"concurrent_space": other}
     run = partial(run_peer, state)
     placement = open_pane(run, env, "herdr", tmp_path, "worker", ["opencode-native"])
-    assert isinstance(placement, HerdrPlacement)
 
     # WHEN
     split = open_split(run, env, tmp_path, placement, "review", None)
-    assert isinstance(split, HerdrSplit)
     space = state["doc"]["value"]["spaces"][1]
     row = space["tabs"][0]["root"]["children"][0]["children"][0]
     live = split_live(run, env, placement, split)
@@ -33,12 +31,15 @@ def test_herdr_edits_only_its_space_and_reaps_terminals(env: Env, tmp_path: Path
     close_pane(run, env, placement)
 
     # THEN
+    worker, reviewer = "terminal-1", "terminal-2"
+    assert placement == HerdrPlacement(terminal=worker, space_id=space["id"])
+    assert split == HerdrSplit(terminal=reviewer)
     assert live
     assert screen == ["worker screen"]
     assert row["type"] == "row"
-    assert [block["content"]["terminal"] for block in row["children"]] == [placement.terminal, split.terminal]
-    assert after_split == {placement.terminal}
-    assert not terminal_live(run, env, placement.terminal)
+    assert [block["content"]["terminal"] for block in row["children"]] == [worker, reviewer]
+    assert after_split == {worker}
+    assert not terminal_live(run, env, worker)
     assert state["doc"]["value"]["spaces"] == [other]
     assert state["terminals"] == {}
 

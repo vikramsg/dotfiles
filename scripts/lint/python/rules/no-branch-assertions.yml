@@ -1,0 +1,26 @@
+id: no-branch-assertions
+language: Python
+severity: error
+message: Assert the same behavior in every case, or split the test.
+files:
+  - tests/**/*.py
+rule:
+  kind: assert_statement
+  inside:
+    any:
+      - kind: if_statement
+      - kind: match_statement
+    stopBy:
+      any:
+        - kind: function_definition
+        - kind: class_definition
+  all:
+    - inside:
+        kind: function_definition
+        has:
+          field: name
+          regex: '^test_'
+        stopBy:
+          any:
+            - kind: function_definition
+            - kind: class_definition

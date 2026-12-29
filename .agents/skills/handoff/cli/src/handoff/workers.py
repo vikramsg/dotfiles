@@ -18,6 +18,15 @@ type RequestKind = Literal["permission", "form"]
 type Reply = Literal["once", "reject", "submit", "cancel"]
 
 
+class RequestReply(BaseModel, frozen=True):
+    """The CLI inputs for answering one pending OpenCode request."""
+
+    request_id: str
+    action: Reply
+    message: str | None
+    text: str
+
+
 class LastSend(BaseModel, frozen=True, extra="forbid"):
     """A submitted message and the worker's idle watermark before submission."""
 
@@ -245,11 +254,9 @@ def diagnose(run: Runner, env: Env, sid: str) -> dict[str, object]:
     }
 
 
-# The optional message and stdin payload are distinct inputs; keep validation at the request boundary.
-def answer(  # noqa: PLR0913, PLR0917
-    run: Runner, env: Env, sid: str, request: str, reply: Reply, message: str | None, text: str
-) -> dict[str, str]:
+def answer(run: Runner, env: Env, sid: str, response: RequestReply) -> dict[str, str]:
     """Find and answer a request in the worker's session tree."""
+    request, reply, message = response.request_id, response.action, response.message
     if message is not None and reply in ("once", "submit"):
         raise HandoffError("--message goes with reject or cancel")
     kind: RequestKind = "permission" if reply in ("once", "reject") else "form"
@@ -266,7 +273,7 @@ def answer(  # noqa: PLR0913, PLR0917
         else:
             body: dict[str, JsonValue] = {"decision": reply}
             if reply == "submit":
-                body = {"answer": TypeAdapter(dict[str, JsonValue]).validate_json(text)}
+                body = {"answer": TypeAdapter(dict[str, JsonValue]).validate_json(response.text)}
             elif message is not None:
                 body["message"] = message
             _api(run, env, "post", path + "/reply", body)
