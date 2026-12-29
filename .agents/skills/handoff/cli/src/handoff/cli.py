@@ -126,7 +126,8 @@ def _parser() -> argparse.ArgumentParser:
     wait_command = commands.add_parser(
         "wait",
         help="wait for the latest send from an agy coordinator",
-        description="Wait for the latest send to finish or block. OpenCode coordinators receive native child results.",
+        description="From agy, run in the background immediately after every send to wait for it to finish or block. "
+        "OpenCode coordinators receive native child results.",
     )
     diagnose_command = commands.add_parser(
         "diagnose",
