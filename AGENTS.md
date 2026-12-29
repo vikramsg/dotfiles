@@ -23,7 +23,7 @@ Read every guide that applies before your first edit or command:
 - **Layout:** Custom tools live in `bin/<tool>/` (code, build files, `justfile`, tests and implementation docs); user config and docs live in `<tool>/`. The root `justfile` only links config and delegates to `bin/<tool>/justfile`.
 - **Persistent services:** For services and watchers that run inside Rex, prefer the owning Rex server's APIs and sessions. Declare other persistent services in `lch/config.toml`.
 - **Skills:** Global agent skills go in `skills/` without repo-specific paths, tools or workflows. Repo-only skills go in `.agents/skills/`.
-- **Python scripts:** Run via `uv` with `#!/usr/bin/env -S uv run --no-project --script` and inline `# /// script` metadata. Never use `#!/usr/bin/env python3`.
+- **Standalone Python scripts:** Run via `uv` with `#!/usr/bin/env -S uv run --no-project --script` and inline `# /// script` metadata.
 - **Justfiles:** Use `$VAR` for shell variables, `$(...)` for command substitution and `{{...}}` for `just` interpolation. Never use `$$VAR`.
 - **Companion repos:** Use the `handoff` skill to work on `@vikramsg/evals` (`vikramsg/evals`) against `../evals`, the sibling of the primary dotfiles checkout.
 - **PRs:** Never commit or push directly to `main`. PR titles use Conventional Commits (`type(scope): summary` or `type: summary`) without `!`. Use `gh stack` to stack PRs. Never open or suggest issues or PRs in other repos except managed companion repos.
