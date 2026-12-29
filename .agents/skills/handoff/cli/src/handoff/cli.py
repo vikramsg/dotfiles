@@ -105,8 +105,8 @@ def _parser() -> argparse.ArgumentParser:
         "--range",
         required=True,
         metavar="BASE..HEAD",
-        help="two distinct full commit SHAs: HEAD is the worker's current commit, and BASE is its merge base "
-        "with the PR's base branch. BASE must be an ancestor of HEAD.",
+        help="two distinct full commit SHAs where BASE is an ancestor of HEAD "
+        "(e.g. merge base with the target base branch..HEAD)",
     )
     review.add_argument("--continue", dest="resume", action="store_true", help="reuse the previous reviewer session")
     review.add_argument(
