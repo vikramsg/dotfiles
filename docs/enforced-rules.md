@@ -1,6 +1,6 @@
 # Enforced rules
 
-Run `just lint-markdown-docs` from the repository root. It scans tracked Markdown outside `.archive/`. For Python, run `just check` in `.agents/skills/handoff/cli/` or the Python tool's `bin/<tool>/` directory. Tach runs in projects with a `tach.toml`; the three handoff-specific ast-grep rules are scoped below.
+Run `just lint-markdown-docs` from the repository root. It scans tracked Markdown outside `.archive/`. For Python, run `just check-scripts` from the root for `scripts/` and `tests/unit/scripts/`, or `just check` in `.agents/skills/handoff/cli/` or the Python tool's `bin/<tool>/` directory. Tach runs in projects with a `tach.toml`; the handoff-specific ast-grep rules are scoped below.
 
 | Rule / Anti-pattern | What it prevents | Enforced by |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ Run `just lint-markdown-docs` from the repository root. It scans tracked Markdow
 | No extra top-level helpers in pytest test modules or `conftest.py`; fixtures must not return or yield callables (PY-1). | Setup and calls under test hidden behind helpers or callable fixtures. Pytest hooks are allowed in `conftest.py`. | `scripts/lint/python/check.py` (`PY-1`) |
 | Define fixtures after all tests in the same pytest module (PY-2). | Fixtures that interrupt or precede the tests. | `scripts/lint/python/check.py` (`PY-2`) |
 | No `isinstance(...)` calls in pytest assertion conditions. | Tests that check the shape of a value instead of its observable value or effect. | `scripts/lint/python/check.py` (`no-isinstance-assertion`) |
-| Unused code, including production definitions referenced only from tests (AP-17). | Dead definitions left behind when callers are removed. Production is scanned before test references are counted; recognized callbacks and declared CLI entry points are exempt. | `scripts/lint/python/check.py` with Vulture (`AP-17`) |
+| Unused code, including production definitions referenced only from tests (AP-17). | Dead definitions left behind when callers are removed. | [`scripts/lint/python/check.py`](../scripts/lint/python/check.py) with Vulture (`AP-17`) |
 | No nested Python function definitions. | Local function definitions that obscure dependencies or hide reusable operations. | ast-grep (`no-nested-functions`) |
 | No `@dataclass` or `@dataclasses.dataclass` decorators. | Dataclasses used in place of domain models or explicit inputs. | ast-grep (`no-dataclasses`) |
 | No `cast(...)` or `typing.cast(...)` calls. | Overriding the inferred type without validating the value. | ast-grep (`no-typing-cast`) |
@@ -30,4 +30,4 @@ Run `just lint-markdown-docs` from the repository root. It scans tracked Markdow
 | `test_*` functions in pytest test files under `tests/` must contain `# GIVEN`, `# WHEN` and `# THEN` (PY-3). | Tests without visible labels for setup, action and expected result. | ast-grep (`test-phase-markers`) |
 | No standalone functions in `src/handoff/models.py` (AP-8). | Standalone logic mixed into handoff's shared domain models. | ast-grep (`no-functions-in-models`) |
 | Handoff production classes must declare a base list (partial check for AP-20). | Bare classes used to group stateless workflow methods. | ast-grep (`no-bare-classes`) |
-| In handoff production code, import individual names from `config`, `models`, `runtime`, `git_ops`, `apps` and `workers`. | Whole-module imports that hide individual name usage from Tach's interface check. | ast-grep (`no-bare-module-imports`) |
+| In handoff production code, import individual names from modules with a checked public interface. | Whole-module imports that hide individual name usage from Tach's interface check. | ast-grep ([`no-bare-module-imports`](../.agents/skills/handoff/cli/rules/no-bare-module-imports.yml)) |

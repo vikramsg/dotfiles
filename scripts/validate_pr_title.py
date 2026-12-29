@@ -2,23 +2,6 @@
 
 import re
 import sys
-from enum import StrEnum
-
-
-class TitleType(StrEnum):
-    """Conventional Commits types a PR title may start with."""
-
-    BUILD = "build"
-    CHORE = "chore"
-    CI = "ci"
-    DOCS = "docs"
-    FEAT = "feat"
-    FIX = "fix"
-    PERF = "perf"
-    REFACTOR = "refactor"
-    REVERT = "revert"
-    STYLE = "style"
-    TEST = "test"
 
 
 def validate_pr_title(title: str) -> str | None:
@@ -34,16 +17,19 @@ def validate_pr_title(title: str) -> str | None:
     match = re.fullmatch(r"([a-z]+)(?:\(([a-z0-9._-]+)\))?: (\S.*)", title)
     if match is None:
         return "PR title must use 'type(scope): non-empty summary' or 'type: non-empty summary'"
-    if match.group(1) not in {title_type.value for title_type in TitleType}:
-        return f"PR title type must be one of: {', '.join(TitleType)}"
+    allowed_types = ("build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "revert", "style", "test")
+    if match.group(1) not in allowed_types:
+        return f"PR title type must be one of: {', '.join(allowed_types)}"
     return None
 
 
 def main() -> int:
-    title = sys.argv[1] if len(sys.argv) == 2 else ""
+    """Validate one command-line argument and report any error to stderr."""
+    arguments = sys.argv[1:]
+    title = arguments[0] if len(arguments) == 1 else ""
     error = validate_pr_title(title)
     if error is not None:
-        print(error, file=sys.stderr)
+        sys.stderr.write(f"{error}\n")
         return 1
     return 0
 

@@ -443,6 +443,15 @@ python-tests:
     uv run --group dev pytest
     @echo 'Run package checks only for tools you changed: just --justfile bin/<tool>/justfile check (or test if there is no check recipe).'
 
+# Run static checks and tests for repository scripts
+check-scripts:
+    uv run --locked --group dev ruff format --config scripts/lint/python/ruff.toml --check scripts tests/unit/scripts
+    uv run --locked --group dev ruff check --config scripts/lint/python/ruff.toml scripts tests/unit/scripts
+    uv run --locked --group dev ty check --config-file scripts/lint/python/ty.toml scripts tests/unit/scripts
+    uv run --locked --group dev ast-grep scan --config scripts/lint/python/sgconfig.yml scripts tests/unit/scripts
+    uv run --locked --group dev python scripts/lint/python/check.py --prod scripts --tests tests/unit/scripts
+    uv run --locked --group dev pytest tests/unit/scripts
+
 # Check tracked Markdown links and skill boundaries
 lint-markdown-docs:
     uv run --locked --group dev python -m scripts.lint_markdown_docs

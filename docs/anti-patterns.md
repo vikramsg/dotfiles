@@ -6,7 +6,7 @@ Each entry names the principle it breaks and the question to answer, not a fix, 
 
 | ID | Symptom | Breaks | Question to answer |
 | --- | --- | --- | --- |
-| AP-1 | Clients, settings, limits or lookup tables held in global scope where global values are not checked by lint | Ownership, explicit inputs | Who should provide this value? Often a model or the settings already passed in. |
+| AP-1 | Shared clients, settings, limits or lookup tables held in global or class scope without an explicit owner | Ownership, explicit inputs | Who should provide this value? Often a model or the settings already passed in. |
 | AP-2 | A name that still describes the old behaviour after a change | Description matches meaning | What does this do or hold now? |
 | AP-3 | Repeated `isinstance` or field checks that group a union's variants | Types model reality | What concept are the callers reconstructing, and is the union the right shape? |
 | AP-4 | Appending another read or rule to a function that already does several things | Ownership | Which unit owns this new responsibility? |
