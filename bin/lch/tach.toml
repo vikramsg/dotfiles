@@ -1,0 +1,56 @@
+source_roots = ["."]
+exclude = ["tests"]
+exact = true
+ignore_type_checking_imports = false
+forbid_circular_dependencies = true
+root_module = "forbid"
+
+[[modules]]
+path = "lch.config"
+depends_on = []
+
+[[modules]]
+path = "lch.jobs"
+depends_on = ["lch.config"]
+
+[[modules]]
+path = "lch.launchd"
+depends_on = ["lch.config", "lch.jobs"]
+
+[[modules]]
+path = "lch.systemd"
+depends_on = ["lch.config", "lch.jobs"]
+
+[[modules]]
+path = "lch.cli"
+depends_on = ["lch.config", "lch.jobs", "lch.launchd", "lch.systemd"]
+
+[[interfaces]]
+from = ["lch.cli"]
+expose = ["main"]
+
+[[interfaces]]
+from = ["lch.config"]
+expose = [
+    "ApplicationService", "CommandService", "LchConfig", "LchSettings",
+    "Service", "ServiceOS", "SERVICE_RESTART_SECONDS", "load_config",
+]
+
+[[interfaces]]
+from = ["lch.jobs"]
+expose = [
+    "JobIdentity", "KnownJobStatus", "ServiceDefinition", "UnsupportedServiceError",
+    "get_job_identity", "get_service_definition", "list_service_definitions", "run_command_service",
+]
+
+[[interfaces]]
+from = ["lch.launchd"]
+expose = [
+    "DiscoveredLaunchdJob", "discover_launchd_jobs", "format_display_path", "install_job", "install_watcher",
+    "launchagents_directory", "list_known_jobs", "logs_directory", "logs_job", "paginate_launchd_jobs",
+    "run_macos_application", "standard_launchd_roots", "status_job", "uninstall_job",
+]
+
+[[interfaces]]
+from = ["lch.systemd"]
+expose = ["install_job", "install_watcher", "list_known_jobs", "logs_job", "status_job", "uninstall_job"]

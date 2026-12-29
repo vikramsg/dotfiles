@@ -1,27 +1,33 @@
 """Local service discovery and authenticated HTTP; no service lifecycle changes."""
 
-from pathlib import Path
+from http import HTTPStatus
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 import httpx2
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, TypeAdapter, ValidationError, field_validator
+from pydantic import BaseModel, Field, SecretStr, TypeAdapter, ValidationError, field_validator
 
 from ocost.models import Project, StatsResponse
-from ocost.window import Window
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from ocost.window import Window
 
 
 class APIError(Exception):
     """A safe, user-facing connection or API error."""
 
 
-class Connection(BaseModel):
-    model_config = ConfigDict(strict=True)
+class Connection(BaseModel, strict=True):
+    """Local endpoint and credentials from the OpenCode registration file."""
+
     url: str
     password: SecretStr = Field(min_length=1)
 
     @field_validator("url")
     @classmethod
-    def local_url(cls, value: str) -> str:
+    def _local_url(cls, value: str) -> str:
         url = urlsplit(value)
         if (
             url.scheme != "http"
@@ -38,6 +44,7 @@ class Connection(BaseModel):
 
     @classmethod
     def discover(cls, registration: Path) -> Connection:
+        """Load the local endpoint, hiding secret inputs from error messages."""
         try:
             return cls.model_validate_json(registration.read_bytes())
         except OSError:
@@ -47,6 +54,7 @@ class Connection(BaseModel):
             raise APIError("Invalid local OpenCode service registration. Check `opencode service status`.") from None
 
     def client(self, *, transport: httpx2.BaseTransport | None = None) -> httpx2.Client:
+        """Open an authenticated client without proxy or redirect handling."""
         return httpx2.Client(
             base_url=self.url,
             auth=httpx2.BasicAuth("opencode", self.password.get_secret_value()),
@@ -58,25 +66,28 @@ class Connection(BaseModel):
 
 
 class API:
+    """Read projects and usage through one authenticated client."""
+
     def __init__(self, client: httpx2.Client) -> None:
+        """Use the caller's open HTTP client without taking ownership of it."""
         self.client = client
 
     def _get(self, path: str, *, params: dict[str, str] | None = None) -> httpx2.Response:
         try:
             response = self.client.get(path, params=params)
-            response.raise_for_status()
-            return response
-        except httpx2.HTTPStatusError as error:
-            status = error.response.status_code
-            if status in {401, 403}:
-                raise APIError("OpenCode authentication failed. Check `opencode service status`.") from None
-            raise APIError(f"OpenCode returned HTTP {status} for {path}.") from None
         except httpx2.TimeoutException:
             raise APIError(f"OpenCode request timed out for {path}; retry when the service is responsive.") from None
         except httpx2.RequestError:
             raise APIError("Cannot reach OpenCode. Check `opencode service status`.") from None
+        status = response.status_code
+        if status in {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}:
+            raise APIError("OpenCode authentication failed. Check `opencode service status`.")
+        if not response.is_success:
+            raise APIError(f"OpenCode returned HTTP {status} for {path}.")
+        return response
 
     def projects(self) -> list[Project]:
+        """Read discovered projects, rejecting responses with duplicate IDs."""
         response = self._get("/api/project")
         try:
             projects = TypeAdapter(list[Project]).validate_json(response.content)
@@ -87,6 +98,7 @@ class API:
         return projects
 
     def stats(self, window: Window, *, project: str | None = None) -> StatsResponse:
+        """Read statistics for the exact window, across all projects when no ID is given."""
         params = window.params()
         if project is not None:
             params["project"] = project

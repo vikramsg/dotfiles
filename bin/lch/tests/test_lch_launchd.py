@@ -1,299 +1,192 @@
 import plistlib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from click.testing import CliRunner
 
+from lch.cli import lch_app
+from lch.config import CommandService, LchConfig
+from lch.launchd import install_job, install_watcher, list_known_jobs, logs_job
 
-def write_config(path: Path, payload: dict) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f'namespace = "{payload["namespace"]}"\n')
-    return path
-
-
-def test_launch_agent_paths_follow_label_conventions(tmp_path):
-    from lch.jobs import JobIdentity
-    from lch.launchd import get_job_paths
-
-    job = JobIdentity(job_id="lch-example", label="com.example.lch-example")
-    paths = get_job_paths(job, home=tmp_path)
-
-    assert paths.plist_path == tmp_path / "Library/LaunchAgents/com.example.lch-example.plist"
-    assert paths.stdout_log_path == tmp_path / "Library/Logs/com.example.lch-example.out.log"
-    assert paths.stderr_log_path == tmp_path / "Library/Logs/com.example.lch-example.err.log"
+if TYPE_CHECKING:
+    from .fakes import NativeCommands
 
 
-def test_build_service_plist_has_persistent_policy_without_watch_paths(tmp_path):
-    from lch.config import CommandService
-    from lch.jobs import ServiceDefinition
-    from lch.launchd import build_launch_agent_service_plist, get_job_paths
+def test_launch_agent_paths_follow_label_conventions(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("darwin")
+    config = LchConfig(namespace="com.example")
 
-    service = ServiceDefinition(
-        job_id="lch-opener-tunnel",
-        label="com.vikramsg.dotfiles.lch-opener-tunnel",
-        service=CommandService(command=("opener-tunnel", "run")),
-    )
-    paths = get_job_paths(service, home=tmp_path)
+    # WHEN
+    paths = logs_job("lch-example", config, settings)
 
-    plist = build_launch_agent_service_plist(
-        service,
-        executable_path=Path("/Users/vikramsingh/.local/bin/lch"),
-        paths=paths,
-    )
+    # THEN
+    assert paths.plist_path == settings.home / "Library/LaunchAgents/com.example.lch-example.plist"
+    assert paths.stdout_log_path == settings.home / "Library/Logs/com.example.lch-example.out.log"
+    assert paths.stderr_log_path == settings.home / "Library/Logs/com.example.lch-example.err.log"
 
-    assert plist["ProgramArguments"] == [
-        "/Users/vikramsingh/.local/bin/lch",
-        "run",
-        "lch-opener-tunnel",
-    ]
+
+def test_install_service_plist_has_persistent_policy_without_watch_paths(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("darwin")
+    config = LchConfig(services={"lch-opener-tunnel": CommandService(command=("opener-tunnel", "run"))})
+    restart_seconds = 10
+
+    # WHEN
+    path = install_job("lch-opener-tunnel", config, settings)
+
+    # THEN
+    plist = plistlib.loads(path.read_bytes())
+    assert plist["ProgramArguments"] == [str(settings.home / ".local/bin/lch"), "run", "lch-opener-tunnel"]
     assert plist["RunAtLoad"] is True
     assert plist["KeepAlive"] is True
-    assert plist["ThrottleInterval"] == 10
+    assert plist["ThrottleInterval"] == restart_seconds
     assert plist["EnvironmentVariables"] == {
-        "PATH": f"{Path.home() / '.local/bin'}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        "PATH": f"{settings.home / '.local/bin'}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
     }
     assert "WatchPaths" not in plist
 
 
-def test_build_watcher_plist_uses_explicit_path_and_dispatch_command(
-    tmp_path, monkeypatch
-):
-    config_file = write_config(
-        tmp_path / ".config/lch/config.toml", {"namespace": "com.vikramsg.dotfiles"}
-    )
-    monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
+def test_install_watcher_plist_stores_explicit_path_and_dispatch_command(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("darwin")
+    config = LchConfig()
+    watch_path = settings.home / "watched"
+    command = ("/usr/local/bin/example", "run", "source")
 
-    from lch.jobs import get_job_identity
-    from lch.launchd import build_watcher_plist, get_job_paths
+    # WHEN
+    path = install_watcher("lch-example-watcher", config, settings, watch_path=watch_path, dispatch_command=command)
 
-    job = get_job_identity("lch-example-watcher")
-    paths = get_job_paths(job, home=tmp_path)
-    plist = build_watcher_plist(
-        job,
-        watch_path=Path("/tmp/watched"),
-        dispatch_command=["/usr/local/bin/example", "run", "source"],
-        paths=paths,
-    )
-
+    # THEN
+    plist = plistlib.loads(path.read_bytes())
     assert plist["Label"] == "com.vikramsg.dotfiles.lch-example-watcher"
-    assert plist["WatchPaths"] == ["/tmp/watched"]
-    assert plist["ProgramArguments"] == [
-        "/usr/local/bin/example",
-        "run",
-        "source",
-    ]
+    assert plist["WatchPaths"] == [str(watch_path.resolve())]
+    assert plist["ProgramArguments"] == list(command)
 
 
-def test_list_known_jobs_includes_installed_generic_watchers_without_duplicates(
-    tmp_path, monkeypatch
-):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    config_file = write_config(
-        tmp_path / ".config/lch/config.toml", {"namespace": "com.example"}
+def test_list_known_jobs_includes_installed_watchers_without_duplicates(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("darwin")
+    config = LchConfig(
+        namespace="com.example",
+        services={"lch-example-watcher": CommandService(command=("example", "run"))},
     )
-    monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
-
-    import lch.launchd as launchd_module
-
-    launch_agents = tmp_path / "Library/LaunchAgents"
+    launch_agents = settings.home / "Library/LaunchAgents"
     launch_agents.mkdir(parents=True)
-    for label in [
-        "com.example.lch-screenshot-clipboard",
-        "com.example.lch-example-watcher",
-    ]:
-        (launch_agents / f"{label}.plist").write_bytes(
-            plistlib.dumps({"Label": label})
-        )
-    monkeypatch.setattr(
-        launchd_module,
-        "is_job_loaded",
-        lambda label: label == "com.example.lch-example-watcher",
-    )
+    for label in ("com.example.lch-screenshot-clipboard", "com.example.lch-example-watcher"):
+        (launch_agents / f"{label}.plist").write_bytes(plistlib.dumps({"Label": label}))
+    native_commands.mark_loaded("com.example.lch-example-watcher")
 
-    jobs = launchd_module.list_known_jobs()
+    # WHEN
+    jobs = list_known_jobs(config, settings)
 
-    assert [job.job_id for job in jobs] == [
-        "lch-example-watcher",
-        "lch-screenshot-clipboard",
+    # THEN
+    assert [(job.job_id, job.installed, job.loaded) for job in jobs] == [
+        ("lch-example-watcher", True, True),
+        ("lch-screenshot-clipboard", True, False),
     ]
-    assert jobs[0].installed is True
-    assert jobs[0].loaded is True
-    assert jobs[1].installed is True
-    assert jobs[1].loaded is False
 
 
-def test_install_status_logs_and_uninstall_commands_use_expected_paths(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    config_file = write_config(tmp_path / ".config/lch/config.toml", {"namespace": "com.vikramsg.dotfiles"})
-    monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))
-
-    import lch.cli as cli_module
-    monkeypatch.setattr(cli_module.sys, "platform", "darwin")
-
-    calls: list[list[str]] = []
-
-    def fake_install_job(job_id: str) -> Path:
-        calls.append(["install", job_id])
-        return tmp_path / "Library/LaunchAgents/com.vikramsg.dotfiles.lch-screenshot-clipboard.plist"
-
-    def fake_uninstall_job(job_id: str) -> Path:
-        calls.append(["uninstall", job_id])
-        return tmp_path / "Library/LaunchAgents/com.vikramsg.dotfiles.lch-screenshot-clipboard.plist"
-
-    def fake_status_job(job_id: str) -> str:
-        calls.append(["status", job_id])
-        return "loaded"
-
-    def fake_logs_job(job_id: str) -> tuple[Path, Path]:
-        calls.append(["logs", job_id])
-        return (
-            tmp_path / "Library/Logs/com.vikramsg.dotfiles.lch-screenshot-clipboard.out.log",
-            tmp_path / "Library/Logs/com.vikramsg.dotfiles.lch-screenshot-clipboard.err.log",
-        )
-
-    monkeypatch.setattr(cli_module, "install_job_launchd", fake_install_job)
-    monkeypatch.setattr(cli_module, "uninstall_job_launchd", fake_uninstall_job)
-    monkeypatch.setattr(cli_module, "status_job_launchd", fake_status_job)
-    monkeypatch.setattr(cli_module, "logs_job_launchd", fake_logs_job)
-
+def test_install_status_logs_and_uninstall_use_expected_paths(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("darwin")
+    settings.config_file.parent.mkdir(parents=True)
+    settings.config_file.write_text('[services.example]\ncommand = ["true"]\n', encoding="utf-8")
+    label = "com.vikramsg.dotfiles.example"
+    native_commands.mark_loaded(label)
+    logs = settings.home / "Library/Logs"
+    path = settings.home / "Library/LaunchAgents" / f"{label}.plist"
+    app = lch_app()
     runner = CliRunner()
 
-    install_result = runner.invoke(cli_module.main, ["install", "lch-screenshot-clipboard"])
-    status_result = runner.invoke(cli_module.main, ["status", "lch-screenshot-clipboard"])
-    logs_result = runner.invoke(cli_module.main, ["logs", "lch-screenshot-clipboard", "--paths"])
-    uninstall_result = runner.invoke(cli_module.main, ["uninstall", "lch-screenshot-clipboard"])
+    # WHEN
+    installed = runner.invoke(app, ["install", "example"], obj=settings)
+    installed_path_exists = path.is_file()
+    status = runner.invoke(app, ["status", "example"], obj=settings)
+    paths = runner.invoke(app, ["logs", "example", "--paths"], obj=settings)
+    uninstalled = runner.invoke(app, ["uninstall", "example"], obj=settings)
 
-    assert install_result.exit_code == 0
-    assert status_result.exit_code == 0
-    assert logs_result.exit_code == 0
-    assert uninstall_result.exit_code == 0
-    assert calls == [
-        ["install", "lch-screenshot-clipboard"],
-        ["status", "lch-screenshot-clipboard"],
-        ["logs", "lch-screenshot-clipboard"],
-        ["uninstall", "lch-screenshot-clipboard"],
+    # THEN
+    assert installed.exit_code == status.exit_code == paths.exit_code == uninstalled.exit_code == 0
+    assert installed.output.strip() == uninstalled.output.strip() == str(path)
+    assert installed_path_exists
+    assert not path.exists()
+    assert status.output.strip() == "loaded"
+    assert paths.output.splitlines() == [str(logs / f"{label}.out.log"), str(logs / f"{label}.err.log")]
+    assert native_commands.calls("launchctl") == [
+        ["unload", str(path)],
+        ["load", str(path)],
+        ["list", label],
+        ["unload", str(path)],
     ]
 
 
-def test_install_watcher_command_passes_explicit_contract_to_launchd(
-    tmp_path, monkeypatch
-):
-    import lch.cli as cli_module
+def test_install_watcher_command_passes_explicit_contract_to_launchd(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("darwin")
+    watch_path = settings.home / "watched path"
+    command = ["/usr/local/bin/example", "run", "source event"]
 
-    monkeypatch.setattr(cli_module.sys, "platform", "darwin")
-    calls: list[tuple[str, Path, list[str]]] = []
-
-    def fake_install_watcher(
-        job_id: str, *, watch_path: Path, dispatch_command: list[str]
-    ) -> Path:
-        calls.append((job_id, watch_path, dispatch_command))
-        return tmp_path / f"{job_id}.plist"
-
-    monkeypatch.setattr(cli_module, "install_watcher_launchd", fake_install_watcher)
-
+    # WHEN
     result = CliRunner().invoke(
-        cli_module.main,
-        [
-            "install-watcher",
-            "lch-example-watcher",
-            "/tmp/watched path",
-            "/usr/local/bin/example",
-            "run",
-            "source",
-        ],
+        lch_app(), ["install-watcher", "lch-example-watcher", str(watch_path), *command], obj=settings
     )
 
-    assert result.exit_code == 0
-    assert calls == [
-        (
-            "lch-example-watcher",
-            Path("/tmp/watched path"),
-            ["/usr/local/bin/example", "run", "source"],
-        )
-    ]
+    # THEN
+    assert result.exit_code == 0, result.output
+    plist = plistlib.loads(Path(result.output.strip()).read_bytes())
+    assert plist["Label"] == "com.vikramsg.dotfiles.lch-example-watcher"
+    assert plist["WatchPaths"] == [str(watch_path.resolve())]
+    assert plist["ProgramArguments"] == command
 
 
-def test_logs_command_shows_launchd_log_contents_by_default(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
+def test_logs_command_shows_launchd_log_contents_by_default(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("darwin")
+    logs = settings.home / "Library/Logs"
+    logs.mkdir(parents=True)
+    stdout = logs / "com.vikramsg.dotfiles.lch-example-watcher.out.log"
+    stderr = logs / "com.vikramsg.dotfiles.lch-example-watcher.err.log"
+    stdout.write_text("stdout full log\n", encoding="utf-8")
+    stderr.write_text("stderr full log\n", encoding="utf-8")
 
-    import lch.cli as cli_module
+    # WHEN
+    result = CliRunner().invoke(lch_app(), ["logs", "lch-example-watcher", "--lines", "50"], obj=settings)
 
-    monkeypatch.setattr(cli_module.sys, "platform", "darwin")
-    stdout_log_path = tmp_path / "Library/Logs/com.vikramsg.dotfiles.lch-example-watcher.out.log"
-    stderr_log_path = tmp_path / "Library/Logs/com.vikramsg.dotfiles.lch-example-watcher.err.log"
-    stdout_log_path.parent.mkdir(parents=True, exist_ok=True)
-    stdout_log_path.write_text("stdout full log\n")
-    stderr_log_path.write_text("stderr full log\n")
-    monkeypatch.setattr(cli_module, "logs_job_launchd", lambda _job_id: (stdout_log_path, stderr_log_path))
-
-    calls: list[list[str]] = []
-
-    def fake_run(command: list[str], *, capture_output: bool, text: bool, check: bool) -> object:
-        calls.append(command)
-        assert capture_output is True
-        assert text is True
-        assert check is False
-
-        class Result:
-            returncode = 0
-            stdout = f"tail for {command[-1]}\n"
-            stderr = ""
-
-        return Result()
-
-    monkeypatch.setattr(cli_module.subprocess, "run", fake_run)
-
-    runner = CliRunner()
-    result = runner.invoke(cli_module.main, ["logs", "lch-example-watcher", "--lines", "50"])
-
-    assert result.exit_code == 0
+    # THEN
+    assert result.exit_code == 0, result.output
     assert "== stdout: ~/Library/Logs/com.vikramsg.dotfiles.lch-example-watcher.out.log ==\n\n" in result.output
     assert "== stderr: ~/Library/Logs/com.vikramsg.dotfiles.lch-example-watcher.err.log ==\n\n" in result.output
-    assert "tail for" in result.output
-    assert calls == [
-        ["tail", "-n", "50", str(stdout_log_path)],
-        ["tail", "-n", "50", str(stderr_log_path)],
-    ]
+    assert "stdout full log" in result.output
+    assert "stderr full log" in result.output
+    assert native_commands.calls("tail") == [["-n", "50", str(stdout)], ["-n", "50", str(stderr)]]
 
 
-def test_logs_command_can_follow_one_launchd_stream(tmp_path, monkeypatch):
-    import lch.cli as cli_module
+def test_logs_command_can_follow_one_launchd_stream(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("darwin")
+    stderr = settings.home / "Library/Logs/com.vikramsg.dotfiles.lch-example-watcher.err.log"
 
-    monkeypatch.setattr(cli_module.sys, "platform", "darwin")
-    stdout_log_path = tmp_path / "out.log"
-    stderr_log_path = tmp_path / "err.log"
-    monkeypatch.setattr(cli_module, "logs_job_launchd", lambda _job_id: (stdout_log_path, stderr_log_path))
+    # WHEN
+    result = CliRunner().invoke(
+        lch_app(), ["logs", "lch-example-watcher", "--follow", "--lines", "10", "--stream", "stderr"], obj=settings
+    )
 
-    calls: list[list[str]] = []
-
-    def fake_run(command: list[str], *, check: bool, text: bool) -> object:
-        calls.append(command)
-        assert check is True
-        assert text is True
-
-        class Result:
-            returncode = 0
-
-        return Result()
-
-    monkeypatch.setattr(cli_module.subprocess, "run", fake_run)
-
-    runner = CliRunner()
-    result = runner.invoke(cli_module.main, ["logs", "lch-example-watcher", "--follow", "--lines", "10", "--stream", "stderr"])
-
-    assert result.exit_code == 0
-    assert calls == [["tail", "-n", "10", "-F", str(stderr_log_path)]]
+    # THEN
+    assert result.exit_code == 0, result.output
+    assert native_commands.calls("tail") == [["-n", "10", "-F", str(stderr)]]
 
 
-def test_logs_command_can_print_one_launchd_log_path(tmp_path, monkeypatch):
-    import lch.cli as cli_module
+def test_logs_command_can_print_one_launchd_log_path(native_commands: NativeCommands) -> None:
+    # GIVEN
+    settings = native_commands.settings("darwin")
+    stderr = settings.home / "Library/Logs/com.vikramsg.dotfiles.lch-example-watcher.err.log"
 
-    monkeypatch.setattr(cli_module.sys, "platform", "darwin")
-    stdout_log_path = tmp_path / "out.log"
-    stderr_log_path = tmp_path / "err.log"
-    monkeypatch.setattr(cli_module, "logs_job_launchd", lambda _job_id: (stdout_log_path, stderr_log_path))
+    # WHEN
+    result = CliRunner().invoke(
+        lch_app(), ["logs", "lch-example-watcher", "--paths", "--stream", "stderr"], obj=settings
+    )
 
-    runner = CliRunner()
-    result = runner.invoke(cli_module.main, ["logs", "lch-example-watcher", "--paths", "--stream", "stderr"])
-
-    assert result.exit_code == 0
-    assert result.output.splitlines() == [str(stderr_log_path)]
+    # THEN
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [str(stderr)]

@@ -1,23 +1,19 @@
+import re
 from pathlib import Path
 
 import pytest
 
-from opener_tunnel.config import (
-    ConfigError,
-    build_ssh_argv,
-    get_config_file,
-    load_config,
-)
+from opener_tunnel.config import ConfigError, load_config
 
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+def test_loads_commented_repository_config(tmp_path: Path) -> None:
+    # GIVEN
+    config_file = Path(__file__).resolve().parents[3] / "opener_tunnel/config.toml"
 
+    # WHEN
+    config = load_config(config_file, home=tmp_path, env={})
 
-def test_loads_commented_repository_config(monkeypatch, tmp_path):
-    monkeypatch.setenv("HOME", str(tmp_path))
-
-    config = load_config(REPOSITORY_ROOT / "opener_tunnel/config.toml")
-
+    # THEN
     assert config.socket_path == tmp_path / ".opener.sock"
     assert config.browser.command == ("open",)
     assert config.ssh.command == "ssh"
@@ -25,10 +21,12 @@ def test_loads_commented_repository_config(monkeypatch, tmp_path):
     assert config.vm.socket_path == "/home/vikram_orbio_earth/.opener.sock"
 
 
-def test_config_override_and_ssh_argv_order(monkeypatch, tmp_path):
+@pytest.mark.parametrize("ssh_args", [[], ["-N", "-T"]])
+def test_config_override_and_ssh_argv_order(tmp_path: Path, ssh_args: list[str]) -> None:
+    # GIVEN
     config_file = tmp_path / "config.toml"
     config_file.write_text(
-        """
+        f"""
 socket_path = "~/local.sock"
 
 [browser]
@@ -36,7 +34,7 @@ command = ["browser", "--new"]
 
 [ssh]
 command = "test-ssh"
-args = ["-N", "-T"]
+args = {ssh_args}
 
 [vm]
 host = "vm-test"
@@ -44,27 +42,32 @@ socket_path = "/home/test/remote.sock"
 """.strip()
         + "\n"
     )
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("OPENER_TUNNEL_CONFIG_FILE", str(config_file))
+    env = {"OPENER_TUNNEL_CONFIG_FILE": "~/config.toml"}
 
-    config = load_config()
+    # WHEN
+    config = load_config(home=tmp_path, env=env)
 
+    # THEN
     assert config.socket_path == tmp_path / "local.sock"
-    assert build_ssh_argv(config) == [
+    assert config.ssh_argv() == [
         "test-ssh",
-        "-N",
-        "-T",
+        *ssh_args,
         "-R",
         f"/home/test/remote.sock:{tmp_path}/local.sock",
         "vm-test",
     ]
 
 
-def test_default_config_path(monkeypatch, tmp_path):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.delenv("OPENER_TUNNEL_CONFIG_FILE", raising=False)
+def test_default_config_path(tmp_path: Path) -> None:
+    # GIVEN
+    expected_path = tmp_path / ".config/opener-tunnel/config.toml"
 
-    assert get_config_file() == tmp_path / ".config/opener-tunnel/config.toml"
+    # WHEN
+    with pytest.raises(ConfigError, match=re.escape(str(expected_path))) as error:
+        load_config(home=tmp_path, env={})
+
+    # THEN
+    assert str(error.value) == f"configuration file not found: {expected_path}"
 
 
 @pytest.mark.parametrize(
@@ -87,9 +90,14 @@ socket_path = "/tmp/socket"
         ),
     ],
 )
-def test_rejects_missing_or_malformed_required_values(tmp_path, contents, message):
+def test_rejects_missing_or_malformed_required_values(tmp_path: Path, contents: str, message: str) -> None:
+    # GIVEN
     config_file = tmp_path / "config.toml"
     config_file.write_text(contents)
 
-    with pytest.raises(ConfigError, match=message):
-        load_config(config_file)
+    # WHEN
+    with pytest.raises(ConfigError, match=re.escape(message)) as error:
+        load_config(config_file, home=tmp_path, env={})
+
+    # THEN
+    assert str(error.value) == message

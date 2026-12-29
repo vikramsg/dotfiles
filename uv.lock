@@ -1177,26 +1177,12 @@ dependencies = [
     { name = "rich" },
 ]
 
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-    { name = "ruff" },
-    { name = "ty" },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.2" },
     { name = "httpx2", specifier = ">=2.12" },
     { name = "pydantic", specifier = ">=2.12" },
     { name = "rich", specifier = ">=14" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest" },
-    { name = "ruff" },
-    { name = "ty" },
 ]
 
 [[package]]
@@ -1224,10 +1210,15 @@ version = "0.1.0"
 source = { editable = "bin/opener_tunnel" }
 dependencies = [
     { name = "click" },
+    { name = "pydantic", version = "2.13.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
+    { name = "pydantic", version = "2.14.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "click" }]
+requires-dist = [
+    { name = "click" },
+    { name = "pydantic", specifier = ">=2,<3" },
+]
 
 [[package]]
 name = "opentelemetry-api"

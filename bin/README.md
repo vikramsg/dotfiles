@@ -48,7 +48,7 @@ uv run --group dev pytest
 Thin native lifecycle adapter that installs and manages launchd/systemd watchers and configured services.
 
 - Install: `uv tool install ./bin/lch --force`
-- Test: from `bin/lch`, run `uv run pytest`
+- Check and test: `just --justfile bin/lch/justfile check`
 - Docs: `bin/lch/README.md`, `lch/README.md`
 
 ## gh-stats
@@ -61,13 +61,10 @@ Summarize merged pull requests by week, repository, or both using the authentica
 
 ## opener-tunnel and xdg-open
 
-Run `just opener-tunnel` on the Mac to install the config-driven listener and
-LCH service. The service uses the existing private `vm` SSH alias and writes the
-SSH process's output to its LCH logs. The VM-side `xdg-open` wrapper continues
-to send one newline-terminated URL to `~/.opener.sock` and requires the Mac's
-success acknowledgement before returning success.
+Open URLs from the remote VM in the Mac's browser.
 
-See `bin/opener_tunnel/README.md` and `opener_tunnel/config.toml`.
+- Check and test: `just --justfile bin/opener_tunnel/justfile check`
+- Docs: [opener-tunnel and xdg-open](opener_tunnel/README.md)
 
 ---
 

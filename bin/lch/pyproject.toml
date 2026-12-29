@@ -18,4 +18,5 @@ build-backend = "uv_build"
 module-root = "."
 
 [tool.pytest.ini_options]
+addopts = ["--import-mode=importlib"]
 testpaths = ["tests"]

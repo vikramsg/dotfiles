@@ -1,40 +1,19 @@
 """Project selection and accounting for completed usage reports."""
 
-from collections.abc import Iterable
 from datetime import date, timedelta
 from pathlib import PurePosixPath
+from typing import TYPE_CHECKING
 
-from ocost.models import Activity, ModelUsage, Project, Report, Stats, Tokens
+from ocost.models import Report
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from ocost.models import Activity, ModelUsage, Project, Stats, Tokens
 
 
 class ProjectSelectionError(Exception):
     """A project selector did not identify exactly one discovered project."""
-
-
-def resolve_projects(projects: Iterable[Project], selectors: Iterable[str]) -> set[str]:
-    """Resolve IDs, canonical paths, and unambiguous canonical basenames."""
-    available = list(projects)
-    excluded: set[str] = set()
-    for selector in selectors:
-        by_id = [project for project in available if project.id == selector]
-        by_path = [project for project in available if project.canonical == selector]
-        by_name = [project for project in available if PurePosixPath(project.canonical).name == selector]
-        matches = by_id or by_path or by_name
-        if not matches:
-            raise ProjectSelectionError(f"Unknown project selector: {selector!r}")
-        if len(matches) > 1:
-            raise ProjectSelectionError(f"Ambiguous project selector: {selector!r}")
-        excluded.add(matches[0].id)
-    return excluded
-
-
-def exclude_projects(report: Report, project_ids: set[str]) -> Report:
-    """Remove selected project usage from project rows and overall totals."""
-    excluded = [row for row in report.projects if row.project.id in project_ids]
-    overall = report.overall.model_copy(deep=True)
-    for row in excluded:
-        _subtract_stats(overall.data, row.usage.data)
-    return Report(overall, [row for row in report.projects if row.project.id not in project_ids])
 
 
 def _subtract_stats(overall: Stats, excluded: Stats) -> None:
@@ -98,8 +77,8 @@ def _subtract_activity(overall: Stats, excluded: Stats) -> None:
     overall.activity = sorted(
         (activity for activity in by_date.values() if activity.steps), key=lambda activity: activity.date
     )
-    if overall.activeDays is not None:
-        overall.activeDays = len(overall.activity)
+    if overall.active_days is not None:
+        overall.active_days = len(overall.activity)
     if overall.streak is not None:
         overall.streak = _longest_streak(overall.activity)
 
@@ -126,8 +105,34 @@ def _subtract_tools(overall: Stats, excluded: Stats) -> None:
 
 
 def _model_key(usage: ModelUsage) -> tuple[str, str, str | None]:
-    return (usage.model.providerID, usage.model.id, usage.model.variant)
+    return (usage.model.provider_id, usage.model.id, usage.model.variant)
 
 
 def _has_model_usage(usage: ModelUsage) -> bool:
     return bool(usage.cost or usage.steps or any(usage.tokens.values()))
+
+
+def resolve_projects(projects: Iterable[Project], selectors: Iterable[str]) -> set[str]:
+    """Resolve IDs, canonical paths, and unambiguous canonical basenames."""
+    available = list(projects)
+    excluded: set[str] = set()
+    for selector in selectors:
+        by_id = [project for project in available if project.id == selector]
+        by_path = [project for project in available if project.canonical == selector]
+        by_name = [project for project in available if PurePosixPath(project.canonical).name == selector]
+        matches = by_id or by_path or by_name
+        if not matches:
+            raise ProjectSelectionError(f"Unknown project selector: {selector!r}")
+        if len(matches) > 1:
+            raise ProjectSelectionError(f"Ambiguous project selector: {selector!r}")
+        excluded.add(matches[0].id)
+    return excluded
+
+
+def exclude_projects(report: Report, project_ids: set[str]) -> Report:
+    """Remove selected project usage from project rows and overall totals."""
+    excluded = [row for row in report.projects if row.project.id in project_ids]
+    overall = report.overall.model_copy(deep=True)
+    for row in excluded:
+        _subtract_stats(overall.data, row.usage.data)
+    return Report(overall=overall, projects=[row for row in report.projects if row.project.id not in project_ids])

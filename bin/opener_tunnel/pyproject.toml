@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Config-driven browser opener tunnel supervisor"
 dependencies = [
     "click",
+    "pydantic>=2,<3",
 ]
 
 [project.scripts]
@@ -17,4 +18,5 @@ build-backend = "uv_build"
 module-root = "."
 
 [tool.pytest.ini_options]
+addopts = ["--import-mode=importlib"]
 testpaths = ["tests"]
