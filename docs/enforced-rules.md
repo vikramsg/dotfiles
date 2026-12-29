@@ -1,6 +1,6 @@
 # Enforced rules
 
-Run `just lint-markdown-docs` from the repository. The same check runs on pull requests.
+Run `just lint-markdown-docs` from the repository.
 
 | Rule | What it prevents | Enforced by |
 | --- | --- | --- |
