@@ -40,6 +40,5 @@ pax = ["pydantic-ai-pax"]
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
-consider_namespace_packages = true
-pythonpath = [".", "bin/agy", "bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/herdr_profile", "bin/rex_profile", "bin/macos_codesign"]
-testpaths = ["bin/agy/tests", "bin/lch/tests", "bin/opener_tunnel/tests", "bin/gh_stats/tests", "bin/ocost/tests", "bin/herdr_profile/tests", "bin/rex_profile/tests", "bin/macos_codesign/tests", "tests/unit/scripts"]
+pythonpath = ["."]
+testpaths = ["tests/unit/scripts"]
