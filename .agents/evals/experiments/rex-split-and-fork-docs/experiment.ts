@@ -17,18 +17,14 @@ const readmes = ["rex/README.md", "bin/mux_split/README.md"];
 const show = async (git: Git, commit: string, path: string) => (await git(["show", `${commit}:${path}`])).toString();
 const diff = async (git: Git, ...args: Array<string>) => (await git(["diff", "--no-renames", ...args])).toString();
 
+const model = { providerID: "azure", id: "gpt-6.2-sol", variant: "high" };
+
 /** What every Rex task shares: the model, the execution harness, the fixture source and the judge-only reference. */
-export const shared: Omit<DefinitionInput, "problem" | "tasks"> = {
-  environment: {
-    model: {
-      providerID: "azure",
-      id: "gpt-6.2-sol",
-      variant: "high",
-    },
-  },
+export const shared = {
+  environment: { model },
   execution: {
     // Nobody answers questions during a trial; everything else keeps OpenCode's defaults.
-    harness: { agent: "build", permissions: [{ action: "question", resource: "*", effect: "deny" }] },
+    harness: { kind: "opencode", model, agent: "build", permissions: [{ action: "question", resource: "*", effect: "deny" }] },
     // Left out of every fixture: plans and agent notes, and the retired principles audit workflow.
     fixture: {
       baseCommit: commits.base,
@@ -45,7 +41,7 @@ export const shared: Omit<DefinitionInput, "problem" | "tasks"> = {
     },
   },
   judgment: { reference: { acceptedCommit: commits.accepted } },
-};
+} satisfies Omit<DefinitionInput, "problem" | "tasks">;
 
 /** The review task's execution without its context change: review the whole change, README edits included. */
 export const reviewExecution = { prompt: "Review this change against REVIEW.md.", withheld: [], outcome: { kind: "response" } } satisfies TrialExecution;
