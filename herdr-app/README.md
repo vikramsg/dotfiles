@@ -84,7 +84,6 @@ Mods' keys:
 | `Cmd+E` / `prefix+r` | Show or hide the tab's nvim / reviewr in the sidebar; on a leaf preview, `Cmd+E` opens the previewed file in nvim ([app-sidebar](#app-sidebar)) |
 | `Cmd+Shift+E` | Show the Files panel with the keyboard in it, or hide it and give the keyboard back ([file-tree](#file-tree)); hiding it also hides a leaf preview |
 | `Ctrl+Cmd+F` | Enter or leave full screen |
-| `Cmd+Shift+R` | Reopen OpenCode sessions in terminals restored after a restart |
 | `Cmd+Shift+N` | New copy of the focused pane's agent (`opencode-native` or agy), or a shell, in a pane to its right ([mux-split-new](#mux-split-new-and-mux-split-fork)) |
 | `Cmd+Shift+F` | Fork the focused pane's OpenCode session into a pane to its right ([mux-split-fork](#mux-split-new-and-mux-split-fork)) |
 | `Cmd+Shift+G` | Show the Changes panel with the keyboard in it, or hide it and give the keyboard back ([git-changes](#git-changes)); hiding it also hides a diff or leaf preview |
@@ -193,10 +192,6 @@ macOS full screen on a key. The app's own commands only maximize the window.
 - If the pane closed while mux-split-go ran, nothing opens. A fork that fails after mux-split-go received the fork's session ID names it in the toast.
 - The [mux-split-go README](../bin/mux_split_go/README.md#what-the-keys-do) lists what each key does for each kind of pane.
 - When the pane's state does not allow the action, a toast says why and no pane opens.
-
-### opencode-resume
-
-After a reboot or a lost herdr-core, reopens the OpenCode session each restored terminal had open, on this Mac and every connected machine, through `opencode-resume resume` (see [`bin/opencode_resume/README.md`](../bin/opencode_resume/README.md)).
 
 ### pane-equalize
 
