@@ -1,0 +1,21 @@
+source_roots = ["."]
+exclude = ["tests"]
+exact = true
+ignore_type_checking_imports = false
+forbid_circular_dependencies = true
+root_module = "forbid"
+
+[[modules]]
+path = "rex_profile.profiles"
+depends_on = []
+
+[[modules]]
+path = "rex_profile.cli"
+depends_on = ["rex_profile.profiles"]
+
+[[interfaces]]
+from = ["rex_profile.profiles"]
+expose = [
+    "Profile", "ProfileError", "discover_profiles", "open_profile", "probe_server",
+    "remove_profile", "restart_profile", "setup_profile", "stop_profile",
+]

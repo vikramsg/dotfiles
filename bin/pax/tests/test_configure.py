@@ -1,75 +1,94 @@
-import sys
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from pydantic_ai_pax.config.builtins import DEFAULT_PLUGINS
 from pydantic_ai_pax.config.settings_store import SettingsStore
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import configure  # noqa: E402
+import configure
 
-MODEL = 'openai-codex:gpt-6.2-sol'
+if TYPE_CHECKING:
+    from pathlib import Path
 
-
-@pytest.fixture
-def store(tmp_path, monkeypatch):
-    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
-    return SettingsStore()
+MODEL = "openai-codex:gpt-6.2-sol"
 
 
-def saved(store):
-    return {plugin.id: plugin for plugin in store.plugins()}
+def test_disables_builtins_and_leaves_others_alone(store: SettingsStore) -> None:
+    # GIVEN
+    args = ["--disable", "herdr", "notifications"]
+
+    # WHEN
+    result = configure.main(args, store_path=store.path)
+
+    # THEN
+    assert result == 0
+    assert {plugin.id: plugin.enabled for plugin in store.plugins()} == {"herdr": False, "notifications": False}
 
 
-def test_disables_builtins_and_leaves_others_alone(store):
-    assert configure.main(['--disable', 'herdr', 'notifications']) == 0
+def test_keeps_settings_saved_for_the_plugin(store: SettingsStore) -> None:
+    # GIVEN
+    shipped = next(plugin for plugin in DEFAULT_PLUGINS if plugin.id == "notifications")
+    store.save_plugin(shipped.model_copy(update={"settings": {"sound": False}}))
 
-    plugins = saved(store)
-    assert not plugins['herdr'].enabled
-    assert not plugins['notifications'].enabled
-    assert set(plugins) == {'herdr', 'notifications'}
+    # WHEN
+    result = configure.main(["--disable", "notifications"], store_path=store.path)
 
-
-def test_keeps_settings_saved_for_the_plugin(store):
-    shipped = next(plugin for plugin in DEFAULT_PLUGINS if plugin.id == 'notifications')
-    store.save_plugin(shipped.model_copy(update={'settings': {'sound': False}}))
-
-    configure.main(['--disable', 'notifications'])
-
-    plugin = saved(store)['notifications']
+    # THEN
+    assert result == 0
+    (plugin,) = store.plugins()
+    assert plugin.id == "notifications"
     assert not plugin.enabled
-    assert plugin.settings == {'sound': False}
+    assert plugin.settings == {"sound": False}
 
 
-def test_running_again_changes_nothing(store, capsys):
-    args = ['--disable', 'herdr', '--effort', MODEL, 'high']
-    configure.main(args)
-    before = (saved(store), store.model_settings(MODEL))
+def test_running_again_changes_nothing(store: SettingsStore, capsys: pytest.CaptureFixture[str]) -> None:
+    # GIVEN
+    args = ["--disable", "herdr", "--effort", MODEL, "high"]
+    assert configure.main(args, store_path=store.path) == 0
+    before = (store.plugins(), store.model_settings(MODEL))
+    capsys.readouterr()
 
-    configure.main(args)
+    # WHEN
+    result = configure.main(args, store_path=store.path)
 
-    assert (saved(store), store.model_settings(MODEL)) == before
+    # THEN
+    assert result == 0
+    assert (store.plugins(), store.model_settings(MODEL)) == before
     out = capsys.readouterr().out
-    assert 'already disabled' in out
-    assert 'effort already high' in out
+    assert "already disabled" in out
+    assert "effort already high" in out
 
 
-def test_sets_effort_and_keeps_other_model_settings(store):
-    store.save_model_settings(MODEL, {'openai_reasoning_effort': 'medium', 'max_tokens': 4000})
+def test_sets_effort_and_keeps_other_model_settings(store: SettingsStore) -> None:
+    # GIVEN
+    store.save_model_settings(MODEL, {"openai_reasoning_effort": "medium", "max_tokens": 4000})
 
-    assert configure.main(['--effort', MODEL, 'high']) == 0
+    # WHEN
+    result = configure.main(["--effort", MODEL, "high"], store_path=store.path)
 
-    assert store.model_settings(MODEL) == {'openai_reasoning_effort': 'high', 'max_tokens': 4000}
+    # THEN
+    assert result == 0
+    assert store.model_settings(MODEL) == {"openai_reasoning_effort": "high", "max_tokens": 4000}
 
 
 @pytest.mark.parametrize(
-    'args',
+    "args",
     [
-        ['--disable', 'herdr', 'no-such-plugin'],
-        ['--disable', 'herdr', '--effort', MODEL, 'extreme'],
+        ["--disable", "herdr", "no-such-plugin"],
+        ["--disable", "herdr", "--effort", MODEL, "extreme"],
     ],
 )
-def test_bad_input_fails_without_saving(store, args):
-    assert configure.main(args) == 1
-    assert saved(store) == {}
-    assert store.model_settings(MODEL) == {}
+def test_bad_input_fails_without_opening_the_store(tmp_path: Path, args: list[str]) -> None:
+    # GIVEN
+    store_path = tmp_path / "config.db"
+
+    # WHEN
+    result = configure.main(args, store_path=store_path)
+
+    # THEN
+    assert result == 1
+    assert not store_path.exists()
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> SettingsStore:
+    return SettingsStore(tmp_path / "config.db")

@@ -5,7 +5,7 @@ from datetime import date
 from math import fsum
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, field_validator
 
 
 class APIModel(BaseModel):
@@ -122,4 +122,4 @@ class Report:
             }
             for row in self.ordered_projects()
         ]
-        return result
+        return TypeAdapter(dict[str, JsonValue]).validate_python(result, strict=True)

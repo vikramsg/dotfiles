@@ -37,10 +37,10 @@ capture, overlays, and the draggable screenshot shelf.
 - Test: `just --justfile bin/macflow/justfile test`
 - Docs: `bin/macflow/README.md`, `macflow/README.md`
 
-Run all Python tests from repo root:
+Run the workspace's Python tests from repo root:
 
 ```bash
-uv run --all-packages --group dev pytest
+uv run --group dev pytest
 ```
 
 ## lch
@@ -56,7 +56,7 @@ Thin native lifecycle adapter that installs and manages launchd/systemd watchers
 Summarize merged pull requests by week, repository, or both using the authenticated GitHub CLI.
 
 - Install: `just gh-stats`
-- Test: from repo root, run `uv run --package gh-stats pytest bin/gh_stats/tests`
+- Check and test: `just --justfile bin/gh_stats/justfile check`
 - Docs: `bin/gh_stats/README.md`
 
 ## opener-tunnel and xdg-open
@@ -82,7 +82,7 @@ Install into `~/.local/bin/pbcopy` with `just bin` so tools like `herdr-reviewr`
 Lets local profilers and debuggers on macOS, such as Python 3.15's `profiling.sampling`, py-spy, austin, memray and gdb, read other processes without `sudo`. Setup changes the whole Mac: it turns on developer mode, adds you to `_developer`, and trusts a self-signed `local-codesign` certificate for code signing in the System keychain. It asks for `sudo` only for those steps, and only when one is missing.
 
 - Set up the host and sign uv's Python 3.15: `just --justfile bin/macos_codesign/justfile setup --uv-python 3.15`
-- See what is missing without changing anything: `just --justfile bin/macos_codesign/justfile check --uv-python 3.15`
+- See what is missing without changing anything: `just --justfile bin/macos_codesign/justfile status --uv-python 3.15`
 - Test: `just --justfile bin/macos_codesign/justfile test`
 
 uv replaces the Python binary on every upgrade or reinstall, and the new binary is unsigned: rerun `setup` with the same target afterwards. For other targets, see `bin/macos_codesign/macos_codesign.py --help`.

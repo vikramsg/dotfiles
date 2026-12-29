@@ -6,39 +6,49 @@ config file, so keys and actions are shared. Server operations are scoped to the
 """
 
 import fcntl
-import json
 import os
 import re
 import shutil
 import socket
 import stat
 import subprocess
-from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Self
 from urllib.parse import quote, unquote
+
+from pydantic import BaseModel, ValidationError, model_validator
+
+if TYPE_CHECKING:
+    from collections.abc import Generator, Mapping, Sequence
 
 
 class ProfileError(Exception):
-    pass
+    """A profile operation could not safely finish."""
 
 
-@dataclass(frozen=True)
-class Profile:
+class Profile(BaseModel, frozen=True, strict=True):
+    """A named Rex server and its state directory underneath the profiles root."""
+
     name: str
     root: Path
 
-    def __post_init__(self) -> None:
-        # Lower case only: APFS ignores case, so `Work` and `work` would be one directory and one server.
+    @model_validator(mode="after")
+    def _validate_socket_path(self) -> Self:
+        # Case-insensitive APFS would put `Work` and `work` in the same directory.
         if not re.fullmatch(r"[a-z0-9_-]+", self.name):
             raise ProfileError(f"{self.name!r}: use lower-case letters, digits, - and _")
         # macOS refuses a Unix socket path over 103 bytes. Rex checks this too, but only after setup made the directory.
-        if len(os.fsencode(self.socket)) > 103:
-            raise ProfileError(f"{self.name!r}: the socket path {self.socket} is over 103 bytes; use a shorter name")
+        max_socket_bytes = 103
+        if len(os.fsencode(self.socket)) > max_socket_bytes:
+            raise ProfileError(
+                f"{self.name!r}: the socket path {self.socket} is over {max_socket_bytes} bytes; use a shorter name"
+            )
+        return self
 
     @property
     def dir(self) -> Path:
+        """The directory containing the socket, state, and runtime records."""
         return self.root / self.name
 
     @property
@@ -48,163 +58,159 @@ class Profile:
 
     @property
     def endpoint(self) -> str:
+        """A percent-encoded Unix endpoint for Rex's `-S` option."""
         return f"unix://{quote(str(self.socket))}"
 
     def recorded_server_alive(self) -> bool:
-        """Whether a Rex runtime record in the profile's directory names a process that is still running.
+        """Check for a runtime record that cannot rule out a live server.
 
         `server start` with REX_RUNTIME_DIR=<dir> writes `<dir>/servers/<id>/runtime.json` with the server's PID and
         removes it on a clean stop. A record left by a crash names a dead PID, or a reused one, which reads as alive.
         """
         for record in self.dir.glob("servers/*/runtime.json"):
             try:
-                os.kill(json.loads(record.read_text())["pid"], 0)
+                os.kill(_ServerPid.model_validate_json(record.read_bytes()).pid, 0)
             except ProcessLookupError:
                 continue
-            except PermissionError:
-                pass  # Another user's process holds that PID: treated as running.
-            except json.JSONDecodeError, TypeError, KeyError:
-                pass  # A record that can't be read can't show the server stopped.
+            except PermissionError, ValidationError:
+                # A malformed record or a PID owned by another user cannot show the server stopped.
+                return True
             return True
         return False
 
     def has_dir(self) -> bool:
-        """Whether the profile's directory exists; anything else at its path (a file, a symlink) is refused."""
-        if not os.path.lexists(self.dir):
+        """Check for the profile directory, refusing a file or symlink at its path."""
+        if not self.dir.exists(follow_symlinks=False):
             return False
         if self.dir.is_symlink() or not self.dir.is_dir():
             raise ProfileError(f"{self.dir} is not a directory; leaving it")
         return True
 
 
-@dataclass(frozen=True)
-class ServerStatus:
+class _ServerPid(BaseModel, frozen=True, strict=True):
+    pid: int
+
+
+class ServerStatus(_ServerPid):
     """A Rex server that answered `server status --json` on a profile's socket."""
 
     endpoint: str
-    pid: int
 
     @classmethod
-    def from_json(cls, text: str, profile: Profile) -> ServerStatus:
+    def from_json(cls, text: str, profile: Profile) -> Self:
         """Parse a status reply, refusing one that is malformed or names another socket.
 
         Rex writes the endpoint the client dialed, percent-encoded and cleaned (`..` resolved, `/tmp` kept as
         dialed), so both sides are decoded and resolved before they are compared.
         """
         try:
-            reply = json.loads(text)
-            endpoint, pid = reply["endpoint"], reply["pid"]
-        except (json.JSONDecodeError, TypeError, KeyError) as error:
-            raise ProfileError(f"{profile.endpoint} answered with a status Rex doesn't write: {error}") from None
-        if not isinstance(endpoint, str) or not isinstance(pid, int):
-            raise ProfileError(f"{profile.endpoint} answered with a status Rex doesn't write: {text.strip()}")
-        path = unquote(endpoint.removeprefix("unix://"))
-        if not endpoint.startswith("unix://") or os.path.realpath(path) != os.path.realpath(profile.socket):
+            status = cls.model_validate_json(text)
+        except ValidationError:
+            raise ProfileError(f"{profile.endpoint} answered with a status Rex doesn't write: {text.strip()}") from None
+        endpoint = status.endpoint
+        socket_path = Path(unquote(endpoint.removeprefix("unix://")))
+        if not endpoint.startswith("unix://") or socket_path.resolve() != profile.socket.resolve():
             raise ProfileError(f"{profile.endpoint} answered as {endpoint}, another server; leaving it")
-        return cls(endpoint, pid)
-
-
-@dataclass(frozen=True)
-class Rex:
-    """The `rex` command, run only against a profile's socket.
-
-    Every call passes --autostart=false, so a missing server is never started with default state, and runs without
-    REX_SERVER and REX_HOME, which a Rex terminal sets to the main server.
-    """
-
-    command: list[str]
-    environ: Mapping[str, str]
-
-    def probe(self, profile: Profile) -> ServerStatus | None:
-        """The server on the profile's socket, or None when it has stopped: no socket or a refusing one, and no runtime
-        record naming a running server.
-
-        Raises ProfileError, before any change, when the path is not a socket, a runtime record names a running
-        server behind a missing or refusing socket, or a listener doesn't answer as the profile's Rex server.
-        """
-        try:
-            mode = os.lstat(profile.socket).st_mode
-        except FileNotFoundError:
-            # A server keeps running after its socket path is unlinked, so a missing socket doesn't show it stopped.
-            return self._stopped(profile, "is missing")
-        if not stat.S_ISSOCK(mode):
-            raise ProfileError(f"{profile.socket} is not a socket; leaving it")
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
-            # A listener whose queue is full can hold connect() open; give up after a second instead.
-            probe.settimeout(1)
-            try:
-                probe.connect(str(profile.socket))
-            except ConnectionRefusedError:
-                # macOS also refuses when a live server's queue is full, so a refusal alone doesn't mean it stopped.
-                return self._stopped(profile, "refuses connections")
-            except OSError as error:
-                raise ProfileError(f"{profile.socket} is not accepting connections: {error}") from None
-        result = self._run(["-S", profile.endpoint, "server", "status", "--json"])
-        if result.returncode != 0:
-            raise ProfileError(f"{profile.endpoint} is listening but not answering as Rex: {result.stderr.strip()}")
-        return ServerStatus.from_json(result.stdout, profile)
-
-    @staticmethod
-    def _stopped(profile: Profile, socket_state: str) -> None:
-        if profile.recorded_server_alive():
-            raise ProfileError(f"{profile.socket} {socket_state} but its server is running; leaving it")
-
-    def start(self, profile: Profile, config: Path) -> ServerStatus:
-        """Start the profile's server with Rex's own detached `server start`, and check it is the one on the socket.
-
-        `server start` is idempotent and waits until the server is ready. Its PID must match the status on the
-        profile's socket afterwards.
-        """
-        result = self._run(
-            ["server", "start", "--state-dir", str(profile.dir / "state"), "--config", str(config), "--json"],
-            REX_RUNTIME_DIR=str(profile.dir),
-        )
-        if result.returncode != 0:
-            raise ProfileError(f"rex server start failed for {profile.name}: {result.stderr.strip()}")
-        try:
-            pid = json.loads(result.stdout)["pid"]
-        except json.JSONDecodeError, TypeError, KeyError:
-            raise ProfileError(f"rex server start printed no PID: {result.stdout.strip()}") from None
-        status = self.probe(profile)
-        if status is None or status.pid != pid:
-            raise ProfileError(f"rex server start reported PID {pid}, but {profile.endpoint} answers with {status}")
         return status
 
-    def stop(self, profile: Profile) -> None:
-        result = self._run(["-S", profile.endpoint, "server", "stop"], REX_RUNTIME_DIR=str(profile.dir))
-        if result.returncode != 0:
-            raise ProfileError(f"rex server stop failed for {profile.name}: {result.stderr.strip()}")
-        if self.probe(profile) is not None:
-            raise ProfileError(f"rex server stop succeeded, but {profile.endpoint} still answers")
 
-    def _run(self, args: list[str], **extra_env: str) -> subprocess.CompletedProcess[str]:
-        env = {key: value for key, value in self.environ.items() if key not in ("REX_SERVER", "REX_HOME")}
-        return subprocess.run(
-            [*self.command, "--autostart=false", *args], env=env | extra_env, capture_output=True, text=True
-        )
+def _run_rex(
+    command: Sequence[str], environ: Mapping[str, str], args: Sequence[str], **extra_env: str
+) -> subprocess.CompletedProcess[str]:
+    # Autostart would use the default state. In a Rex terminal, REX_SERVER and REX_HOME target the main server.
+    env = {key: value for key, value in environ.items() if key not in ("REX_SERVER", "REX_HOME")}
+    return subprocess.run(
+        [*command, "--autostart=false", *args], env=env | extra_env, capture_output=True, text=True, check=False
+    )
+
+
+def _check_stopped(profile: Profile, socket_state: str) -> None:
+    if profile.recorded_server_alive():
+        raise ProfileError(f"{profile.socket} {socket_state} but its server is running; leaving it")
+
+
+def _start_server(profile: Profile, command: Sequence[str], environ: Mapping[str, str], config: Path) -> ServerStatus:
+    # Rex's idempotent `server start` returns when the server is ready; verify its PID on this profile's socket.
+    result = _run_rex(
+        command,
+        environ,
+        ["server", "start", "--state-dir", str(profile.dir / "state"), "--config", str(config), "--json"],
+        REX_RUNTIME_DIR=str(profile.dir),
+    )
+    if result.returncode != 0:
+        raise ProfileError(f"rex server start failed for {profile.name}: {result.stderr.strip()}")
+    try:
+        pid = _ServerPid.model_validate_json(result.stdout).pid
+    except ValidationError:
+        raise ProfileError(f"rex server start printed no PID: {result.stdout.strip()}") from None
+    status = probe_server(profile, command, environ)
+    if status is None or status.pid != pid:
+        raise ProfileError(f"rex server start reported PID {pid}, but {profile.endpoint} answers with {status}")
+    return status
+
+
+def _stop_server(profile: Profile, command: Sequence[str], environ: Mapping[str, str]) -> None:
+    result = _run_rex(command, environ, ["-S", profile.endpoint, "server", "stop"], REX_RUNTIME_DIR=str(profile.dir))
+    if result.returncode != 0:
+        raise ProfileError(f"rex server stop failed for {profile.name}: {result.stderr.strip()}")
+    if probe_server(profile, command, environ) is not None:
+        raise ProfileError(f"rex server stop succeeded, but {profile.endpoint} still answers")
 
 
 @contextmanager
-def profiles_lock(root: Path) -> Iterator[None]:
+def _profiles_lock(root: Path) -> Generator[None]:
     """Serialize changes so checking a socket and acting on it happen together.
 
     It is one file for every profile, outside their directories, so removing a profile never deletes a held lock.
     """
     root.mkdir(parents=True, exist_ok=True)
-    with (root / ".lock").open("w") as lock:
+    with (root / ".lock").open("w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
 
 
-def setup_profile(profile: Profile, rex: Rex, config: Path) -> ServerStatus:
+def probe_server(profile: Profile, command: Sequence[str], environ: Mapping[str, str]) -> ServerStatus | None:
+    """Return the server on the profile's socket, or None when it has stopped.
+
+    Raise ProfileError when the path is not a socket, a runtime record may name a live server behind a missing or
+    refusing socket, or the listener does not answer as this profile's Rex server.
+    """
+    try:
+        mode = profile.socket.lstat().st_mode
+    except FileNotFoundError:
+        # Unlinking a live server's socket does not stop it.
+        _check_stopped(profile, "is missing")
+        return None
+    if not stat.S_ISSOCK(mode):
+        raise ProfileError(f"{profile.socket} is not a socket; leaving it")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+        # A listener whose queue is full can hold connect() open; give up after a second instead.
+        probe.settimeout(1)
+        try:
+            probe.connect(str(profile.socket))
+        except ConnectionRefusedError:
+            # macOS also refuses when a live server's queue is full.
+            _check_stopped(profile, "refuses connections")
+            return None
+        except OSError as error:
+            raise ProfileError(f"{profile.socket} is not accepting connections: {error}") from None
+    result = _run_rex(command, environ, ["-S", profile.endpoint, "server", "status", "--json"])
+    if result.returncode != 0:
+        raise ProfileError(f"{profile.endpoint} is listening but not answering as Rex: {result.stderr.strip()}")
+    return ServerStatus.from_json(result.stdout, profile)
+
+
+def setup_profile(profile: Profile, command: Sequence[str], environ: Mapping[str, str], config: Path) -> ServerStatus:
     """Create the profile's directory if missing and start its server unless one already answers."""
-    with profiles_lock(profile.root):
+    with _profiles_lock(profile.root):
         if not profile.has_dir():
             profile.dir.mkdir()
-        return rex.probe(profile) or rex.start(profile, config)
+        return probe_server(profile, command, environ) or _start_server(profile, command, environ, config)
 
 
-def open_profile(profile: Profile, rex: Rex, config: Path, opener: list[str], app: Path) -> None:
+def open_profile(
+    profile: Profile, command: Sequence[str], environ: Mapping[str, str], config: Path, opener: Sequence[str], app: Path
+) -> None:
     """Set up the profile, then start a new instance of the app on its server with `<opener> -n -a <app>`.
 
     A missing app is refused before the server starts. Each call starts another instance, even when one is already
@@ -212,35 +218,35 @@ def open_profile(profile: Profile, rex: Rex, config: Path, opener: list[str], ap
     """
     if not app.is_dir():
         raise ProfileError(f"{app} is not installed")
-    setup_profile(profile, rex, config)
+    setup_profile(profile, command, environ, config)
     subprocess.run([*opener, "-n", "-a", str(app), "--env", f"REX_SERVER={profile.endpoint}"], check=True)
 
 
-def stop_profile(profile: Profile, rex: Rex) -> bool:
+def stop_profile(profile: Profile, command: Sequence[str], environ: Mapping[str, str]) -> bool:
     """Return whether a running server was stopped. A missing profile counts as stopped."""
-    with profiles_lock(profile.root):
-        if not profile.has_dir() or rex.probe(profile) is None:
+    with _profiles_lock(profile.root):
+        if not profile.has_dir() or probe_server(profile, command, environ) is None:
             return False
-        rex.stop(profile)
+        _stop_server(profile, command, environ)
         return True
 
 
-def restart_profile(profile: Profile, rex: Rex, config: Path) -> ServerStatus:
+def restart_profile(profile: Profile, command: Sequence[str], environ: Mapping[str, str], config: Path) -> ServerStatus:
     """Start an existing profile's server, stopping it first if it is running."""
-    with profiles_lock(profile.root):
+    with _profiles_lock(profile.root):
         if not profile.has_dir():
             raise ProfileError(f"profile {profile.name} does not exist; run rex-profile setup {profile.name}")
-        if rex.probe(profile) is not None:
-            rex.stop(profile)
-        return rex.start(profile, config)
+        if probe_server(profile, command, environ) is not None:
+            _stop_server(profile, command, environ)
+        return _start_server(profile, command, environ, config)
 
 
-def remove_profile(profile: Profile, rex: Rex) -> None:
+def remove_profile(profile: Profile, command: Sequence[str], environ: Mapping[str, str]) -> None:
     """Delete the profile's directory and saved sessions; refuse while anything listens on its socket."""
-    with profiles_lock(profile.root):
+    with _profiles_lock(profile.root):
         if not profile.has_dir():
             return
-        if rex.probe(profile) is not None:
+        if probe_server(profile, command, environ) is not None:
             raise ProfileError(
                 f"{profile.name}'s server is running; stopping it ends its programs. Stop it with\n"
                 f"  rex-profile stop {profile.name}\n"
@@ -250,13 +256,13 @@ def remove_profile(profile: Profile, rex: Rex) -> None:
 
 
 def discover_profiles(root: Path) -> list[Profile]:
-    """The profiles under root: real directories with a profile's name. Other entries, such as the lock, are skipped."""
+    """Find real directories with valid profile names, excluding the lock and symlinks."""
     profiles = []
     for path in sorted(root.glob("*")):
         if path.is_symlink() or not path.is_dir():
             continue
         try:
-            profiles.append(Profile(path.name, root))
+            profiles.append(Profile(name=path.name, root=root))
         except ProfileError:
             continue
     return profiles

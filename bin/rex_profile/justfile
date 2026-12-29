@@ -1,4 +1,5 @@
-root := "../.."
+run := "uv run --project ../.. --frozen"
+lint := "../../scripts/lint/python"
 
 default:
     @just --list
@@ -8,9 +9,14 @@ install:
     uv tool install --editable "{{justfile_directory()}}" --force --no-cache
 
 test:
-    uv run --directory "{{root}}" --package rex-profile --frozen pytest -c bin/rex_profile/pyproject.toml bin/rex_profile/tests
+    {{run}} pytest
 
+# Run static checks and tests.
 check:
-    uv run --directory "{{root}}" --package rex-profile --frozen ruff check bin/rex_profile
-    uv run --directory "{{root}}" --package rex-profile --frozen ruff format --check bin/rex_profile
-    uv run --directory "{{root}}" --package rex-profile --frozen ty check --project bin/rex_profile
+    {{run}} ruff format --config {{lint}}/ruff.toml --check .
+    {{run}} ruff check --config {{lint}}/ruff.toml .
+    {{run}} ty check --config-file {{lint}}/ty.toml .
+    {{run}} tach check
+    {{run}} ast-grep scan --config {{lint}}/sgconfig.yml .
+    {{run}} python {{lint}}/check.py --prod rex_profile
+    {{run}} pytest

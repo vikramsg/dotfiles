@@ -1,0 +1,21 @@
+target-version = "py314"
+line-length = 120
+
+[lint]
+select = ["ALL"]
+ignore = [
+    "COM812", "ISC001", # Let the formatter handle trailing commas and string layout.
+    "CPY001", # This project does not require per-file copyright notices.
+    "D203", "D213", # Put docstrings directly below the definition and start the summary on the opening line.
+    "EM101", "EM102", "TRY003", # Keep error messages beside the code that raises them.
+    "S603", # Commands pass arguments as a list and run without a shell.
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["D", "S101"]
+
+[lint.pylint]
+max-args = 6
+
+[lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["pydantic.BaseModel"]
