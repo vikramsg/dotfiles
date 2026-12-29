@@ -1,0 +1,20 @@
+source_roots = ["."]
+exclude = ["tests"]
+exact = true
+ignore_type_checking_imports = false
+forbid_circular_dependencies = true
+root_module = "forbid"
+
+[[modules]]
+path = "herdr_profile.profiles"
+depends_on = []
+
+[[modules]]
+path = "herdr_profile.cli"
+depends_on = ["herdr_profile.profiles"]
+
+[[interfaces]]
+from = ["herdr_profile.profiles"]
+expose = [
+    "Profile", "ProfileError", "ProfileSources", "discover_profiles", "open_profile", "remove_profile", "setup_profile",
+]

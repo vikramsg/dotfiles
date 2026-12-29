@@ -1,113 +1,94 @@
-import json
-import re
-import subprocess
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from io import StringIO
+from re import findall
+from typing import TYPE_CHECKING
 
 import pytest
+from click import ClickException
 from click.testing import CliRunner
 from rich.console import Console
 
-from gh_stats import cli
+from gh_stats.cli import (
+    PullRequest,
+    WeekGroup,
+    _run_gh,
+    aggregate_pull_requests,
+    fetch_authenticated_user,
+    fetch_pull_requests,
+    render_results,
+    report_command,
+    week_bucket_starts,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
-NOW = datetime(2026, 7, 17, 12, tzinfo=timezone.utc)
-
-
-def pr(
-    merged_at: str,
-    repo: str,
-    additions: int,
-    deletions: int,
-    github_id: str | None = None,
-) -> cli.PullRequest:
-    return cli.PullRequest(
-        github_id=github_id or f"{repo}:{merged_at}",
-        merged_at=datetime.fromisoformat(merged_at.replace("Z", "+00:00")),
-        repository=repo,
-        additions=additions,
-        deletions=deletions,
+def test_default_view_uses_10_weeks_and_monday_date(now: datetime, login_response: str) -> None:
+    # GIVEN
+    responses = GhResponses(
+        login_response,
+        """{"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+            {"id":"PR1","mergedAt":"2026-07-15T09:00:00Z","repository":{"nameWithOwner":"acme/widgets"},
+             "additions":10,"deletions":3}
+        ]}}}""",
     )
+    command = report_command(responses.run, lambda: now)
+    expected_weeks = 10
 
+    # WHEN
+    result = CliRunner().invoke(command)
 
-def test_default_view_uses_10_weeks_and_monday_date(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls = {}
-    monkeypatch.setattr(cli, "utc_now", lambda: NOW)
-    monkeypatch.setattr(cli, "fetch_authenticated_user", lambda: "octocat")
-
-    def fake_fetch(user, start, end):
-        calls.update(user=user, start=start, end=end)
-        return [pr("2026-07-15T09:00:00Z", "acme/widgets", 10, 3)]
-
-    monkeypatch.setattr(cli, "fetch_pull_requests", fake_fetch)
-
-    result = CliRunner().invoke(cli.main)
-
+    # THEN
     assert result.exit_code == 0
-    assert calls["user"] == "octocat"
-    assert calls["end"] == NOW
-    assert calls["start"] == datetime(2026, 5, 11, tzinfo=timezone.utc)
+    assert responses.calls[0] == ["api", "user"]
+    assert 'queryString=is:pr is:merged author:"octocat" merged:2026-05-11..2026-07-17' in responses.calls[1]
     assert "╭" in result.output
     assert "Week Start" in result.output
     assert "2026-07-13" in result.output
     assert "2026-W29" not in result.output
     assert "acme/widgets" not in result.output
-    assert len(re.findall(r"\b\d{4}-\d{2}-\d{2}\b", result.output)) == 10
+    assert len(findall(r"\b\d{4}-\d{2}-\d{2}\b", result.output)) == expected_weeks
 
 
 def test_week_view_has_exactly_n_monday_buckets_including_inactive_weeks(
-    monkeypatch: pytest.MonkeyPatch,
+    now: datetime, login_response: str, july_7_response: str
 ) -> None:
-    monkeypatch.setattr(cli, "utc_now", lambda: NOW)
-    monkeypatch.setattr(cli, "fetch_authenticated_user", lambda: "octocat")
-    monkeypatch.setattr(
-        cli,
-        "fetch_pull_requests",
-        lambda user, start, end: [pr("2026-07-07T09:00:00Z", "acme/api", 3, 1)],
-    )
+    # GIVEN
+    responses = GhResponses(login_response, july_7_response)
+    command = report_command(responses.run, lambda: now)
 
-    starts = cli.week_bucket_starts(datetime(2026, 6, 29, tzinfo=timezone.utc), 3)
+    # WHEN
+    starts = week_bucket_starts(datetime(2026, 6, 29, tzinfo=UTC), 3)
+    result = CliRunner().invoke(command, ["--weeks", "3"])
+
+    # THEN
     assert starts == [date(2026, 6, 29), date(2026, 7, 6), date(2026, 7, 13)]
-
-    result = CliRunner().invoke(cli.main, ["--weeks", "3"])
-
     assert result.exit_code == 0
-    for monday in ("2026-06-29", "2026-07-06", "2026-07-13"):
-        assert result.output.count(monday) == 1
+    assert tuple(result.output.count(monday) for monday in ("2026-06-29", "2026-07-06", "2026-07-13")) == (1, 1, 1)
     assert "2026-07-13 │   0" in result.output
 
 
-def test_per_repo_view_calculates_weekly_repository_aggregates(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    pull_requests = [
-        pr("2026-07-15T09:00:00Z", "acme/widgets", 10, 3),
-        pr("2026-07-08T09:00:00Z", "acme/widgets", 4, 9),
-        pr("2026-07-14T09:00:00Z", "acme/api", 8, 1),
-    ]
-    monkeypatch.setattr(cli, "utc_now", lambda: NOW)
-    monkeypatch.setattr(cli, "fetch_authenticated_user", lambda: "octocat")
-    monkeypatch.setattr(
-        cli,
-        "fetch_pull_requests",
-        lambda user, start, end: pull_requests,
+def test_per_repo_view_calculates_weekly_repository_aggregates(now: datetime, login_response: str) -> None:
+    # GIVEN
+    responses = GhResponses(
+        login_response,
+        """{"data":{"search":{"issueCount":3,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+            {"id":"PR1","mergedAt":"2026-07-15T09:00:00Z","repository":{"nameWithOwner":"acme/widgets"},
+             "additions":10,"deletions":3},
+            {"id":"PR2","mergedAt":"2026-07-08T09:00:00Z","repository":{"nameWithOwner":"acme/widgets"},
+             "additions":4,"deletions":9},
+            {"id":"PR3","mergedAt":"2026-07-14T09:00:00Z","repository":{"nameWithOwner":"acme/api"},
+             "additions":8,"deletions":1}
+        ]}}}""",
     )
+    command = report_command(responses.run, lambda: now)
 
-    groups = cli.aggregate_pull_requests(pull_requests, per_repo=True)
-    widgets_week = (date(2026, 7, 13), "acme/widgets")
-    assert (groups[widgets_week].prs, groups[widgets_week].additions) == (1, 10)
+    # WHEN
+    result = CliRunner().invoke(command, ["--weeks", "2", "--per-repo"])
 
-    result = CliRunner().invoke(
-        cli.main,
-        [
-            "--weeks",
-            "2",
-            "--per-repo",
-        ],
-    )
-
+    # THEN
     assert result.exit_code == 0
     assert "Repository" in result.output
     assert "acme/widgets" in result.output
@@ -117,19 +98,49 @@ def test_per_repo_view_calculates_weekly_repository_aggregates(
     assert "Overall Summary" not in result.output
 
 
-def test_per_repo_view_only_shows_rows_with_prs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(cli, "utc_now", lambda: NOW)
-    monkeypatch.setattr(cli, "fetch_authenticated_user", lambda: "octocat")
-    monkeypatch.setattr(
-        cli,
-        "fetch_pull_requests",
-        lambda user, start, end: [pr("2026-07-07T09:00:00Z", "acme/api", 3, 1)],
-    )
+def test_aggregation_keeps_weeks_and_repositories_separate() -> None:
+    # GIVEN
+    pull_requests = [
+        PullRequest(
+            github_id="PR1",
+            merged_at=datetime(2026, 7, 15, 9, tzinfo=UTC),
+            repository="acme/widgets",
+            additions=10,
+            deletions=3,
+        ),
+        PullRequest(
+            github_id="PR2",
+            merged_at=datetime(2026, 7, 8, 9, tzinfo=UTC),
+            repository="acme/widgets",
+            additions=4,
+            deletions=9,
+        ),
+        PullRequest(
+            github_id="PR3",
+            merged_at=datetime(2026, 7, 14, 9, tzinfo=UTC),
+            repository="acme/api",
+            additions=8,
+            deletions=1,
+        ),
+    ]
 
-    result = CliRunner().invoke(cli.main, ["--weeks", "3", "--per-repo"])
+    # WHEN
+    groups = aggregate_pull_requests(pull_requests, per_repo=True)
 
+    # THEN
+    widgets_week = groups[WeekGroup(monday=date(2026, 7, 13), repository="acme/widgets")]
+    assert (widgets_week.prs, widgets_week.additions) == (1, 10)
+
+
+def test_per_repo_view_only_shows_rows_with_prs(now: datetime, login_response: str, july_7_response: str) -> None:
+    # GIVEN
+    responses = GhResponses(login_response, july_7_response)
+    command = report_command(responses.run, lambda: now)
+
+    # WHEN
+    result = CliRunner().invoke(command, ["--weeks", "3", "--per-repo"])
+
+    # THEN
     assert result.exit_code == 0
     assert "2026-07-06" in result.output
     assert "acme/api" in result.output
@@ -137,228 +148,254 @@ def test_per_repo_view_only_shows_rows_with_prs(
     assert "2026-07-13" not in result.output
 
 
-def test_per_repo_view_separates_weeks_and_sorts_each_week_by_net(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    pull_requests = [
-        pr("2026-07-06T09:00:00Z", "acme/lower-net", 10, 8),
-        pr("2026-07-07T09:00:00Z", "acme/higher-net", 20, 1),
-        pr("2026-07-13T09:00:00Z", "acme/next-week", 5, 1),
-    ]
-    monkeypatch.setattr(cli, "utc_now", lambda: NOW)
-    monkeypatch.setattr(cli, "fetch_authenticated_user", lambda: "octocat")
-    monkeypatch.setattr(
-        cli, "fetch_pull_requests", lambda user, start, end: pull_requests
+def test_per_repo_view_separates_weeks_and_sorts_each_week_by_net(now: datetime, login_response: str) -> None:
+    # GIVEN
+    responses = GhResponses(
+        login_response,
+        """{"data":{"search":{"issueCount":3,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+            {"id":"PR1","mergedAt":"2026-07-06T09:00:00Z","repository":{"nameWithOwner":"acme/lower-net"},
+             "additions":10,"deletions":8},
+            {"id":"PR2","mergedAt":"2026-07-07T09:00:00Z","repository":{"nameWithOwner":"acme/higher-net"},
+             "additions":20,"deletions":1},
+            {"id":"PR3","mergedAt":"2026-07-13T09:00:00Z","repository":{"nameWithOwner":"acme/next-week"},
+             "additions":5,"deletions":1}
+        ]}}}""",
     )
+    command = report_command(responses.run, lambda: now)
+    expected_dividers = 2
 
-    result = CliRunner().invoke(cli.main, ["--weeks", "2", "--per-repo"])
+    # WHEN
+    result = CliRunner().invoke(command, ["--weeks", "2", "--per-repo"])
 
+    # THEN
     assert result.exit_code == 0
-    assert result.output.index("acme/higher-net") < result.output.index(
-        "acme/lower-net"
-    )
+    assert result.output.index("acme/higher-net") < result.output.index("acme/lower-net")
     assert result.output.index("acme/lower-net") < result.output.index("acme/next-week")
-    assert result.output.count("├") == 2
+    assert result.output.count("├") == expected_dividers
 
 
-def test_weeks_must_be_positive() -> None:
-    result = CliRunner().invoke(cli.main, ["--weeks", "0"])
+def test_weeks_must_be_positive(now: datetime) -> None:
+    # GIVEN
+    responses = GhResponses()
+    command = report_command(responses.run, lambda: now)
+    usage_error = 2
 
-    assert result.exit_code == 2
+    # WHEN
+    result = CliRunner().invoke(command, ["--weeks", "0"])
+
+    # THEN
+    assert result.exit_code == usage_error
     assert "x>=1" in result.output
 
 
-def test_cli_reports_gh_errors(monkeypatch: pytest.MonkeyPatch) -> None:
-    def missing(*args, **kwargs):
-        raise FileNotFoundError
+def test_cli_reports_gh_errors(now: datetime, tmp_path: Path) -> None:
+    # GIVEN
+    command = report_command(partial(_run_gh, str(tmp_path / "gh")), lambda: now)
 
-    monkeypatch.setattr(cli.subprocess, "run", missing)
-    result = CliRunner().invoke(cli.main)
+    # WHEN
+    result = CliRunner().invoke(command)
+
+    # THEN
     assert result.exit_code == 1
     assert "GitHub CLI (gh) was not found" in result.output
 
 
-def test_fetch_rejects_graphql_errors(monkeypatch: pytest.MonkeyPatch) -> None:
-    completed = subprocess.CompletedProcess(
-        [], 0, json.dumps({"errors": [{"message": "bad query"}]}), ""
-    )
-    monkeypatch.setattr(cli.subprocess, "run", lambda *args, **kwargs: completed)
+def test_fetch_rejects_graphql_errors(now: datetime) -> None:
+    # GIVEN
+    responses = GhResponses('{"errors":[{"message":"bad query"}]}')
 
-    with pytest.raises(cli.click.ClickException, match="GraphQL error: bad query"):
-        cli.fetch_pull_requests("octocat", NOW - cli.timedelta(weeks=1), NOW)
+    # WHEN
+    with pytest.raises(ClickException) as error:
+        fetch_pull_requests(responses.run, "octocat", now - timedelta(weeks=1), now)
 
-
-def graphql_payload(
-    issue_count: int,
-    nodes: list[dict] | None = None,
-    *,
-    has_next_page: bool = False,
-    end_cursor: str | None = None,
-) -> dict:
-    return {
-        "data": {
-            "search": {
-                "issueCount": issue_count,
-                "nodes": nodes or [],
-                "pageInfo": {
-                    "hasNextPage": has_next_page,
-                    "endCursor": end_cursor,
-                },
-            }
-        }
-    }
+    # THEN
+    assert error.value.message == "GraphQL error: bad query"
 
 
-def graphql_node(github_id: str, merged_at: str = "2026-07-10T12:00:00Z") -> dict:
-    return {
-        "id": github_id,
-        "mergedAt": merged_at,
-        "repository": {"nameWithOwner": "acme/api"},
-        "additions": 3,
-        "deletions": 1,
-    }
-
-
-def query_string(arguments: list[str]) -> str:
-    return next(
-        argument.removeprefix("queryString=")
-        for argument in arguments
-        if argument.startswith("queryString=")
+def test_fetch_uses_bounded_search_and_paginates(now: datetime) -> None:
+    # GIVEN
+    responses = GhResponses(
+        """{"data":{"search":{"issueCount":2,"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[
+            {"id":"PR1","mergedAt":"2026-07-10T12:00:00Z","repository":{"nameWithOwner":"acme/api"},
+             "additions":3,"deletions":1}
+        ]}}}""",
+        """{"data":{"search":{"issueCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+            {"id":"PR2","mergedAt":"2026-07-11T12:00:00Z","repository":{"nameWithOwner":"acme/api"},
+             "additions":3,"deletions":1}
+        ]}}}""",
     )
 
+    # WHEN
+    result = fetch_pull_requests(responses.run, "octocat", datetime(2026, 7, 7, 6, tzinfo=UTC), now)
 
-def test_fetch_uses_bounded_search_and_paginates(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[list[str]] = []
-    responses = iter(
-        [
-            graphql_payload(
-                2, [graphql_node("PR1")], has_next_page=True, end_cursor="next"
-            ),
-            graphql_payload(2, [graphql_node("PR2", "2026-07-11T12:00:00Z")]),
-        ]
-    )
-
-    def fake_run(arguments):
-        calls.append(arguments)
-        return next(responses)
-
-    monkeypatch.setattr(cli, "_run_gh", fake_run)
-    result = cli.fetch_pull_requests(
-        "octocat",
-        datetime(2026, 7, 7, 6, tzinfo=timezone.utc),
-        NOW,
-    )
-
+    # THEN
     assert [item.github_id for item in result] == ["PR1", "PR2"]
-    assert "merged:2026-07-07..2026-07-17" in query_string(calls[0])
-    assert "cursor=next" in calls[1]
+    assert 'queryString=is:pr is:merged author:"octocat" merged:2026-07-07..2026-07-17' in responses.calls[0]
+    assert "cursor=next" in responses.calls[1]
 
 
-def test_fetch_preserves_exact_timestamp_bounds(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        cli,
-        "_run_gh",
-        lambda arguments: graphql_payload(
-            3,
-            [
-                graphql_node("EARLY", "2026-07-07T05:59:59Z"),
-                graphql_node("IN", "2026-07-07T06:00:00Z"),
-                graphql_node("LATE", "2026-07-17T12:00:01Z"),
-            ],
-        ),
+def test_fetch_preserves_exact_timestamp_bounds(now: datetime) -> None:
+    # GIVEN
+    responses = GhResponses(
+        """{"data":{"search":{"issueCount":4,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+            {"id":"EARLY","mergedAt":"2026-07-07T05:59:59Z","repository":{"nameWithOwner":"acme/api"},
+             "additions":3,"deletions":1},
+            {"id":"START","mergedAt":"2026-07-07T06:00:00Z","repository":{"nameWithOwner":"acme/api"},
+             "additions":3,"deletions":1},
+            {"id":"END","mergedAt":"2026-07-17T08:00:00-04:00","repository":{"nameWithOwner":"acme/api"},
+             "additions":3,"deletions":1},
+            {"id":"LATE","mergedAt":"2026-07-17T12:00:01Z","repository":{"nameWithOwner":"acme/api"},
+             "additions":3,"deletions":1}
+        ]}}}""",
     )
 
-    result = cli.fetch_pull_requests(
-        "octocat", datetime(2026, 7, 7, 6, tzinfo=timezone.utc), NOW
+    # WHEN
+    result = fetch_pull_requests(responses.run, "octocat", datetime(2026, 7, 7, 6, tzinfo=UTC), now)
+
+    # THEN
+    assert [item.github_id for item in result] == ["START", "END"]
+    assert result[1].merged_at.isoformat() == "2026-07-17T12:00:00+00:00"
+
+
+def test_capped_search_partitions_on_days_and_deduplicates(now: datetime) -> None:
+    # GIVEN
+    responses = GhResponses(
+        '{"data":{"search":{"issueCount":1001,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[null]}}}',
+        """{"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+            {"id":"SAME","mergedAt":"2026-07-10T12:00:00Z","repository":{"nameWithOwner":"acme/api"},
+             "additions":3,"deletions":1}
+        ]}}}""",
+        """{"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+            {"id":"SAME","mergedAt":"2026-07-14T12:00:00Z","repository":{"nameWithOwner":"acme/api"},
+             "additions":3,"deletions":1}
+        ]}}}""",
     )
+    expected_queries = 3
 
-    assert [item.github_id for item in result] == ["IN"]
+    # WHEN
+    result = fetch_pull_requests(responses.run, "octocat", datetime(2026, 7, 7, tzinfo=UTC), now)
 
-
-def test_capped_search_partitions_on_days_and_deduplicates(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    queries: list[str] = []
-
-    def fake_run(arguments):
-        query = query_string(arguments)
-        queries.append(query)
-        if "merged:2026-07-07..2026-07-17" in query:
-            return graphql_payload(1001)
-        if "merged:2026-07-07..2026-07-12" in query:
-            return graphql_payload(1, [graphql_node("SAME")])
-        if "merged:2026-07-13..2026-07-17" in query:
-            return graphql_payload(1, [graphql_node("SAME", "2026-07-14T12:00:00Z")])
-        raise AssertionError(query)
-
-    monkeypatch.setattr(cli, "_run_gh", fake_run)
-    result = cli.fetch_pull_requests(
-        "octocat", datetime(2026, 7, 7, tzinfo=timezone.utc), NOW
-    )
-
+    # THEN
     assert len(result) == 1
-    assert len(queries) == 3
-    assert any("merged:2026-07-07..2026-07-12" in query for query in queries)
-    assert any("merged:2026-07-13..2026-07-17" in query for query in queries)
+    assert len(responses.calls) == expected_queries
+    assert 'queryString=is:pr is:merged author:"octocat" merged:2026-07-07..2026-07-17' in responses.calls[0]
+    assert 'queryString=is:pr is:merged author:"octocat" merged:2026-07-07..2026-07-12' in responses.calls[1]
+    assert 'queryString=is:pr is:merged author:"octocat" merged:2026-07-13..2026-07-17' in responses.calls[2]
 
 
-def test_fetch_rejects_single_day_over_github_cap(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    payload = {
-        "data": {
-            "search": {
-                "issueCount": 1001,
-                "nodes": [],
-                "pageInfo": {"hasNextPage": False, "endCursor": None},
-            }
-        }
-    }
-    monkeypatch.setattr(cli, "_run_gh", lambda arguments: payload)
+def test_fetch_rejects_single_day_over_github_cap(now: datetime) -> None:
+    # GIVEN
+    responses = GhResponses(
+        '{"data":{"search":{"issueCount":1001,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}',
+    )
 
-    with pytest.raises(cli.click.ClickException, match="single day 2026-07-17.*1,000"):
-        cli.fetch_pull_requests(
-            "octocat",
-            datetime(2026, 7, 17, tzinfo=timezone.utc),
-            NOW,
-        )
+    # WHEN
+    with pytest.raises(ClickException) as error:
+        fetch_pull_requests(responses.run, "octocat", datetime(2026, 7, 17, tzinfo=UTC), now)
+
+    # THEN
+    assert "single day 2026-07-17, exceeding the 1,000-result cap" in error.value.message
+
+
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [
+        ('{"data":{"search":{"issueCount":1,"nodes":[]}}}', "malformed GraphQL data"),
+        (
+            '{"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[null]}}}',
+            "malformed pull request data",
+        ),
+        (
+            '{"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":true,"endCursor":null},"nodes":[]}}}',
+            "malformed GraphQL pagination data",
+        ),
+    ],
+)
+def test_fetch_reports_the_malformed_part_of_a_search_response(now: datetime, response: str, message: str) -> None:
+    # GIVEN
+    responses = GhResponses(response)
+
+    # WHEN
+    with pytest.raises(ClickException) as error:
+        fetch_pull_requests(responses.run, "octocat", now - timedelta(weeks=1), now)
+
+    # THEN
+    assert message in error.value.message
 
 
 @pytest.mark.parametrize("per_repo", [False, True])
-def test_narrow_output_keeps_full_monday_date(per_repo: bool) -> None:
+def test_narrow_output_keeps_full_monday_date(*, per_repo: bool) -> None:
+    # GIVEN
     output = StringIO()
     console = Console(file=output, width=60, no_color=True)
-
-    cli.render_results(
-        [pr("2026-07-15T09:00:00Z", "acme/a-very-long-repository-name", 10, 3)],
-        per_repo,
-        [date(2026, 7, 13)],
-        console=console,
+    pull_request = PullRequest(
+        github_id="PR1",
+        merged_at=datetime(2026, 7, 15, 9, tzinfo=UTC),
+        repository="acme/a-very-long-repository-name",
+        additions=10,
+        deletions=3,
     )
 
+    # WHEN
+    render_results([pull_request], [date(2026, 7, 13)], per_repo=per_repo, console=console)
+
+    # THEN
     assert "2026-07-13" in output.getvalue()
     assert "2026-\n" not in output.getvalue()
 
 
-def test_fetch_rejects_malformed_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    completed = subprocess.CompletedProcess([], 0, "not json", "")
-    monkeypatch.setattr(cli.subprocess, "run", lambda *args, **kwargs: completed)
+def test_fetch_rejects_malformed_output() -> None:
+    # GIVEN
+    responses = GhResponses("not json")
 
-    with pytest.raises(cli.click.ClickException, match="malformed JSON"):
-        cli.fetch_authenticated_user()
+    # WHEN
+    with pytest.raises(ClickException) as error:
+        fetch_authenticated_user(responses.run)
+
+    # THEN
+    assert "malformed JSON" in error.value.message
 
 
-def test_help_only_describes_agreed_options() -> None:
-    result = CliRunner().invoke(cli.main, ["--help"])
+def test_help_only_describes_agreed_options(now: datetime) -> None:
+    # GIVEN
+    responses = GhResponses()
+    command = report_command(responses.run, lambda: now)
 
+    # WHEN
+    result = CliRunner().invoke(command, ["--help"])
+
+    # THEN
     assert result.exit_code == 0
     assert "--weeks INTEGER RANGE" in result.output
     assert "[default: 10;" in result.output
     assert "x>=1]" in result.output
     assert "--per-repo" in result.output
-    for removed_option in ("--group-by", "--summary", "--no-color", "--user"):
-        assert removed_option not in result.output
+    assert not any(option in result.output for option in ("--group-by", "--summary", "--no-color", "--user"))
+
+
+@pytest.fixture
+def now() -> datetime:
+    return datetime(2026, 7, 17, 12, tzinfo=UTC)
+
+
+@pytest.fixture
+def login_response() -> str:
+    return '{"login":"octocat"}'
+
+
+@pytest.fixture
+def july_7_response() -> str:
+    return """{"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+        {"id":"PR1","mergedAt":"2026-07-07T09:00:00Z","repository":{"nameWithOwner":"acme/api"},
+         "additions":3,"deletions":1}
+    ]}}}"""
+
+
+class GhResponses:
+    def __init__(self, *responses: str) -> None:
+        self.responses = iter(responses)
+        self.calls: list[list[str]] = []
+
+    def run(self, arguments: list[str]) -> str:
+        self.calls.append(arguments)
+        return next(self.responses)

@@ -11,12 +11,32 @@ members = ["bin/lch", "bin/opener_tunnel", "bin/gh_stats", "bin/ocost", "bin/her
 [tool.uv]
 package = false
 
+[tool.uv.sources]
+gh-stats = { workspace = true }
+herdr-profile = { workspace = true }
+lch = { workspace = true }
+ocost = { workspace = true }
+opener-tunnel = { workspace = true }
+rex-profile = { workspace = true }
+
 [dependency-groups]
 dev = [
+    "ast-grep-cli",
+    "gh-stats",
+    "herdr-profile",
+    "lch",
     "markdown-it-py[linkify]>=4.2,<5",
+    "ocost",
+    "opener-tunnel",
+    "pydantic",
     "pytest",
+    "rex-profile",
+    "ruff>=0.17.6",
+    "tach",
+    "ty>=1.1.0",
     "vulture",
 ]
+pax = ["pydantic-ai-pax"]
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]

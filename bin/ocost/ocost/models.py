@@ -5,7 +5,7 @@ from datetime import date
 from math import fsum
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class APIModel(BaseModel):
@@ -113,8 +113,8 @@ class Report:
     def cost_difference(self) -> float:
         return fsum(row.usage.data.cost for row in self.projects) - self.overall.data.cost
 
-    def json_data(self) -> dict[str, JsonValue]:
-        result = self.overall.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    def json_data(self) -> dict[str, object]:
+        result: dict[str, object] = dict(self.overall.model_dump(mode="json", by_alias=True, exclude_unset=True))
         result["projects"] = [
             {
                 "project": row.project.model_dump(mode="json", by_alias=True, exclude_unset=True),

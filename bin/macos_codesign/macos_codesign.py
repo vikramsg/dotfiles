@@ -1,6 +1,7 @@
 #!/usr/bin/env -S uv run --no-project --script
 # /// script
 # requires-python = ">=3.12"
+# dependencies = ["pydantic>=2.11"]
 # ///
 """Set up this Mac so local profilers and debuggers can read processes without sudo.
 
@@ -37,49 +38,55 @@ Usage:
 
 from __future__ import annotations
 
-import argparse
-import getpass
-import plistlib
-import re
-import subprocess
 import sys
-import tempfile
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from argparse import ArgumentParser, Namespace
+from datetime import datetime
+from getpass import getuser
 from pathlib import Path
+from plistlib import UID, InvalidFileException, dumps, loads
+from re import MULTILINE, search
+from subprocess import run
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
+
+from pydantic import BaseModel
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from typing import TextIO
 
 
-@dataclass(frozen=True)
-class CommandResult:
+type Runner = Callable[[Sequence[str]], CommandResult]
+type PlistValue = dict[str, PlistValue] | list[PlistValue] | str | bytes | bool | int | float | datetime | UID | None
+
+
+class Arguments(Namespace):
+    """The options and targets parsed by argparse."""
+
+    binaries: list[Path]
+    uv_python: list[str]
+    identity: str
+    check: bool
+
+
+class CommandResult(BaseModel, frozen=True):
+    """A command's exit status and captured output."""
+
     returncode: int
     stdout: str
     stderr: str
 
 
-Runner = Callable[[Sequence[str]], CommandResult]
+class CommandFailedError(RuntimeError):
+    """A command failed or a probe did not report a recognized result."""
 
-
-def run_command(argv: Sequence[str]) -> CommandResult:
-    """Run ``argv`` and capture its output; ``sudo`` still prompts on the terminal."""
-    completed = subprocess.run(list(argv), capture_output=True, text=True, check=False)
-    return CommandResult(completed.returncode, completed.stdout, completed.stderr)
-
-
-class CommandFailed(RuntimeError):
     def __init__(self, argv: Sequence[str], result: CommandResult) -> None:
+        """Show the failed command, its exit status and its diagnostic output."""
         detail = (result.stderr or result.stdout).strip()
         super().__init__(f"{' '.join(argv)} exited {result.returncode}: {detail}")
 
 
-def run_checked(runner: Runner, argv: Sequence[str]) -> CommandResult:
-    result = runner(argv)
-    if result.returncode != 0:
-        raise CommandFailed(argv, result)
-    return result
-
-
-@dataclass(frozen=True)
-class Setup:
+class Setup(BaseModel, frozen=True):
     """What this run signs with and what it refuses to sign, chosen in ``main``."""
 
     identity: str
@@ -92,21 +99,22 @@ class Setup:
     protected: tuple[Path, ...]
 
     def entitlements_plist(self) -> bytes:
-        return plistlib.dumps(dict.fromkeys(self.entitlements, True))
+        """Serialize the signature's enabled entitlements for codesign."""
+        return dumps(dict.fromkeys(self.entitlements, True))
 
 
 class SignTargetError(ValueError):
-    pass
+    """A target is missing, is not Mach-O, or is protected."""
 
 
-@dataclass(frozen=True)
-class SignTarget:
+class SignTarget(BaseModel, frozen=True):
     """A binary to sign: a resolved, existing Mach-O file outside every protected directory."""
 
     path: Path
 
     @classmethod
     def parse(cls, raw: Path, protected: Sequence[Path]) -> SignTarget:
+        """Resolve symlinks before checking the file format and protected directories."""
         path = raw.expanduser().resolve()
         if not path.is_file():
             raise SignTargetError(f"{raw} resolves to {path}, which is not a file")
@@ -114,47 +122,28 @@ class SignTarget:
         # shims (such as pyenv's) that codesign would otherwise sign as a plain file.
         with path.open("rb") as handle:
             magic = handle.read(4)
-        if magic not in {
-            bytes.fromhex(m)
-            for m in ("feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe")
-        }:
-            raise SignTargetError(
-                f"{raw} resolves to {path}, which is not a Mach-O binary"
-            )
+        if magic not in {bytes.fromhex(m) for m in ("feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe")}:
+            raise SignTargetError(f"{raw} resolves to {path}, which is not a Mach-O binary")
         # Compare directories by identity, not spelling: the system volume is
         # case-insensitive, so /USR/BIN/true is /usr/bin/true.
-        if any(
-            ancestor.samefile(root)
-            for ancestor in path.parents
-            for root in protected
-            if root.exists()
-        ):
-            raise SignTargetError(
-                f"{raw} resolves to {path}, an Apple system binary; refusing to sign it"
-            )
-        return cls(path)
+        if any(ancestor.samefile(root) for ancestor in path.parents for root in protected if root.exists()):
+            raise SignTargetError(f"{raw} resolves to {path}, an Apple system binary; refusing to sign it")
+        return cls(path=path)
 
 
-def find_uv_python(runner: Runner, version: str) -> Path:
-    """The uv-managed interpreter for ``version``, ignoring projects, virtual
-    environments and non-uv installs such as Homebrew; fails when uv has none."""
-    argv = ["uv", "python", "find", "--managed-python", "--no-project", "--system"]
-    return Path(run_checked(runner, [*argv, version]).stdout.strip())
-
-
-@dataclass(frozen=True)
-class CodeSignature:
+class CodeSignature(BaseModel, frozen=True, strict=True, arbitrary_types_allowed=True):
     """The parts of a binary's existing signature that decide whether to re-sign it."""
 
     # The leaf certificate's name; None for an ad-hoc signature.
     authority: str | None
     hardened_runtime: bool
-    entitlements: dict[str, object]
+    entitlements: PlistValue
     # Whether `codesign --verify --strict` accepts it; the display commands still
     # report a signature whose signed pages were modified afterwards.
     valid: bool
 
     def matches(self, setup: Setup) -> bool:
+        """Check whether the signature is valid and has exactly the requested configuration."""
         return (
             self.valid
             and self.authority == setup.identity
@@ -163,8 +152,9 @@ class CodeSignature:
         )
 
 
-@dataclass(frozen=True)
-class HostState:
+class HostState(BaseModel, frozen=True):
+    """The host prerequisites and signatures observed before or after setup."""
+
     developer_mode: bool
     in_developer_group: bool
     identity_installed: bool
@@ -172,36 +162,78 @@ class HostState:
     targets: dict[SignTarget, CodeSignature | None]
 
 
-@dataclass(frozen=True)
-class EnableDeveloperMode:
+class EnableDeveloperMode(BaseModel, frozen=True):
+    """The action needed when DevToolsSecurity reports developer mode is off."""
+
     def describe(self) -> str:
+        """Name the privileged operation."""
         return "enable developer mode (sudo DevToolsSecurity -enable)"
 
 
-@dataclass(frozen=True)
-class AddToDeveloperGroup:
+class AddToDeveloperGroup(BaseModel, frozen=True):
+    """The user and group for a missing developer group membership."""
+
     user: str
     group: str
 
     def describe(self) -> str:
+        """Name the account and the group it is joining."""
         return f"add {self.user} to {self.group} (sudo dseditgroup)"
 
 
-@dataclass(frozen=True)
-class InstallIdentity:
+class InstallIdentity(BaseModel, frozen=True):
+    """The action needed when the System keychain has no matching signing identity."""
+
     def describe(self) -> str:
+        """Name the privileged keychain operation."""
         return "create a self-signed code-signing certificate and install it in the System keychain (sudo security)"
 
 
-@dataclass(frozen=True)
-class Sign:
+class Sign(BaseModel, frozen=True):
+    """The action for a target with a missing or different signature."""
+
     target: SignTarget
 
     def describe(self) -> str:
+        """Name the resolved file that will change."""
         return f"sign {self.target.path}"
 
 
-Action = EnableDeveloperMode | AddToDeveloperGroup | InstallIdentity | Sign
+type Action = EnableDeveloperMode | AddToDeveloperGroup | InstallIdentity | Sign
+
+
+class CertificateFiles(BaseModel, frozen=True):
+    """The generated certificate and its private key on disk."""
+
+    certificate: Path
+    key: Path
+
+
+def _mark(*, ok: bool) -> str:
+    return "ok" if ok else "missing"
+
+
+def run_command(argv: Sequence[str]) -> CommandResult:
+    """Run ``argv`` and capture its output; ``sudo`` still prompts on the terminal."""
+    completed = run(list(argv), capture_output=True, text=True, check=False)
+    return CommandResult(returncode=completed.returncode, stdout=completed.stdout, stderr=completed.stderr)
+
+
+def run_checked(runner: Runner, argv: Sequence[str]) -> CommandResult:
+    """Run a command and raise ``CommandFailedError`` on a nonzero exit."""
+    result = runner(argv)
+    if result.returncode != 0:
+        raise CommandFailedError(argv, result)
+    return result
+
+
+def find_uv_python(runner: Runner, version: str) -> Path:
+    """Find the uv-managed interpreter for ``version``.
+
+    Ignore projects, virtual environments and non-uv installs such as Homebrew. Fail when uv has no matching install.
+    """
+    argv = ["uv", "python", "find", "--managed-python", "--no-project", "--system"]
+    return Path(run_checked(runner, [*argv, version]).stdout.strip())
 
 
 def read_signature(runner: Runner, target: SignTarget) -> CodeSignature | None:
@@ -210,18 +242,12 @@ def read_signature(runner: Runner, target: SignTarget) -> CodeSignature | None:
     if details.returncode != 0:
         return None
     # codesign -d writes its report to stderr and the entitlements plist to stdout.
-    authority = re.search(r"^Authority=(.*)$", details.stderr, re.MULTILINE)
-    flags = re.search(r"flags=\S*\(([^)]*)\)", details.stderr)
-    entitlements = runner(
-        ["codesign", "-d", "--entitlements", "-", "--xml", str(target.path)]
-    )
+    authority = search(r"^Authority=(.*)$", details.stderr, MULTILINE)
+    flags = search(r"flags=\S*\(([^)]*)\)", details.stderr)
+    entitlements = runner(["codesign", "-d", "--entitlements", "-", "--xml", str(target.path)])
     try:
-        granted = (
-            plistlib.loads(entitlements.stdout.encode())
-            if entitlements.stdout.strip()
-            else {}
-        )
-    except plistlib.InvalidFileException:
+        granted = loads(entitlements.stdout.encode()) if entitlements.stdout.strip() else {}
+    except InvalidFileException:
         granted = {}
     verify = runner(["codesign", "--verify", "--strict", str(target.path)])
     return CodeSignature(
@@ -232,26 +258,21 @@ def read_signature(runner: Runner, target: SignTarget) -> CodeSignature | None:
     )
 
 
-def read_host_state(
-    runner: Runner, setup: Setup, user: str, targets: Sequence[SignTarget]
-) -> HostState:
+def read_host_state(runner: Runner, setup: Setup, user: str, targets: Sequence[SignTarget]) -> HostState:
     """Read everything ``plan`` needs, running only commands that change nothing.
 
-    Raises ``CommandFailed`` when a probe fails or answers in an unknown way, so a
+    Raises ``CommandFailedError`` when a probe fails or answers in an unknown way, so a
     probe failure never reads as "missing" and triggers a privileged step.
     """
     argv = ["DevToolsSecurity", "-status"]
     devtools = run_checked(runner, argv)
-    if (
-        "currently enabled" not in devtools.stdout
-        and "currently disabled" not in devtools.stdout
-    ):
-        raise CommandFailed(argv, devtools)
+    if "currently enabled" not in devtools.stdout and "currently disabled" not in devtools.stdout:
+        raise CommandFailedError(argv, devtools)
     # checkmember prints "yes ..." and exits 0 for a member, "no ..." and exits 67 otherwise.
     argv = ["dseditgroup", "-o", "checkmember", "-m", user, setup.developer_group]
     membership = runner(argv)
     if not membership.stdout.startswith(("yes", "no")):
-        raise CommandFailed(argv, membership)
+        raise CommandFailedError(argv, membership)
     # -v lists only trusted identities that have their private key.
     identities = run_checked(
         runner,
@@ -266,15 +287,16 @@ def read_host_state(
 
 
 def plan(state: HostState, setup: Setup, user: str) -> list[Action]:
+    """Order missing prerequisites before signing any targets."""
     actions: list[Action] = []
     if not state.developer_mode:
         actions.append(EnableDeveloperMode())
     if not state.in_developer_group:
-        actions.append(AddToDeveloperGroup(user, setup.developer_group))
+        actions.append(AddToDeveloperGroup(user=user, group=setup.developer_group))
     if not state.identity_installed:
         actions.append(InstallIdentity())
     actions.extend(
-        Sign(target)
+        Sign(target=target)
         for target, signature in state.targets.items()
         if signature is None or not signature.matches(setup)
     )
@@ -299,15 +321,10 @@ def write_cert_config(path: Path, identity: str) -> None:
     )
 
 
-def generate_certificate(
-    runner: Runner, setup: Setup, workdir: Path
-) -> tuple[Path, Path]:
-    """Write a self-signed certificate and its unencrypted key into ``workdir``; return (cert, key)."""
-    config, cert, key = (
-        workdir / "codesign.cnf",
-        workdir / "cert.pem",
-        workdir / "key.pem",
-    )
+def generate_certificate(runner: Runner, setup: Setup, workdir: Path) -> CertificateFiles:
+    """Write a self-signed certificate and its unencrypted key into ``workdir``."""
+    config = workdir / "codesign.cnf"
+    files = CertificateFiles(certificate=workdir / "cert.pem", key=workdir / "key.pem")
     write_cert_config(config, setup.identity)
     run_checked(
         runner,
@@ -327,12 +344,12 @@ def generate_certificate(
             "codesign_reqext",
             "-batch",
             "-out",
-            str(cert),
+            str(files.certificate),
             "-keyout",
-            str(key),
+            str(files.key),
         ],
     )
-    return cert, key
+    return files
 
 
 def install_identity(runner: Runner, setup: Setup) -> None:
@@ -342,8 +359,8 @@ def install_identity(runner: Runner, setup: Setup) -> None:
     trusted certificate without its key. The key exists on disk only inside a private
     temporary directory, removed whether or not the install succeeds.
     """
-    with tempfile.TemporaryDirectory(prefix="macos-codesign.") as workdir:
-        cert, key = generate_certificate(runner, setup, Path(workdir))
+    with TemporaryDirectory(prefix="macos-codesign.") as workdir:
+        files = generate_certificate(runner, setup, Path(workdir))
         keychain = str(setup.keychain)
         # -T: only codesign may use the key without a keychain prompt.
         run_checked(
@@ -352,7 +369,7 @@ def install_identity(runner: Runner, setup: Setup) -> None:
                 "sudo",
                 "security",
                 "import",
-                str(key),
+                str(files.key),
                 "-k",
                 keychain,
                 "-T",
@@ -372,14 +389,14 @@ def install_identity(runner: Runner, setup: Setup) -> None:
                 "codeSign",
                 "-k",
                 keychain,
-                str(cert),
+                str(files.certificate),
             ],
         )
 
 
 def sign(runner: Runner, setup: Setup, target: SignTarget) -> None:
     """Sign ``target`` in place as the current user, so the file keeps its owner."""
-    with tempfile.TemporaryDirectory(prefix="macos-codesign.") as workdir:
+    with TemporaryDirectory(prefix="macos-codesign.") as workdir:
         entitlements = Path(workdir) / "entitlements.plist"
         entitlements.write_bytes(setup.entitlements_plist())
         # --timestamp=none: a self-signed identity has no timestamp server to ask.
@@ -402,14 +419,14 @@ def sign(runner: Runner, setup: Setup, target: SignTarget) -> None:
         )
 
 
-def apply(actions: Sequence[Action], runner: Runner, setup: Setup) -> None:
-    """Run ``actions`` in order, stopping with ``CommandFailed`` at the first failing command."""
+def apply(actions: Sequence[Action], runner: Runner, setup: Setup, output: TextIO) -> None:
+    """Report and run ``actions`` in order, raising ``CommandFailedError`` on the first failure."""
     for action in actions:
-        print(f"-> {action.describe()}")
+        output.write(f"-> {action.describe()}\n")
         match action:
             case EnableDeveloperMode():
                 run_checked(runner, ["sudo", "DevToolsSecurity", "-enable"])
-            case AddToDeveloperGroup(user, group):
+            case AddToDeveloperGroup(user=user, group=group):
                 run_checked(
                     runner,
                     [
@@ -426,18 +443,16 @@ def apply(actions: Sequence[Action], runner: Runner, setup: Setup) -> None:
                 )
             case InstallIdentity():
                 install_identity(runner, setup)
-            case Sign(target):
+            case Sign(target=target):
                 sign(runner, setup, target)
 
 
-def report(state: HostState, setup: Setup) -> None:
-    def mark(ok: bool) -> str:
-        return "ok" if ok else "missing"
-
-    print(f"developer mode: {mark(state.developer_mode)}")
-    print(f"{setup.developer_group} membership: {mark(state.in_developer_group)}")
-    print(
-        f"code-signing identity {setup.identity!r} in {setup.keychain}: {mark(state.identity_installed)}"
+def report(state: HostState, setup: Setup, output: TextIO) -> None:
+    """Show which prerequisites and signatures are still missing."""
+    output.write(f"developer mode: {_mark(ok=state.developer_mode)}\n")
+    output.write(f"{setup.developer_group} membership: {_mark(ok=state.in_developer_group)}\n")
+    output.write(
+        f"code-signing identity {setup.identity!r} in {setup.keychain}: {_mark(ok=state.identity_installed)}\n",
     )
     for target, signature in state.targets.items():
         if signature is None:
@@ -446,17 +461,13 @@ def report(state: HostState, setup: Setup) -> None:
             status = "ok"
         else:
             status = "signed differently, will re-sign"
-        print(f"{target.path}: {status}")
+        output.write(f"{target.path}: {status}\n")
 
 
-def main(
-    argv: Sequence[str], runner: Runner, platform: str, user: str, applications: Path
-) -> int:
+def main(argv: Sequence[str], runner: Runner, platform: str, user: str, applications: Path) -> int:
     """Run the CLI; ``applications`` is the directory searched for ``Xcode*.app`` bundles to protect."""
-    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument(
-        "binaries", nargs="*", type=Path, metavar="BINARY", help="binary to sign"
-    )
+    parser = ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("binaries", nargs="*", type=Path, metavar="BINARY", help="binary to sign")
     parser.add_argument(
         "--uv-python",
         action="append",
@@ -464,19 +475,13 @@ def main(
         metavar="VERSION",
         help="also sign uv's managed Python VERSION (repeatable)",
     )
-    parser.add_argument(
-        "--identity", default="local-codesign", help="code-signing certificate name"
-    )
-    parser.add_argument(
-        "--check", action="store_true", help="report what is missing and change nothing"
-    )
-    args = parser.parse_args(argv)
+    parser.add_argument("--identity", default="local-codesign", help="code-signing certificate name")
+    parser.add_argument("--check", action="store_true", help="report what is missing and change nothing")
+    args = parser.parse_args(argv, namespace=Arguments())
+    output = sys.stdout
 
     if platform != "darwin":
-        print(
-            f"ERROR: this sets up macOS code signing; this platform is {platform}",
-            file=sys.stderr,
-        )
+        sys.stderr.write(f"ERROR: this sets up macOS code signing; this platform is {platform}\n")
         return 2
 
     system_roots = (
@@ -516,38 +521,38 @@ def main(
         raws = [*args.binaries, *(find_uv_python(runner, v) for v in args.uv_python)]
         targets = [SignTarget.parse(raw, setup.protected) for raw in raws]
         state = read_host_state(runner, setup, user, targets)
-    except (SignTargetError, CommandFailed) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+    except (SignTargetError, CommandFailedError) as exc:
+        sys.stderr.write(f"ERROR: {exc}\n")
         return 2
 
-    report(state, setup)
+    report(state, setup, output)
     actions = plan(state, setup, user)
     if not actions:
-        print("Nothing to do.")
+        output.write("Nothing to do.\n")
         return 0
     if args.check:
-        print("Would run:")
+        output.write("Would run:\n")
         for action in actions:
-            print(f"  {action.describe()}")
+            output.write(f"  {action.describe()}\n")
         return 1
 
     try:
-        apply(actions, runner, setup)
+        apply(actions, runner, setup, output)
         final = read_host_state(runner, setup, user, targets)
-    except CommandFailed as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+    except CommandFailedError as exc:
+        sys.stderr.write(f"ERROR: {exc}\n")
         return 1
-    report(final, setup)
+    report(final, setup, output)
     return 0 if not plan(final, setup, user) else 1
 
 
 if __name__ == "__main__":
-    sys.exit(
+    raise SystemExit(
         main(
             sys.argv[1:],
             run_command,
             sys.platform,
-            getpass.getuser(),
+            getuser(),
             Path("/Applications"),
         )
     )

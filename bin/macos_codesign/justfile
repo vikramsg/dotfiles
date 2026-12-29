@@ -2,6 +2,9 @@
 
 set positional-arguments := true
 
+run := "uv run --project ../.. --frozen"
+lint := "../../scripts/lint/python"
+
 default:
     @just --list
 
@@ -10,8 +13,17 @@ setup *args:
     "{{justfile_directory()}}/macos_codesign.py" "$@"
 
 # Report what setup would do, changing nothing; exits 1 when anything is missing.
-check *args:
+status *args:
     "{{justfile_directory()}}/macos_codesign.py" --check "$@"
 
 test:
-    uv run --group dev pytest "{{justfile_directory()}}/tests"
+    {{run}} pytest
+
+# Run static checks and tests.
+check:
+    {{run}} ruff format --config {{lint}}/ruff.toml --check .
+    {{run}} ruff check --config {{lint}}/ruff.toml .
+    {{run}} ty check --config-file {{lint}}/ty.toml .
+    {{run}} ast-grep scan --config {{lint}}/sgconfig.yml .
+    {{run}} python {{lint}}/check.py --prod macos_codesign.py
+    {{run}} pytest
