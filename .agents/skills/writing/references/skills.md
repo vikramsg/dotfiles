@@ -9,14 +9,14 @@ A skill is read by an agent deciding what to do: whether to load the skill, whic
 
 ## Layering
 
-- `SKILL.md` is the only file that holds the order of the work and routes into the references. Only it points to sections of a reference.
+- `SKILL.md` holds the order of the work and routes into the references.
 - A reference stands on its own without referring to steps in `SKILL.md`.
 - A workflow that combines steps of `SKILL.md` with sections of a reference is an ordered list in `SKILL.md`, with a link to each reference section it uses.
-- A skill that wraps a CLI or script says when to run its commands and how to act on their output and refusals. The CLI README owns copyable usage and non-obvious caller behaviour; link to it from the skill. Skip details already clear from `--help`, JSON fields or errors. Keep internal steps, state-file layouts and API calls in code or nearby comments.
+- A skill that wraps a CLI or script says when to run its commands and how to act on their output and refusals. Use `--help` for command syntax. Keep internal steps, state-file layouts and API calls in code or nearby comments.
 
 ## Other skills
 
-Name another skill to load it, for example "load the `herdr` skill and drive the pane as it describes". Never give a path into another skill's files, such as its scripts, CLI or the records it keeps: they are that skill's internals and move without notice.
+Ask the agent to load the skill by name, for example "load the `herdr` skill and drive the pane as it describes".
 
 ## Triggers
 

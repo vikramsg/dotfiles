@@ -176,6 +176,4 @@ Bundle identifier:      dev.vikramsingh.dotfiles.mac-workflow
 Designated requirement: identifier "dev.vikramsingh.dotfiles.mac-workflow"
 ```
 
-Use `just macflow` from your configuration-owning checkout for subsequent full
-installations. For worktree builds that must preserve existing configuration
-links, follow the [binary-only update guidance](../bin/macflow/README.md#install-versus-update).
+For subsequent full installations, run `just macflow` from the checkout that should own the live configuration links.

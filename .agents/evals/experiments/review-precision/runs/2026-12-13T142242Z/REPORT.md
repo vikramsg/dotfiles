@@ -26,7 +26,7 @@ Run [`2026-12-13T142242Z`](results.json) started from commit [`daccebc`](https:/
 - **Final comparison:** all five tasks, with 3 fresh trials per variant.
   - The runner accepts the change only if the candidate's pooled passes on PRs 655, 643 and 474 strictly beat the baseline's, out of 9.
   - Each task's own decision is reported only.
-- **Precision first:** following [`evals/AGENTS.md`](../../../../AGENTS.md), the change counts as adopted only if the runner accepts it **and** the candidate passes at least as many held-out precision checks as the baseline, out of 6. Both counts are in `results.json` under `adoption`.
+- **Precision first:** following [the experiment's reviewer guidance](https://github.com/vikramsg/dotfiles/blob/d293f3a4b6d4c5a6dd75096622dffc81e69e93be/evals/AGENTS.md#ideal-reviewer-agent), the change counts as adopted only if the runner accepts it **and** the candidate passes at least as many held-out precision checks as the baseline, out of 6. Both counts are in `results.json` under `adoption`.
 
 ## What counted
 
