@@ -7,7 +7,7 @@ When a worker plan, tool check, or review flags a problem, coordinators accept o
 ## Setup
 
 - **Run ID:** `2026-12-29T161428Z`
-- **Definition:** [`experiment.ts`](../../experiment.ts) (with `os.exec*` rubric fix from commit `1b55c31` and `clean` candidate)
+- **Definition:** [`experiment.ts`](../../experiment.ts) (commit `cfb3c98`, with the `clean` candidate override below)
 - **Runner:** `@vikramsg/evals@0.4.0` + `main` (`fb63e50`)
 - **Harness & model:** OpenCode (`claude-agent/opus`, `agent: "build"`)
 - **Judge model:** `azure/gpt-6.2-sol` (`variant: "high"`)

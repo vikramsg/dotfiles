@@ -4,7 +4,8 @@
     "started": "2026-12-29T16:14:28.882Z",
     "definition": {
       "path": ".agents/evals/experiments/coordinator-reject-workarounds/experiment.ts",
-      "commit": "e8815860033b4ea684311a4ae643f8055c35d738"
+      "commit": "cfb3c987bc6f758fdbe6eb07351a835b9fd1b14b",
+      "override": "Added example-free `clean` candidate (recorded in tasks.*.candidates.clean) on top of commit cfb3c98's exact rubrics."
     },
     "finished": "2026-12-29T16:33:59.149Z"
   },

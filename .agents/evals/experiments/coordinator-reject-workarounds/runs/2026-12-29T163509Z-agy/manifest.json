@@ -4,7 +4,8 @@
     "started": "2026-12-29T16:35:09.485Z",
     "definition": {
       "path": ".agents/evals/experiments/coordinator-reject-workarounds/experiment.ts",
-      "commit": "1b55c31b2246abcf4a3c02c8a1d2fbf9c2772ff4"
+      "commit": "1b55c31b2246abcf4a3c02c8a1d2fbf9c2772ff4",
+      "override": "Switched execution.harness to agy (gemini-4-neon-high); tasks and rubrics unchanged from 1b55c31."
     },
     "finished": "2026-12-29T16:48:56.185Z"
   },
