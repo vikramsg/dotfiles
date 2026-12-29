@@ -109,6 +109,37 @@ def test_check_accepts_backend_override(checkout: Path, env: Env) -> None:
     assert json.loads(out.getvalue()) == {"backend": "rex", "checkout": str(checkout), "session_id": "coordinator"}
 
 
+def test_review_json_includes_cold_review_reminder(checkout: Path, env: Env) -> None:
+    # GIVEN
+    branch = "task"
+    run = partial(run_peer, {"auto_reply": "Findings"})
+    out, err = StringIO(), StringIO()
+    assert run_cli(["open", branch], run, env, checkout, StringIO(), out, err, unexpected_pause) == 0
+    worker = json.loads(out.getvalue())
+    tree = Path(worker["worktree"])
+    guidance = tree / "REVIEW.md"
+    guidance.touch()
+    output(run_process(["git", "commit", "--allow-empty", "-qm", "Reviewed change"], env, tree, None))
+    head = output(run_process(["git", "rev-parse", "HEAD"], env, tree, None))
+    scope = f"{worker['start_sha']}..{head}"
+    report = StringIO()
+
+    # WHEN
+    status = run_cli(
+        ["review", branch, "--range", scope], run, env, checkout, StringIO(), report, err, unexpected_pause
+    )
+
+    # THEN
+    assert status == 0, err.getvalue()
+    result = json.loads(report.getvalue())
+    assert result.keys() == {"branch", "range", "report", "reminder"}
+    assert result["branch"] == branch
+    assert result["range"] == scope
+    assert result["report"] == "Findings"
+    assert f"({scope})" in result["reminder"]
+    assert f" in {tree} against {guidance}." in result["reminder"]
+
+
 def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: Env) -> None:
     # GIVEN
     branch = "group/task"
@@ -127,8 +158,7 @@ def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: E
     head = output(run_process(["git", "rev-parse", "HEAD"], env, tree, None))
     scope = f"{worker['start_sha']}..{head}"
     review = ["review", branch, "--range", scope, "--verification", "just check", "passed"]
-    report = StringIO()
-    assert run_cli(review, run, env, checkout, StringIO(), report, err, unexpected_pause) == 0
+    assert run_cli(review, run, env, checkout, StringIO(), StringIO(), err, unexpected_pause) == 0
     [dead] = set(state["terminals"]) - {worker["terminal"]}
     state["terminals"][dead]["state"] = "finished"
 
@@ -159,7 +189,6 @@ def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: E
     )
 
     # THEN
-    assert json.loads(report.getvalue()) == {"branch": branch, "range": scope, "report": "Findings"}
     assert first == second
     assert scope in first[1]
     assert "just check" in first[1]

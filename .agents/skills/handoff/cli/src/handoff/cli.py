@@ -288,7 +288,13 @@ def _review(
     result = wait(run, env, sid, sent, pause, partial(json_matches, path, saved))
     if result["kind"] != "completed" or not result["report"]:
         raise HandoffError(f"reviewer {sid} did not produce a report: {result.get('error', result['kind'])}")
-    return {"branch": worker.branch, "range": scope, "report": result["report"]}
+    reminder = (
+        "This reviewer report and green CI do not replace your own cold review. "
+        f"Before reporting ready, read the full diff ({scope}) and changed files in {tree}"
+    )
+    if guidance is not None:
+        reminder += f" against {guidance}"
+    return {"branch": worker.branch, "range": scope, "report": result["report"], "reminder": f"{reminder}."}
 
 
 def _close_review(run: Runner, env: Env, worker: WorkerHandle, path: Path, review: ReviewSession | None) -> None:
