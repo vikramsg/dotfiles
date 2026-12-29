@@ -16,7 +16,7 @@ configure:
     mise exec -- pax plugins list
 
 test:
-    {{run}} pytest
+    uv run --no-project --python "$(mise where pypi:pydantic-ai-pax)/pydantic-ai-pax/bin/python" --with pytest pytest
 
 # Run static checks and tests.
 check:
@@ -25,4 +25,4 @@ check:
     {{run}} ty check --config-file {{lint}}/ty.toml .
     {{run}} ast-grep scan --config {{lint}}/sgconfig.yml .
     {{run}} python {{lint}}/check.py --prod configure.py
-    {{run}} pytest
+    just test

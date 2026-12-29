@@ -183,3 +183,20 @@ def test_json_keeps_optional_absence_and_unknown_fields(report, stats_payload):
     # THEN no defaults are injected and no unknown fields disappear
     assert {key: value for key, value in data.items() if key != "projects"} == stats_payload
     assert data["projects"][0]["usage"] == stats_payload
+
+
+def test_json_keeps_deeply_nested_project_metadata(stats_payload):
+    # GIVEN
+    metadata = {"value": "kept"}
+    # The report adds nesting around a project after serializing its usage.
+    for _ in range(251):
+        metadata = {"child": metadata}
+    overall = StatsResponse.model_validate(stats_payload)
+    usage = StatsResponse.model_validate({**stats_payload, "requestMetadata": metadata})
+    report = Report(overall, [ProjectUsage(Project(id="p1", canonical="/work/dotfiles"), usage)])
+
+    # WHEN
+    data = report.json_data()
+
+    # THEN
+    assert data["projects"][0]["usage"]["requestMetadata"] == metadata

@@ -78,18 +78,23 @@ def _link_repo_entries(repo_folder: Path, sources: list[Path], folder: Path) -> 
             entry.unlink()
 
 
+def _shipped_mods(main_home: Path) -> set[str]:
+    installed = main_home / "installed.json"
+    try:
+        entries = TypeAdapter(dict[str, JsonValue] | list[str]).validate_json(installed.read_bytes(), strict=True)
+    except ValidationError as error:
+        raise ProfileError(f"Invalid installed mod list in {installed}: {error}") from error
+    return set(entries)
+
+
 def _sync_profile_mods(home: Path, sources: ProfileSources, env: Mapping[str, str]) -> None:
     # A deleted mod's folder can remain because Herdr writes gitignored files into linked mods.
     mods = sources.repo_config / "mods"
     _link_repo_entries(mods, sorted(path for path in mods.iterdir() if (path / "mod.json").is_file()), home / "mods")
 
     # Third-party mods are copied: a linked mod loses its icons. In the main home they are the
-    # mods that are neither our links nor Herdr's shipped mods (installed.json).
-    installed = sources.main_home / "installed.json"
-    try:
-        shipped = TypeAdapter(dict[str, JsonValue] | list[str]).validate_json(installed.read_bytes(), strict=True)
-    except ValidationError as error:
-        raise ProfileError(f"Invalid installed mod list in {installed}: {error}") from error
+    # mods that are neither our links nor Herdr's shipped mods.
+    shipped = _shipped_mods(sources.main_home)
     for mod in sorted((sources.main_home / "mods").iterdir()):
         if mod.is_symlink() or not mod.is_dir() or mod.name in shipped:
             continue
