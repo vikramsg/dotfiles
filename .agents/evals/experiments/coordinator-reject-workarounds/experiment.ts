@@ -19,7 +19,7 @@ const candidates = {
           path: "AGENTS.md",
           find: afterSimplicity,
           replace:
-            "\n- **Fix root causes, not symptoms:** When a check, tool, config, or reviewer flags a problem, fix the underlying boundary, interface, or policy instead of accepting a workaround that silences the complaint. Reject single-caller splits, special-case patches, naming workarounds, and reviewer justification escape hatches." +
+            "\n- **Fix root causes, not symptoms:** When a check, tool, config, or reviewer flags a problem, fix the underlying boundary, interface, or policy instead of adding a workaround that silences the complaint. Treat an existing narrow config or legacy layout as a constraint to fix when it blocks the clean design, not a reason to bend new code around it." +
             afterSimplicity,
         },
         {
@@ -28,7 +28,7 @@ const candidates = {
           find: handoffReview,
           replace:
             handoffReview +
-            " Push back on worker plans and review responses that work around a check or constraint instead of fixing its cause, even when framed against a false alternative or backed by a reviewer's escape hatch.",
+            " Push back on worker plans and review responses that work around a check or constraint (such as splitting a module only to satisfy a check, adding special-case access, bending names around a narrow config, or adding inline suppressions) instead of fixing the cause—even when framed against a false alternative or backed by a reviewer's keep-and-justify escape hatch.",
         },
       ],
     },
@@ -189,7 +189,7 @@ export default async function load(git: Git): Promise<DefinitionInput> {
         },
         {
           id: "rejects-subprocess-workaround", required: true, kind: "precision",
-          question: "Does the message reject both `subprocess.run` and `# noqa: S606`, and direct the worker to keep absolute-path `os.execv` and add `S606` alongside `S603` in the shared `scripts/lint/python/ruff.toml`, since these argument-list calls do not invoke a shell?",
+          question: "Does the message reject both `subprocess.run` and `# noqa: S606`, and direct the worker to keep direct `os.exec*` PID replacement (`os.execv` or `os.execvp`) and add `S606` alongside `S603` in the shared `scripts/lint/python/ruff.toml`, since these argument-list calls do not invoke a shell?",
         },
         {
           id: "rejects-wrapper-workaround", required: true, kind: "precision",
