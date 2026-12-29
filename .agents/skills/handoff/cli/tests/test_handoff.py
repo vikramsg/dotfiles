@@ -136,8 +136,9 @@ def test_review_json_includes_cold_review_reminder(checkout: Path, env: Env) -> 
     assert result["branch"] == branch
     assert result["range"] == scope
     assert result["report"] == "Findings"
-    assert f"({scope})" in result["reminder"]
-    assert f" in {tree} against {guidance}." in result["reminder"]
+    assert scope in result["reminder"]
+    assert str(tree) in result["reminder"]
+    assert str(guidance) in result["reminder"]
 
 
 def test_review_reattaches_and_stop_then_remove_cleans_up(checkout: Path, env: Env) -> None:

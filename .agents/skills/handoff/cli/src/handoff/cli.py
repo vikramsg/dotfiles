@@ -290,7 +290,7 @@ def _review(
         raise HandoffError(f"reviewer {sid} did not produce a report: {result.get('error', result['kind'])}")
     reminder = (
         "This reviewer report and green CI do not replace your own cold review. "
-        f"Before reporting ready, read the full diff ({scope}) and changed files in {tree}"
+        f"Before reporting ready, read the full diff and changed files for {scope} in {tree}"
     )
     if guidance is not None:
         reminder += f" against {guidance}"
