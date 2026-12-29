@@ -162,6 +162,70 @@ def _callable_expression(expr: ast.expr, functions: set[str], factories: set[str
             return False
 
 
+def _irrefutable(pattern: ast.pattern) -> bool:
+    match pattern:
+        case ast.MatchAs(pattern=inner):
+            return inner is None or _irrefutable(inner)
+        case ast.MatchOr(patterns=patterns):
+            return any(_irrefutable(option) for option in patterns)
+        case _:
+            return False
+
+
+def _fixture_branches(node: ast.AST) -> list[list[ast.AST]]:
+    match node:
+        case ast.If(test=test, body=body, orelse=other):
+            return [[test, *body], [test, *other]]
+        case ast.Match(subject=subject, cases=cases):
+            branches = [[subject, *ast.iter_child_nodes(case)] for case in cases]
+            if not any(case.guard is None and _irrefutable(case.pattern) for case in cases):
+                branches.append([subject])
+            return branches
+        case _:
+            return []
+
+
+def _assign_callable(node: ast.Assign | ast.AnnAssign, known: set[str], factories: set[str], imports: Binding) -> None:
+    match node:
+        case ast.Assign(targets=targets, value=value):
+            assigned = {target.id for target in targets if isinstance(target, ast.Name)}
+        case ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value):
+            assigned = {name}
+        case _:
+            return
+    if _callable_expression(value, known, factories, imports):
+        known.update(assigned)
+    else:
+        known.difference_update(assigned)
+
+
+def _callable_return(nodes: Iterable[ast.AST], known: set[str], factories: set[str], imports: Binding) -> bool:
+    for node in nodes:
+        if branches := _fixture_branches(node):
+            joined: set[str] = set()
+            for branch in branches:
+                names = known.copy()
+                if _callable_return(branch, names, factories, imports):
+                    return True
+                joined.update(names)
+            known.clear()
+            known.update(joined)
+            continue
+
+        match node:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() | ast.Lambda():
+                continue
+            case ast.Assign() | ast.AnnAssign():
+                _assign_callable(node, known, factories, imports)
+            case ast.Return(value=value) | ast.Yield(value=value) if value is not None and _callable_expression(
+                value, known, factories, imports
+            ):
+                return True
+        if _callable_return(ast.iter_child_nodes(node), known, factories, imports):
+            return True
+    return False
+
+
 def _fixture_returns_callable(
     fixture: Function,
     module: Module,
@@ -186,28 +250,15 @@ def _fixture_returns_callable(
             isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "__call__" for node in cls.body
         )
     }
-    for node in scope:
-        match node:
-            case ast.Assign(targets=targets, value=value):
-                names = {target.id for target in targets if isinstance(target, ast.Name)}
-                if _callable_expression(value, known, factories, imports):
-                    known.update(names)
-                else:
-                    known.difference_update(names)
-            case ast.AnnAssign(target=ast.Name(id=name), value=value) if value is not None:
-                if _callable_expression(value, known, factories, imports):
-                    known.add(name)
-                else:
-                    known.discard(name)
-            case ast.Return(value=value) | ast.Yield(value=value) if value is not None and _callable_expression(
-                value, known, factories, imports
-            ):
-                return True
-    return False
+    return _callable_return(fixture.body, known, factories, imports)
 
 
 def _is_test_module(path: Path) -> bool:
     return path.name == "conftest.py" or path.name.startswith("test_") or path.name.endswith("_test.py")
+
+
+def _is_pytest_hook(path: Path, function: Function) -> bool:
+    return path.name == "conftest.py" and function.name.startswith("pytest_")
 
 
 def _function_findings(module: Module, scope: list[ast.AST], *, test: bool) -> Iterator[Finding]:
@@ -240,7 +291,7 @@ def _function_findings(module: Module, scope: list[ast.AST], *, test: bool) -> I
     for function in functions:
         if function in fixtures:
             continue
-        if test_module and not function.name.startswith("test_"):
+        if test_module and not (function.name.startswith("test_") or _is_pytest_hook(module.path, function)):
             yield Finding(
                 module.path,
                 function.lineno,
@@ -303,7 +354,10 @@ def _framework_callbacks(module: Module, entries: set[tuple[Path, str]], *, test
     for node in _scope_nodes(module.tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
             (module_path, node.name) in entries
-            or (pytest_module and _has_decorator(node, module.imports, "pytest.fixture"))
+            or (
+                pytest_module
+                and (_is_pytest_hook(module.path, node) or _has_decorator(node, module.imports, "pytest.fixture"))
+            )
         ):
             yield module.path, _definition_line(node)
         if isinstance(node, ast.ClassDef):

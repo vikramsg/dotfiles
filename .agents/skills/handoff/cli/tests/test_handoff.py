@@ -359,3 +359,77 @@ def test_external_wait_and_stop_use_the_last_send(checkout: Path, env: Env) -> N
         "report": "Done",
     }
     assert state["terminals"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "stdin", "payload"),
+    [
+        (["approval", "once"], "", {"decision": "once"}),
+        (["approval", "reject", "--message", "Not ready"], "", {"decision": "reject", "message": "Not ready"}),
+        (["survey", "submit"], '{"choices":["A",null]}', {"answer": {"choices": ["A", None]}}),
+        (["survey", "cancel", "--message", "Stale + outdated"], "", {"message": ["Stale + outdated"]}),
+    ],
+)
+def test_answer_cli_delivers_action_to_pending_request(
+    checkout: Path,
+    env: Env,
+    worker_state: dict[str, Any],
+    arguments: list[str],
+    stdin: str,
+    payload: dict[str, object],
+) -> None:
+    # GIVEN
+    worker = worker_state["sessions"]["session-1"]
+    worker["permission"] = [{"id": "approval"}]
+    worker["form"] = [{"id": "survey"}]
+    run = partial(run_peer, worker_state)
+    out, err = StringIO(), StringIO()
+    streams = StandardStreams(StringIO(stdin), out, err)
+
+    # WHEN
+    result = run_cli(Invocation(argv=["answer", "task", *arguments], cwd=checkout), run, env, streams, unexpected_pause)
+
+    # THEN
+    assert result == 0, err.getvalue()
+    reply = json.loads(out.getvalue())
+    assert (reply["request_id"], reply["reply"]) == (arguments[0], arguments[1])
+    assert worker_state["reply"] == (arguments[0], payload)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "stdin", "error"),
+    [
+        (["once", "--message", "reason"], "", "--message goes with reject or cancel"),
+        (["submit", "--message", "reason"], "", "--message goes with reject or cancel"),
+        (["submit"], "{", "Invalid JSON"),
+        (["submit"], "[]", "Input should be an object"),
+    ],
+)
+def test_answer_cli_validates_before_request_lookup(
+    checkout: Path, env: Env, worker_state: dict[str, Any], arguments: list[str], stdin: str, error: str
+) -> None:
+    # GIVEN
+    run = partial(run_peer, worker_state)
+    err = StringIO()
+    streams = StandardStreams(StringIO(stdin), StringIO(), err)
+    invocation = Invocation(argv=["answer", "task", "missing-request", *arguments], cwd=checkout)
+
+    # WHEN
+    result = run_cli(invocation, run, env, streams, unexpected_pause)
+
+    # THEN
+    assert result == 1
+    assert error in json.loads(err.getvalue())["error"]
+    assert "reply" not in worker_state
+
+
+@pytest.fixture
+def worker_state(checkout: Path, env: Env) -> dict[str, Any]:
+    state: dict[str, Any] = {}
+    err = StringIO()
+    streams = StandardStreams(StringIO(), StringIO(), err)
+    result = run_cli(
+        Invocation(argv=["open", "task"], cwd=checkout), partial(run_peer, state), env, streams, unexpected_pause
+    )
+    assert result == 0, err.getvalue()
+    return state

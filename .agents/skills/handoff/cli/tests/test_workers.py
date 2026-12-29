@@ -7,7 +7,7 @@ import pytest
 
 from handoff.models import HandoffError
 from handoff.runtime import Env, json_matches
-from handoff.workers import RequestReply, answer, diagnose, send, stop, wait
+from handoff.workers import AllowPermission, SubmitForm, answer, diagnose, send, stop, wait
 from tests.fakes import complete, run_peer, unexpected_pause
 
 if TYPE_CHECKING:
@@ -65,10 +65,8 @@ def test_diagnose_and_answer_find_nested_request(env: Env, tmp_path: Path) -> No
     blocked = wait(run, env, "worker", sent, unexpected_pause, partial(json_matches, path, sent))
     snapshot = diagnose(run, env, "worker")
     with pytest.raises(HandoffError):
-        answer(run, env, "worker", RequestReply(request_id="stranger", action="once", message=None, text=""))
-    reply = answer(
-        run, env, "worker", RequestReply(request_id="a/b", action="submit", message=None, text='{"choice":"A"}')
-    )
+        answer(run, env, "worker", AllowPermission(request_id="stranger"))
+    reply = answer(run, env, "worker", SubmitForm(request_id="a/b", answer={"choice": "A"}))
 
     # THEN
     assert blocked["kind"] == snapshot["status"] == "blocked"

@@ -3,7 +3,7 @@
 import subprocess
 import sys
 from pathlib import Path
-from textwrap import dedent
+from textwrap import dedent, indent
 
 import pytest
 
@@ -167,6 +167,73 @@ def test_root_conftest_rejects_callable_fixtures(tmp_path: Path, checker: list[s
     assert result.returncode == 1, result.stderr
     assert "conftest.py:4: PY-1:" in result.stdout
     assert "conftest.py:10: PY-1: Return concrete setup from the fixture." in result.stdout
+
+
+def test_pytest_hooks_are_recognized_only_in_conftest(tmp_path: Path, checker: list[str]) -> None:
+    # GIVEN
+    (tmp_path / "src").mkdir()
+    (tmp_path / "tests").mkdir()
+    hook = "def pytest_configure():\n    pass\n"
+    (tmp_path / "conftest.py").write_text(hook, encoding="utf-8")
+    (tmp_path / "tests" / "test_example.py").write_text(hook, encoding="utf-8")
+
+    # WHEN
+    result = subprocess.run(checker, cwd=tmp_path, capture_output=True, text=True, check=False)
+
+    # THEN
+    assert result.returncode == 1, result.stderr
+    assert [line.split(":", 3)[:3] for line in result.stdout.splitlines()] == [
+        ["tests/test_example.py", "1", " AP-17"],
+        ["tests/test_example.py", "1", " PY-1"],
+    ]
+
+
+@pytest.mark.parametrize(
+    ("body", "has_callable"),
+    [
+        pytest.param(
+            "if flag:\n    value = lambda: 1\nelse:\n    value = 0\nreturn value\n",
+            True,
+            id="if-else-return",
+        ),
+        pytest.param(
+            "match flag:\n    case True:\n        value = lambda: 1\n    case _:\n        value = 0\nyield value\n",
+            True,
+            id="match-yield",
+        ),
+        pytest.param(
+            "value = lambda: 1\nif flag:\n    value = 0\nreturn value\n",
+            True,
+            id="implicit-else",
+        ),
+        pytest.param(
+            "if flag:\n    value = lambda: 1\nelse:\n    value = 0\nvalue = 2\nreturn value\n",
+            False,
+            id="unconditional-overwrite",
+        ),
+        pytest.param(
+            "value = lambda: 1\n"
+            "match flag:\n    case True:\n        value = 0\n    case _:\n        value = 2\n"
+            "return value\n",
+            False,
+            id="exhaustive-match-overwrites",
+        ),
+    ],
+)
+def test_callable_bindings_join_across_fixture_branches(
+    tmp_path: Path, checker: list[str], body: str, *, has_callable: bool
+) -> None:
+    # GIVEN
+    (tmp_path / "src").mkdir()
+    fixture = "import pytest\n@pytest.fixture\ndef data(flag):\n" + indent(body, "    ")
+    (tmp_path / "conftest.py").write_text(fixture, encoding="utf-8")
+
+    # WHEN
+    result = subprocess.run(checker, cwd=tmp_path, capture_output=True, text=True, check=False)
+
+    # THEN
+    assert result.returncode == int(has_callable), result.stdout + result.stderr
+    assert ("conftest.py:3: PY-1:" in result.stdout) == has_callable
 
 
 def test_registered_callbacks_do_not_hide_same_named_dead_code(tmp_path: Path, checker: list[str]) -> None:

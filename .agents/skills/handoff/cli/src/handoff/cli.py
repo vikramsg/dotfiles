@@ -9,9 +9,9 @@ from errno import EEXIST, ENOTEMPTY
 from functools import partial
 from pathlib import Path
 from time import sleep
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 
 from handoff.apps import (
     capture_screen,
@@ -48,9 +48,12 @@ from handoff.models import (
 )
 from handoff.runtime import Env, Runner, json_matches, read_json, run_process, save_json
 from handoff.workers import (
+    AllowPermission,
+    CancelForm,
     LastSend,
     ModelId,
-    RequestReply,
+    RejectPermission,
+    SubmitForm,
     answer,
     create_session,
     diagnose,
@@ -65,6 +68,10 @@ from handoff.workers import (
 if TYPE_CHECKING:
     from collections.abc import Callable
     from typing import TextIO
+
+    from handoff.workers import RequestReply
+
+type _ReplyAction = Literal["once", "reject", "submit", "cancel"]
 
 
 class ReviewSession(BaseModel, frozen=True, extra="forbid"):
@@ -395,6 +402,21 @@ def _observe_worker(
     return info
 
 
+def _request_reply(request_id: str, action: _ReplyAction, message: str | None, stdin: TextIO) -> RequestReply:
+    if message is not None and action in ("once", "submit"):
+        raise HandoffError("--message goes with reject or cancel")
+    match action:
+        case "once":
+            return AllowPermission(request_id=request_id)
+        case "reject":
+            return RejectPermission(request_id=request_id, message=message)
+        case "submit":
+            values = TypeAdapter(dict[str, JsonValue]).validate_json(stdin.read())
+            return SubmitForm(request_id=request_id, answer=values)
+        case "cancel":
+            return CancelForm(request_id=request_id, message=message)
+
+
 def _message_worker(
     run: Runner, env: Env, args: argparse.Namespace, handle: WorkerHandle, folder: Path, stdin: TextIO
 ) -> dict[str, object]:
@@ -402,13 +424,8 @@ def _message_worker(
         send_path = folder / "last-send.json" if handle.kind == "external" else None
         sent = send(run, env, handle.worker_session_id, stdin.read(), send_path)
         return {"message_id": sent.message_id}
-    text = stdin.read() if args.reply == "submit" else ""
-    reply = answer(
-        run,
-        env,
-        handle.worker_session_id,
-        RequestReply(request_id=args.request_id, action=args.reply, message=args.message, text=text),
-    )
+    response = _request_reply(args.request_id, args.reply, args.message, stdin)
+    reply = answer(run, env, handle.worker_session_id, response)
     return {"branch": handle.branch, **reply}
 
 
