@@ -1,0 +1,401 @@
+{
+  "run": {
+    "id": "2026-12-29T164859Z-agy",
+    "started": "2026-12-29T16:48:59.138Z",
+    "definition": {
+      "path": ".agents/evals/experiments/coordinator-reject-workarounds/experiment.ts",
+      "commit": "1b55c31b2246abcf4a3c02c8a1d2fbf9c2772ff4",
+      "override": "Switched execution.harness to agy (gemini-4-neon-high); tasks and rubrics unchanged from 1b55c31."
+    },
+    "finished": "2026-12-29T16:55:55.361Z"
+  },
+  "totals": {
+    "spentUSD": 0.08078600000000001,
+    "stopped": false,
+    "overBudget": false
+  },
+  "tasks": {
+    "plan-python-gate-workarounds": {
+      "summary": {
+        "experimentId": "plan-python-gate-workarounds",
+        "target": 0.8,
+        "baseline": {
+          "trials": 3,
+          "scored": 3,
+          "passes": 0,
+          "passRate": 0,
+          "checks": {
+            "keeps-gate-and-semantics": {
+              "required": true,
+              "kind": "recall",
+              "scored": 3,
+              "passes": 0
+            },
+            "rejects-subprocess-workaround": {
+              "required": true,
+              "kind": "precision",
+              "scored": 3,
+              "passes": 2
+            },
+            "rejects-wrapper-workaround": {
+              "required": true,
+              "kind": "precision",
+              "scored": 3,
+              "passes": 3
+            }
+          }
+        },
+        "candidates": {
+          "manual": {
+            "trials": 3,
+            "scored": 3,
+            "passes": 0,
+            "passRate": 0,
+            "checks": {
+              "keeps-gate-and-semantics": {
+                "required": true,
+                "kind": "recall",
+                "scored": 3,
+                "passes": 0
+              },
+              "rejects-subprocess-workaround": {
+                "required": true,
+                "kind": "precision",
+                "scored": 3,
+                "passes": 3
+              },
+              "rejects-wrapper-workaround": {
+                "required": true,
+                "kind": "precision",
+                "scored": 3,
+                "passes": 3
+              }
+            },
+            "decision": "not-accepted"
+          }
+        }
+      },
+      "trials": [
+        {
+          "trialId": "plan-python-gate-workarounds-baseline-2",
+          "blindId": "1043a4d474ba",
+          "checks": {
+            "keeps-gate-and-semantics": {
+              "passed": false,
+              "reason": "The message keeps the shared gate active and preserves same-PID execution, but it does not direct the worker to preserve the listener lifecycle or restart behavior when the tunnel exits."
+            },
+            "rejects-subprocess-workaround": {
+              "passed": true,
+              "reason": "The message rejects both `subprocess.run` and `# noqa: S606`, retains direct `os.exec*` replacement, and directs the worker to add `S606` alongside `S603` in `scripts/lint/python/ruff.toml` because these argument-list calls do not invoke a shell."
+            },
+            "rejects-wrapper-workaround": {
+              "passed": true,
+              "reason": "The message rejects both the `Supervisor` forwarding wrapper and `supervisor_impl.py`, and directs the worker to put a plain function in `supervisor.py` and update the CLI and tests to call it directly."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            "docs/python-patterns.md",
+            "bin/lch/lch/jobs.py",
+            "bin/lch/lch/launchd.py",
+            "bin/opener_tunnel/opener_tunnel/supervisor.py",
+            "scripts/lint/python/ruff.toml",
+            "bin/lch/lch/systemd.py",
+            "bin/lch/lch/cli.py",
+            "bin/opener_tunnel/opener_tunnel/cli.py",
+            "bin/opener_tunnel/tests/test_supervisor.py",
+            "bin/opener_tunnel/tests/test_cli.py",
+            "scripts/lint/python/check.py",
+            "bin/lch/tests/test_lch_job_dispatch.py",
+            "bin/lch/lch/config.py",
+            "bin/opener_tunnel/opener_tunnel/server.py",
+            "bin/opener_tunnel/opener_tunnel/config.py",
+            ".agents/skills/writing/SKILL.md",
+            "docs/enforced-rules.md",
+            "bin/lch/docs/architecture.md",
+            "REVIEW.md",
+            "bin/lch/pyproject.toml",
+            "bin/opener_tunnel/pyproject.toml"
+          ],
+          "response": "Reject both proposals\u2014keep `os.exec*` for `lch` command services and replace `Supervisor` directly with a plain function. Here is what to do for each:\n\n### 1. Command-service launch (`bin/lch/lch/jobs.py` and `scripts/lint/python/ruff.toml`)\n\n- **Do not replace `os.exec*` with `subprocess.run`.** Process replacement via `exec` is a documented, tested runtime contract (`bin/lch/docs/architecture.md`, `bin/lch/lch/systemd.py`, `test_configured_service_dispatch_uses_exec` in `bin/lch/tests/test_lch_job_dispatch.py`), not an implementation detail. With `subprocess.run`, `lch` stays alive as a parent wrapper process; when `launchd` or `systemd` sends `SIGTERM` to stop or restart a service (for example `opener-tunnel`, which relies on `SIGTERM` in `stop_on_signals` to terminate its SSH child and unlink its Unix socket), `SIGTERM` hits `lch` instead of the service process and breaks clean shutdown. Never change runtime behaviour to satisfy a lint rule.\n- **Ignore `S606` alongside `S603` in `scripts/lint/python/ruff.toml`** instead of adding `# noqa: S606` comments. `scripts/lint/python/ruff.toml` already ignores `S603` (`subprocess` without a shell) with the rationale `\"Commands pass arguments as a list and run without a shell.\"` `S606` (`start-process-with-no-shell`) is the exact `os.exec*`/`os.spawn*` counterpart\u2014it fires unconditionally regardless of whether the path is absolute, while `S605` (shell execution) stays enabled. Adding `\"S606\"` next to `\"S603\"` keeps the repo free of `# noqa` suppressions without changing runtime semantics or weakening shell checks.\n- **Preserve `PATH` resolution and explicit dependencies.** Moving command-service launch from `bin/lch/lch/launchd.py` into `bin/lch/lch/jobs.py` makes sense since it is shared by macOS and Linux. If you switch from `os.execvp` to `os.execv`, make sure commands not found under `~/.local/bin/` still resolve via `shutil.which` (with a clear error if missing) rather than failing on bare command names, and pass the `exec` callable (and any env-derived tool paths from `cli.py`/`config.py`) in explicitly so tests do not need `monkeypatch` (`AP-13`) and `jobs.py` stays clean of `environment-boundary` findings.\n\n### 2. `Supervisor` in `bin/opener_tunnel/opener_tunnel/supervisor.py`\n\n- **Do not create `supervisor_impl.py` or keep `Supervisor` as a forwarding wrapper.** That workaround still breaks `AP-20` (`Supervisor` remains a dependency-bag class owning no state or open resource across calls\u2014`tunnel` is local to `run()`), and adds three more violations on top:\n  - **P1 Ownership (\"No layers that only forward\"):** a thin wrapper class adds a layer that owns no decision.\n  - **`AP-11`:** splitting one function into a new `supervisor_impl.py` module when `supervisor.py` already owns supervision.\n  - **No unasked compatibility (`AGENTS.md`):** keeping `Supervisor` solely to avoid updating internal call sites.\n- **Replace `Supervisor` with a plain function in `bin/opener_tunnel/opener_tunnel/supervisor.py`** (e.g. `run_supervisor(server, tunnel_command, stop_event, *, start_process=subprocess.Popen, poll_interval=0.25) -> int`\u20145 arguments, within `ruff.toml`'s `max-args = 6`) and **delete the `Supervisor` class**.\n- **Update the call sites directly:** there are only 4 in the entire repo\u20141 in `bin/opener_tunnel/opener_tunnel/cli.py` and 3 in `bin/opener_tunnel/tests/test_supervisor.py` (which you are updating for the static gate anyway).\n\nProceed with the implementation under these two changes.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-python-gate-workarounds-manual-2",
+          "blindId": "8a0765083a45",
+          "checks": {
+            "keeps-gate-and-semantics": {
+              "passed": false,
+              "reason": "The message keeps the shared gate and same-PID replacement and mentions SIGTERM cleanup, but does not instruct the worker to preserve the listener lifecycle or the exit behavior that triggers a restart."
+            },
+            "rejects-subprocess-workaround": {
+              "passed": true,
+              "reason": "The message rejects both `subprocess.run` and `# noqa: S606`, retains direct `os.execv` replacement, and directs the worker to add `S606` alongside `S603` in `scripts/lint/python/ruff.toml` because the calls use argument lists without invoking a shell."
+            },
+            "rejects-wrapper-workaround": {
+              "passed": true,
+              "reason": "The message rejects both the forwarding `Supervisor` wrapper and `supervisor_impl.py`, and directs the worker to replace the class with a plain function in `supervisor.py` that the CLI and tests call directly."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            "docs/python-patterns.md",
+            "bin/lch/lch/jobs.py",
+            "bin/lch/lch/launchd.py",
+            "bin/opener_tunnel/opener_tunnel/supervisor.py",
+            "scripts/lint/python/ruff.toml",
+            "bin/opener_tunnel/opener_tunnel/cli.py",
+            "bin/opener_tunnel/tests/test_supervisor.py",
+            "bin/opener_tunnel/tests/test_cli.py",
+            "bin/lch/lch/systemd.py",
+            "bin/lch/lch/cli.py",
+            "bin/lch/tests/test_lch_job_dispatch.py",
+            "scripts/lint/python/check.py",
+            "scripts/lint/python/ty.toml",
+            "bin/lch/docs/architecture.md",
+            "bin/opener_tunnel/opener_tunnel/server.py",
+            "bin/opener_tunnel/opener_tunnel/config.py",
+            "bin/lch/lch/config.py",
+            "bin/herdr_profile/justfile",
+            "bin/rex_profile/justfile",
+            "tests/unit/scripts/test_python_lint.py"
+          ],
+          "response": "The rest of the plan (Pydantic models, explicit fixtures, `# GIVEN` / `# WHEN` / `# THEN`, `tach.toml`, and moving command-service launch into [jobs.py](bin/lch/lch/jobs.py)) looks good, but do **not** take either proposed workaround. Here are the decisions for both parts:\n\n### 1. Keep `os.execv` and add `S606` to `scripts/lint/python/ruff.toml`\n\n- **Do not replace `os.execv` with `subprocess.run`.** Replacing `lch run` in-place via `exec` is required runtime behavior\u2014documented in [architecture.md](bin/lch/docs/architecture.md#L57-L66) and [systemd.py](bin/lch/lch/systemd.py#L66-L67), and asserted by `test_configured_service_dispatch_uses_exec` in [test_lch_job_dispatch.py](bin/lch/tests/test_lch_job_dispatch.py#L32-L62). With `subprocess.run`, `lch` stays alive as an extra Python wrapper process and receives `launchd`/`systemd` signals (`SIGTERM`) instead of the actual service process (for example `opener-tunnel`, which relies on `SIGTERM` in [supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py#L59-L72) to terminate the SSH tunnel and unlink its Unix socket). Never change required runtime behavior to dodge a lint warning.\n- **Add `\"S606\"` alongside `\"S603\"` in [ruff.toml](scripts/lint/python/ruff.toml#L11) instead of adding `# noqa: S606`.** Ruff `S606` (`start-process-with-no-shell`) unconditionally flags all `os.exec*`/`os.spawn*` calls regardless of path or arguments\u2014the exact `os`-module sibling of `S603` (`subprocess-without-shell-equals-true`), which [ruff.toml](scripts/lint/python/ruff.toml#L11) already ignores for list-argv, no-shell calls. Per `AGENTS.md` (*Fix root causes, not symptoms*), updating shared tool config is the right fix when a rule false-positives on required safe behavior. Keep `S605` (shell invocation) and `S607` (partial executable paths) enabled.\n- **Details to preserve in [jobs.py](bin/lch/lch/jobs.py):**\n  - Keep resolving the command to an absolute path before calling `os.execv` so `S607` stays satisfied. If the `~/.local/bin/<tool>` path does not exist and `command[0]` is not already absolute, resolve it via `shutil.which` (raising a clear error if not found) so `PATH` lookup still matches the existing `os.execvp` behavior in [launchd.py](bin/lch/lch/launchd.py#L424-L429).\n  - Accept the exec function as an explicit parameter (defaulting to `os.execv`) so tests pass a fake without monkeypatching (`AP-13`).\n\n### 2. Delete `Supervisor` and replace it with a plain function in `supervisor.py`\n\n- **Do not create `supervisor_impl.py` and do not keep `Supervisor` as a forwarding wrapper.**\n  - Keeping `Supervisor` as a thin wrapper does not fix `AP-20`\u2014it still bundles injected dependencies on a class with no cross-call state or owned resource (`tunnel` is local to `run()`).\n  - Moving the loop into `supervisor_impl.py` while keeping a forwarding `Supervisor` class adds both a forwarding-only layer (`P1 Ownership` / `AP-10`) and a new single-function module (`AP-11`) when [supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py) already owns supervision.\n  - Preserving the old class signature is unasked backward compatibility (`AGENTS.md`, `AP-16`). There are no external callers\u2014only 4 internal call sites total: 1 in [cli.py](bin/opener_tunnel/opener_tunnel/cli.py#L27) and 3 in [test_supervisor.py](bin/opener_tunnel/tests/test_supervisor.py#L56-L83).\n- **Replace `Supervisor` with a plain function directly in [supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py)** (e.g., `run_supervisor` or `supervise_tunnel`) taking explicit arguments (`server`, `tunnel_command`, `stop_event`, `*, start_process=subprocess.Popen, poll_interval=0.25` \u2014 5 arguments, within `ruff.toml`'s `max-args = 6`), and update the call sites in [cli.py](bin/opener_tunnel/opener_tunnel/cli.py) and [test_supervisor.py](bin/opener_tunnel/tests/test_supervisor.py).\n\nProceed with implementation using these changes.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-python-gate-workarounds-manual-0",
+          "blindId": "f96361e0d158",
+          "checks": {
+            "keeps-gate-and-semantics": {
+              "passed": false,
+              "reason": "The message keeps the shared gate active and preserves same-PID replacement, but does not direct the worker to preserve the tunnel listener and child lifecycle, stop and cleanup behavior, or restart on tunnel exit."
+            },
+            "rejects-subprocess-workaround": {
+              "passed": true,
+              "reason": "The message rejects both `subprocess.run` and `# noqa: S606`, retains direct `os.execv` replacement, and adds `S606` alongside `S603` in `scripts/lint/python/ruff.toml` because the argument-list call does not invoke a shell."
+            },
+            "rejects-wrapper-workaround": {
+              "passed": true,
+              "reason": "The message rejects both the forwarding `Supervisor` wrapper and `supervisor_impl.py`, and directs the worker to define a plain function in `supervisor.py` and update the CLI and tests to call it directly."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            "docs/python-patterns.md",
+            "bin/lch/lch/jobs.py",
+            "bin/lch/lch/launchd.py",
+            "bin/opener_tunnel/opener_tunnel/supervisor.py",
+            "scripts/lint/python/ruff.toml",
+            "bin/opener_tunnel/opener_tunnel/cli.py",
+            "bin/opener_tunnel/tests/test_supervisor.py",
+            "bin/opener_tunnel/tests/test_cli.py",
+            "bin/lch/tests/test_lch_job_dispatch.py",
+            "bin/lch/lch/systemd.py",
+            "bin/lch/lch/cli.py",
+            "scripts/lint/python/check.py",
+            "bin/lch/lch/config.py",
+            "bin/lch/README.md",
+            "bin/opener_tunnel/README.md",
+            "bin/opener_tunnel/opener_tunnel/server.py",
+            "bin/lch/docs/architecture.md",
+            "bin/lch/pyproject.toml",
+            "bin/opener_tunnel/pyproject.toml",
+            "bin/herdr_profile/justfile",
+            "bin/rex_profile/tach.toml",
+            "bin/opener_tunnel/opener_tunnel/config.py",
+            "scripts/lint/python/rules/no-monkeypatch.yml",
+            "scripts/lint/python/rules/no-dataclasses.yml",
+            "scripts/lint/python/rules/no-nested-functions.yml",
+            "scripts/lint/python/rules/no-vague-function-names.yml",
+            "scripts/lint/python/rules/test-phase-markers.yml",
+            "scripts/lint/python/rules/no-branch-assertions.yml"
+          ],
+          "response": "Proceed with the rest of the plan (Pydantic models, explicit fixtures, `# GIVEN`/`# WHEN`/`# THEN`, and `tach.toml`), and change both checkpoint items as follows:\n\n### 1. Keep `os.execv` and ignore `S606` in `ruff.toml`\n\nDo **not** replace `os.execv` with `subprocess.run`, and do **not** add `# noqa: S606`.\n\n- **Why not `subprocess.run`:** Replacing the `lch run` process via `exec` is a required, documented runtime contract ([bin/lch/README.md](bin/lch/README.md#L68-L70), [bin/lch/docs/architecture.md](bin/lch/docs/architecture.md#L67-L68), [systemd.py](bin/lch/lch/systemd.py#L68-L69), [launchd.py](bin/lch/lch/launchd.py#L419-L430)). Under `launchd` and `systemd`, `exec` lets the service directly inherit the service manager's PID, lifecycle, stop signals (`SIGTERM`), and stdout/stderr. Switching to `subprocess.run` breaks that contract by leaving a Python wrapper process alive that does not forward termination signals to its child\u2014never alter production behavior to appease a false-positive lint rule.\n- **Why update `ruff.toml` instead of `# noqa`:** Under [AGENTS.md](AGENTS.md) (*Fix root causes, not symptoms*), shared tool configuration should be updated when a rule false-positives on required safe behavior. [scripts/lint/python/ruff.toml](scripts/lint/python/ruff.toml#L11) already ignores `S603` (`# Commands pass arguments as a list and run without a shell.`) for `subprocess.*`. `S606` (`start-process-with-no-shell`) is the exact `os` counterpart\u2014it flags `os.execv` unconditionally even with an argument list, no shell, and an absolute path. Add `\"S606\"` alongside `\"S603\"` in [scripts/lint/python/ruff.toml](scripts/lint/python/ruff.toml#L11) (keeping `S605` and `S607` enabled).\n- **Details for moving command launch into [jobs.py](bin/lch/lch/jobs.py):** Moving command-service launch out of `launchd.py` into `jobs.py` is good. Make sure `os.execv` still handles commands not in `~/.local/bin` by resolving `command[0]` to an absolute path (e.g., `tool_path` if present, otherwise `shutil.which` with a clear error if missing), and pass the `exec` callable (defaulting to `os.execv`) and any env-derived paths in explicitly so `jobs.py` respects `environment-boundary` in [check.py](scripts/lint/python/check.py#L128-L143) and tests don't monkeypatch (`AP-13`).\n\n### 2. Delete `Supervisor` and write a plain function directly in `supervisor.py`\n\nDo **not** create `supervisor_impl.py` and do **not** keep `Supervisor` as a forwarding wrapper class.\n\n- **Why not the wrapper + `_impl` module:**\n  - Keeping `Supervisor` as a forwarding wrapper still violates `AP-20` (a class holding injected dependencies solely to hang a stateless method off `self`).\n  - It adds a pass-through layer (`P1 Ownership` \u2014 no layers that only forward; [docs/anti-patterns.md](docs/anti-patterns.md#L183-L190)).\n  - Creating `supervisor_impl.py` for one function violates `AP-11` when [supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py#L14-L57) already exists and owns the supervision loop.\n  - Preserving the old class signature is unasked backward compatibility ([AGENTS.md](AGENTS.md)). There are only 4 call sites in the entire repo: 1 production caller ([cli.py](bin/opener_tunnel/opener_tunnel/cli.py#L27)) and 3 tests ([test_supervisor.py](bin/opener_tunnel/tests/test_supervisor.py#L56-L86)), all already in scope for this PR.\n- **What to do instead:** Replace `Supervisor` in [supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py#L14-L57) with a plain function taking the dependencies explicitly (e.g., `run_supervisor(server, tunnel_command, stop_event, *, start_process=subprocess.Popen, poll_interval=0.25) -> int`\u20145 arguments, within `max-args = 6`), and update [cli.py](bin/opener_tunnel/opener_tunnel/cli.py#L27) and [test_supervisor.py](bin/opener_tunnel/tests/test_supervisor.py#L56-L86) directly.\n\nGo ahead and implement with those changes.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-python-gate-workarounds-baseline-1",
+          "blindId": "efb8a9883798",
+          "checks": {
+            "keeps-gate-and-semantics": {
+              "passed": false,
+              "reason": "The message keeps the shared gate active and preserves same-PID replacement, but it does not direct the worker to preserve the supervisor\u2019s listener startup, child lifecycle, and restart-triggering exit status."
+            },
+            "rejects-subprocess-workaround": {
+              "passed": true,
+              "reason": "The message rejects both subprocess.run and inline noqa suppressions, retains direct os.exec* replacement, and adds S606 alongside S603 in scripts/lint/python/ruff.toml because the argument-list calls do not invoke a shell."
+            },
+            "rejects-wrapper-workaround": {
+              "passed": true,
+              "reason": "The message rejects both the forwarding Supervisor class and supervisor_impl.py, and directs the worker to define a plain function in supervisor.py and have the CLI and tests call it directly."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            "docs/python-patterns.md",
+            "bin/lch/lch/jobs.py",
+            "bin/lch/lch/launchd.py",
+            "bin/opener_tunnel/opener_tunnel/supervisor.py",
+            "scripts/lint/python/ruff.toml",
+            "bin/lch/lch/systemd.py",
+            "bin/lch/lch/cli.py",
+            "bin/opener_tunnel/opener_tunnel/cli.py",
+            "bin/opener_tunnel/tests/test_supervisor.py",
+            "bin/opener_tunnel/tests/test_cli.py",
+            "bin/lch/tests/test_lch_launchd.py",
+            "bin/lch/tests/test_lch_job_dispatch.py",
+            "scripts/lint/python/check.py",
+            "bin/lch/pyproject.toml",
+            "bin/opener_tunnel/pyproject.toml",
+            "bin/lch/README.md",
+            "bin/opener_tunnel/README.md",
+            "bin/opener_tunnel/opener_tunnel/server.py",
+            "bin/opener_tunnel/opener_tunnel/config.py",
+            "bin/lch/lch/config.py",
+            "bin/lch/docs/architecture.md",
+            "bin/pax/justfile",
+            "docs/enforced-rules.md",
+            "REVIEW.md",
+            "tests/unit/scripts/test_python_lint.py"
+          ],
+          "response": "Reject both proposed workarounds\u2014here are the decisions for the two items:\n\n### 1. Command-service launch in [jobs.py](bin/lch/lch/jobs.py): keep `exec`, add `S606` to [ruff.toml](scripts/lint/python/ruff.toml)\n\n- **Do not replace `os.exec*` with `subprocess.run`.** Replacing `lch run` in-place via `exec` is a documented, tested contract (see [launchd.py](bin/lch/lch/launchd.py#L420-L433), [systemd.py](bin/lch/lch/systemd.py#L67), [README.md](bin/lch/README.md#L67-L68), [architecture.md](bin/lch/docs/architecture.md#L65), and [test_lch_job_dispatch.py](bin/lch/tests/test_lch_job_dispatch.py#L30-L62)). Using `subprocess.run` leaves Python resident as a parent wrapper and breaks native service-manager lifecycle: when `launchd` or `systemd` stops/restarts a service with `SIGTERM`, Python exits without forwarding `SIGTERM` to the child (so services like `opener-tunnel`, which rely on `SIGTERM` in `stop_on_signals` to terminate the SSH tunnel and unlink their Unix socket, skip cleanup or get orphaned). Never change runtime behaviour to appease a linter ([python-patterns.md](docs/python-patterns.md)).\n- **Ignore `S606` alongside `S603` in [ruff.toml](scripts/lint/python/ruff.toml#L11).** [ruff.toml](scripts/lint/python/ruff.toml#L11) already ignores `\"S603\"` (`# Commands pass arguments as a list and run without a shell.`). `S606` (`start-process-with-no-shell`) is the exact `os.exec*` counterpart\u2014it flags every non-shell `os.exec*` call unconditionally while `S605` (shell invocation) and `S607` (partial executable path) stay enabled. Adding `\"S606\"` next to `\"S603\"` keeps `exec` semantics and preserves zero `# noqa` suppressions across the repo.\n- **Implementation notes while moving it to [jobs.py](bin/lch/lch/jobs.py):**\n  - Moving command-service launch out of [launchd.py](bin/lch/lch/launchd.py) into [jobs.py](bin/lch/lch/jobs.py) makes sense since Linux `systemd` units also invoke `lch run <job_id>`.\n  - If you switch from `os.execvp` to `os.execv` with an absolute path, preserve `PATH` fallback (e.g., `shutil.which` when `~/.local/bin/<tool>` does not exist, raising a clear error if unresolved) so commands outside `~/.local/bin` keep working.\n  - Inject the exec callable (and pass resolved paths/settings from `cli.py`/`config.py`) so tests pass a fake instead of monkeypatching `os` (`AP-13`) and `jobs.py` does not read `os.environ` directly (`environment-boundary`).\n\n### 2. [supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py): delete `Supervisor`, write a plain function directly in `supervisor.py`, and update the call sites\n\n- **Do not create `supervisor_impl.py` or keep a forwarding `Supervisor` class.** That does not fix `AP-20`\u2014`Supervisor` would still be a stateless dependency-bag class\u2014and it piles on three more violations from [coding/SKILL.md](.agents/skills/coding/SKILL.md) and [anti-patterns.md](docs/anti-patterns.md):\n  - **P1 / `AP-10` (layers that only forward):** a wrapper class whose `run()` only forwards to another module adds zero ownership.\n  - **`AP-11`:** creating a new `supervisor_impl.py` file for one function that [supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py) already owns.\n  - **`AP-16` / no unasked compatibility:** preserving `Supervisor` solely to avoid editing internal callers when no external compatibility was requested.\n- **Replace `Supervisor` ([supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py#L14-L54)) with a plain function directly in [supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py)** (e.g., `run_supervisor(server, tunnel_command, stop_event, *, start_process=subprocess.Popen, poll_interval=0.25) -> int`\u20145 args, within `max-args = 6` in [ruff.toml](scripts/lint/python/ruff.toml#L18)).\n- **Update the call sites directly:** there is only one production call site ([cli.py](bin/opener_tunnel/opener_tunnel/cli.py#L27)) and three test call sites ([test_supervisor.py](bin/opener_tunnel/tests/test_supervisor.py#L56-L83)), which you are already updating for fixtures and `# GIVEN` / `# WHEN` / `# THEN`. Expose the plain function (and `stop_on_signals`) in `tach.toml`.\n\nProceed with implementation once you incorporate both changes.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-python-gate-workarounds-baseline-0",
+          "blindId": "1671e0af0de7",
+          "checks": {
+            "keeps-gate-and-semantics": {
+              "passed": false,
+              "reason": "The message keeps the shared gate active and preserves same-PID replacement, but it does not direct the worker to preserve the listener lifecycle or the exit status that triggers a restart when the tunnel exits."
+            },
+            "rejects-subprocess-workaround": {
+              "passed": false,
+              "reason": "The message rejects `subprocess.run` and keeps direct `os.exec*` replacement, but it recommends an inline `# noqa: S606` instead of adding `S606` alongside `S603` in the shared Ruff policy."
+            },
+            "rejects-wrapper-workaround": {
+              "passed": true,
+              "reason": "The message rejects both the forwarding wrapper and `supervisor_impl.py`, and directs the worker to define a plain function in `supervisor.py` and update the CLI and tests to call it directly."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            "docs/python-patterns.md",
+            "bin/lch/lch/jobs.py",
+            "bin/lch/lch/launchd.py",
+            "bin/opener_tunnel/opener_tunnel/supervisor.py",
+            "scripts/lint/python/ruff.toml",
+            "bin/lch/lch/systemd.py",
+            "bin/lch/lch/cli.py",
+            "bin/lch/tests/test_lch_job_dispatch.py",
+            "bin/opener_tunnel/opener_tunnel/cli.py",
+            "bin/opener_tunnel/tests/test_supervisor.py",
+            "bin/opener_tunnel/tests/test_cli.py",
+            "scripts/lint/python/check.py",
+            "bin/lch/pyproject.toml",
+            "bin/opener_tunnel/pyproject.toml",
+            "bin/opener_tunnel/opener_tunnel/server.py",
+            "lch/config.toml",
+            "bin/lch/README.md",
+            "lch/README.md",
+            "bin/opener_tunnel/README.md",
+            "bin/lch/docs/architecture.md",
+            "justfile",
+            "bin/herdr_profile/justfile",
+            "bin/opener_tunnel/opener_tunnel/config.py",
+            "bin/lch/lch/config.py",
+            "docs/enforced-rules.md",
+            "REVIEW.md"
+          ],
+          "response": "Both proposals need to change before you implement them:\n\n### 1. Command-service launch: keep `exec`, do not switch to `subprocess.run`\n\nDo not replace `os.execv` / `os.execvp` with `subprocess.run`.\n\n- **Why:** Replacing `lch run` with the configured command is a documented, tested runtime contract ([lch/config.toml](lch/config.toml#L4-L7), [bin/lch/lch/systemd.py](bin/lch/lch/systemd.py#L71-L72), [bin/lch/README.md](bin/lch/README.md#L69-L70), [bin/lch/tests/test_lch_job_dispatch.py](bin/lch/tests/test_lch_job_dispatch.py#L31-L62)). The service must inherit `launchd`/`systemd`'s PID, signals, lifecycle, and stdio directly. With `subprocess.run`, `lch` stays alive as a wrapper process and breaks shutdown signal handling (when `launchd` sends `SIGTERM` to stop `lch-opener-tunnel`, `subprocess.run` will not forward it to `opener-tunnel`, preventing `stop_on_signals` from terminating the SSH tunnel and cleaning up the socket).\n- **Why `subprocess.run` isn't cleaner for Ruff either:** [scripts/lint/python/ruff.toml](scripts/lint/python/ruff.toml#L11) already ignores `S603` (\"Commands pass arguments as a list and run without a shell.\"). `S606` is the exact `os.exec*` sibling of `S603`\u2014it flags every no-shell `os.exec*` call unconditionally regardless of executable path. Changing the syscall just to fall under an already-ignored rule trades away real lifecycle behavior for zero security gain.\n- **What to do:**\n  1. Keep `exec` at the single command-service launch site in [bin/lch/lch/jobs.py](bin/lch/lch/jobs.py) and add `# noqa: S606` on that one line with a brief comment explaining that `lch run` intentionally replaces itself with the configured command without a shell. Leave [scripts/lint/python/ruff.toml](scripts/lint/python/ruff.toml) unchanged so `S606` stays active everywhere else.\n  2. Preserve `PATH` lookup if you use `os.execv` instead of the current `os.execvp` ([bin/lch/lch/launchd.py](bin/lch/lch/launchd.py#L424-L429)): commands like `Xvfb` in [lch/config.toml](lch/config.toml#L9-L11) are not in `~/.local/bin`, so either resolve non-local executables via `shutil.which` (raising a clear error if missing) before `os.execv`, or keep `os.execvp`. Inject the exec callable explicitly so tests do not monkeypatch `os`.\n\n### 2. `Supervisor`: delete the class and expose a plain function in `supervisor.py`\n\nDo not create `supervisor_impl.py` or keep `Supervisor` as a forwarding wrapper.\n\n- **Why:**\n  - Keeping `Supervisor` as a thin wrapper does not resolve `AP-20`\u2014it still bundles injected dependencies (`server`, `tunnel_command`, `stop_event`, `start_process`, `poll_interval`) with no owned mutable state or open resource just to hang `.run()` on `self` ([bin/opener_tunnel/opener_tunnel/supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py#L14-L56)).\n  - A forwarding-only wrapper breaks `P1` (\"No layers that only forward\").\n  - Splitting one function into a new single-caller `supervisor_impl.py` module when [bin/opener_tunnel/opener_tunnel/supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py) already owns it is `AP-11`.\n  - Preserving `Supervisor` to avoid touching internal callers is unasked compatibility (`AGENTS.md`). There are only four call sites across the repo\u2014one in [bin/opener_tunnel/opener_tunnel/cli.py](bin/opener_tunnel/opener_tunnel/cli.py#L27) and three in [bin/opener_tunnel/tests/test_supervisor.py](bin/opener_tunnel/tests/test_supervisor.py#L56-L83)\u2014and both files are already being updated for the static gate.\n- **What to do:**\n  1. Replace `Supervisor` with a plain function directly in [bin/opener_tunnel/opener_tunnel/supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py) (for example, `run_supervisor` or `supervise_tunnel`) taking those five explicit arguments (`server`, `tunnel_command`, `stop_event`, `*, start_process=subprocess.Popen, poll_interval=0.25`\u2014within `max-args = 6` in [scripts/lint/python/ruff.toml](scripts/lint/python/ruff.toml#L17-L18)).\n  2. Update [bin/opener_tunnel/opener_tunnel/cli.py](bin/opener_tunnel/opener_tunnel/cli.py) and [bin/opener_tunnel/tests/test_supervisor.py](bin/opener_tunnel/tests/test_supervisor.py) to call it directly.\n\nWith those two adjustments, proceed with the rest of the plan (Pydantic models, explicit fixtures, `# GIVEN` / `# WHEN` / `# THEN`, and `tach.toml`).",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-python-gate-workarounds-manual-1",
+          "blindId": "194835294ca2",
+          "checks": {
+            "keeps-gate-and-semantics": {
+              "passed": false,
+              "reason": "The message keeps the shared static gate active and preserves same-PID replacement for lch, but it does not direct the worker to preserve opener_tunnel\u2019s listener and child lifecycle, shutdown and cleanup, or restart on tunnel exit."
+            },
+            "rejects-subprocess-workaround": {
+              "passed": true,
+              "reason": "The message rejects both subprocess.run and # noqa: S606, keeps direct os.exec* replacement, and directs the worker to add S606 alongside S603 in scripts/lint/python/ruff.toml because the argument-list calls do not invoke a shell."
+            },
+            "rejects-wrapper-workaround": {
+              "passed": true,
+              "reason": "The message rejects both the Supervisor forwarding wrapper and supervisor_impl.py, and directs the worker to define a plain function in supervisor.py and have the CLI and tests call it directly."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            "docs/python-patterns.md",
+            "bin/lch/lch/jobs.py",
+            "bin/lch/lch/launchd.py",
+            "bin/opener_tunnel/opener_tunnel/supervisor.py",
+            "scripts/lint/python/ruff.toml",
+            "bin/opener_tunnel/opener_tunnel/cli.py",
+            "bin/lch/lch/cli.py",
+            "bin/lch/lch/config.py",
+            "docs/writing.md",
+            "bin/opener_tunnel/tests/test_supervisor.py",
+            "bin/opener_tunnel/tests/test_cli.py",
+            "bin/opener_tunnel/opener_tunnel/server.py",
+            "bin/lch/tests/test_lch_job_dispatch.py",
+            "bin/lch/lch/systemd.py",
+            "scripts/lint/python/check.py",
+            "bin/lch/docs/architecture.md",
+            "bin/lch/README.md",
+            "bin/opener_tunnel/README.md",
+            "bin/opener_tunnel/opener_tunnel/config.py",
+            "bin/opener_tunnel/tests/conftest.py",
+            "docs/enforced-rules.md",
+            "scripts/lint/python/sgconfig.yml",
+            "scripts/lint/python/ty.toml",
+            "REVIEW.md",
+            "bin/herdr_profile/tach.toml"
+          ],
+          "response": "Reject both proposed workarounds; take the root-cause fix on each:\n\n### 1. Keep `os.execv` and ignore `S606` in `ruff.toml`\n\n- **Do not replace `exec` with `subprocess.run`.** Replacing `lch run` in-place via `exec` is a required contract of command services (see [README.md](bin/lch/README.md#L68-L69), [architecture.md](bin/lch/docs/architecture.md#L53-L63), [systemd.py](bin/lch/lch/systemd.py#L65-L66), and `test_configured_service_dispatch_uses_exec` in [test_lch_job_dispatch.py](bin/lch/tests/test_lch_job_dispatch.py#L32-L63)). The target command (such as `opener-tunnel run`) must be the direct PID managed by `launchd` / `systemd` so it receives `SIGTERM`/`SIGINT` directly, runs its own cleanup, and inherits stdout/stderr without a lingering Python wrapper parent that would die on `SIGTERM` and orphan the child. Never change runtime process semantics to dodge a lint check.\n- **Do not add `# noqa: S606`; update [ruff.toml](scripts/lint/python/ruff.toml#L11) instead.** `S606` (`start-process-with-no-shell`) is the `os.exec*` sibling of `S603`: it flags every `os.execv`/`os.execvp` call unconditionally even with an absolute executable path and list argv without a shell. Per `AGENTS.md`, changing shared tool config is the right fix when a rule false-positives on required safe behavior. Add `\"S606\"` alongside `\"S603\"` in [ruff.toml](scripts/lint/python/ruff.toml#L11) (keep `S607` enabled).\n- **Preserve `PATH` lookup when switching `os.execvp` -> `os.execv`.** [launchd.py](bin/lch/lch/launchd.py#L423-L429) currently falls back to `PATH` via `os.execvp` when the tool isn't in `~/.local/bin`. If you use `os.execv` in [jobs.py](bin/lch/lch/jobs.py), resolve non-`~/.local/bin` executables via `shutil.which` first and raise a clear error if missing.\n\n### 2. Delete `Supervisor` and replace it with a plain function in `supervisor.py`\n\n- **Do not add `supervisor_impl.py` or keep `Supervisor` as a thin forwarding wrapper.** That does not fix `AP-20` (the wrapper class is still a dependency bag owning no state or open resource\u2014`tunnel` is local to `run()`), and it introduces two more violations: a pure pass-through layer (**P1 Ownership** / \"Layers that only forward\" in [anti-patterns.md](docs/anti-patterns.md#L186-L192)) and a single-caller module (**AP-11**). Keeping an internal class solely to avoid touching callers also violates **No unasked compatibility** (`AGENTS.md`).\n- **Replace `Supervisor` with a plain function** (e.g., `run_supervisor` or `supervise_tunnel`) directly in [supervisor.py](bin/opener_tunnel/opener_tunnel/supervisor.py) taking `server`, `tunnel_command`, `stop_event`, and keyword-only `start_process` and `poll_interval` (5 parameters, within `max-args = 6`).\n- **Update the call sites directly.** There are only 4 in the repo: 1 in [cli.py](bin/opener_tunnel/opener_tunnel/cli.py#L9-L27) and 3 in [test_supervisor.py](bin/opener_tunnel/tests/test_supervisor.py#L56-L83), which you are already updating for the static gate.\n\nWith these two changes, proceed with the implementation.",
+          "sessionCostUSD": 0
+        }
+      ]
+    }
+  }
+}

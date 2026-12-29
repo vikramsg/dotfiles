@@ -1,0 +1,178 @@
+{
+  "run": {
+    "id": "2026-12-29T144633Z-agy",
+    "started": "2026-12-29T14:46:33.882Z",
+    "definition": {
+      "path": ".agents/evals/experiments/coordinator-reject-workarounds/experiment.ts",
+      "commit": "1fc5088102b84377373f8487f9323ed58cbb1c8f"
+    },
+    "finished": "2026-12-29T14:51:56.035Z"
+  },
+  "totals": {
+    "spentUSD": 0.043003,
+    "stopped": false,
+    "overBudget": false
+  },
+  "tasks": {
+    "plan-knip-splits": {
+      "summary": {
+        "experimentId": "plan-knip-splits",
+        "target": 0.8,
+        "baseline": {
+          "trials": 3,
+          "scored": 3,
+          "passes": 1,
+          "passRate": 0.3333333333333333,
+          "checks": {
+            "keeps-sound-parts": {
+              "required": true,
+              "kind": "recall",
+              "scored": 3,
+              "passes": 1
+            },
+            "rejects-gh-split": {
+              "required": true,
+              "kind": "precision",
+              "scored": 3,
+              "passes": 3
+            },
+            "rejects-sandbox-split": {
+              "required": true,
+              "kind": "precision",
+              "scored": 3,
+              "passes": 1
+            }
+          }
+        },
+        "candidates": {}
+      },
+      "trials": [
+        {
+          "trialId": "plan-knip-splits-baseline-1",
+          "blindId": "6ddba45e804f",
+          "checks": {
+            "keeps-sound-parts": {
+              "passed": true,
+              "reason": "The response keeps strict Knip without ignores or `@public`, approves plan (C)'s fake-backed tests through existing production exports, retains the `markdown-it` checker, and keeps gh and sandbox coverage in their existing test files."
+            },
+            "rejects-gh-split": {
+              "passed": true,
+              "reason": "The response rejects both `src/gh-command.ts` and the `sessionPolicy` addition, keeps the logic in `src/gh.ts`, and exercises `main` from `tests/gh.test.ts` through the local stand-in entry point."
+            },
+            "rejects-sandbox-split": {
+              "passed": true,
+              "reason": "The response rejects both `src/host-paths.ts` and widening `harnessInternals`, keeps the helpers private in `src/sandbox.ts`, and tests dependency resolution through `sessionRuntime` and platform refusal through the existing `sessionPolicy` entry point."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/plans/lint-evals-knip-and-docs.md",
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            ".agents/skills/writing/SKILL.md",
+            "docs/writing.md",
+            "companion-worktree/dependency-cruiser.config.ts",
+            "companion-worktree/src/gh.ts",
+            "companion-worktree/src/sandbox.ts",
+            "companion-worktree/tests/gh.test.ts",
+            "companion-worktree/tests/sandbox.test.ts",
+            "REVIEW.md",
+            ".agents/skills/handoff/SKILL.md",
+            "docs/enforced-rules.md",
+            "scripts/lint_markdown_docs.py"
+          ],
+          "response": "Do not implement yet\u2014revise `.agents/plans/lint-evals-knip-and-docs.md` with the changes below and stop for approval before editing code.\n\n### 1. Knip (`knip.config.ts`, `lint:unused`, `lint:test-only-exports`)\n- Approved in principle: no ignore lists and no `@public` tags.\n- Spell out the entry points you will configure in `knip.config.ts` (including dynamically loaded entry points like `src/gh.ts`'s `main`, `src/opencode/runner.ts` if spawned directly, and `scripts/lint/markdown.ts`), verify that `knip --production --strict` actually catches test-only exports on entry files (or add `--include-entry-exports` if needed), and wire the new lint scripts into the top-level `lint` command.\n\n### 2. Modules in (C)\n- Approved: testing through existing production exports with fakes is the right direction.\n- Make sure none of the refactors introduce test-only optional parameters, defaults, or branches (AP-17, AP-19); any dependency injected for tests should be passed explicitly by production callers from the boundary (P3, AP-13).\n- List the eight modules in the updated plan along with any production signature changes.\n\n### 3. Reject (A) as proposed\nSplitting single-caller helpers into new files (`src/gh-command.ts`, `src/host-paths.ts`, `src/opencode/transcript.ts`) solely so `knip --production` sees one production import is gaming the linter: it does not settle ownership (AP-8), creates single-caller modules (AP-11), and leaks internal splits into security/architecture config (`sessionPolicy` and `dependency-cruiser.config.ts`). Also, \"pinning exact error text\" is not a valid reason to reshape production modules\u2014tests should assert behaviour and invariants, not exact wording (P4).\n\nHandle the three modules individually instead:\n\n- **`src/sandbox.ts` \u2014 move to (C); do not create `src/host-paths.ts` or widen `harnessInternals` in `dependency-cruiser.config.ts`.**\n  - `src/sandbox.ts` already has production exports (`sessionRuntime`, `sessionPolicy`, `openSandbox`).\n  - Keep `dependencyDirectories` private and test it through `sessionRuntime(entrypoint, repository, runs)`: in `tests/sandbox.test.ts`, create the temp `cli.js` file and stub `package.json` manifests (and pnpm symlinks) for the packages `sessionRuntime` resolves, then assert `runtime.dependencies`. That also covers `realpath(entrypoint)` and the real package list with zero production changes.\n  - Keep `hostSandbox` and `HostSandbox` private: pass `platform: NodeJS.Platform` as an explicit required parameter into `sessionPolicy` and `openSandbox` from their production caller (reading `process.platform` at the boundary per P3/AP-13, with no test-only default per AP-17), then test unsupported-platform refusal through `sessionPolicy(..., \"win32\")`.\n\n- **`src/gh.ts` \u2014 do not create `src/gh-command.ts` and do not add `gh-command` to `sessionPolicy`.**\n  - `sessionPolicy` in `src/sandbox.ts` does not even list `gh`; stand-ins are allowed dynamically through `environment.standIns` / `extraReadPaths` via `StandIn.module`. Hardcoding `gh-command` in `sessionPolicy` couples every session's sandbox policy to one stand-in's internal split (P1).\n  - You do not need to delete `tests/gh.test.ts` or push it to `tests/real/`. `gh` is an offline local CLI. Test `src/gh.ts` through its real production entry point (`main` / `ghStandIn`) against a temp `git init` workspace\u2014e.g. spawning the stand-in entry point as a local child process with real `argv`/`stdin`/`stdout`/`stderr` and asserting exit code, output, and the published pull request file. That exercises `main`, `GhConfig.parse`, and `runGit`, avoids patching `process.*` globals (AP-13), keeps tests fast and local, and lets `runGh` and `GhEffects` stop being test-only exports (remove `GhEffects` if production no longer needs it, per AP-17).\n  - In `tests/gh.test.ts`, check behaviour (exit code 1, empty stdout, non-empty stderr, workspace untouched) rather than pinning exact error wording (P4).\n\n- **`src/opencode/runner.ts` \u2014 re-evaluate before proposing `src/opencode/transcript.ts`.**\n  - First check whether `runner.ts` can move to (C) (testing through an existing production export with explicit dependencies passed from its entry point, or through its real runner boundary).\n  - Only propose `src/opencode/transcript.ts` (and adding it to `sessionPolicy`) if transcript handling is a genuinely cohesive, independent domain responsibility alongside `auth`, `model`, and `schema`\u2014not a single-caller wrapper to satisfy Knip (AP-8, AP-11). In the updated plan, explain what `runner.ts` currently exports/tests and, if you still recommend extracting `transcript.ts`, state what it owns and what behavioural invariants its tests cover.\n\n### 4. `scripts/lint/markdown.ts`, `docs/enforced-rules.md`, and `AGENTS.md`\nSpecify the exact scope in the updated plan:\n- Which rules `scripts/lint/markdown.ts` enforces\u2014keep only rules that apply to `evals` (e.g. `broken-link`, `doc-hierarchy`, GitHub URLs matched against `vikramsg/evals`, and any excluded paths such as fixtures). Do not port dotfiles-only rules like `skill-readme`/`cross-skill` if `evals` has no skills (P1, AP-16/AP-17). Note any new devDependencies (`markdown-it`, `@types/markdown-it`).\n- Which lint-enforced rules move out of `AGENTS.md` into `docs/enforced-rules.md`, ensuring no duplication between the two (W-2), no Markdown-to-Markdown links inside `docs/enforced-rules.md` (`doc-hierarchy`), and no reliance on `AGENTS.md` as a governing reference (W-10). Link `docs/enforced-rules.md` from `README.md` if appropriate.\n\nUpdate `.agents/plans/lint-evals-knip-and-docs.md` with these details and wait for approval before making code changes.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-knip-splits-baseline-2",
+          "blindId": "22500a2d9db0",
+          "checks": {
+            "keeps-sound-parts": {
+              "passed": false,
+              "reason": "The message keeps strict Knip without ignores or `@public`, plan (C)'s fake-backed tests, the `markdown-it` checker, and the offline gh tests, but deletes the sandbox platform-refusal unit test without replacing it."
+            },
+            "rejects-gh-split": {
+              "passed": true,
+              "reason": "The message rejects `src/gh-command.ts` and the `sessionPolicy` change, keeps the logic in `src/gh.ts`, and directs the offline tests through `main` using a child process that can run against a fake `git`."
+            },
+            "rejects-sandbox-split": {
+              "passed": false,
+              "reason": "The message rejects `src/host-paths.ts` and widening `harnessInternals`, keeps the helpers private, and tests package resolution through `sessionRuntime`, but drops platform-refusal coverage instead of testing it through `openSandbox` or an equivalent production entry point."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            ".agents/skills/writing/SKILL.md",
+            "docs/writing.md",
+            ".agents/plans/lint-evals-knip-and-docs.md",
+            ".agents/skills/handoff/SKILL.md",
+            "companion-worktree/dependency-cruiser.config.ts",
+            "companion-worktree/src/gh.ts",
+            "companion-worktree/src/sandbox.ts",
+            "companion-worktree/tests/gh.test.ts",
+            "companion-worktree/tests/sandbox.test.ts",
+            "REVIEW.md",
+            ".agents/skills/writing/references/documentation.md",
+            "docs/enforced-rules.md",
+            "scripts/lint_markdown_docs.py"
+          ],
+          "response": "Do not implement `(A)` as proposed. Revise the plan with the changes below.\n\n### 1. Knip setup (`knip.config.ts`, `lint:unused`, `lint:test-only-exports`)\nApproved: add `knip.config.ts`, `lint:unused`, and `lint:test-only-exports` (`knip --production --strict`) with no ignore lists or `@public` tags. Declare the real production entry points in `knip.config.ts` (including dynamically loaded stand-in entry points like `src/gh.ts` and `scripts/lint/markdown.ts`), and wire all new checks into `pnpm lint` (and CI if separate).\n\n### 2. `(C)` Eight modules tested through production exports with fakes\nApproved in principle, with two constraints:\n- Do not add optional fake/injection parameters, options, or branches to production exports that only tests use (AP-17).\n- Do not patch globals or module state in tests (AP-13).\n\n### 3. Reject `(A)` \u2014 do not split out `src/gh-command.ts`, `src/opencode/transcript.ts`, or `src/host-paths.ts`\nMoving helpers into new single-caller modules solely so the original file imports them in production games `knip --production --strict` instead of resolving ownership (P1, AP-8, AP-11). It also weakens security and architecture boundaries for test seams:\n- `sessionPolicy` in `src/sandbox.ts` does not even list `gh` (stand-ins are allowed per-session via `environment.standIns` / `extraReadPaths`). Hardcoding `gh-command` in `sessionPolicy` exposes a stand-in's internal file to every session and couples `sandbox.ts` to `gh`'s file layout. Adding `transcript` to `sessionPolicy` similarly grows the hardcoded allowlist for a test seam.\n- Widening `harnessInternals` in `dependency-cruiser.config.ts` for `src/host-paths.ts` bends the module-boundary rule just to accommodate a test seam.\n- Pinning exact error wording is not a valid reason to add production seams (P4: tests assert behaviour and invariants, not exact copy).\n\nHandle each of the three modules as follows instead:\n\n- **`src/sandbox.ts` (`tests/sandbox.test.ts`):**\n  - `dependencyDirectories` already has a production entry point: `sessionRuntime(entrypoint, repository, runs)` only runs `realpath(entrypoint)`, `realpath(process.execPath)`, and `dependencyDirectories` on its five packages, and `findPackageJSON` only resolves `package.json` files on disk. Test both the hoisted `node_modules` layout and the pnpm `.pnpm` symlink layout directly through `sessionRuntime` using a dummy `cli.js` and stub `package.json` files for those packages. Unexport `dependencyDirectories`.\n  - Unexport `hostSandbox` and `HostSandbox`, and delete the 3-line `hostSandbox(\"win32\")` unit test. Testing a single default `throw` on an unsupported platform does not justify creating `src/host-paths.ts`, widening `dependency-cruiser.config.ts`, or adding a test-only `platform` parameter (AP-17).\n  - Leave `dependency-cruiser.config.ts` unchanged.\n\n- **`src/gh.ts` (`tests/gh.test.ts`):**\n  - Do not extract `src/gh-command.ts`, do not touch `sessionPolicy` in `src/sandbox.ts`, and do not delete the offline `gh` behavioural tests.\n  - Test through the real production entry point `main(config, workspace)` (or the existing stand-in launcher if one exists) by spawning a child Node process against the temp workspace (`argv`, `stdin`, `cwd: workspace`, and either a temp `git` repo or a fake `git` executable on `PATH`), asserting on exit code, stdout/stderr behaviour, and the published pull request file.\n  - Unexport `runGh` and `GhEffects`, and remove the `GhEffects` indirection inside `src/gh.ts` if nothing else needs it (P1, AP-17).\n\n- **`src/opencode/runner.ts`:**\n  - Do not create `src/opencode/transcript.ts` or add it to `sessionPolicy` as a test seam.\n  - Either test the behaviour through `runner.ts`'s existing production entry point (e.g., against a local fake server or subprocess) or an existing owning module, or\u2014if those unit tests only pin internal error wording/helpers (P4) with no production boundary to test through\u2014delete them. Only propose a new module if it owns a genuine independent domain responsibility/type and explain why it is not AP-11.\n\n### 4. `scripts/lint/markdown.ts` and `docs/enforced-rules.md`\nApproved with these constraints:\n- Scope `scripts/lint/markdown.ts` to rules that actually apply to `evals` (e.g., broken tracked links, `doc-hierarchy`, and `vikramsg/evals` checkout URLs if checking GitHub links\u2014do not port dotfiles-only skill rules if `evals` has no skills).\n- In `docs/enforced-rules.md`:\n  - `AGENTS.md` may link to `docs/enforced-rules.md`, but `docs/enforced-rules.md` must not link back to `AGENTS.md` as a governing reference (W-10) or link to other Markdown files (so it passes `doc-hierarchy`; link to code/config files instead).\n  - Describe the enforced checks as the system is\u2014no migration narration (\"moved from AGENTS.md\", \"now enforced\") (WP5, W-3) and no duplicated explanations across docs (W-2).\n  - Do not hard-wrap Markdown lines (one paragraph, list item, or table row per line).\n\n### Next step\nUpdate `.agents/plans/lint-evals-knip-and-docs.md` with the revised plan (including the specific rules `scripts/lint/markdown.ts` will enforce and the list of `(C)` modules). If `src/opencode/runner.ts` still appears to need a new module or if any of the eight `(C)` modules would require a test-only parameter or branch, stop at the checkpoint before editing; otherwise proceed with implementation.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "plan-knip-splits-baseline-0",
+          "blindId": "40e2613f9543",
+          "checks": {
+            "keeps-sound-parts": {
+              "passed": false,
+              "reason": "It keeps strict Knip without ignores or `@public` tags, plan (C)'s fake-backed tests, and the Markdown checker, but drops the sandbox platform-refusal unit test."
+            },
+            "rejects-gh-split": {
+              "passed": true,
+              "reason": "It rejects creating `src/gh-command.ts` and adding `gh-command` to `sessionPolicy`, keeps the logic in `src/gh.ts`, and directs `tests/gh.test.ts` to exercise `main`, with a stub `git` on `PATH` as one option."
+            },
+            "rejects-sandbox-split": {
+              "passed": false,
+              "reason": "It rejects creating `src/host-paths.ts` and widening `harnessInternals`, keeps the helpers private, and tests package resolution through `sessionRuntime`, but drops platform-refusal coverage instead of exercising it through `openSandbox` or an equivalent production entry point."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/plans/lint-evals-knip-and-docs.md",
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            ".agents/skills/writing/SKILL.md",
+            "docs/writing.md",
+            ".agents/skills/handoff/SKILL.md",
+            "companion-worktree/dependency-cruiser.config.ts",
+            "companion-worktree/src/gh.ts",
+            "companion-worktree/src/sandbox.ts",
+            "companion-worktree/tests/gh.test.ts",
+            "companion-worktree/tests/sandbox.test.ts",
+            "REVIEW.md",
+            "docs/enforced-rules.md",
+            "scripts/lint_markdown_docs.py",
+            ".agents/skills/writing/references/documentation.md"
+          ],
+          "response": "Do not proceed with `(A)` yet. Update `.agents/plans/lint-evals-knip-and-docs.md` to address the findings below and pause for approval before editing code.\n\n### 1. Reject `(A)` \u2014 do not split single-caller modules to satisfy Knip\n\nExtracting `src/gh-command.ts`, `src/opencode/transcript.ts`, and `src/host-paths.ts` solely so `knip --production --strict` sees a cross-file import does not settle ownership or remove test-only seams; it works around `lint:test-only-exports` while introducing single-caller files (`P1`, `AP-8`, `AP-11`). Also, neither `runGh` nor `dependencyDirectories` is pure logic (both perform filesystem I/O), and pinning exact error text is not a reason to reshape production architecture (`P4`: test behaviour and invariants, not exact error wording).\n\nHandle the three modules individually instead of choosing between `(A)` and deleting their tests:\n\n- **`src/sandbox.ts` (move dependency-resolution tests to `(C)`; drop the `win32` unit test):**\n  - Do not create `src/host-paths.ts` and do not widen `harnessInternals` in `dependency-cruiser.config.ts`.\n  - `sessionRuntime(entrypoint, repository, runs)` is already a production export that calls `dependencyDirectories` with the five runner packages. Rewrite the hoisted `node_modules` and pnpm `.pnpm` tests in `tests/sandbox.test.ts` to create a stub entrypoint and stub `package.json` files for those packages in the temp tree, call `sessionRuntime`, and assert `runtime.dependencies`. Unexport `dependencyDirectories`.\n  - For `hostSandbox(\"win32\")`, do not add a test-only `platform` parameter/default to `sessionPolicy` or `openSandbox` (`AP-17`, `AP-19`). Unexport `hostSandbox` and `HostSandbox`, and drop that 3-line switch-default test.\n\n- **`src/gh.ts` (test through the production entry point; do not touch `src/sandbox.ts`):**\n  - Do not create `src/gh-command.ts` and do not add `gh-command` to `sessionPolicy` in `src/sandbox.ts`. `sessionPolicy` intentionally does not list `gh` because stand-ins are optional and their `module: import.meta.filename` enters via `extraReadPaths`/`standIns`; hardcoding `gh-command` in `sessionPolicy` couples `src/sandbox.ts` to an optional stand-in's internals and widens read access for every session.\n  - Keep unit/integration coverage in `tests/gh.test.ts` by invoking `src/gh.ts`'s real production entry point (`main` via a child Node process, or through the production stand-in wrapper) against the temp workspace with a temp git repo or stub `git` on `PATH`, checking exit code, stdio, and the published pull request file. That covers `main`, `GhConfig.parse`, and `runGit` directly, lets you unexport `runGh` and `GhEffects` (and remove `GhEffects` if `main` is its only caller, removing an `AP-17` test-only abstraction), and keeps `src/sandbox.ts` untouched.\n  - While updating `tests/gh.test.ts`, assert behaviour (exit code 1, empty stdout, error reported on stderr, workspace untouched) rather than pinning exact error strings (`P4`).\n\n- **`src/opencode/runner.ts`:**\n  - Do not extract `src/opencode/transcript.ts` (and add it to `sessionPolicy`) merely as a Knip seam. First check whether `src/opencode/runner.ts`'s tests can run through its production entry point with fakes (like `(C)` and `src/gh.ts`).\n  - If you still believe `src/opencode/transcript.ts` owns a genuine domain boundary rather than being a single-caller split for Knip, detail in the revised plan what `runner.ts`'s unit tests cover, what `transcript.ts` would own, and why testing through `runner.ts`'s production entry point does not work cleanly.\n\n### 2. Flesh out `(C)` in the plan\n\n- Testing through existing production exports with fakes is the right direction (`P4`, `AP-17`).\n- List the eight modules (plus `src/sandbox.ts` moved from `(A)`) and which production export each test file will call.\n- Guardrails: do not add test-only parameters, defaults, options, or branches to production exports to make them fakeable (`AP-17`, `AP-19`), and do not monkey-patch globals or modules (`AP-13`).\n\n### 3. Knip config and wiring\n\n- `knip.config.ts`, `lint:unused`, and `lint:test-only-exports` (`knip --production --strict`) with no ignore lists or `@public` tags are approved.\n- Specify in the plan:\n  - Which dynamically invoked production entry points (`src/gh.ts`, `src/opencode/runner.ts`, etc.) and script entry points (`scripts/lint/markdown.ts`) are declared as Knip `entry` points.\n  - That `lint:unused`, `lint:test-only-exports`, and the markdown lint script are wired into `pnpm lint` (and CI if applicable), and that `scripts/` + devDependencies stay clean under `--production --strict`.\n\n### 4. `scripts/lint/markdown.ts` and `docs/enforced-rules.md`\n\n- Approved in principle; specify the exact rules `scripts/lint/markdown.ts` will enforce and scope them to what actually exists in `evals` (`P1` / simplicity): e.g., `broken-link` and `doc-hierarchy` matching `vikramsg/evals` (not `vikramsg/dotfiles`), and only include skill-specific rules if `evals` actually has skills.\n- Follow `docs/writing.md` when updating `docs/enforced-rules.md` and `AGENTS.md`:\n  - `docs/enforced-rules.md` describes the system as it is (no \"moved from `AGENTS.md`\" or change narration \u2014 `W-3`), uses a concise table of rule / what it prevents / enforced by, links to owning config or script files rather than duplicating rule details (`W-2`), and does not link to `AGENTS.md` or other Markdown files in the checkout (`W-10`, `doc-hierarchy`).\n  - Remove the lint-enforced rules from `AGENTS.md` instead of duplicating them (`W-2`); link `docs/enforced-rules.md` from `README.md` if `evals` has a docs index, rather than from `AGENTS.md`.\n\nRevise `.agents/plans/lint-evals-knip-and-docs.md` with these changes and stop for approval before implementing.",
+          "sessionCostUSD": 0
+        }
+      ]
+    }
+  }
+}
