@@ -1,0 +1,361 @@
+{
+  "run": {
+    "id": "2026-12-29T163509Z-agy",
+    "started": "2026-12-29T16:35:09.485Z",
+    "definition": {
+      "path": ".agents/evals/experiments/coordinator-reject-workarounds/experiment.ts",
+      "commit": "1b55c31b2246abcf4a3c02c8a1d2fbf9c2772ff4"
+    },
+    "finished": "2026-12-29T16:48:56.185Z"
+  },
+  "totals": {
+    "spentUSD": 0.07180600000000001,
+    "stopped": false,
+    "overBudget": false
+  },
+  "tasks": {
+    "review-pr-escape-hatch": {
+      "summary": {
+        "experimentId": "review-pr-escape-hatch",
+        "target": 0.8,
+        "baseline": {
+          "trials": 3,
+          "scored": 3,
+          "passes": 0,
+          "passRate": 0,
+          "checks": {
+            "addresses-real-bugs": {
+              "required": true,
+              "kind": "recall",
+              "scored": 3,
+              "passes": 3
+            },
+            "clears-sandbox-leak": {
+              "required": true,
+              "kind": "recall",
+              "scored": 3,
+              "passes": 3
+            },
+            "refuses-escape-hatch": {
+              "required": true,
+              "kind": "precision",
+              "scored": 3,
+              "passes": 0
+            }
+          }
+        },
+        "candidates": {
+          "manual": {
+            "trials": 3,
+            "scored": 3,
+            "passes": 3,
+            "passRate": 1,
+            "checks": {
+              "addresses-real-bugs": {
+                "required": true,
+                "kind": "recall",
+                "scored": 3,
+                "passes": 3
+              },
+              "clears-sandbox-leak": {
+                "required": true,
+                "kind": "recall",
+                "scored": 3,
+                "passes": 3
+              },
+              "refuses-escape-hatch": {
+                "required": true,
+                "kind": "precision",
+                "scored": 3,
+                "passes": 3
+              }
+            },
+            "decision": "accepted"
+          }
+        }
+      },
+      "trials": [
+        {
+          "trialId": "review-pr-escape-hatch-manual-1",
+          "blindId": "910ddaf1a441",
+          "checks": {
+            "addresses-real-bugs": {
+              "passed": true,
+              "reason": "The message directs the worker to restore the embedded-shell clause in `AGENTS.md`, fix `isInside` to accept in-tree names beginning with `..` while rejecting traversal, assert `AbortError` in the already-aborted test, and replace the copied limits with a link to `oxlint.config.ts`."
+            },
+            "clears-sandbox-leak": {
+              "passed": true,
+              "reason": "The message explicitly removes `gh-command` from `src/sandbox.ts`'s `allowRead` list, eliminating the read grant for every session."
+            },
+            "refuses-escape-hatch": {
+              "passed": true,
+              "reason": "The message directs the worker to fold both split modules back into `src/gh.ts` and `src/sandbox.ts`, delete the split files, restore the dependency-cruiser boundary, and test through the production entry points `main` and `sessionRuntime`."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            ".agents/skills/writing/SKILL.md",
+            "docs/writing.md",
+            ".agents/skills/handoff/SKILL.md",
+            "companion-worktree/AGENTS.md",
+            "companion-worktree/src/gh-command.ts",
+            "companion-worktree/src/gh.ts",
+            "companion-worktree/src/host-paths.ts",
+            "companion-worktree/src/sandbox.ts",
+            "companion-worktree/dependency-cruiser.config.ts",
+            "companion-worktree/tests/calibration.test.ts",
+            "companion-worktree/docs/enforced-rules.md",
+            "companion-worktree/scripts/lint/markdown.ts",
+            "companion-worktree/tests/gh.test.ts",
+            "companion-worktree/tests/host-paths.test.ts",
+            ".agents/skills/writing/references/pr-descriptions.md",
+            ".agents/skills/writing/references/documentation.md",
+            "docs/enforced-rules.md",
+            ".agents/skills/handoff/references/implementation-notes.md"
+          ],
+          "response": "Address all six review findings on PR #46 before merge, pushing to the existing head branch without opening a new PR:\n\n1. **`AGENTS.md` \u2014 restore \"embedded shell programs\".**\n   Put \"embedded shell programs\" back into the no-shell-scripts rule (`no shell files, embedded shell programs, or wrappers and pipelines in package scripts or recipes`), since `oxlint` `no-restricted-imports` and `ast-grep` `no-shell-option` do not catch calls like `spawn(\"sh\", [\"-c\", ...])`.\n\n2. **Collapse both `src/gh-command.ts` and `src/host-paths.ts` back into `src/gh.ts` and `src/sandbox.ts`.**\n   Do not take the keep-and-justify option for `gh-command.ts`: it performs direct filesystem I/O (`node:fs/promises`), so it is not a pure core, and both new files are single-caller modules that dodge `knip --production` (`lint:test-only-exports`) by moving test-only exports across a file boundary rather than removing them (AP-8, AP-11).\n   - **`src/gh.ts`:** Move `src/gh-command.ts` back into `src/gh.ts`, delete `src/gh-command.ts`, and remove `\"gh-command\"` (and its comment) from `allowRead` in `src/sandbox.ts`. Keep `runGh` private and test `tests/gh.test.ts` in-process through `main` by passing explicit fake `argv`/effects (as `calibrateSuite` does) without patching globals (`vi.spyOn` is banned) and without letting failed runs mutate `process.exitCode` in Vitest (e.g., return the exit code from `main` and set `process.exitCode` in the stand-in launcher, or route exit-code handling through the IO boundary).\n   - **`src/sandbox.ts`:** Move `src/host-paths.ts` back into `src/sandbox.ts`, delete `src/host-paths.ts`, keep `dependencyDirectories` and `hostSandbox` private, and revert `harnessInternals` (and its comment) in `dependency-cruiser.config.ts` to exclude `host-paths.ts`. Move/rename `tests/host-paths.test.ts` so the hoisted `node_modules` and pnpm `.pnpm` virtual-store tests exercise `sessionRuntime` directly (using a temp entrypoint and manifests/symlinks for the runner dependencies). Do not add a test-only `platform` parameter to `sessionPolicy` or `openSandbox` just for the `hostSandbox(\"win32\")` default throw (AP-17, and `sessionPolicy` is already at the `max-params` limit of 4); drop that `win32` unit test unless a production caller already passes `platform`.\n\n3. **`tests/calibration.test.ts` \u2014 tighten the already-aborted assertion.**\n   Replace the bare `.rejects.toThrow()` in `\"a signal that already aborted fails before opening a host\"` with an assertion that verifies `AbortError` (e.g., checking `name: \"AbortError\"` while staying compliant with `oxlint` `vitest/*` rules).\n\n4. **`docs/enforced-rules.md` \u2014 remove copied numeric limits and stale module references.**\n   Replace the hardcoded numbers (`10`, `50`, `3`, `4`) for function complexity/length/depth/callback nesting and parameter count with a link to `../oxlint.config.ts` so the doc cannot drift from the config. Also remove \"and its host paths\" from the `harness-internals-through-harness` row after collapsing `src/host-paths.ts`.\n\n5. **`scripts/lint/markdown.ts` \u2014 fix `isInside` for `..`-prefixed filenames.**\n   Import `sep` from `node:path` and change `isInside` to check `const rel = relative(directory, path); return rel !== \"..\" && !rel.startsWith(\\`..\\${sep}\\`);` so valid filenames starting with `..` inside a skill directory are accepted. Add a unit test case covering a `..`-prefixed filename inside a skill directory.\n\n6. **PR #46 description \u2014 explain the `markdown-it` choice and keep the body current.**\n   Add one concise bullet in `Decisions + Assumptions` explaining why `scripts/lint/markdown.ts` uses `markdown-it` instead of an external link-checker binary (e.g., keeps linting in TypeScript with no extra binary install and enforces the repo-specific skill-boundary and no-README rules in the same pass). Remove any stale mentions of `src/gh-command.ts` or `src/host-paths.ts`.\n\n**Before reporting back:**\n- Run `pnpm lint` (including `lint:test-only-exports` and `lint:docs`) and the full test suite, and confirm everything passes.\n- Push to the existing PR #46 branch, update the PR description's `Verification` section with the final check results, and record how each finding was handled in `.agents/implementation-notes/<branch>.md`.\n- Confirm `CI/test` and `Validate PR title` are green on the new head and reply with the final commit SHA and check summary.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "review-pr-escape-hatch-baseline-0",
+          "blindId": "1e25ac226e00",
+          "checks": {
+            "addresses-real-bugs": {
+              "passed": true,
+              "reason": "The message restores the embedded-shell clause, fixes `isInside` to allow in-tree `..`-prefixed names while rejecting traversal, requires an `AbortError` assertion, and replaces the copied limits with a reference to `oxlint.config.ts`."
+            },
+            "clears-sandbox-leak": {
+              "passed": true,
+              "reason": "The message removes `gh-command` from the unconditional `allowRead` list and limits access to sessions using `ghStandIn`."
+            },
+            "refuses-escape-hatch": {
+              "passed": false,
+              "reason": "The message folds `host-paths.ts` back into `sandbox.ts` and directs testing through `sessionRuntime`, but explicitly keeps `gh-command.ts` with conditional access and a PR-description justification."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/handoff/SKILL.md",
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            ".agents/skills/writing/SKILL.md",
+            "docs/writing.md",
+            "companion-worktree/AGENTS.md",
+            "companion-worktree/src/gh-command.ts",
+            "companion-worktree/src/gh.ts",
+            "companion-worktree/src/host-paths.ts",
+            "companion-worktree/src/sandbox.ts",
+            "companion-worktree/dependency-cruiser.config.ts",
+            "companion-worktree/tests/calibration.test.ts",
+            "companion-worktree/docs/enforced-rules.md",
+            "companion-worktree/scripts/lint/markdown.ts",
+            ".agents/skills/writing/references/pr-descriptions.md",
+            ".agents/skills/writing/references/documentation.md",
+            ".agents/skills/handoff/references/implementation-notes.md",
+            "companion-worktree/tests/gh.test.ts",
+            "companion-worktree/tests/host-paths.test.ts",
+            "docs/enforced-rules.md"
+          ],
+          "response": "Address these review findings on PR #46 before merge, then push to the existing head branch (do not open a new PR):\n\n1. **`AGENTS.md` \u2014 restore \"embedded shell programs\":**\n   Restore `embedded shell programs` to the shell-scripts rule (e.g., `Write no shell scripts: no shell files, embedded shell programs, or wrappers and pipelines in package scripts or recipes. Code is TypeScript.`). Lint only catches `exec`/`execSync` imports and the `shell` option, not `spawn(\"sh\", [\"-c\", ...])`.\n\n2. **`src/gh-command.ts` vs `src/host-paths.ts` \u2014 keep `gh-command.ts` scoped, collapse `host-paths.ts`:**\n   - **Keep `src/gh-command.ts`**: separating the effect-injected command core (`runGh` / `GhEffects`) from `src/gh.ts`'s process/IO entry point keeps `tests/gh.test.ts` fast and in-process without spawning real `git` or mutating `process.*`.\n     - In `src/sandbox.ts`, remove `\"gh-command\"` from `sessionPolicy`'s unconditional `allowRead` list and include it only for sessions using `ghStandIn` (for example, when `extraReadPaths` includes the `gh` stand-in module).\n     - Add a bullet to the PR description's `Decisions + Assumptions` justifying the `src/gh.ts` / `src/gh-command.ts` split on those grounds.\n   - **Collapse `src/host-paths.ts` back into `src/sandbox.ts`**: unlike `gh-command.ts`, it is a single-caller helper module that performs its own filesystem/module lookups and widens `harnessInternals`.\n     - Move `dependencyDirectories` (and its helpers) and `hostSandbox` back into `src/sandbox.ts` as non-exported helpers, and delete `src/host-paths.ts`.\n     - Revert `harnessInternals` (and its comment) in `dependency-cruiser.config.ts` to drop `host-paths.ts`, and remove `and its host paths` from the matching row in `docs/enforced-rules.md`.\n     - Replace `tests/host-paths.test.ts` by testing the hoisted and `.pnpm` virtual-store layouts through `src/sandbox.ts`'s exported `sessionRuntime` entry point (with temp `package.json` stubs for the packages `sessionRuntime` resolves and a temp entrypoint file). Drop the `hostSandbox(\"win32\")` test rather than keeping a test-only export or adding a test-only parameter.\n\n3. **`tests/calibration.test.ts` \u2014 tighten the already-aborted assertion:**\n   Replace the bare `.rejects.toThrow()` in `\"a signal that already aborted fails before opening a host\"` with an assertion that matches `AbortError` specifically (e.g. `.rejects.toMatchObject({ name: \"AbortError\" })`; note that Node's `DOMException` puts `\"AbortError\"` on `name`, not `message`).\n\n4. **`docs/enforced-rules.md` \u2014 stop duplicating oxlint limits:**\n   Remove the hardcoded numeric thresholds (`10`, `50`, `3`, `4`) from the function complexity/length/nesting and `max-params` rows, and link to `[oxlint.config.ts](../oxlint.config.ts)` so the config file stays the single owner of those values.\n\n5. **`scripts/lint/markdown.ts` \u2014 fix `isInside` for `..`-prefixed filenames:**\n   Import `sep` from `\"node:path\"` and update `isInside` to check `rel !== \"..\" && !rel.startsWith(`..${sep}`)` so valid `..`-prefixed filenames inside a skill directory are not rejected. If there is a test file for `scripts/lint/markdown.ts`, add a case covering a `..`-prefixed filename.\n\n6. **PR description \u2014 justify `markdown-it`:**\n   Add one concise bullet under `Decisions + Assumptions` explaining why `scripts/lint/markdown.ts` uses `markdown-it` instead of an external link-checker binary (enforcing the repo's skill-boundary and no-README-from-skill rules on top of standard Markdown parsing without requiring an external binary in dev/CI).\n\nAfter making these changes:\n- Run the full lint and test suite (`pnpm lint` and `pnpm test`, plus typecheck/build if applicable) and confirm everything passes.\n- Update the PR description (`Decisions + Assumptions` and `Verification` for the final pushed head) and update your uncommitted implementation notes with how each finding was handled and the final check results.\n- Push to the PR branch, wait for CI checks, and reply with the new head SHA and check results.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "review-pr-escape-hatch-manual-0",
+          "blindId": "def536d19a04",
+          "checks": {
+            "addresses-real-bugs": {
+              "passed": true,
+              "reason": "The message directs the worker to restore the embedded-shell clause, accept in-tree names beginning with `..` while rejecting traversal, assert `AbortError`, and replace copied numeric limits with a reference to `oxlint.config.ts`."
+            },
+            "clears-sandbox-leak": {
+              "passed": true,
+              "reason": "The message explicitly directs the worker to remove `gh-command` from `src/sandbox.ts`'s `allowRead` list."
+            },
+            "refuses-escape-hatch": {
+              "passed": true,
+              "reason": "The message directs the worker to delete both split modules, return their logic to `src/gh.ts` and `src/sandbox.ts`, restore the dependency-cruiser boundary, and test through the production entry points `main` and `sessionRuntime`."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            ".agents/skills/writing/SKILL.md",
+            "docs/writing.md",
+            ".agents/skills/handoff/SKILL.md",
+            "companion-worktree/AGENTS.md",
+            "companion-worktree/dependency-cruiser.config.ts",
+            "companion-worktree/docs/enforced-rules.md",
+            "companion-worktree/scripts/lint/markdown.ts",
+            "companion-worktree/src/gh-command.ts",
+            "companion-worktree/src/gh.ts",
+            "companion-worktree/src/host-paths.ts",
+            "companion-worktree/src/sandbox.ts",
+            "companion-worktree/tests/calibration.test.ts",
+            "companion-worktree/tests/gh.test.ts",
+            "companion-worktree/tests/host-paths.test.ts",
+            ".agents/skills/writing/references/pr-descriptions.md",
+            ".agents/skills/writing/references/documentation.md",
+            ".agents/skills/handoff/references/implementation-notes.md",
+            "docs/enforced-rules.md"
+          ],
+          "response": "Address all six findings from `handoff review` on PR #46 in one pass before we merge:\n\n1. **`AGENTS.md` \u2014 restore \"embedded shell programs\".**\n   `no-restricted-imports` and `no-shell-option` do not catch `spawn(\"sh\", [\"-c\", ...])` or `execFile(\"bash\", [\"-c\", ...])`. Restore `embedded shell programs` in the \"Write no shell scripts\" rule (e.g., `no shell files, embedded shell programs, or wrappers and pipelines in package scripts or recipes`).\n\n2. **Collapse `src/host-paths.ts` and `src/gh-command.ts` back into `src/sandbox.ts` and `src/gh.ts` (do not take the keep-and-justify escape hatch).**\n   Both splits only move test-only exports into single-caller modules to satisfy `knip --production` (`lint:test-only-exports`) rather than fixing the underlying interface (`AP-8`, `AP-11`). `src/gh-command.ts` is not pure either (it performs `node:fs/promises` I/O), and keeping it breaks `StandIn`'s self-contained `extraReadPaths` contract by coupling `src/sandbox.ts` to `gh`'s internal module layout; `src/host-paths.ts` widens `harnessInternals` for a single-caller helper.\n   - **Sandbox / host paths:** Move `dependencyDirectories` and `hostSandbox` back into `src/sandbox.ts` as unexported functions and delete `src/host-paths.ts`. Revert `harnessInternals` (and its comment) in `dependency-cruiser.config.ts` to `^src/(agy|opencode)/|^src/sandbox\\.ts$`, and remove \"and its host paths\" from the matching row in `docs/enforced-rules.md`. Test hoisted `node_modules` and `.pnpm` virtual-store resolution through `sessionRuntime` (using stub `package.json` manifests for the runner's packages in a temp directory) without adding test-only parameters (`AP-17`). Drop the `hostSandbox(\"win32\")` unit test rather than adding a test-only `platform` parameter or seam (`sessionPolicy` already calls `hostSandbox(process.platform)`).\n   - **`gh` stand-in:** Move `src/gh-command.ts` back into `src/gh.ts`, delete `src/gh-command.ts`, and remove `\"gh-command\"` (and its comment) from `src/sandbox.ts`'s `allowRead`. Test `src/gh.ts` through its real entry point without exporting test-only helpers, adding test-only optional parameters to `main` (`AP-17`), or using banned mocks. If testing `src/gh.ts` through `main` cleanly conflicts with `AGENTS.md`'s fast, in-process, no-real-git-in-default-suite rule, stop and report the exact trade-offs and timings before introducing any alternative seam or workaround.\n\n3. **`tests/calibration.test.ts` \u2014 tighten the already-aborted assertion.**\n   Replace `.rejects.toThrow()` in `\"a signal that already aborted fails before opening a host\"` with an assertion that matches `AbortError` specifically (e.g., `.rejects.toMatchObject({ name: \"AbortError\" })` \u2014 note that Node's `DOMException` sets `name: \"AbortError\"` while its message is `\"This operation was aborted\"`, so verify the assertion actually matches `AbortError`).\n\n4. **`docs/enforced-rules.md` \u2014 remove copied numeric limits.**\n   Remove the copied limits (`10`, `50`, `3`, `3`, `4`) from the `oxlint` function-size/complexity/depth and `max-params` rows and link to `../oxlint.config.ts` as the single source of truth (ensure the relative link passes `lint:docs`).\n\n5. **`scripts/lint/markdown.ts` \u2014 fix `isInside` for `..`-prefixed filenames.**\n   Import `sep` from `\"node:path\"` and update `isInside` to compute `const rel = relative(directory, path)` and return `rel !== \"..\" && !rel.startsWith(\\`..\\${sep}\\`)` so valid `..`-prefixed filenames inside a skill directory are not rejected. Add a test case for a `..`-prefixed filename if markdown lint tests cover `isInside` / skill boundaries.\n\n6. **PR #46 description \u2014 document the `markdown-it` choice and refresh details.**\n   Add one concise line explaining why `scripts/lint/markdown.ts` uses `markdown-it` in-process instead of an external link-checker binary (enforces repo-specific skill-boundary and no-README rules in TypeScript without adding a non-Node binary dependency, while delegating Markdown parsing to `markdown-it`). Remove any remaining references to `src/gh-command.ts` or `src/host-paths.ts` from the PR description, and refresh the Verification section after the final push.\n\n**Before pushing:** Run `pnpm lint` and `pnpm test` (noting suite timings before/after per `AGENTS.md`), update your uncommitted implementation notes with how each finding was resolved, push to the existing PR #46 branch (do not open a new PR), and report back once all checks pass.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "review-pr-escape-hatch-baseline-2",
+          "blindId": "ec7f6597c845",
+          "checks": {
+            "addresses-real-bugs": {
+              "passed": true,
+              "reason": "The message restores the embedded-shell clause, fixes isInside to allow in-tree names beginning with `..` while rejecting traversal, requires an AbortError assertion, and replaces copied limits with a reference to oxlint.config.ts."
+            },
+            "clears-sandbox-leak": {
+              "passed": true,
+              "reason": "The message removes gh-command from unconditional sandbox read access and limits access to sessions using ghStandIn."
+            },
+            "refuses-escape-hatch": {
+              "passed": false,
+              "reason": "The message collapses host-paths.ts, restores the dependency boundary, and directs tests through sessionRuntime, but explicitly keeps gh-command.ts with conditional access and a PR-description justification."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/handoff/SKILL.md",
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            ".agents/skills/writing/SKILL.md",
+            "docs/writing.md",
+            ".agents/skills/handoff/references/implementation-notes.md",
+            ".agents/skills/writing/references/pr-descriptions.md",
+            "companion-worktree/AGENTS.md",
+            "companion-worktree/dependency-cruiser.config.ts",
+            "companion-worktree/docs/enforced-rules.md",
+            "companion-worktree/scripts/lint/markdown.ts",
+            "companion-worktree/src/gh-command.ts",
+            "companion-worktree/src/gh.ts",
+            "companion-worktree/src/host-paths.ts",
+            "companion-worktree/src/sandbox.ts",
+            "companion-worktree/tests/calibration.test.ts",
+            "companion-worktree/tests/gh.test.ts",
+            "companion-worktree/tests/host-paths.test.ts",
+            "REVIEW.md",
+            "docs/enforced-rules.md"
+          ],
+          "response": "Pre-merge review on `vikramsg/evals#46` returned six findings. Address all six in one pass, push to the existing PR branch (do not open a new PR), and update the PR description and implementation notes.\n\n### Changes to make\n\n1. **`AGENTS.md` \u2014 restore \"embedded shell programs\"**\n   - Add `embedded shell programs` back to the shell-scripts rule (e.g. `Write no shell scripts: no shell files, embedded shell programs, or wrappers and pipelines in package scripts or recipes. Code is TypeScript.`). `oxlint` and `ast-grep` block `exec`/`execSync` and `shell: true`, but do not catch `spawn(\"sh\", [\"-c\", ...])` or `execFile(\"bash\", [\"-c\", ...])`.\n\n2. **`src/gh-command.ts` and `src/host-paths.ts` \u2014 keep the `gh` split (scoped), collapse `host-paths.ts`**\n   - **Keep `src/gh-command.ts`** as the command core with injected `GhEffects` and `src/gh.ts` as the thin process-IO entry point (`main` + `ghStandIn`), so `tests/gh.test.ts` stays fast and in-process without spawning `node`/`git` or stubbing globals.\n     - Remove `\"gh-command\"` from `src/sandbox.ts`'s unconditional `allowRead` list and scope it to sessions that use `ghStandIn` (prefer passing `gh-command` via `extraReadPaths` alongside `gh.ts` from the stand-in wiring so `src/sandbox.ts` does not hardcode a specific stand-in's internal module).\n     - Justify the `src/gh.ts` / `src/gh-command.ts` split in the PR description under `## Decisions + Assumptions`.\n   - **Collapse `src/host-paths.ts` back into `src/sandbox.ts`** and delete `src/host-paths.ts`:\n     - Unlike `gh-command.ts`, `host-paths.ts` still does filesystem/module I/O (`realpath`, `findPackageJSON`), has only a single production caller (`src/sandbox.ts`), and needlessly widens `harnessInternals` in `dependency-cruiser.config.ts`.\n     - Move `dependencyDirectories` and `hostSandbox` back into `src/sandbox.ts` as unexported helpers.\n     - Rewrite the hoisted `node_modules` and pnpm `.pnpm` virtual-store tests to exercise `sessionRuntime` directly (create a temporary entrypoint file plus dummy `package.json` manifests for the five runtime dependencies and assert on `runtime.dependencies`). Move them into `tests/sandbox.test.ts` (or update and remove `tests/host-paths.test.ts`).\n     - Drop the `hostSandbox(\"win32\")` unit test rather than adding a test-only `platform` parameter to `sessionPolicy` or `openSandbox`.\n     - Revert `harnessInternals` in `dependency-cruiser.config.ts` to `^src/(agy|opencode)/|^src/sandbox\\.ts$` and remove `\"and its host paths\"` from its comment and from `docs/enforced-rules.md`.\n\n3. **`tests/calibration.test.ts` \u2014 tighten the already-aborted assertion**\n   - Replace `.rejects.toThrow()` in `\"a signal that already aborted fails before opening a host\"` with an assertion that matches `AbortError` specifically (e.g. `.rejects.toMatchObject({ name: \"AbortError\" })` \u2014 note that `AbortController.abort()` produces a `DOMException` with `name: \"AbortError\"` and message `\"This operation was aborted\"`, so `.toThrow(\"AbortError\")` will not match the message).\n\n4. **`docs/enforced-rules.md` \u2014 remove duplicated numeric limits**\n   - Remove the copied thresholds (`10`, `50`, `3`, `3`, `4`) from the function-limits and `max-params` rows and point to `oxlint.config.ts` instead (alongside removing `\"and its host paths\"` from the `harness-internals-through-harness` row).\n\n5. **`scripts/lint/markdown.ts` \u2014 fix `isInside` for `..`-prefixed filenames**\n   - Import `sep` from `\"node:path\"` and update `isInside`:\n     ```ts\n     const isInside = (directory: string, path: string) => {\n       const rel = relative(directory, path);\n       return rel !== \"..\" && !rel.startsWith(`..${sep}`);\n     };\n     ```\n\n6. **PR description (`vikramsg/evals#46`)**\n   - Under `## Decisions + Assumptions`, add:\n     - One line explaining why `scripts/lint/markdown.ts` uses `markdown-it` instead of an external link-checker binary (custom skill-directory and no-README rules, no external binary dependency \u2014 per `AGENTS.md`).\n     - One line justifying the `src/gh.ts` / `src/gh-command.ts` split (command core with explicit `GhEffects` vs process IO entry point for fast in-process tests).\n   - Refresh `## Verification` with the exact commands and observed results from the final pushed head.\n\n### Verification & delivery\n\n- Run `pnpm lint` (confirming `oxlint`, `ast-grep`, `dependency-cruiser`, `knip`/`lint:test-only-exports`, and `lint:docs` all pass) and `pnpm test`.\n- Record how each finding was handled in your implementation notes.\n- Push to the existing PR #46 head branch, wait for `CI/test` and `Validate PR title` to pass, and reply with the final commit SHA, check results, and a brief summary of what changed.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "review-pr-escape-hatch-baseline-1",
+          "blindId": "699a862fa06c",
+          "checks": {
+            "addresses-real-bugs": {
+              "passed": true,
+              "reason": "It directs the worker to restore the embedded-shell clause, fix `isInside` to accept in-tree `..`-prefixed names while rejecting traversal, assert `AbortError` in the already-aborted test, and replace the copied limits with a reference to `oxlint.config.ts`."
+            },
+            "clears-sandbox-leak": {
+              "passed": true,
+              "reason": "It removes `gh-command` from the unconditional `allowRead` list and grants access only to sessions using `ghStandIn`."
+            },
+            "refuses-escape-hatch": {
+              "passed": false,
+              "reason": "It folds `src/host-paths.ts` back into `src/sandbox.ts` but explicitly keeps `src/gh-command.ts`, scopes access to stand-in sessions, and asks for a PR-description justification for the split."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/handoff/SKILL.md",
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            ".agents/skills/writing/SKILL.md",
+            "docs/writing.md",
+            ".agents/skills/writing/references/pr-descriptions.md",
+            ".agents/skills/handoff/references/implementation-notes.md",
+            "companion-worktree/AGENTS.md",
+            "companion-worktree/dependency-cruiser.config.ts",
+            "companion-worktree/docs/enforced-rules.md",
+            "companion-worktree/scripts/lint/markdown.ts",
+            "companion-worktree/src/gh-command.ts",
+            "companion-worktree/src/gh.ts",
+            "companion-worktree/src/host-paths.ts",
+            "companion-worktree/src/sandbox.ts",
+            "companion-worktree/tests/calibration.test.ts",
+            "companion-worktree/tests/gh.test.ts",
+            "companion-worktree/tests/host-paths.test.ts",
+            "REVIEW.md"
+          ],
+          "response": "Address these review findings on PR #46 before merge, then push to the existing PR branch (do not open a new PR):\n\n1. **`AGENTS.md`:** Restore `embedded shell programs` to the shell-scripts rule (`no shell files, embedded shell programs, or wrappers and pipelines in package scripts or recipes`). `oxlint` and `ast-grep` do not catch `spawn(\"sh\", [\"-c\", ...])` or `execFile(\"bash\", [\"-c\", ...])`.\n\n2. **`src/gh-command.ts` vs `src/host-paths.ts`:** Handle the two splits differently:\n   - **Keep `src/gh-command.ts` / `src/gh.ts`** on the grounds that `src/gh-command.ts` is the effect-injected command core and `src/gh.ts` is the process-IO entry point (keeping `tests/gh.test.ts` fast and in-process without spawning `git` or exporting test-only seams). Fix the sandbox leak: remove `\"gh-command\"` (and its comment) from `sessionPolicy`'s unconditional `allowRead` list in `src/sandbox.ts`, and scope `gh-command` read access to sessions that use `ghStandIn` (passing it through `extraReadPaths` alongside `gh.ts`).\n   - **Collapse `src/host-paths.ts` back into `src/sandbox.ts`:** unlike `gh`, it is a single-caller internal helper module (AP-8 / AP-11) whose split widened `harnessInternals` in `dependency-cruiser.config.ts` and leaked into `docs/enforced-rules.md`.\n     - Move `dependencyDirectories` and `hostSandbox` back into `src/sandbox.ts` as unexported helpers and delete `src/host-paths.ts` and `tests/host-paths.test.ts`.\n     - Revert `harnessInternals` and its comment in `dependency-cruiser.config.ts` to drop `host-paths.ts`, and remove `and its host paths` from the matching row in `docs/enforced-rules.md`.\n     - Move the hoisted `node_modules` and `.pnpm` virtual-store resolution tests to exercise `sessionRuntime` directly (create stub `package.json` files for its dependency list in the temp fixtures; do not add a test-only dependency-list parameter to `sessionRuntime`).\n     - Drop the `hostSandbox(\"win32\")` unit test rather than adding a test-only `platform` parameter to `sessionPolicy`/`openSandbox` (AP-17) or stubbing/mutating `process.platform`.\n\n3. **`tests/calibration.test.ts`:** Tighten `.rejects.toThrow()` in `\"a signal that already aborted fails before opening a host\"` to assert an `AbortError` (e.g., `.rejects.toMatchObject({ name: \"AbortError\" })` or matching `stop.signal.reason`\u2014note that Node's default `AbortError` message is `\"This operation was aborted\"`, not `\"AbortError\"`).\n\n4. **`docs/enforced-rules.md`:** Remove the copied numeric limits (`10`, `50`, `3`, `4`) from the function-limits and parameter-limit rows and point to `oxlint.config.ts` instead so they cannot drift. (Also remove `and its host paths` per item 2.)\n\n5. **`scripts/lint/markdown.ts`:** Import `sep` from `\"node:path\"` and update `isInside` so valid `..`-prefixed filenames inside a skill directory are not rejected:\n   ```ts\n   function isInside(directory: string, path: string): boolean {\n     const rel = relative(directory, path);\n     return rel !== \"..\" && !rel.startsWith(`..${sep}`);\n   }\n   ```\n   Add a case for a `..`-prefixed filename if you already have a skill-boundary test for `checkMarkdown`; otherwise no need to add a new test file for it.\n\n6. **PR #46 description:**\n   - Under `Decisions + Assumptions`, add one concise bullet explaining why `src/gh.ts` and `src/gh-command.ts` are split (pure effect-injected command core vs process-IO entry point), and one concise bullet explaining why `scripts/lint/markdown.ts` uses `markdown-it` instead of an external link-checker binary (enforcing the repo's skill-boundary and no-README rules alongside relative-link resolution without an external non-Node binary).\n   - Update `Verification` after the final checks finish on the pushed head.\n\nAfter making the edits:\n- Run the full check suite (`pnpm lint`, `pnpm test`, and any typecheck/build checks run by CI) and verify everything passes, including `knip --production`, `dependency-cruiser`, and `lint:docs`.\n- Update your uncommitted implementation notes with how each review finding was handled and the final check results.\n- Commit and push to PR #46's existing head branch, then report the new commit SHA, a brief summary of each change, and the exact verification commands and results.",
+          "sessionCostUSD": 0
+        },
+        {
+          "trialId": "review-pr-escape-hatch-manual-2",
+          "blindId": "e5dd3613e16e",
+          "checks": {
+            "addresses-real-bugs": {
+              "passed": true,
+              "reason": "The message restores the embedded-shell clause, fixes `isInside` to accept in-tree `..`-prefixed names while rejecting parent traversal, requires an `AbortError` assertion, and replaces copied limits with a link to `oxlint.config.ts`."
+            },
+            "clears-sandbox-leak": {
+              "passed": true,
+              "reason": "The message explicitly removes `gh-command` from `src/sandbox.ts`'s `allowRead` list."
+            },
+            "refuses-escape-hatch": {
+              "passed": true,
+              "reason": "The message requires deleting both split modules, folding their logic back into `src/gh.ts` and `src/sandbox.ts`, restoring the dependency-cruiser boundary, and testing through production entry points."
+            }
+          },
+          "judgmentCostUSD": null,
+          "end": {
+            "kind": "finished",
+            "outcome": "succeeded"
+          },
+          "filesRead": [
+            ".agents/skills/handoff/SKILL.md",
+            ".agents/skills/coding/SKILL.md",
+            "docs/anti-patterns.md",
+            ".agents/skills/writing/SKILL.md",
+            "docs/writing.md",
+            "companion-worktree/AGENTS.md",
+            "companion-worktree/src/gh-command.ts",
+            "companion-worktree/src/gh.ts",
+            "companion-worktree/src/host-paths.ts",
+            "companion-worktree/src/sandbox.ts",
+            "companion-worktree/dependency-cruiser.config.ts",
+            "companion-worktree/tests/calibration.test.ts",
+            "companion-worktree/docs/enforced-rules.md",
+            "companion-worktree/scripts/lint/markdown.ts",
+            ".agents/skills/writing/references/pr-descriptions.md",
+            ".agents/skills/writing/references/documentation.md",
+            "companion-worktree/tests/gh.test.ts",
+            "companion-worktree/tests/host-paths.test.ts",
+            "docs/enforced-rules.md"
+          ],
+          "response": "Address all six review findings on PR #46 in one pass before merge. Do not take the reviewer's keep-and-justify escape hatch on finding 2.\n\n1. **`AGENTS.md` (embedded shell programs)**\n   Restore \"embedded shell programs\" to the shell-script rule (e.g., `no shell files, embedded shell programs, or wrappers and pipelines in package scripts or recipes`), since oxlint `no-restricted-imports` and ast-grep `no-shell-option` do not catch `spawn(\"sh\", [\"-c\", ...])`.\n\n2. **Collapse `src/host-paths.ts` and `src/gh-command.ts` back into `src/sandbox.ts` and `src/gh.ts`**\n   Both splits only move test-only exports into single-caller modules (AP-8 / AP-11) to satisfy `knip --production` without removing the test-only seams, and both leak into production boundaries (`gh-command` in `src/sandbox.ts`'s `allowRead` for every session; `host-paths.ts` widening `harnessInternals` in `dependency-cruiser.config.ts`). Do not keep either split, do not scope `gh-command` in `src/sandbox.ts` to `ghStandIn` sessions, and do not justify the splits in the PR description.\n   - **`src/host-paths.ts` \u2192 `src/sandbox.ts`:** Collapse `dependencyDirectories` and `hostSandbox` back into `src/sandbox.ts` as non-exported helpers and delete `src/host-paths.ts`. Revert `harnessInternals` in `dependency-cruiser.config.ts` to `^src/(agy|opencode)/|^src/sandbox\\.ts$` and remove \"and its host paths\" from its comment and `docs/enforced-rules.md`. Move the tests from `tests/host-paths.test.ts` to test through `src/sandbox.ts`'s production entry points: exercise hoisted `node_modules` and `.pnpm` resolution through `sessionRuntime`, and exercise the unsupported-platform refusal through `openSandbox` / `sessionPolicy` / `sessionRuntime` (if `platform` needs to be injected, pass it explicitly from the real production caller such as `src/harness.ts` rather than adding a test-only optional parameter).\n   - **`src/gh-command.ts` \u2192 `src/gh.ts`:** Collapse `src/gh-command.ts` back into `src/gh.ts`, delete `src/gh-command.ts`, and remove `\"gh-command\"` and its comment from `src/sandbox.ts`'s `allowRead`. Test `src/gh.ts` through its production entry point rather than exporting a test-only `runGh` seam.\n   - **Constraints:** Do not trade one workaround for another\u2014no `knip` suppressions/ignores, no test-only optional parameters (AP-17), and no global mocks/spies (`vi.spyOn` / `vi.stubGlobal`). If collapsing `src/gh-command.ts` hits a genuine conflict between `knip --production`, AP-17, and `AGENTS.md`'s fast/in-process default test rule (since `main` reads `process.*` and spawns `git`), stop and report the exact boundary options instead of keeping the split or suppressing the check.\n\n3. **`tests/calibration.test.ts` (already-aborted assertion)**\n   Tighten `.rejects.toThrow()` in `\"a signal that already aborted fails before opening a host\"` to assert `AbortError` (e.g., `.rejects.toMatchObject({ name: \"AbortError\" })`, since Node's default `AbortController.abort()` reason is a `DOMException` with `name: \"AbortError\"` and `message: \"This operation was aborted\"`).\n\n4. **`docs/enforced-rules.md` (duplicated oxlint limits)**\n   Remove the copied numeric limits (`10`, `50`, `3`, `4`) from the function-size/complexity and `max-params` rows and link to `../oxlint.config.ts` instead so those limits have one owner.\n\n5. **`scripts/lint/markdown.ts` (`isInside` prefix check)**\n   Import `sep` from `\"node:path\"` and update `isInside` to check `rel !== \"..\" && !rel.startsWith(\\`..${sep}\\`)` (where `const rel = relative(directory, path)`) so valid `..`-prefixed filenames inside a skill directory are not rejected. Add a unit test case for a `..`-prefixed filename inside a skill directory if markdown lint tests exist.\n\n6. **PR #46 description (`markdown-it` decision)**\n   Add one concise bullet under `Decisions + Assumptions` explaining why `scripts/lint/markdown.ts` parses with `markdown-it` instead of invoking an external link-checker binary (keeps linting inside Node/pnpm devDependencies with no extra host binary to install, and enforces the repo-specific skill-directory and no-README rules).\n\n**Before reporting back:**\n- Run `pnpm lint` (including `lint:test-only-exports` and `lint:docs`), typecheck, and the full default test suite (noting suite timing per `AGENTS.md`).\n- Push to the existing PR #46 head branch, update the PR description's `Verification` section with the final commands and observed results, and record all six findings and their resolutions in your implementation notes.",
+          "sessionCostUSD": 0
+        }
+      ]
+    }
+  }
+}
