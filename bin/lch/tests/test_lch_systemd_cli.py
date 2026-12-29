@@ -244,7 +244,7 @@ def test_systemd_install_runs_a_configured_command_service_and_keeps_it_running(
     config_file = tmp_path / ".config/lch/config.toml"
     config_file.parent.mkdir(parents=True)
     config_file.write_text(
-        'namespace = "com.example"\n[services.lch-watcher]\ncommand = ["opencode-resume", "watch"]\n'
+        'namespace = "com.example"\n[services.lch-watcher]\ncommand = ["example-watcher", "watch"]\n'
     )
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LCH_CONFIG_FILE", str(config_file))

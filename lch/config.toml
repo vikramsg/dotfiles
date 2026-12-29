@@ -6,11 +6,6 @@ namespace = "com.vikramsg.dotfiles"
 # The command inherits launchd lifecycle and stdout/stderr directly.
 command = ["opener-tunnel", "run"]
 
-# Saves the OpenCode session each Herdr terminal has open, so `opencode-resume resume`
-# can reopen them after herdr-core restores the terminals as plain shells.
-[services.lch-opencode-resume]
-command = ["opencode-resume", "watch"]
-
 [services.lch-xvfb]
 command = ["Xvfb", ":99", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"]
 os = ["linux"]

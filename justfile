@@ -228,10 +228,6 @@ rex-profile:
 mux-split-go: mise
     just --justfile "{{justfile_directory()}}/bin/mux_split_go/justfile" install
 
-# Install opencode-resume and its lch service, which saves each Herdr terminal's OpenCode session
-opencode-resume: lch
-    just --justfile "{{justfile_directory()}}/bin/opencode_resume/justfile" install
-
 # Set up Ghostty symlink
 ghostty:
     @echo "Setting up Ghostty symlink..."
@@ -438,7 +434,7 @@ git-doctor:
         echo "Git identity resolves without printing PII."
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost opencode-resume herdr-profile rex-profile bin zsh ziggity pax agy mux-split-go
+all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost herdr-profile rex-profile bin zsh ziggity pax agy mux-split-go
     @echo "All dotfiles symlinked successfully!"
 
 # Run Python tests
