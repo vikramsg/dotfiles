@@ -28,4 +28,4 @@ metadata:
 | Read | When |
 | --- | --- |
 | [docs/anti-patterns.md](../../../docs/anti-patterns.md) | Always: cross-language anti-patterns `AP-*` and worked examples |
-| [docs/python-patterns.md](../../../docs/python-patterns.md) | The change touches Python code or pytest tests: Python conventions and `PY-*` |
+| [docs/python-patterns.md](../../../docs/python-patterns.md) | The change touches Python code or pytest tests: domain modeling and test design |

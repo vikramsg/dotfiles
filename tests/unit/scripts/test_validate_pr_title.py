@@ -1,15 +1,9 @@
-import importlib.util
 from pathlib import Path
 
 import pytest
 
-SCRIPT_PATH = Path(__file__).parents[3] / "scripts" / "validate_pr_title.py"
-SPEC = importlib.util.spec_from_file_location("validate_pr_title", SCRIPT_PATH)
-assert SPEC is not None and SPEC.loader is not None
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
-TitleType = MODULE.TitleType
-validate_pr_title = MODULE.validate_pr_title
+from scripts.validate_pr_title import validate_pr_title
+
 EXPECTED_TYPES = (
     "build",
     "chore",
@@ -25,28 +19,32 @@ EXPECTED_TYPES = (
 )
 
 
-def test_type_allowlist_is_exact() -> None:
-    # GIVEN the agreed Conventional Commits types
-    # WHEN the implementation allowlist is inspected
-    # THEN additions and removals both fail this contract
-    assert tuple(TitleType) == EXPECTED_TYPES
+def test_unknown_type_reports_allowed_types() -> None:
+    # GIVEN
+    title = "feature: useful summary"
+
+    # WHEN
+    error = validate_pr_title(title)
+
+    # THEN
+    assert error == f"PR title type must be one of: {', '.join(EXPECTED_TYPES)}"
 
 
 @pytest.mark.parametrize("title_type", EXPECTED_TYPES)
 @pytest.mark.parametrize("scope", ["", "(ziggity)", "(opener_tunnel)", "(lch-sync)", "(v2.1)"])
 def test_allowed_types_are_accepted_with_and_without_scope(title_type: str, scope: str) -> None:
-    # GIVEN an allowed type with no scope or a free-form tool scope
+    # GIVEN
     title = f"{title_type}{scope}: useful summary"
 
-    # WHEN the title is validated
+    # WHEN
     error = validate_pr_title(title)
 
-    # THEN it is valid
+    # THEN
     assert error is None
 
 
 @pytest.mark.parametrize(
-    "title",
+    "invalid_title",
     [
         "lch: summary",
         "feature: summary",
@@ -66,32 +64,36 @@ def test_allowed_types_are_accepted_with_and_without_scope(title_type: str, scop
         "chore: first\nsecond",
     ],
 )
-def test_invalid_titles_are_rejected(title: str) -> None:
-    # GIVEN a title outside the convention
-    # WHEN the title is validated
-    error = validate_pr_title(title)
+def test_invalid_titles_are_rejected(invalid_title: str) -> None:
+    # GIVEN
+    # A title outside the convention, supplied by the parameterization.
 
-    # THEN validation explains the failure
+    # WHEN
+    error = validate_pr_title(invalid_title)
+
+    # THEN
     assert error is not None
 
 
 def test_shell_syntax_is_inert_title_data() -> None:
-    # GIVEN shell syntax in an otherwise valid summary
+    # GIVEN
     title = "fix(lch): preserve $(touch /tmp/nope); $HOME"
 
-    # WHEN the title is validated
+    # WHEN
     error = validate_pr_title(title)
 
-    # THEN it remains ordinary text
+    # THEN
     assert error is None
 
 
 def test_workflow_uses_trusted_validator_with_one_time_bootstrap_fallback() -> None:
-    # GIVEN the repository PR-title workflow
-    workflow = (Path(__file__).parents[3] / ".github/workflows/pr-title.yml").read_text()
+    # GIVEN
+    path = Path(__file__).parents[3] / ".github/workflows/pr-title.yml"
 
-    # WHEN the validator selection is inspected
-    # THEN established repositories execute the base revision and only bootstrap uses the PR copy
+    # WHEN
+    workflow = path.read_text()
+
+    # THEN
     assert 'git show "$BASE_SHA:scripts/validate_pr_title.py" > "$validator"' in workflow
     assert 'cp scripts/validate_pr_title.py "$validator"' in workflow
     assert 'python3 "$validator" "$PR_TITLE"' in workflow

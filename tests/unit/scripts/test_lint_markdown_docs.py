@@ -26,15 +26,13 @@ from scripts.lint_markdown_docs import Rule, lint_markdown_docs
         r"\[escaped](never.md)",
     ],
 )
-def test_top_level_docs_accept_valid_links_and_ignore_examples(
-    repo: Path, markdown: str
-) -> None:
+def test_top_level_docs_accept_valid_links_and_ignore_examples(repo: Path, git: str, markdown: str) -> None:
     # GIVEN
     docs = repo / "docs"
     docs.mkdir()
     (docs / "README.md").write_text(markdown)
     (docs / "chapter (one).md").touch()
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run([git, "add", "."], cwd=repo, check=True)
 
     # WHEN
     violations = lint_markdown_docs(repo)
@@ -56,13 +54,13 @@ def test_top_level_docs_accept_valid_links_and_ignore_examples(
     ],
 )
 def test_missing_or_untracked_destinations_are_broken(
-    repo: Path, markdown: str, destination: str, line: int
+    repo: Path, git: str, markdown: str, destination: str, line: int
 ) -> None:
     # GIVEN
     (repo / "README.md").write_text(markdown)
     (repo / "untracked.md").touch()
     (repo.parent / "outside.md").touch()
-    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+    subprocess.run([git, "add", "README.md"], cwd=repo, check=True)
 
     # WHEN
     violations = lint_markdown_docs(repo)
@@ -71,12 +69,12 @@ def test_missing_or_untracked_destinations_are_broken(
     assert violations == [f"README.md:{line}: {Rule.BROKEN_LINK}: {destination}"]
 
 
-def test_missing_source_remains_checked_as_a_link_destination(repo: Path) -> None:
+def test_missing_source_remains_checked_as_a_link_destination(repo: Path, git: str) -> None:
     # GIVEN
     (repo / "README.md").write_text("[guide](guide.md)")
     guide = repo / "guide.md"
     guide.touch()
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run([git, "add", "."], cwd=repo, check=True)
     guide.unlink()
 
     # WHEN
@@ -86,13 +84,13 @@ def test_missing_source_remains_checked_as_a_link_destination(repo: Path) -> Non
     assert violations == [f"README.md:1: {Rule.BROKEN_LINK}: guide.md"]
 
 
-def test_symlink_outside_repo_is_broken(repo: Path) -> None:
+def test_symlink_outside_repo_is_broken(repo: Path, git: str) -> None:
     # GIVEN
     outside = repo.parent / "outside.md"
     outside.touch()
     (repo / "alias.md").symlink_to(outside)
     (repo / "README.md").write_text("[alias](alias.md)")
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run([git, "add", "."], cwd=repo, check=True)
 
     # WHEN
     violations = lint_markdown_docs(repo)
@@ -124,27 +122,23 @@ def test_symlink_outside_repo_is_broken(repo: Path) -> None:
         ),
     ],
 )
-def test_reference_doc_cannot_link_to_local_markdown(
-    repo: Path, markdown: str, destination: str
-) -> None:
+def test_reference_doc_cannot_link_to_local_markdown(repo: Path, git: str, markdown: str, destination: str) -> None:
     # GIVEN
     (repo / "README.md").touch()
     doc = repo / "docs/agents/guide.md"
     doc.parent.mkdir(parents=True)
     (doc.parent.parent / "README.md").touch()
     doc.write_text(markdown)
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run([git, "add", "."], cwd=repo, check=True)
 
     # WHEN
     violations = lint_markdown_docs(repo)
 
     # THEN
-    assert violations == [
-        f"docs/agents/guide.md:1: {Rule.DOC_HIERARCHY}: {destination}"
-    ]
+    assert violations == [f"docs/agents/guide.md:1: {Rule.DOC_HIERARCHY}: {destination}"]
 
 
-def test_reference_doc_can_link_to_itself_code_and_external_sources(repo: Path) -> None:
+def test_reference_doc_can_link_to_itself_code_and_external_sources(repo: Path, git: str) -> None:
     # GIVEN
     (repo / "config.toml").touch()
     skill = repo / ".agents/skills/example"
@@ -158,7 +152,7 @@ def test_reference_doc_can_link_to_itself_code_and_external_sources(repo: Path) 
         "[evidence](https://github.com/vikramsg/dotfiles/blob/"
         "b84fe66a59cc46ba564de0cb939c64b2eb8090e7/old-guide.md)"
     )
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run([git, "add", "."], cwd=repo, check=True)
 
     # WHEN
     violations = lint_markdown_docs(repo)
@@ -182,23 +176,19 @@ def test_reference_doc_can_link_to_itself_code_and_external_sources(repo: Path) 
         ),
     ],
 )
-def test_skill_entry_cannot_link_to_a_readme(
-    repo: Path, markdown: str, destination: str
-) -> None:
+def test_skill_entry_cannot_link_to_a_readme(repo: Path, git: str, markdown: str, destination: str) -> None:
     # GIVEN
     skill = repo / ".agents/skills/example"
     skill.mkdir(parents=True)
     (skill / "README.md").touch()
     (skill / "SKILL.md").write_text(f"---\nname: example\n---\n\n{markdown}\n")
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run([git, "add", "."], cwd=repo, check=True)
 
     # WHEN
     violations = lint_markdown_docs(repo)
 
     # THEN
-    assert violations == [
-        f".agents/skills/example/SKILL.md:5: {Rule.SKILL_README}: {destination}"
-    ]
+    assert violations == [f".agents/skills/example/SKILL.md:5: {Rule.SKILL_README}: {destination}"]
 
 
 @pytest.mark.parametrize(
@@ -229,7 +219,7 @@ def test_skill_entry_cannot_link_to_a_readme(
     ],
 )
 def test_skill_guidance_cannot_cite_another_skills_internals(
-    repo: Path, source: str, markdown: str, citation: str
+    repo: Path, git: str, source: str, markdown: str, citation: str
 ) -> None:
     # GIVEN
     other = repo / ".agents/skills/other"
@@ -240,7 +230,7 @@ def test_skill_guidance_cannot_cite_another_skills_internals(
     owner = guide.parent.parent if guide.parent.name == "references" else guide.parent
     (owner / "SKILL.md").touch()
     guide.write_text(markdown)
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run([git, "add", "."], cwd=repo, check=True)
 
     # WHEN
     violations = lint_markdown_docs(repo)
@@ -249,7 +239,7 @@ def test_skill_guidance_cannot_cite_another_skills_internals(
     assert violations == [f"{source}:1: {Rule.CROSS_SKILL}: {citation}"]
 
 
-def test_skill_can_use_its_own_reference_or_name_another_skill(repo: Path) -> None:
+def test_skill_can_use_its_own_reference_or_name_another_skill(repo: Path, git: str) -> None:
     # GIVEN
     first = repo / ".agents/skills/first"
     other = repo / ".agents/skills/other"
@@ -265,7 +255,7 @@ def test_skill_can_use_its_own_reference_or_name_another_skill(repo: Path) -> No
         "[https://example.com/README.md](https://example.com)\n\n"
         "```sh\nuv run ../other/run.py\nhttps://example.com/README.md\n```"
     )
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run([git, "add", "."], cwd=repo, check=True)
 
     # WHEN
     violations = lint_markdown_docs(repo)
@@ -274,7 +264,7 @@ def test_skill_can_use_its_own_reference_or_name_another_skill(repo: Path) -> No
     assert violations == []
 
 
-def test_cli_checks_tracked_plans_from_a_nested_directory(repo: Path) -> None:
+def test_cli_checks_tracked_plans_from_a_nested_directory(repo: Path, git: str) -> None:
     # GIVEN
     script = Path(__file__).parents[3] / "scripts/lint_markdown_docs.py"
     archive = repo / ".archive"
@@ -284,7 +274,7 @@ def test_cli_checks_tracked_plans_from_a_nested_directory(repo: Path) -> None:
     plans.mkdir(parents=True)
     tracked = plans / "tracked.md"
     tracked.touch()
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run([git, "add", "."], cwd=repo, check=True)
     tracked.write_text("[active](missing.md)")
     (plans / "untracked.md").write_text("[scratch](missing.md)")
 
@@ -306,8 +296,8 @@ def test_cli_checks_tracked_plans_from_a_nested_directory(repo: Path) -> None:
 
 
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def repo(tmp_path: Path, git: str) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
-    subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
+    subprocess.run([git, "init", "--quiet"], cwd=root, check=True)
     return root
