@@ -2,7 +2,7 @@
 
 **Ax again selected a `REVIEW.md` bullet that ties a bug to the test that encodes it. In the final comparison, 4 of 4 scored candidate reviews flagged that test, against 1 of 4 baselines. On the corrected change, 0 of 4 scored reviews per variant falsely accused it of the defect.** Both runs are recorded as `incomplete`: in each, 2 of 10 judgments failed, and the runner reports no pass rate or decision for an incomplete comparison. With at most 5 trials per variant on one change, this shows what these sessions did, not how often the change helps.
 
-The runs repeat [`2026-12-12T200054Z`](../2026-12-12T200054Z/REPORT.md) and [`2026-12-12T202223Z`](../2026-12-12T202223Z/results.json) with the same definitions, fixture, model, settings and package versions. Only what the optimizer receives changed, described in [What changed](#what-changed).
+The runs repeat the search run `2026-12-12T200054Z` and the control run [`2026-12-12T202223Z`](../2026-12-12T202223Z/results.json) with the same definitions, fixture, model, settings and package versions. Only what the optimizer receives changed, described in [What changed](#what-changed).
 
 | Run | Task | Change under review | Baseline | Candidate | Decision |
 | --- | --- | --- | ---: | ---: | --- |

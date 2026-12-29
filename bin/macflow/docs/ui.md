@@ -1,8 +1,6 @@
 # Macflow UI workflows
 
-`macflow ui` controls Macflow's own surfaces, not other applications' windows.
-Use `macflow window` for those. Presentation settings and configured shortcuts
-live in [Macflow configuration](../../../macflow/README.md).
+`macflow ui` controls Macflow's own surfaces, not other applications' windows. Use `macflow window` for those. Presentation settings and shortcuts are set in [Macflow's `config.json`](../../../macflow/config.json).
 
 ## Image overlays
 
@@ -74,4 +72,4 @@ macflow notes copy '<note-id>'
 
 `list` prints each note's `id`, `title`, `modified_at` and `text`. Note IDs look like `x-coredata://…/ICNote/p123`; quote them in the shell.
 
-Macflow scripts Notes over Apple Events. The first notes action makes macOS ask whether Macflow may control Notes; until that is allowed, the shelf shows the error instead of notes. `macflow system doctor` reports the access (see [troubleshooting](troubleshooting.md#notes-actions-fail)).
+Macflow scripts Notes over Apple Events. The first notes action makes macOS ask whether Macflow may control Notes; until that is allowed, the shelf shows the error instead of notes. Run `macflow system doctor` to diagnose denied Notes access.

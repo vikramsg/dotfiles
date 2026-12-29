@@ -33,7 +33,7 @@ Configuration and custom tools for the Mac and the Linux VM `vm-us`. Each tool's
 | [lch/](lch/README.md), [macflow/](macflow/README.md), [pax/](pax/README.md), [agy/](agy/README.md) | Config for the services lch runs, Macflow, Pax and Antigravity CLI |
 | `leaf/`, `reviewr/`, `ziggity/`, `lsd/`, `mise/` | Config files only, linked by the recipe of the same name |
 | [bin/](bin/README.md) | Custom tools and scripts |
-| [docs/](docs/writing.md) | Writing rules and coding anti-patterns |
+| [docs/](docs/writing.md) | Writing rules, coding anti-patterns, and [enforced Markdown rules](docs/enforced-rules.md) |
 | [.agents/evals/](.agents/evals/experiments/README.md) | Experiments that use [@vikramsg/evals](https://github.com/vikramsg/evals) to test whether changing an agent's context makes its sessions succeed |
 
 ## Custom tools

@@ -5,7 +5,7 @@ description: "Work on the Herdr desktop app's setup in this repo: herdr-app/ set
 
 # Herdr app
 
-The Herdr desktop app (`herdr-app`) is set up from `herdr-app/` in this repo; `herdr-app/README.md` describes what each file and mod does and how `just herdr-app` installs it. The app's API reference is `~/.config/herdr-app/AGENTS.md` and `~/.config/herdr-app/herdr.d.ts`.
+From this repo, `just herdr-app` installs the Herdr desktop app's configuration and mods. The app's API reference is `~/.config/herdr-app/AGENTS.md` and `~/.config/herdr-app/herdr.d.ts`.
 
 ## Terms
 
@@ -79,7 +79,7 @@ Mods in `herdr-app/mods/` are linked into every home, the main one included, so 
 
 ## Things that are easy to get wrong
 
-- Mods that ship icons, or that draw blank when linked, are copied, not linked (see the README).
+- Copy mods that ship icons or draw blank when linked.
 - `herdr-app status` lists errors, but a mod's toast is only visible in `herdr-app shot`.
 - A background window on another macOS Space doesn't redraw, and terminals only take a new pane size on a redraw (`hc get <t> --json` rows stay put). While a test depends on sizes, keep the window drawing with `herdr-app shot` every 250 ms.
 - In a background window, a text input's `focus` and `blur` events did not fire. `FocusHandle.is_focused()`, layout `focus` borders and `focused()` worked there.

@@ -59,7 +59,7 @@ A blind judge answered each check yes or no from the review alone. A trial passe
 
 This comparison was read after selection and is descriptive only. The runs used different sessions and cannot be pooled.
 
-- [The earlier run](../../../rex-split-and-fork-docs/runs/2026-12-12T170544Z/REPORT.md) tested the handwritten “Reader usefulness” bullet on the same task, prompt, model, rubric and judge: 0/3 without it and 1/3 with it.
+- The `rex-split-and-fork-docs` run `2026-12-12T170544Z` tested the handwritten “Reader usefulness” bullet on the same task, prompt, model, rubric and judge: 0/3 without it and 1/3 with it.
 - The generated bullet makes a similar point. It differs in two ways:
   - It names the reader (users of a user guide versus maintainers).
   - It tells the reviewer to cite the passage and say where it should go. That is what `names-detail` asks for.

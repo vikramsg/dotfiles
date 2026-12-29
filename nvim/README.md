@@ -2,7 +2,7 @@
 
 ## Install
 
-Use linking as in [Config init](## Config init) section.
+Follow [Config init](#config-init) to link the configuration.
 After linking, setup is automatic. 
 Start `nvim` for the first time, and `lazy` should automatically setup. 
 

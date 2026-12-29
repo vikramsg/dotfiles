@@ -446,6 +446,10 @@ python-tests:
     @echo "Running Python tests using uv dev group..."
     uv run --group dev pytest
 
+# Check tracked Markdown links and skill boundaries
+lint-markdown-docs:
+    uv run --locked --group dev python -m scripts.lint_markdown_docs
+
 
 # Configure remote sshd for resilient autossh reconnects (Linux only)
 # Run this on the REMOTE VM from its dotfiles checkout.
