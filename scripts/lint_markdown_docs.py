@@ -136,7 +136,7 @@ def _link_rules(
         and (readme or any(path.suffix.lower() == ".md" for path in (lexical, real)))
     ):
         yield Rule.DOC_HIERARCHY
-    if (reference or _is_skill_guidance(source, skill)) and any(
+    if _is_skill_guidance(source, skill) and any(
         owner is not None and owner != skill
         for owner in (_skill_for(lexical, skills), _skill_for(real, skills))
     ):
@@ -227,7 +227,7 @@ def lint_markdown_docs(root: Path) -> list[str]:
         for path in sources
         if path.name == "SKILL.md" and path.parent.parent.name == "skills"
     }
-    parser = MarkdownIt("commonmark").enable("table")
+    parser = MarkdownIt("commonmark", {"linkify": True}).enable(["table", "linkify"])
     violations = []
     for source in sources:
         if not source.is_file() or not source.resolve().is_relative_to(root):

@@ -102,23 +102,37 @@ def test_symlink_outside_repo_is_broken(repo: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "destination",
+    ("markdown", "destination"),
     [
-        "../README.md#install",
-        "..",
-        "https://github.com/vikramsg/dotfiles/blob/main/README.md",
-        "https://raw.githubusercontent.com/vikramsg/dotfiles/HEAD/README.md",
+        ("[guide](../README.md#install)", "../README.md#install"),
+        ("[guide](..)", ".."),
+        (
+            "[guide](https://github.com/vikramsg/dotfiles/blob/main/README.md)",
+            "https://github.com/vikramsg/dotfiles/blob/main/README.md",
+        ),
+        (
+            "[guide](https://raw.githubusercontent.com/vikramsg/dotfiles/HEAD/README.md)",
+            "https://raw.githubusercontent.com/vikramsg/dotfiles/HEAD/README.md",
+        ),
+        (
+            "See https://github.com/vikramsg/dotfiles/blob/main/README.md.",
+            "https://github.com/vikramsg/dotfiles/blob/main/README.md",
+        ),
+        (
+            "See (https://raw.githubusercontent.com/vikramsg/dotfiles/HEAD/README.md).",
+            "https://raw.githubusercontent.com/vikramsg/dotfiles/HEAD/README.md",
+        ),
     ],
 )
 def test_reference_doc_cannot_link_to_local_markdown(
-    repo: Path, destination: str
+    repo: Path, markdown: str, destination: str
 ) -> None:
     # GIVEN
     (repo / "README.md").touch()
     doc = repo / "docs/agents/guide.md"
     doc.parent.mkdir(parents=True)
     (doc.parent.parent / "README.md").touch()
-    doc.write_text(f"[guide]({destination})")
+    doc.write_text(markdown)
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
 
     # WHEN
@@ -133,8 +147,13 @@ def test_reference_doc_cannot_link_to_local_markdown(
 def test_reference_doc_can_link_to_itself_code_and_external_sources(repo: Path) -> None:
     # GIVEN
     (repo / "config.toml").touch()
+    skill = repo / ".agents/skills/example"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").touch()
+    (skill / "run.py").touch()
     (repo / "guide.md").write_text(
         "[fragment](#details) [self](guide.md#details) [config](config.toml) "
+        "[source](.agents/skills/example/run.py) "
         "[upstream](https://example.com/README.md) "
         "[evidence](https://github.com/vikramsg/dotfiles/blob/"
         "b84fe66a59cc46ba564de0cb939c64b2eb8090e7/old-guide.md)"
@@ -149,16 +168,28 @@ def test_reference_doc_can_link_to_itself_code_and_external_sources(repo: Path) 
 
 
 @pytest.mark.parametrize(
-    "destination", ["README.md", ".", "https://example.com/docs/README.md?plain=1"]
+    ("markdown", "destination"),
+    [
+        ("[guide](README.md)", "README.md"),
+        ("[guide](.)", "."),
+        (
+            "[guide](https://example.com/docs/README.md?plain=1)",
+            "https://example.com/docs/README.md?plain=1",
+        ),
+        (
+            "See https://example.com/docs/README.md?plain=1.",
+            "https://example.com/docs/README.md?plain=1",
+        ),
+    ],
 )
-def test_skill_entry_cannot_link_to_a_readme(repo: Path, destination: str) -> None:
+def test_skill_entry_cannot_link_to_a_readme(
+    repo: Path, markdown: str, destination: str
+) -> None:
     # GIVEN
     skill = repo / ".agents/skills/example"
     skill.mkdir(parents=True)
     (skill / "README.md").touch()
-    (skill / "SKILL.md").write_text(
-        f"---\nname: example\n---\n\n[guide]({destination})\n"
-    )
+    (skill / "SKILL.md").write_text(f"---\nname: example\n---\n\n{markdown}\n")
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
 
     # WHEN
@@ -230,7 +261,9 @@ def test_skill_can_use_its_own_reference_or_name_another_skill(repo: Path) -> No
         "---\nname: first\ndescription: '[example](missing.md)'\n---\n\n"
         "Load the `other` skill, then read [the guide](references/guide.md).\n\n"
         "`[example](../other/SKILL.md)`\n\n"
-        "```sh\nuv run ../other/run.py\n```"
+        "`https://example.com/README.md`\n\n"
+        "[https://example.com/README.md](https://example.com)\n\n"
+        "```sh\nuv run ../other/run.py\nhttps://example.com/README.md\n```"
     )
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
 

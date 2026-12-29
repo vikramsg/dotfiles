@@ -1,4 +1,4 @@
-# Enforced Markdown rules
+# Enforced rules
 
 Run `just lint-markdown-docs` from the repository. The same check runs on pull requests.
 

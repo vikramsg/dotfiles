@@ -72,4 +72,4 @@ macflow notes copy '<note-id>'
 
 `list` prints each note's `id`, `title`, `modified_at` and `text`. Note IDs look like `x-coredata://…/ICNote/p123`; quote them in the shell.
 
-Macflow scripts Notes over Apple Events. The first notes action makes macOS ask whether Macflow may control Notes; until that is allowed, the shelf shows the error instead of notes. `macflow system doctor` reports the access. If access was denied, turn on Notes under Macflow in **System Settings > Privacy & Security > Automation**.
+Macflow scripts Notes over Apple Events. The first notes action makes macOS ask whether Macflow may control Notes; until that is allowed, the shelf shows the error instead of notes. Run `macflow system doctor` to diagnose denied Notes access.
