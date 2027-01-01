@@ -30,7 +30,7 @@ Configuration and custom tools for the Mac and the Linux VM `vm-us`. Each tool's
 | [skills/](skills/README.md) | Global OpenCode skills, linked into `~/.config/opencode/skills/` |
 | [zsh/](zsh/README.md), [git/](git/README.md), [ssh/](ssh/README.md) | Shell, git and SSH config |
 | [mac/](mac/README.md) | macOS screenshot settings |
-| [lch/](lch/README.md), [macflow/](macflow/README.md), [pax/](pax/README.md), [agy/](agy/README.md) | Config for the services lch runs, Macflow, Pax and Antigravity CLI |
+| [lch/](lch/README.md), [macflow/](macflow/README.md), [agy/](agy/README.md) | Config for the services lch runs, Macflow and Antigravity CLI |
 | `leaf/`, `reviewr/`, `ziggity/`, `lsd/`, `mise/` | Config files only, linked by the recipe of the same name |
 | [bin/](bin/README.md) | Custom tools and scripts |
 | [docs/](docs/writing.md) | Writing rules, coding anti-patterns, and [Markdown and Python lint rules](docs/enforced-rules.md) |

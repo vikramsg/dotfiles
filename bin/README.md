@@ -79,11 +79,3 @@ Lets local profilers and debuggers on macOS, such as Python 3.15's `profiling.sa
 - Test: `just --justfile bin/macos_codesign/justfile test`
 
 uv replaces the Python binary on every upgrade or reinstall, and the new binary is unsigned: rerun `setup` with the same target afterwards. For other targets, see `bin/macos_codesign/macos_codesign.py --help`.
-
-## pax
-
-Sets up Pax, which mise installs: `configure.py` turns off built-in plugins and sets the default model's reasoning effort through Pax's own settings store, run with the installed Pax's interpreter.
-
-- Install and configure: `just pax`
-- Test: `just --justfile bin/pax/justfile test`
-- Docs: `pax/README.md`

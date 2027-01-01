@@ -278,7 +278,6 @@
             "bin/opener_tunnel/opener_tunnel/config.py",
             "bin/lch/lch/config.py",
             "bin/lch/docs/architecture.md",
-            "bin/pax/justfile",
             "docs/enforced-rules.md",
             "REVIEW.md",
             "tests/unit/scripts/test_python_lint.py"
