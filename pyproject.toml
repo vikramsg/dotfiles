@@ -36,7 +36,6 @@ dev = [
     "ty>=1.1.0",
     "vulture",
 ]
-pax = ["pydantic-ai-pax"]
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]

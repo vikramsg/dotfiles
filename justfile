@@ -281,10 +281,6 @@ bin:
     ln -sfn {{justfile_directory()}}/bin/xdg-open ~/.local/bin/xdg-open
     @echo "bin symlinks created at ~/.local/bin"
 
-# Install Pax with mise, turn off its Herdr integration and notifications, and set high effort
-pax: mise
-    just --justfile "{{justfile_directory()}}/bin/pax/justfile" configure
-
 # Install Antigravity CLI with mise, link/merge its configuration, and install its resume wrapper.
 agy: mise mux-split-go
     @SOURCE="{{justfile_directory()}}/agy/statusline.sh"; \
@@ -434,7 +430,7 @@ git-doctor:
         echo "Git identity resolves without printing PII."
 
 # Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost herdr-profile rex-profile bin zsh ziggity pax agy mux-split-go
+all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost herdr-profile rex-profile bin zsh ziggity agy mux-split-go
     @echo "All dotfiles symlinked successfully!"
 
 # Run repo-level Python script tests; check changed packages separately.
