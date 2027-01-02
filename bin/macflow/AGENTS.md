@@ -70,6 +70,7 @@ Config belongs in `macflow/` which is for the local machine's configuration.
 - Do not add repeated `do/catch` wrappers that perform the same reporting. Centralize that conversion in one clearly named helper.
 - Return an optional or boolean after reporting only when the caller's sole response is to abort the current action. Keep errors typed and throwable when callers may handle them differently.
 - Prefer linear control flow with `guard` after errors have been handled at the boundary.
+- Cut any speculative guard, rollback, fallback, or abstraction not tied to a stated requirement or observed failure—including ones suggested during review.
 
 ## Tidy, First
 

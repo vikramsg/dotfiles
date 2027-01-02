@@ -89,20 +89,13 @@ final class LayoutController {
         let focus = try await resolveWindow(for: layout.focus)
         let suspendedRestoration = split.suspendedRestoration(for: identifier, focusWindow: focus)
         let desktopFocus = try await returnToDesktop(focus, alias: layout.focus)
-        do {
-            // Other Desktop windows aren't on-screen while the focus window owns a full-screen Space.
-            var resolved = try await resolveWindows(for: layout.applications.filter { $0 != layout.focus })
-            resolved[layout.focus] = desktopFocus.window
-            try await arrangeSplit(
-                identifier: identifier, layout: layout, windows: resolved,
-                restoration: suspendedRestoration ?? desktopFocus.restoration, closeGeneration: closeGeneration
-            )
-        } catch {
-            if desktopFocus.restoration == .nativeFullScreen {
-                try? windows.setFullScreen(true, for: desktopFocus.window)
-            }
-            throw error
-        }
+        // Other Desktop windows aren't on-screen while the focus window owns a full-screen Space.
+        var resolved = try await resolveWindows(for: layout.applications.filter { $0 != layout.focus })
+        resolved[layout.focus] = desktopFocus.window
+        try await arrangeSplit(
+            identifier: identifier, layout: layout, windows: resolved,
+            restoration: suspendedRestoration ?? desktopFocus.restoration, closeGeneration: closeGeneration
+        )
     }
 
     private func returnToDesktop(
@@ -123,17 +116,11 @@ final class LayoutController {
         case .nativeFullScreen:
             try windows.setFullScreen(true, for: window)
         case .maximize:
-            let originalFrame = try windows.frame(of: window.element)
-            guard let screen = screens.containing(originalFrame) else {
+            guard let screen = screens.containing(try windows.frame(of: window.element)) else {
                 throw AutomationError.windowNotFound("screen")
             }
-            do {
-                try windows.setFrame(screen.visibleFrame, for: window)
-                try windows.focus(window)
-            } catch {
-                try? windows.setFrame(originalFrame, for: window)
-                throw error
-            }
+            try windows.setFrame(screen.visibleFrame, for: window)
+            try windows.focus(window)
         }
     }
 

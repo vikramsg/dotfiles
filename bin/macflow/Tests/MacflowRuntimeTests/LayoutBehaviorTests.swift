@@ -56,7 +56,7 @@ struct LayoutBehaviorTests {
         #expect(desktop.ratioStore.ratio(for: "work/split") == nil)
     }
 
-    @Test func aFailedToggleKeepsTheSplitAndItsOriginalFrames() async throws {
+    @Test func aRejectedMaximizeKeepsTheSplitActive() async throws {
         let desktop = Desktop()
         let split = desktop.makeSplit()
         let layout = try desktop.layoutController(split: split)
@@ -65,7 +65,7 @@ struct LayoutBehaviorTests {
         let frames = desktop.frames
         let divider = try #require(desktop.divider.frame)
         let observation = try #require(desktop.observation)
-        desktop.refuseFocus = 1
+        desktop.refuseWindow = 1
 
         await #expect(throws: DesktopFailure.refused) { try await layout.apply(layout: "work/split") }
         observation.handle(.windowGeometryChanged)
@@ -372,25 +372,6 @@ struct LayoutBehaviorTests {
         #expect(desktop.divider.frame == nil)
     }
 
-    @Test(arguments: [DesktopFailure.refused, .observerUnavailable])
-    func failedSplitApplyReturnsTheFocusWindowToNativeFullScreen(failure: DesktopFailure) async throws {
-        let desktop = Desktop()
-        desktop.fullScreenWindows.insert(1)
-        desktop.frames[1] = desktop.screen.frame
-        let originalFrames = desktop.frames
-        let split = desktop.makeSplit()
-        let layout = try desktop.layoutController(split: split)
-        if failure == .refused { desktop.refuseWindow = 2 } else { desktop.observationError = failure }
-
-        await #expect(throws: failure) { try await layout.apply(layout: "work/split") }
-
-        #expect(desktop.fullScreenRequests.map(\.window) == [1, 1])
-        #expect(desktop.fullScreenRequests.map(\.enabled) == [false, true])
-        #expect(desktop.fullScreenWindows == [1])
-        #expect(desktop.frames == originalFrames)
-        #expect(split.state == .inactive)
-    }
-
     @Test func isolatedChromeCreatesItsWindowInTheMatchedPID() async throws {
         let desktop = Desktop()
         desktop.currentSpaceWindows.removeValue(forKey: 20)
@@ -451,7 +432,6 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens {
     private(set) var focusChanges: [Int32] = []
     var frontmostPID: pid_t? = 10
     var refuseWindow: Int32?
-    var refuseFocus: Int32?
     var observationError: DesktopFailure?
     var windowLookupError: DesktopFailure?
     var minimumWindowWidths: [Int32: CGFloat] = [:]
@@ -602,9 +582,7 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens {
 
     func raise(_ window: WindowRecord) throws { try focus(window) }
     func focus(_ window: WindowRecord) throws {
-        let id = windowKey(window.element)
-        if refuseFocus == id { throw DesktopFailure.refused }
-        focusedWindow = id
+        focusedWindow = windowKey(window.element)
         focusChanges.append(focusedWindow)
     }
     func containing(_ frame: CGRect) -> ScreenRecord? { screen }
