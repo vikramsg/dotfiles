@@ -200,6 +200,13 @@ opencode: npm-global-bin
     @echo "OpenCode reflect skill symlinked to ~/.config/opencode/skills/reflect"
     @echo "OpenCode socratic-tutor skill symlinked to ~/.config/opencode/skills/socratic-tutor"
 
+# Install the OpenCode browse CLI without running setup.
+browse:
+    #!/usr/bin/env bash
+    set -o pipefail
+    # Keep ~/.local/bin before /usr/bin, as in zsh/: Debian's /usr/bin/browse is an xdg-open alias.
+    curl -fsSL https://opencode.ai/browse/install | XDG_BIN_HOME="$HOME/.local/bin" OPENCODE_BROWSER_HOME= sh -s -- --no-setup
+
 # Install GitHub pull request statistics tool
 gh-stats:
     uv tool install "{{justfile_directory()}}/bin/gh_stats" --force --no-cache
@@ -429,9 +436,9 @@ git-doctor:
         echo "Git push.default and branch.autoSetupMerge are correct."; \
         echo "Git identity resolves without printing PII."
 
-# Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost herdr-profile rex-profile bin zsh ziggity agy mux-split-go
-    @echo "All dotfiles symlinked successfully!"
+# Set up dotfiles and install tools
+all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode browse ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost herdr-profile rex-profile bin zsh ziggity agy mux-split-go
+    @echo "All dotfiles set up successfully!"
 
 # Run repo-level Python script tests; check changed packages separately.
 python-tests:
