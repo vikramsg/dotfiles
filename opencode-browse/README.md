@@ -2,7 +2,7 @@
 
 Run `just opencode-browse` on macOS or Linux to install `~/.local/bin/browse` without configuring MCP. Agents use the CLI directly via the `browse` skill.
 
-On macOS, run `just lch` first if LCH isn't set up. `just opencode-browse` also installs the persistent `lch-opencode-browse-tunnel` service. It uses non-interactive SSH to forward Mac `127.0.0.1:19989` to `vm-us` `127.0.0.1:19988`, leaving port `19988` free for the Mac's local relay.
+On macOS, run `just lch` first if LCH isn't set up. `just opencode-browse` also installs the persistent `lch-opencode-browse-tunnel` service. It uses non-interactive SSH to forward Mac `127.0.0.1:19989` to `vm-us` `127.0.0.1:19989`, leaving port `19988` free for the Mac's local relay. On Linux, [`zsh/.zshenv`](../zsh/.zshenv) defaults `OPENCODE_BROWSER_PORT` to `19989` so both ends match.
 
 ## One-time setup per Mac
 
