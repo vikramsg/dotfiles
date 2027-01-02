@@ -29,11 +29,14 @@ final class ApplicationService {
     }
 
     private func candidates(bundleID: String) -> [pid_t] {
-        NSWorkspace.shared.runningApplications
+        let candidates = NSWorkspace.shared.runningApplications
             .filter { $0.bundleIdentifier == bundleID && $0.activationPolicy == .regular }
             .map { (pid: $0.processIdentifier, isActive: $0.isActive) }
-            .sorted { $0.isActive && !$1.isActive }
-            .map(\.pid)
+        return Self.orderedPIDs(candidates)
+    }
+
+    static func orderedPIDs(_ candidates: [(pid: pid_t, isActive: Bool)]) -> [pid_t] {
+        candidates.sorted { $0.isActive && !$1.isActive }.map(\.pid)
     }
 
     @MainActor func launch(_ identity: ApplicationIdentity) async throws -> pid_t {

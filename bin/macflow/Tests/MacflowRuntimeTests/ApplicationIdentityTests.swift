@@ -4,6 +4,11 @@ import Testing
 @testable import Macflow
 
 struct ApplicationIdentityTests {
+    @Test func activeInstanceComesFirstWithoutReorderingInactiveInstances() {
+        let candidates: [(pid: pid_t, isActive: Bool)] = [(12, false), (10, true), (11, false)]
+        #expect(ApplicationService.orderedPIDs(candidates) == [10, 12, 11])
+    }
+
     @Test(arguments: ["-user-data-dir", "--user-data-dir"])
     func runningIdentitySelectsTheExactProfileAmongChromeProcesses(option: String) {
         let bundle = "com.google.Chrome"
