@@ -201,9 +201,9 @@ opencode: npm-global-bin
     @echo "OpenCode socratic-tutor skill symlinked to ~/.config/opencode/skills/socratic-tutor"
 
 # Install the OpenCode browse CLI without running setup.
-browse:
+opencode-browse:
     #!/usr/bin/env bash
-    set -o pipefail
+    set -euo pipefail
     # Keep ~/.local/bin before /usr/bin, as in zsh/: Debian's /usr/bin/browse is an xdg-open alias.
     curl -fsSL https://opencode.ai/browse/install | XDG_BIN_HOME="$HOME/.local/bin" OPENCODE_BROWSER_HOME= sh -s -- --no-setup
 
@@ -437,7 +437,7 @@ git-doctor:
         echo "Git identity resolves without printing PII."
 
 # Set up dotfiles and install tools
-all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode browse ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost herdr-profile rex-profile bin zsh ziggity agy mux-split-go
+all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode opencode-browse ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost herdr-profile rex-profile bin zsh ziggity agy mux-split-go
     @echo "All dotfiles set up successfully!"
 
 # Run repo-level Python script tests; check changed packages separately.

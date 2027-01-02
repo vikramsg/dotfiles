@@ -1,6 +1,6 @@
 # Browse
 
-Run `just browse` on macOS or Linux to install `~/.local/bin/browse` without configuring MCP. Agents use the CLI directly via the `browse` skill.
+Run `just opencode-browse` on macOS or Linux to install `~/.local/bin/browse` without configuring MCP. Agents use the CLI directly via the `browse` skill.
 
 ## One-time setup per Mac
 
