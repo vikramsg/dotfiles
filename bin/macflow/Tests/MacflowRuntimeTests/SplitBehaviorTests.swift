@@ -1,0 +1,213 @@
+import AppKit
+import MacflowCore
+import MacflowUI
+import Testing
+@testable import Macflow
+
+@MainActor
+struct SplitBehaviorTests {
+    @Test func draggingMovesBothWindowsAndKeepsTheSameGrabPoint() async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        let start = try #require(desktop.divider.frame?.midX)
+        desktop.divider.onDragStart?(start + 2)
+        guard case .dragging = split.state else { Issue.record("Expected a drag"); return }
+
+        desktop.divider.onDragMove?(start + 102)
+        #expect(desktop.frames[1]?.width == 596)
+        #expect(desktop.frames[2]?.minX == 604)
+        #expect(desktop.divider.frame?.midX == start + 100)
+        desktop.observation?.handle(.windowGeometryChanged)
+        desktop.divider.onDragEnd?(start + 52)
+
+        guard case let .active(session) = split.state else { Issue.record("Expected an active split"); return }
+        #expect(session.left.frame.width == 546)
+        #expect(session.right.frame.x == 554)
+        #expect(desktop.divider.frame?.midX == start + 50)
+    }
+
+    @Test func unrelatedFocusSuspendsTheDragAndParticipantFocusRestoresTheSeam() async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        let before = split.state.split
+        desktop.divider.onDragStart?(500)
+        desktop.observation?.handle(.applicationActivated(30))
+        #expect(split.state.split == before)
+        guard case .suspended = split.state else { Issue.record("Expected a suspended split"); return }
+        #expect(desktop.divider.frame == nil)
+        #expect(desktop.observation != nil)
+        desktop.divider.onDragEnd?(650)
+        #expect(split.state.split == before)
+
+        desktop.observation?.handle(.applicationActivated(20))
+        #expect(split.state == before.map(SplitState.active))
+        #expect(desktop.divider.frame?.midX == 500)
+    }
+
+    @Test func anotherSpacesWindowCannotReplaceTheSplitParticipant() async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        desktop.observation?.handle(.spaceChanged)
+        #expect(desktop.divider.frame == nil)
+        desktop.createWindow(pid: 20)
+        desktop.observation?.handle(.applicationActivated(10))
+        #expect(split.state == .inactive)
+        #expect(desktop.observation == nil)
+    }
+
+    @Test func switchingSpacesHidesAnActiveDividerUntilReturningToTheSplit() async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        let session = try #require(split.state.split)
+        desktop.observation?.handle(.spaceChanged)
+        #expect(split.state == .suspended(session))
+        #expect(desktop.divider.frame == nil)
+        desktop.observation?.handle(.applicationActivated(10))
+        #expect(split.state == .active(session))
+        #expect(desktop.divider.frame?.midX == 500)
+    }
+
+    @Test(arguments: [SplitEvent.windowClosed, .windowMinimized, .displaysChanged, .applicationTerminated(20)])
+    func losingAParticipantOrTheDisplayClosesTheSplit(event: SplitEvent) async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        desktop.observation?.handle(event)
+        #expect(split.state == .inactive)
+        #expect(desktop.divider.frame == nil)
+        #expect(desktop.observation == nil)
+    }
+
+    @Test func aManualWindowMoveRemovesTheStaleSeam() async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        desktop.frames[1]?.origin.x += 20
+        desktop.observation?.handle(.windowGeometryChanged)
+        #expect(split.state == .inactive)
+        #expect(desktop.divider.frame == nil)
+    }
+
+    @Test func programmaticResizeWorksWhileSuspendedWithoutShowingThePanel() async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        desktop.observation?.handle(.applicationHidden(20))
+        let resized = try split.resize(ratio: 1)
+        #expect(split.state == .suspended(resized))
+        #expect(desktop.divider.frame == nil)
+        #expect(abs((desktop.frames[2]?.width ?? 0) - 320) < 0.001)
+    }
+
+    @Test func failedResizeRestoresBothFramesAndKeepsTheLastUsableSeam() async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        let frames = desktop.frames
+        let state = split.state
+        let divider = desktop.divider.frame
+        desktop.refuseWindow = 2
+
+        #expect(throws: DesktopFailure.refused) { try split.resize(ratio: 0.6) }
+        #expect(desktop.frames == frames)
+        #expect(split.state == state)
+        #expect(desktop.divider.frame == divider)
+    }
+
+    @Test func releasingAnActiveSessionRemovesTheObserversAndPanel() async throws {
+        let desktop = Desktop()
+        var split: SplitSessionController? = try await activate(on: desktop)
+        weak var released = split
+        #expect(split?.state.split != nil)
+        split = nil
+        #expect(released == nil)
+        #expect(desktop.observation == nil)
+        try await eventually { desktop.divider.frame == nil }
+    }
+
+    private func activate(on desktop: Desktop) async throws -> SplitSessionController {
+        let split = desktop.makeSplit()
+        try await desktop.layoutController(split: split).apply(layout: "work/split")
+        return split
+    }
+}
+
+@MainActor
+struct SplitHTTPTests {
+    @Test func layoutApplyAndSplitCommandsOperateOnTheSameSession() async throws {
+        let desktop = Desktop()
+        let split = desktop.makeSplit()
+        let server = try server(layout: desktop.layoutController(split: split), split: split)
+        defer { server.stop() }
+        try await eventually { (server.port ?? 0) != 0 }
+        let port = try #require(server.port)
+
+        let initial = try await request(port: port, path: "/v1/split")
+        #expect(initial.status == 200)
+        #expect(initial.body["state"] as? String == "inactive")
+        let applied = try await request(port: port, method: "POST", path: "/v1/layouts/work%2Fsplit/apply")
+        #expect(applied.status == 200)
+        #expect(applied.body["layout_id"] as? String == "work/split")
+        let active = try await request(port: port, path: "/v1/split")
+        #expect(active.body["state"] as? String == "active")
+        let participants = try #require(active.body["split"] as? [String: Any])
+        #expect((participants["right"] as? [String: Any])?["pid"] as? Int == 20)
+
+        let resized = try await request(port: port, method: "PUT", path: "/v1/split/ratio", body: ["ratio": 0.6])
+        #expect(resized.status == 200)
+        #expect((resized.body["split"] as? [String: Any])?["ratio"] as? Double == 0.6)
+        let resizedFrame = try #require(desktop.frames[2])
+        #expect(abs(resizedFrame.minX - 603.2) < 0.001)
+        let closed = try await request(port: port, method: "DELETE", path: "/v1/split")
+        #expect(closed.status == 200)
+        #expect(closed.body["state"] as? String == "inactive")
+        #expect(closed.body["split"] == nil)
+        #expect(desktop.frames[2] == resizedFrame)
+    }
+
+    @Test func invalidRequestsDoNotApplyLayoutsOrCreateSplits() async throws {
+        let desktop = Desktop()
+        let split = desktop.makeSplit()
+        let server = try server(layout: desktop.layoutController(split: split), split: split)
+        defer { server.stop() }
+        try await eventually { (server.port ?? 0) != 0 }
+        let port = try #require(server.port)
+        let original = desktop.frames
+
+        let unknown = try await request(port: port, method: "POST", path: "/v1/layouts/unknown/apply")
+        #expect(unknown.status == 404)
+        let invalid = try await request(port: port, method: "PUT", path: "/v1/split/ratio", body: ["ratio": true])
+        #expect(invalid.status == 400)
+        let outside = try await request(port: port, method: "PUT", path: "/v1/split/ratio", body: ["ratio": 1.25])
+        #expect(outside.status == 400)
+        let inactive = try await request(port: port, method: "PUT", path: "/v1/split/ratio", body: ["ratio": 0.6])
+        #expect(inactive.status == 422)
+        #expect(desktop.frames == original)
+        #expect(split.state == .inactive)
+    }
+
+    private func server(layout: LayoutController, split: SplitSessionController) throws -> HTTPServer {
+        let configuration = try runtimeConfiguration(directory: testDirectory())
+        let applications = ApplicationService()
+        let windows = WindowService(applications: applications)
+        let screens = ScreenService()
+        let hotKeys = HotKeyService()
+        let theme = BuiltInThemeCatalog.system
+        let notes = NotesService(pasteboard: .general)
+        let overlay = ImageOverlayController(configuration: configuration.screenshots.preview, theme: theme)
+        let folder = configuration.screenshots.directory
+        let server = HTTPServer(
+            configuration: configuration.server, token: "test-token", applications: applications,
+            windows: windows, screens: screens, layout: layout, split: split, preview: overlay,
+            screenshots: ScreenshotController(
+                capture: ScreenshotCaptureService(defaultDirectory: folder), preview: overlay,
+                watcher: AutomaticPreviewController(directory: folder, configuration: configuration.screenshots, overlay: overlay),
+                settleSeconds: configuration.screenshots.captureSettleSeconds
+            ),
+            shelves: ShelfPresenter(
+                files: FileShelfController(windows: windows, screens: screens, hotKeys: hotKeys, theme: theme),
+                notes: NotesShelfController(notes: notes, windows: windows, screens: screens, hotKeys: hotKeys, theme: theme)
+            ),
+            notes: notes,
+            hotKeyStatus: { hotKeys.status }
+        )
+        try server.start()
+        return server
+    }
+}

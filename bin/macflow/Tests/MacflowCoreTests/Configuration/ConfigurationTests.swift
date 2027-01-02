@@ -81,6 +81,34 @@ import Testing
         try decode(validConfigurationJSON).validate()
     }
 
+    @Test func profileIdentityExpandsTheDirectoryAndKeepsItInConfiguration() throws {
+        let path = "~/Library/Application Support/Macflow/browser"
+        let text = validConfigurationJSON.replacingOccurrences(
+            of: #""bundle_id": "example.first""#,
+            with: #""bundle_id": "example.first", "user_data_dir": "\#(path)""#
+        )
+        let configuration = try decode(text)
+        try configuration.validate()
+        let app = try #require(configuration.applications["first"])
+        #expect(app.identity == .isolatedProfile(
+            bundleID: "example.first",
+            userDataDir: FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Application Support/Macflow/browser"
+        ))
+        let encoded = try JSONEncoder().encode(configuration)
+        #expect(try JSONDecoder().decode(WorkflowConfiguration.self, from: encoded).applications["first"]?.userDataDir == path)
+        #expect(try decode(validConfigurationJSON).applications["first"]?.identity == .bundle("example.first"))
+    }
+
+    @Test(arguments: ["", "  "])
+    func rejectsABlankProfileDirectory(_ path: String) throws {
+        let text = validConfigurationJSON.replacingOccurrences(
+            of: #""bundle_id": "example.first""#,
+            with: #""bundle_id": "example.first", "user_data_dir": "\#(path)""#
+        )
+        let configuration = try decode(text)
+        #expect(throws: WorkflowValidationError.invalidUserDataDir("first")) { try configuration.validate() }
+    }
+
     @Test func testScreenshotFoldersAcceptTheMacOSScreenshotLocation() throws {
         let text = validConfigurationJSON.replacingOccurrences(
             of: "\"/Users/Shared/Screenshots\"",

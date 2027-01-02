@@ -12,6 +12,7 @@ final class AutomationRuntime {
     private let overlay: ImageOverlayController
     private let automaticPreview: AutomaticPreviewController
     private let layout: LayoutController
+    private let split: SplitSessionController
     private let shelves: ShelfPresenter
     private let capture: ScreenshotCaptureService
     private let server: HTTPServer
@@ -30,6 +31,7 @@ final class AutomationRuntime {
         let applications = ApplicationService()
         let windows = WindowService(applications: applications)
         let screens = ScreenService()
+        let split = SplitSessionController(windows: windows, theme: theme)
         let overlay = ImageOverlayController(configuration: configuration.screenshots.preview, theme: theme)
         let automaticPreview = AutomaticPreviewController(
             directory: screenshotDirectory,
@@ -41,7 +43,8 @@ final class AutomationRuntime {
             layouts: configuration.layouts,
             applicationService: applications,
             windows: windows,
-            screens: screens
+            screens: screens,
+            split: split
         )
         let notes = NotesService(pasteboard: .general)
         let shelves = ShelfPresenter(
@@ -55,6 +58,8 @@ final class AutomationRuntime {
             applications: applications,
             windows: windows,
             screens: screens,
+            layout: layout,
+            split: split,
             preview: overlay,
             screenshots: ScreenshotController(
                 capture: capture, preview: overlay, watcher: automaticPreview,
@@ -73,6 +78,7 @@ final class AutomationRuntime {
         self.overlay = overlay
         self.automaticPreview = automaticPreview
         self.layout = layout
+        self.split = split
         self.shelves = shelves
         self.capture = capture
         self.server = server
@@ -106,6 +112,7 @@ final class AutomationRuntime {
 
     func stop() {
         server.stop()
+        split.deactivate()
         automaticPreview.stop()
         hotKeys.stop()
     }

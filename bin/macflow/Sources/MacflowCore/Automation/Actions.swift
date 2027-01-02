@@ -14,6 +14,7 @@ public enum LayoutType: String, Codable, Equatable {
 
 public enum WorkflowValidationError: LocalizedError, Equatable {
     case invalidServerHost(String)
+    case invalidUserDataDir(String)
     case invalidLayout(String)
     case invalidAction(Int)
     case duplicateHotKey(Int)
@@ -25,6 +26,7 @@ public enum WorkflowValidationError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case let .invalidServerHost(host): return "Server host must be loopback, got: \(host)"
+        case let .invalidUserDataDir(alias): return "user_data_dir must not be empty for application: \(alias)"
         case let .invalidLayout(name): return "Invalid layout configuration: \(name)"
         case let .invalidAction(index): return "Invalid hotkey action at index \(index)"
         case let .duplicateHotKey(index): return "Duplicate hotkey at index \(index)"

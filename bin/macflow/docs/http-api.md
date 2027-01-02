@@ -64,6 +64,21 @@ Example response:
 | --- | --- | --- | --- |
 | `GET` | `/screens` | List displays and their usable frames. | None |
 
+## Layouts and split divider
+
+| Method | Path | Action | Input |
+| --- | --- | --- | --- |
+| `POST` | `/layouts/<name>/apply` | Apply a configured layout. | Percent-encoded layout name in the path; no body |
+| `GET` | `/split` | Report the current divider state. | None |
+| `PUT` | `/split/ratio` | Resize both panes. | `{"ratio":0.6}` |
+| `DELETE` | `/split` | Close the divider and leave the windows in place. | None |
+
+Applying a layout returns `{"applied":true,"layout_id":"..."}`. An unknown layout name returns `404`.
+
+Split routes return `{"state":"inactive"}` when there is no split (including after `DELETE`). Otherwise they return `state` (`active`, `dragging`, or `suspended`) and a `split` object with `layoutID`, `screen`, `left`, `right`, `ratio`, `gap`, and `minPaneWidth`. The `left` and `right` objects each contain `alias`, `pid`, `windowID`, and `frame`.
+
+The ratio is the left pane's share of the width available to both panes. The API accepts a number from `0` to `1` inclusive and clamps the result to the minimum pane widths. An invalid ratio body returns `400`; resizing without a split or while dragging returns `422`.
+
 ## Overlays
 
 | Method | Path | Action | Input |

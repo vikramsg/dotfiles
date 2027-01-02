@@ -2,10 +2,12 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import MacflowCore
 
 enum AutomationError: LocalizedError {
     case applicationNotFound(String)
     case applicationNotRunning(String)
+    case applicationIdentityMismatch(String)
     case accessibilityRequired
     case windowNotFound(String)
     case accessibility(AXError, String)
@@ -15,6 +17,7 @@ enum AutomationError: LocalizedError {
         switch self {
         case let .applicationNotFound(bundleID): return "Application is not installed: \(bundleID)"
         case let .applicationNotRunning(bundleID): return "Application is not running: \(bundleID)"
+        case let .applicationIdentityMismatch(bundleID): return "Could not verify the launched application instance: \(bundleID)"
         case .accessibilityRequired: return "Accessibility permission is required"
         case let .windowNotFound(identifier): return "Window not found: \(identifier)"
         case let .accessibility(error, operation): return "Accessibility operation \(operation) failed: \(error.rawValue)"
@@ -66,10 +69,10 @@ final class WindowService {
 
     func windows(bundleID: String) throws -> [WindowRecord] {
         guard PermissionService.accessibility() else { throw AutomationError.accessibilityRequired }
-        guard let app = applications.running(bundleID: bundleID) else {
+        guard let pid = applications.running(.bundle(bundleID)) else {
             throw AutomationError.applicationNotRunning(bundleID)
         }
-        return try windows(pid: app.processIdentifier)
+        return try windows(pid: pid)
     }
 
     func windows(pid: pid_t) throws -> [WindowRecord] {
@@ -112,10 +115,16 @@ final class WindowService {
         return window
     }
 
-    func targetWindow(bundleID: String) -> WindowRecord? {
-        guard let windows = try? windows(bundleID: bundleID) else { return nil }
+    func targetWindow(pid: pid_t) -> WindowRecord? {
+        guard let windows = try? windows(pid: pid) else { return nil }
         let candidates = windows.filter { $0.standard && !$0.minimized && $0.onScreen }
         return candidates.first(where: \.main) ?? candidates.first
+    }
+
+    func visibleWindow(matching window: WindowRecord) -> WindowRecord? {
+        try? windows(pid: window.pid).first {
+            $0.onScreen && !$0.minimized && CFEqual($0.element, window.element)
+        }
     }
 
     func setFrame(_ frame: CGRect, for window: WindowRecord) throws {
@@ -125,8 +134,14 @@ final class WindowService {
         guard let position = AXValueCreate(.cgPoint, &origin),
               let dimensions = AXValueCreate(.cgSize, &size)
         else { throw AutomationError.invalidFrame }
-        try set(window.element, kAXPositionAttribute as CFString, position)
-        try set(window.element, kAXSizeAttribute as CFString, dimensions)
+        // When shrinking a window, make room before moving it toward the display edge.
+        if frame.width < (try self.frame(of: window.element).width) {
+            try set(window.element, kAXSizeAttribute as CFString, dimensions)
+            try set(window.element, kAXPositionAttribute as CFString, position)
+        } else {
+            try set(window.element, kAXPositionAttribute as CFString, position)
+            try set(window.element, kAXSizeAttribute as CFString, dimensions)
+        }
     }
 
     func raise(_ window: WindowRecord) throws {
@@ -151,16 +166,16 @@ final class WindowService {
         try set(window.element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
     }
 
-    func createWindow(bundleID: String) {
-        guard let app = applications.running(bundleID: bundleID) else { return }
+    func createWindow(pid: pid_t) {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return }
         app.activate()
         let source = CGEventSource(stateID: .combinedSessionState)
         let down = CGEvent(keyboardEventSource: source, virtualKey: 45, keyDown: true)
         let up = CGEvent(keyboardEventSource: source, virtualKey: 45, keyDown: false)
         down?.flags = .maskCommand
         up?.flags = .maskCommand
-        down?.post(tap: .cghidEventTap)
-        up?.post(tap: .cghidEventTap)
+        down?.postToPid(pid)
+        up?.postToPid(pid)
     }
 
     func captureFocus() -> FocusSnapshot? {
@@ -185,7 +200,7 @@ final class WindowService {
         }
     }
 
-    private func frame(of element: AXUIElement) throws -> CGRect {
+    func frame(of element: AXUIElement) throws -> CGRect {
         let position: AXValue = try copy(element, kAXPositionAttribute as CFString)
         let size: AXValue = try copy(element, kAXSizeAttribute as CFString)
         var point = CGPoint.zero

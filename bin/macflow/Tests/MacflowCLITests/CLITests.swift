@@ -128,6 +128,64 @@ import Testing
         )
     }
 
+    @Test func layoutApplySendsTheNameAsOnePathSegmentAndReportsTheAppliedLayout() throws {
+        try expectHTTPResponse(
+            ["layout", "apply", "Work / 文? 100%#"],
+            method: "POST",
+            path: "/v1/layouts/Work%20%2F%20%E6%96%87%3F%20100%25%23/apply",
+            response: ["applied": true, "layout_id": "Work / 文? 100%#"]
+        )
+    }
+
+    @Test(arguments: ["inactive", "active", "dragging", "suspended"])
+    func splitStatusReportsTheServiceState(state: String) throws {
+        var response: [String: Any] = ["state": state]
+        if state != "inactive" { response["split"] = ["ratio": 0.5] }
+
+        try expectHTTPResponse(
+            ["ui", "split", "status"],
+            method: "GET",
+            path: "/v1/split",
+            response: response
+        )
+    }
+
+    @Test func splitResizeSendsTheRequestedRatioAndReportsTheServiceRatio() throws {
+        try expectHTTPResponse(
+            ["ui", "split", "resize", "0.6"],
+            method: "PUT",
+            path: "/v1/split/ratio",
+            body: ["ratio": 0.6],
+            response: ["state": "active", "split": ["ratio": 0.55]]
+        )
+    }
+
+    @Test(arguments: [0.0, 1.0])
+    func splitResizeAcceptsTheRatioEndpoints(ratio: Double) throws {
+        try expectRequest(
+            ["ui", "split", "resize", String(ratio)],
+            method: "PUT",
+            path: "/v1/split/ratio",
+            body: ["ratio": ratio]
+        )
+    }
+
+    @Test(arguments: ["nan", "inf", "-inf", "-0.01", "1.01"])
+    func splitResizeRejectsRatiosOutsideTheClosedUnitInterval(ratio: String) {
+        #expect(throws: (any Error).self) {
+            try MacflowCommand.parseAsRoot(["ui", "split", "resize", "--", ratio])
+        }
+    }
+
+    @Test func splitCloseReportsInactive() throws {
+        try expectHTTPResponse(
+            ["ui", "split", "close"],
+            method: "DELETE",
+            path: "/v1/split",
+            response: ["state": "inactive"]
+        )
+    }
+
     @Test func inputCommandsPreserveTypedArgumentsAndDefaults() throws {
         try expectRequest(
             ["window", "frame", "window", "1", "2", "800", "600"],
@@ -180,8 +238,8 @@ import Testing
     }
 
     @Test(arguments: [
-        ["app"], ["window"], ["screen"], ["input"], ["screenshot"],
-        ["ui"], ["ui", "overlay"], ["ui", "shelf"], ["notes"], ["system"],
+        ["app"], ["window"], ["screen"], ["input"], ["screenshot"], ["layout"],
+        ["ui"], ["ui", "overlay"], ["ui", "shelf"], ["ui", "split"], ["notes"], ["system"],
     ])
     func groupsOfferHelpWithoutPerformingAnAction(arguments: [String]) throws {
         var command = try MacflowCommand.parseAsRoot(arguments)
@@ -219,6 +277,28 @@ import Testing
         #expect(request.path == path)
         #expect(request.authenticated == authenticated)
         #expect(NSDictionary(dictionary: request.body ?? [:]).isEqual(to: body ?? [:]))
+    }
+
+    private func expectHTTPResponse(
+        _ arguments: [String],
+        method: String,
+        path: String,
+        body: [String: Any]? = nil,
+        response: [String: Any]
+    ) throws {
+        let command = try #require(try MacflowCommand.parseAsRoot(arguments) as? any HTTPCommand)
+        let rendered = try command.renderedResponse { request in
+            #expect(request.method == method)
+            #expect(request.path == path)
+            #expect(request.authenticated)
+            #expect((request.body == nil) == (body == nil))
+            #expect(NSDictionary(dictionary: request.body ?? [:]).isEqual(to: body ?? [:]))
+            return try JSONSerialization.data(withJSONObject: response)
+        }
+
+        let object = try JSONSerialization.jsonObject(with: Data(rendered.utf8))
+        let renderedResponse = try #require(object as? NSDictionary)
+        #expect(renderedResponse.isEqual(to: response))
     }
 
     private func parsingError(_ arguments: [String]) -> String {

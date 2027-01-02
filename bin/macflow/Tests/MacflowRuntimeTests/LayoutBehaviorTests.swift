@@ -8,33 +8,52 @@ struct LayoutBehaviorTests {
     @Test func columnsArrangeParticipantsWithoutTouchingOtherWindows() async throws {
         let desktop = Desktop()
         let untouched = desktop.frames[3]
-        let controller = try controller(desktop, type: "columns")
+        let splitController = desktop.makeSplit()
+        let controller = try desktop.layoutController(split: splitController)
 
-        try await controller.apply(layout: "work")
+        try await controller.apply(layout: "work/split")
 
         #expect(desktop.frames[1] == CGRect(x: 0, y: 25, width: 496, height: 775))
         #expect(desktop.frames[2] == CGRect(x: 504, y: 25, width: 496, height: 775))
         #expect(desktop.focusedWindow == 1)
         #expect(desktop.frames[3] == untouched)
+        let split = try #require(splitController.state.split)
+        #expect(split.layoutID == "work/split")
+        #expect(split.left.pid == 10)
+        #expect(split.right.pid == 20)
+        let divider = try #require(desktop.divider.frame)
+        #expect(divider.midX == 500)
+        #expect(divider.minY == (NSScreen.screens.first?.frame.maxY ?? 0) - 800)
     }
 
     @Test func maximizeLeavesOtherApplicationsAlone() async throws {
         let desktop = Desktop()
         let otherFrames = [desktop.frames[2], desktop.frames[3]]
-        try await controller(desktop, type: "maximize").apply(layout: "work")
+        try await desktop.layoutController().apply(layout: "full")
         #expect(desktop.frames[1] == desktop.screen.visibleFrame)
         #expect(desktop.focusedWindow == 1)
         #expect([desktop.frames[2], desktop.frames[3]] == otherFrames)
     }
 
+    @Test func maximizeClosesTheDivider() async throws {
+        let desktop = Desktop()
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split)
+        try await layout.apply(layout: "work/split")
+        try await layout.apply(layout: "full")
+        #expect(split.state == .inactive)
+        #expect(desktop.divider.frame == nil)
+        #expect(desktop.observation == nil)
+    }
+
     @Test func missingCurrentSpaceWindowIsCreatedWithoutMovingAnotherSpacesWindow() async throws {
         let desktop = Desktop()
-        desktop.currentSpaceWindows.removeValue(forKey: "example.first")
+        desktop.currentSpaceWindows.removeValue(forKey: 10)
         let otherSpaceFrame = desktop.frames[1]
 
-        try await controller(desktop, type: "maximize").apply(layout: "work")
+        try await desktop.layoutController().apply(layout: "full")
 
-        let created = try #require(desktop.currentSpaceWindows["example.first"])
+        let created = try #require(desktop.currentSpaceWindows[10])
         #expect(created != 1)
         #expect(desktop.frames[created] == desktop.screen.visibleFrame)
         #expect(desktop.frames[1] == otherSpaceFrame)
@@ -43,89 +62,178 @@ struct LayoutBehaviorTests {
 
     @Test func stoppedApplicationIsLaunchedAndItsWindowArranged() async throws {
         let desktop = Desktop()
-        desktop.runningApplications.remove("example.first")
-        desktop.currentSpaceWindows.removeValue(forKey: "example.first")
-        try await controller(desktop, type: "maximize").apply(layout: "work")
-        let window = try #require(desktop.currentSpaceWindows["example.first"])
-        #expect(desktop.runningApplications.contains("example.first"))
+        desktop.runningPIDs.remove(10)
+        desktop.currentSpaceWindows.removeValue(forKey: 10)
+        try await desktop.layoutController().apply(layout: "full")
+        let window = try #require(desktop.currentSpaceWindows[10])
+        #expect(desktop.runningPIDs.contains(10))
         #expect(desktop.frames[window] == desktop.screen.visibleFrame)
         #expect(desktop.focusedWindow == window)
     }
 
     @Test func failedWindowMutationIsReportedWithoutStealingFocus() async throws {
         let desktop = Desktop()
-        desktop.rejectFrameChanges = true
+        desktop.refuseWindow = 2
         let previousFocus = desktop.focusedWindow
         let previousFrames = desktop.frames
-        let controller = try controller(desktop, type: "columns")
-        await #expect(throws: DesktopFailure.refused) { try await controller.apply(layout: "work") }
+        let controller = try desktop.layoutController()
+        await #expect(throws: DesktopFailure.refused) { try await controller.apply(layout: "work/split") }
         #expect(desktop.focusedWindow == previousFocus)
         #expect(desktop.frames == previousFrames)
     }
 
-    private func controller(_ desktop: Desktop, type: String) throws -> LayoutController {
-        let aliases = type == "columns" ? ["first", "second"] : ["first"]
-        let layout = WorkflowConfiguration.Layout(
-            type: type == "columns" ? .columns : .maximize,
-            applications: aliases, ratios: [1, 1], focus: "first", gap: 8
-        )
-        let apps = try JSONDecoder().decode(
-            [String: WorkflowConfiguration.Application].self,
-            from: Data(#"{"first":{"bundle_id":"example.first"},"second":{"bundle_id":"example.second"}}"#.utf8)
-        )
-        return LayoutController(
-            applications: apps, layouts: ["work": layout],
-            applicationService: desktop, windows: desktop, screens: desktop
-        )
+    @Test func isolatedChromeCreatesItsWindowInTheMatchedPID() async throws {
+        let desktop = Desktop()
+        desktop.currentSpaceWindows.removeValue(forKey: 20)
+        let personalFrame = desktop.frames[3]
+        try await desktop.layoutController().apply(layout: "work/split")
+        let id = try #require(desktop.currentSpaceWindows[20])
+        #expect(id != 2)
+        #expect(desktop.frames[id] == CGRect(x: 504, y: 25, width: 496, height: 775))
+        #expect(desktop.frames[3] == personalFrame)
+    }
+
+    @Test func coldProfileLaunchUsesTheReturnedPID() async throws {
+        let desktop = Desktop()
+        desktop.runningPIDs.remove(20)
+        desktop.currentSpaceWindows.removeValue(forKey: 20)
+        let personalFrame = desktop.frames[3]
+        try await desktop.layoutController().apply(layout: "work/split")
+        let id = try #require(desktop.currentSpaceWindows[20])
+        #expect(desktop.runningPIDs.contains(20))
+        #expect(desktop.frames[id]?.minX == 504)
+        #expect(desktop.frames[3] == personalFrame)
+    }
+
+    @Test func overlappingApplyCannotReplaceAnInProgressLayout() async throws {
+        let desktop = Desktop()
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split)
+        let first = Task { try await layout.apply(layout: "work/split") }
+        try await eventually { desktop.frames[2]?.minX == 504 }
+        await #expect(throws: LayoutError.self) { try await layout.apply(layout: "full") }
+        try await first.value
+        #expect(split.state.split?.layoutID == "work/split")
+        #expect(desktop.frames[1]?.width == 496)
     }
 }
 
-private enum DesktopFailure: Error { case refused }
+enum DesktopFailure: Error { case refused }
 
-private final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens {
-    var runningApplications: Set<String> = ["example.first", "example.second"]
-    var currentSpaceWindows: [String: Int32] = ["example.first": 1, "example.second": 2]
+final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWindows {
+    private let identities: [(ApplicationIdentity, pid_t)] = [
+        (.bundle("example.first"), 10),
+        (.isolatedProfile(bundleID: "com.google.Chrome", userDataDir: "/tmp/browse"), 20),
+        (.bundle("com.google.Chrome"), 30),
+    ]
+    var runningPIDs: Set<pid_t> = [10, 20, 30]
+    var currentSpaceWindows: [pid_t: Int32] = [10: 1, 20: 2, 30: 3]
     var frames: [Int32: CGRect] = [
         1: CGRect(x: 40, y: 50, width: 400, height: 300),
         2: CGRect(x: 60, y: 70, width: 400, height: 300),
         3: CGRect(x: 80, y: 90, width: 400, height: 300),
     ]
     var focusedWindow: Int32 = 3
-    var rejectFrameChanges = false
+    var refuseWindow: Int32?
     let screen = ScreenRecord(
         id: 1, name: "Test", frame: CGRect(x: 0, y: 0, width: 1000, height: 800),
         visibleFrame: CGRect(x: 0, y: 25, width: 1000, height: 775), main: true
     )
 
-    func running(bundleID: String) -> NSRunningApplication? {
-        runningApplications.contains(bundleID) ? .current : nil
+    @MainActor let divider = TestDivider()
+    @MainActor weak var observation: TestSplitObservation?
+    @MainActor init() {}
+
+    @MainActor func makeSplit() -> SplitSessionController {
+        SplitSessionController(windows: self, panel: divider) { [weak self] _, handler in
+            let observation = TestSplitObservation(handle: handler)
+            self?.observation = observation
+            return observation
+        }
     }
 
-    func launch(bundleID: String, completion: @escaping (Result<NSRunningApplication, Error>) -> Void) {
-        if runningApplications.insert(bundleID).inserted { createWindow(bundleID: bundleID) }
-        completion(.success(.current))
+    @MainActor func layoutController(split: SplitSessionController? = nil) throws -> LayoutController {
+        let columns = WorkflowConfiguration.Layout(
+            type: .columns, applications: ["first", "browse"], ratios: [1, 1], focus: "first", gap: 8
+        )
+        let full = WorkflowConfiguration.Layout(type: .maximize, applications: ["first"], focus: "first")
+        let apps = try JSONDecoder().decode(
+            [String: WorkflowConfiguration.Application].self,
+            from: Data(#"{"first":{"bundle_id":"example.first"},"browse":{"bundle_id":"com.google.Chrome","user_data_dir":"/tmp/browse"}}"#.utf8)
+        )
+        return LayoutController(
+            applications: apps, layouts: ["work/split": columns, "full": full],
+            applicationService: self, windows: self, screens: self, split: split ?? makeSplit()
+        )
     }
 
-    func targetWindow(bundleID: String) -> WindowRecord? {
-        guard let id = currentSpaceWindows[bundleID], let frame = frames[id] else { return nil }
+    func running(_ identity: ApplicationIdentity) -> pid_t? {
+        guard let pid = identities.first(where: { $0.0 == identity })?.1, runningPIDs.contains(pid) else { return nil }
+        return pid
+    }
+
+    func launch(_ identity: ApplicationIdentity, completion: @escaping (Result<pid_t, Error>) -> Void) {
+        guard let pid = identities.first(where: { $0.0 == identity })?.1 else {
+            return completion(.failure(AutomationError.applicationNotFound(identity.bundleID)))
+        }
+        if runningPIDs.insert(pid).inserted { createWindow(pid: pid) }
+        completion(.success(pid))
+    }
+
+    func targetWindow(pid: pid_t) -> WindowRecord? {
+        guard let id = currentSpaceWindows[pid], let frame = frames[id] else { return nil }
         return WindowRecord(
-            pid: id, index: 0, element: AXUIElementCreateApplication(id), title: bundleID,
+            pid: pid, index: 0, element: AXUIElementCreateApplication(id), title: "",
             frame: frame, minimized: false, standard: true, onScreen: true, main: focusedWindow == id
         )
     }
 
-    func createWindow(bundleID: String) {
+    func createWindow(pid: pid_t) {
         let id = (frames.keys.max() ?? 0) + 1
         frames[id] = CGRect(x: 0, y: 25, width: 100, height: 100)
-        currentSpaceWindows[bundleID] = id
+        currentSpaceWindows[pid] = id
     }
 
     func setFrame(_ frame: CGRect, for window: WindowRecord) throws {
-        if rejectFrameChanges { throw DesktopFailure.refused }
-        frames[window.pid] = frame
+        let id = windowKey(window.element)
+        if refuseWindow == id { throw DesktopFailure.refused }
+        frames[id] = frame
     }
 
-    func raise(_ window: WindowRecord) throws { focusedWindow = window.pid }
-    func focus(_ window: WindowRecord) throws { focusedWindow = window.pid }
+    func frame(of element: AXUIElement) throws -> CGRect {
+        guard let frame = frames[windowKey(element)] else { throw AutomationError.windowNotFound("test") }
+        return frame
+    }
+
+    func visibleWindow(matching window: WindowRecord) -> WindowRecord? {
+        guard let current = targetWindow(pid: window.pid), CFEqual(current.element, window.element) else { return nil }
+        return current
+    }
+
+    private func windowKey(_ element: AXUIElement) -> Int32 {
+        var id: pid_t = 0
+        AXUIElementGetPid(element, &id)
+        return id
+    }
+
+    func raise(_ window: WindowRecord) throws { focusedWindow = windowKey(window.element) }
+    func focus(_ window: WindowRecord) throws { focusedWindow = windowKey(window.element) }
     func containing(_ frame: CGRect) -> ScreenRecord? { screen }
+}
+
+@MainActor
+final class TestDivider: SplitDivider {
+    var onDragStart: ((Double) -> Void)?
+    var onDragMove: ((Double) -> Void)?
+    var onDragEnd: ((Double) -> Void)?
+    private(set) var frame: CGRect?
+
+    func show(at frame: CGRect) { self.frame = frame }
+    func hide() { frame = nil }
+}
+
+final class TestSplitObservation {
+    let handle: @MainActor (SplitEvent) -> Void
+
+    init(handle: @escaping @MainActor (SplitEvent) -> Void) { self.handle = handle }
 }

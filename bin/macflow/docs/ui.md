@@ -1,6 +1,20 @@
 # Macflow UI workflows
 
-`macflow ui` controls Macflow's own surfaces, not other applications' windows. Use `macflow window` for those. Presentation settings and shortcuts are set in [Macflow's `config.json`](../../../macflow/config.json).
+`macflow ui` controls Macflow's own surfaces. Use `macflow window` to control an individual application window. Presentation settings and shortcuts are set in [Macflow's `config.json`](../../../macflow/config.json).
+
+## Split divider
+
+[Apply a split layout](actions.md#apply-a-configured-layout) and drag the divider between its windows to resize both panes.
+
+```bash
+macflow ui split status
+macflow ui split resize 0.6
+macflow ui split close
+```
+
+`status` reports the divider state. `resize` requests the left pane's share of the available width, from `0` to `1`; Macflow clamps both panes to their minimum widths. `close` removes the divider and leaves both windows in place.
+
+The divider hides when focus moves to another app, either split app is hidden, or you switch Spaces. It returns when you focus a split app while both split windows are still on-screen. The split ends if you move or resize a window independently, close or minimize a window, change the display configuration, or apply a non-split layout.
 
 ## Image overlays
 

@@ -1,5 +1,7 @@
 import AppKit
+import Darwin
 import Foundation
+import MacflowCore
 
 final class ApplicationService {
     func all() -> [[String: Any]] {
@@ -16,14 +18,20 @@ final class ApplicationService {
             }
     }
 
-    func running(bundleID: String) -> NSRunningApplication? {
-        NSWorkspace.shared.runningApplications.first {
-            $0.bundleIdentifier == bundleID && $0.activationPolicy == .regular
-        }
+    func running(_ identity: ApplicationIdentity) -> pid_t? {
+        Self.matchingPID(identity, candidates: candidates(bundleID: identity.bundleID), arguments: Self.arguments)
     }
 
-    func launch(bundleID: String, completion: @escaping (Result<NSRunningApplication, Error>) -> Void) {
-        if let running = running(bundleID: bundleID) {
+    private func candidates(bundleID: String) -> [pid_t] {
+        NSWorkspace.shared.runningApplications.filter {
+            $0.bundleIdentifier == bundleID && $0.activationPolicy == .regular
+        }.map(\.processIdentifier)
+    }
+
+    func launch(_ identity: ApplicationIdentity, completion: @escaping (Result<pid_t, Error>) -> Void) {
+        let bundleID = identity.bundleID
+        let candidates = candidates(bundleID: bundleID)
+        if let running = Self.matchingPID(identity, candidates: candidates, arguments: Self.arguments) {
             completion(.success(running))
             return
         }
@@ -33,14 +41,75 @@ final class ApplicationService {
         }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
+        switch identity {
+        case .bundle:
+            configuration.createsNewApplicationInstance = !candidates.isEmpty
+        case let .isolatedProfile(_, path):
+            do {
+                try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+            } catch {
+                completion(.failure(error))
+                return
+            }
+            configuration.createsNewApplicationInstance = true
+            configuration.arguments = ["--user-data-dir=\(path)"]
+        }
         NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
             DispatchQueue.main.async {
-                if let app {
-                    completion(.success(app))
+                if let app, app.bundleIdentifier == bundleID,
+                   let pid = Self.matchingPID(identity, candidates: [app.processIdentifier], arguments: Self.arguments) {
+                    completion(.success(pid))
                 } else {
-                    completion(.failure(error ?? AutomationError.applicationNotFound(bundleID)))
+                    completion(.failure(error ?? AutomationError.applicationIdentityMismatch(bundleID)))
                 }
             }
         }
+    }
+
+    static func matchingPID(
+        _ identity: ApplicationIdentity, candidates: [pid_t], arguments: (pid_t) -> [String]?
+    ) -> pid_t? {
+        candidates.first { pid in
+            guard let args = arguments(pid) else { return false }
+            let prefix = "--user-data-dir="
+            let switches = args.dropFirst().prefix { $0 != "--" }
+            let profile = switches.last { $0 == "--user-data-dir" || $0.hasPrefix(prefix) }
+            switch identity {
+            case .bundle: return profile == nil
+            case let .isolatedProfile(_, path): return profile == prefix + path
+            }
+        }
+    }
+
+    static func arguments(pid: pid_t) -> [String]? {
+        var maximum = Int32(0)
+        var size = MemoryLayout.size(ofValue: maximum)
+        var limitMIB: [Int32] = [CTL_KERN, KERN_ARGMAX]
+        guard sysctl(&limitMIB, 2, &maximum, &size, nil, 0) == 0, maximum > 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: Int(maximum))
+        size = bytes.count
+        var argumentsMIB: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        let result = bytes.withUnsafeMutableBytes { buffer in
+            sysctl(&argumentsMIB, 3, buffer.baseAddress, &size, nil, 0)
+        }
+        guard result == 0 else { return nil }
+        return decodeArguments(bytes.prefix(size))
+    }
+
+    static func decodeArguments(_ bytes: ArraySlice<UInt8>) -> [String]? {
+        let headerSize = MemoryLayout<Int32>.size
+        guard bytes.count >= headerSize else { return nil }
+        let count = bytes.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
+        guard count > 0, let executableEnd = bytes.dropFirst(headerSize).firstIndex(of: 0) else { return nil }
+        // Darwin stores the executable path and NUL padding before argv, then the environment after it.
+        guard let start = bytes[executableEnd...].firstIndex(where: { $0 != 0 }) else { return nil }
+        var remaining = bytes[start...]
+        var args: [String] = []
+        for _ in 0..<count {
+            guard let end = remaining.firstIndex(of: 0) else { return nil }
+            args.append(String(decoding: remaining[..<end], as: UTF8.self))
+            remaining = remaining.dropFirst(end - remaining.startIndex + 1)
+        }
+        return args
     }
 }
