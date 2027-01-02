@@ -2,7 +2,7 @@ import AppKit
 import MacflowCore
 
 protocol LayoutApplications {
-    func running(_ identity: ApplicationIdentity) -> pid_t?
+    func running(_ identity: ApplicationIdentity) -> [pid_t]
     @MainActor func launch(_ identity: ApplicationIdentity) async throws -> pid_t
 }
 
@@ -86,10 +86,13 @@ final class LayoutController {
     }
 
     private func ensureWindow(for identity: ApplicationIdentity) async throws -> WindowRecord {
+        let running = applicationService.running(identity)
         let pid: pid_t
-        if let running = applicationService.running(identity) {
-            pid = running
-            if let window = windows.targetWindow(pid: pid) { return window }
+        if let first = running.first {
+            for candidate in running {
+                if let window = windows.targetWindow(pid: candidate) { return window }
+            }
+            pid = first
         } else {
             pid = try await applicationService.launch(identity)
             if let window = try await pollForWindow(pid: pid, attempts: 10) { return window }

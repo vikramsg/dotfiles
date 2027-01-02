@@ -24,20 +24,25 @@ final class ApplicationService {
             }
     }
 
-    func running(_ identity: ApplicationIdentity) -> pid_t? {
-        matchingPID(identity, candidates: candidates(bundleID: identity.bundleID), arguments: Self.arguments)
+    func running(_ identity: ApplicationIdentity) -> [pid_t] {
+        matchingPIDs(identity, candidates: candidates(bundleID: identity.bundleID), arguments: Self.arguments)
     }
 
     private func candidates(bundleID: String) -> [pid_t] {
-        NSWorkspace.shared.runningApplications.filter {
-            $0.bundleIdentifier == bundleID && $0.activationPolicy == .regular
-        }.map(\.processIdentifier)
+        let candidates = NSWorkspace.shared.runningApplications
+            .filter { $0.bundleIdentifier == bundleID && $0.activationPolicy == .regular }
+            .map { (pid: $0.processIdentifier, isActive: $0.isActive) }
+        return Self.orderedPIDs(candidates)
+    }
+
+    static func orderedPIDs(_ candidates: [(pid: pid_t, isActive: Bool)]) -> [pid_t] {
+        candidates.sorted { $0.isActive && !$1.isActive }.map(\.pid)
     }
 
     @MainActor func launch(_ identity: ApplicationIdentity) async throws -> pid_t {
         let bundleID = identity.bundleID
         let candidates = candidates(bundleID: bundleID)
-        if let running = matchingPID(identity, candidates: candidates, arguments: Self.arguments) {
+        if let running = matchingPIDs(identity, candidates: candidates, arguments: Self.arguments).first {
             return running
         }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
@@ -63,17 +68,17 @@ final class ApplicationService {
             }
         }
         guard app.bundleIdentifier == bundleID,
-              let pid = matchingPID(identity, candidates: [app.processIdentifier], arguments: Self.arguments) else {
+              let pid = matchingPIDs(identity, candidates: [app.processIdentifier], arguments: Self.arguments).first else {
             throw AutomationError.applicationIdentityMismatch(bundleID)
         }
         return pid
     }
 
-    func matchingPID(
+    func matchingPIDs(
         _ identity: ApplicationIdentity, candidates: [pid_t], arguments: (pid_t) -> [String]?
-    ) -> pid_t? {
-        if case .bundle = identity, !profileBundleIDs.contains(identity.bundleID) { return candidates.first }
-        return candidates.first { pid in
+    ) -> [pid_t] {
+        if case .bundle = identity, !profileBundleIDs.contains(identity.bundleID) { return candidates }
+        return candidates.filter { pid in
             guard let args = arguments(pid) else { return false }
             let option = "-user-data-dir"
             let prefix = "\(option)="

@@ -69,10 +69,27 @@ final class WindowService {
 
     func windows(bundleID: String) throws -> [WindowRecord] {
         guard PermissionService.accessibility() else { throw AutomationError.accessibilityRequired }
-        guard let pid = applications.running(.bundle(bundleID)) else {
+        let pids = applications.running(.bundle(bundleID))
+        guard !pids.isEmpty else {
             throw AutomationError.applicationNotRunning(bundleID)
         }
-        return try windows(pid: pid)
+        return try Self.windows(pids: pids, lookup: windows(pid:))
+    }
+
+    static func windows(pids: [pid_t], lookup: (pid_t) throws -> [WindowRecord]) throws -> [WindowRecord] {
+        var windows: [WindowRecord] = []
+        var succeeded = false
+        var firstError: Error?
+        for pid in pids {
+            do {
+                windows.append(contentsOf: try lookup(pid))
+                succeeded = true
+            } catch {
+                firstError = firstError ?? error
+            }
+        }
+        if !succeeded, let firstError { throw firstError }
+        return windows
     }
 
     func windows(pid: pid_t) throws -> [WindowRecord] {
