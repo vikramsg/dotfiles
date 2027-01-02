@@ -127,6 +127,42 @@ struct LayoutBehaviorTests {
         #expect(desktop.focusedWindow == created)
     }
 
+    @Test func anotherRunningInstanceProvidesTheCurrentSpaceWindow() async throws {
+        let desktop = Desktop()
+        desktop.identities.append((.bundle("example.first"), 11))
+        desktop.runningPIDs.insert(11)
+        desktop.currentSpaceWindows.removeValue(forKey: 10)
+        desktop.currentSpaceWindows[11] = 4
+        desktop.frames[4] = desktop.frames[1]
+        let otherSpaceFrame = desktop.frames[1]
+
+        try await desktop.layoutController().apply(layout: "full")
+
+        #expect(desktop.frames[4] == desktop.screen.visibleFrame)
+        #expect(desktop.focusedWindow == 4)
+        #expect(desktop.frames[1] == otherSpaceFrame)
+        #expect(desktop.windowCreations.isEmpty)
+        #expect(desktop.launches.isEmpty)
+    }
+
+    @Test func activeInstanceOrderedFirstProvidesTheWindowWhenBothAreOnScreen() async throws {
+        let desktop = Desktop()
+        let activePID: pid_t = 11
+        desktop.identities.insert((.bundle("example.first"), activePID), at: 0)
+        desktop.runningPIDs.insert(activePID)
+        desktop.currentSpaceWindows[activePID] = 4
+        desktop.frames[4] = desktop.frames[1]
+        let inactiveFrame = desktop.frames[1]
+
+        try await desktop.layoutController().apply(layout: "full")
+
+        #expect(desktop.frames[4] == desktop.screen.visibleFrame)
+        #expect(desktop.focusedWindow == 4)
+        #expect(desktop.frames[1] == inactiveFrame)
+        #expect(desktop.windowCreations.isEmpty)
+        #expect(desktop.launches.isEmpty)
+    }
+
     @Test(arguments: [true, false])
     func stoppedApplicationIsLaunchedAndItsWindowArranged(launchCreatesWindow: Bool) async throws {
         let desktop = Desktop()
@@ -220,12 +256,14 @@ struct LayoutBehaviorTests {
 enum DesktopFailure: Error { case refused, observerUnavailable, windowLookupUnavailable }
 
 final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWindows {
-    private let identities: [(ApplicationIdentity, pid_t)] = [
+    var identities: [(ApplicationIdentity, pid_t)] = [
         (.bundle("example.first"), 10),
         (.isolatedProfile(bundleID: "com.google.Chrome", userDataDir: "/tmp/browse"), 20),
         (.bundle("com.google.Chrome"), 30),
     ]
     var runningPIDs: Set<pid_t> = [10, 20, 30]
+    private(set) var launches: [ApplicationIdentity] = []
+    private(set) var windowCreations: [pid_t] = []
     var launchWithoutWindow: pid_t?
     var delayedLaunchPID: pid_t?
     private(set) var pendingLaunch: CheckedContinuation<Void, Never>?
@@ -287,12 +325,14 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
         )
     }
 
-    func running(_ identity: ApplicationIdentity) -> pid_t? {
-        guard let pid = identities.first(where: { $0.0 == identity })?.1, runningPIDs.contains(pid) else { return nil }
-        return pid
+    func running(_ identity: ApplicationIdentity) -> [pid_t] {
+        identities.compactMap { match, pid in
+            match == identity && runningPIDs.contains(pid) ? pid : nil
+        }
     }
 
     @MainActor func launch(_ identity: ApplicationIdentity) async throws -> pid_t {
+        launches.append(identity)
         guard let pid = identities.first(where: { $0.0 == identity })?.1 else {
             throw AutomationError.applicationNotFound(identity.bundleID)
         }
@@ -324,6 +364,7 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
     }
 
     func createWindow(pid: pid_t) {
+        windowCreations.append(pid)
         let id = (frames.keys.max() ?? 0) + 1
         frames[id] = CGRect(x: 0, y: 25, width: 100, height: 100)
         currentSpaceWindows[pid] = id

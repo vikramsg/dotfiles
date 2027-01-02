@@ -13,25 +13,27 @@ struct ApplicationIdentityTests {
             11: ["Chrome", "\(option)=\(path)-other"],
             12: ["Chrome"],
             13: ["Chrome", "\(option)=\(path)"],
+            14: ["Chrome"],
+            15: ["Chrome", "\(option)=\(path)"],
         ]
-        let candidates: [pid_t] = [10, 11, 13, 12]
-        #expect(service.matchingPID(.bundle(bundle), candidates: candidates) { arguments[$0] } == 12)
-        #expect(service.matchingPID(
+        let candidates: [pid_t] = [10, 11, 15, 14, 13, 12]
+        #expect(service.matchingPIDs(.bundle(bundle), candidates: candidates) { arguments[$0] } == [14, 12])
+        #expect(service.matchingPIDs(
             .isolatedProfile(bundleID: bundle, userDataDir: path), candidates: candidates
-        ) { arguments[$0] } == 13)
-        #expect(service.matchingPID(.bundle(bundle), candidates: [10, 11, 13]) { arguments[$0] } == nil)
+        ) { arguments[$0] } == [15, 13])
+        #expect(service.matchingPIDs(.bundle(bundle), candidates: [10, 11, 13]) { arguments[$0] }.isEmpty)
     }
 
     @Test(arguments: [("-user-data-dir", "--user-data-dir"), ("--user-data-dir", "-user-data-dir")])
     func lastProfileSwitchWinsAcrossSpellings(earlier: String, later: String) {
         let identity = ApplicationIdentity.isolatedProfile(bundleID: "com.google.Chrome", userDataDir: "/browse=work")
         let service = ApplicationService()
-        #expect(service.matchingPID(identity, candidates: [10]) { _ in
+        #expect(service.matchingPIDs(identity, candidates: [10]) { _ in
             ["Chrome", "\(earlier)=/other", "\(later)=/browse=work"]
-        } == 10)
-        #expect(service.matchingPID(identity, candidates: [10]) { _ in
+        } == [10])
+        #expect(service.matchingPIDs(identity, candidates: [10]) { _ in
             ["Chrome", "\(earlier)=/browse=work", "\(later)=/other"]
-        } == nil)
+        }.isEmpty)
     }
 
     @Test(arguments: ["-user-data-dir", "--user-data-dir", "-user-data-dir=", "--user-data-dir="])
@@ -39,13 +41,13 @@ struct ApplicationIdentityTests {
         let bundle = "com.google.Chrome"
         let service = ApplicationService(profileBundleIDs: [bundle])
         let arguments = ["Chrome", "--user-data-dir=/browse", option]
-        #expect(service.matchingPID(.bundle(bundle), candidates: [10]) { _ in arguments } == 10)
-        #expect(service.matchingPID(
+        #expect(service.matchingPIDs(.bundle(bundle), candidates: [10]) { _ in arguments } == [10])
+        #expect(service.matchingPIDs(
             .isolatedProfile(bundleID: bundle, userDataDir: "/browse"), candidates: [10]
-        ) { _ in arguments } == nil)
-        #expect(service.matchingPID(
+        ) { _ in arguments }.isEmpty)
+        #expect(service.matchingPIDs(
             .isolatedProfile(bundleID: bundle, userDataDir: ""), candidates: [10]
-        ) { _ in arguments } == nil)
+        ) { _ in arguments }.isEmpty)
     }
 
     @Test func processArgumentParsingStopsBeforeEnvironmentAndRespectsArgumentBoundaries() {
@@ -63,13 +65,14 @@ struct ApplicationIdentityTests {
     @Test(arguments: ["-user-data-dir", "--user-data-dir"])
     func processArgsAfterTheOptionTerminatorDoNotIdentifyAProfile(option: String) {
         let identity = ApplicationIdentity.isolatedProfile(bundleID: "com.google.Chrome", userDataDir: "/browse")
-        #expect(ApplicationService().matchingPID(identity, candidates: [10]) { _ in
+        #expect(ApplicationService().matchingPIDs(identity, candidates: [10]) { _ in
             ["Chrome", "--", "\(option)=/browse"]
-        } == nil)
+        }.isEmpty)
     }
 
-    @Test func unrelatedBundleLookupDoesNotRequireReadableProcessArguments() {
+    @Test func unrelatedBundleLookupReturnsAllCandidatesInOrderWithoutReadableProcessArguments() {
         let service = ApplicationService(profileBundleIDs: ["com.google.Chrome"])
-        #expect(service.matchingPID(.bundle("example.editor"), candidates: [10]) { _ in nil } == 10)
+        let candidates: [pid_t] = [12, 10, 11]
+        #expect(service.matchingPIDs(.bundle("com.superlogical.rex"), candidates: candidates) { _ in nil } == candidates)
     }
 }
