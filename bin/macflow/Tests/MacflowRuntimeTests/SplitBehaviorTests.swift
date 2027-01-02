@@ -47,24 +47,50 @@ struct SplitBehaviorTests {
     @Test func anotherSpacesWindowCannotReplaceTheSplitParticipant() async throws {
         let desktop = Desktop()
         let split = try await activate(on: desktop)
+        desktop.createWindow(pid: 20)
         desktop.observation?.handle(.spaceChanged)
         #expect(desktop.divider.frame == nil)
-        desktop.createWindow(pid: 20)
         desktop.observation?.handle(.applicationActivated(10))
         #expect(split.state == .inactive)
         #expect(desktop.observation == nil)
     }
 
-    @Test func switchingSpacesHidesAnActiveDividerUntilReturningToTheSplit() async throws {
+    @Test(arguments: [false, true])
+    func spaceChangesHideAndRestoreTheDividerWithoutAppActivation(panesStayVisible: Bool) async throws {
         let desktop = Desktop()
         let split = try await activate(on: desktop)
         let session = try #require(split.state.split)
+        if panesStayVisible {
+            desktop.frontmostPID = 30
+        } else {
+            desktop.currentSpaceWindows.removeValue(forKey: 20)
+        }
         desktop.observation?.handle(.spaceChanged)
         #expect(split.state == .suspended(session))
         #expect(desktop.divider.frame == nil)
-        desktop.observation?.handle(.applicationActivated(10))
+        desktop.frontmostPID = 10
+        desktop.currentSpaceWindows[20] = 2
+        desktop.observation?.handle(.spaceChanged)
         #expect(split.state == .active(session))
         #expect(desktop.divider.frame?.midX == 500)
+    }
+
+    @Test func clickingTheAsymmetricDividerWithoutMovingDoesNotWriteFrames() async throws {
+        let desktop = Desktop()
+        let split = desktop.makeSplit()
+        try await desktop.layoutController(split: split, ratios: [1, 3]).apply(layout: "work/split")
+        let session = try #require(split.state.split)
+        #expect(session.left.frame.width < session.minPaneWidth)
+        let start = try #require(desktop.divider.frame?.midX)
+        let frameWrites = desktop.frameWrites
+
+        desktop.divider.onDragStart?(start)
+        desktop.divider.onDragMove?(start)
+        desktop.divider.onDragEnd?(start)
+
+        #expect(desktop.frameWrites == frameWrites)
+        #expect(split.state == .active(session))
+        #expect(desktop.divider.frame?.midX == start)
     }
 
     @Test(arguments: [SplitEvent.windowClosed, .windowMinimized, .displaysChanged, .applicationTerminated(20)])
@@ -159,6 +185,63 @@ struct SplitHTTPTests {
         #expect(closed.body["state"] as? String == "inactive")
         #expect(closed.body["split"] == nil)
         #expect(desktop.frames[2] == resizedFrame)
+    }
+
+    @Test func closingWhileALayoutIsApplyingPreventsItFromOpeningTheDivider() async throws {
+        let desktop = Desktop()
+        desktop.runningPIDs.remove(20)
+        desktop.currentSpaceWindows.removeValue(forKey: 20)
+        desktop.delayedLaunchPID = 20
+        let split = desktop.makeSplit()
+        let server = try server(layout: desktop.layoutController(split: split), split: split)
+        defer { server.stop() }
+        try await eventually { (server.port ?? 0) != 0 }
+        let port = try #require(server.port)
+        let applying = Task { try await request(port: port, method: "POST", path: "/v1/layouts/work%2Fsplit/apply") }
+        defer { desktop.finishPendingLaunch() }
+        try await eventually { desktop.pendingLaunch != nil }
+
+        let closed = try await request(port: port, method: "DELETE", path: "/v1/split")
+        #expect(closed.status == 200)
+        #expect(closed.body["state"] as? String == "inactive")
+        desktop.finishPendingLaunch()
+        #expect(try await applying.value.status == 200)
+        let afterApply = try await request(port: port, path: "/v1/split")
+        #expect(afterApply.body["state"] as? String == "inactive")
+        #expect(desktop.frames[1]?.width == 496)
+        #expect(desktop.divider.frame == nil)
+        #expect(desktop.observation == nil)
+
+        let reapplied = try await request(port: port, method: "POST", path: "/v1/layouts/work%2Fsplit/apply")
+        #expect(reapplied.status == 200)
+        #expect(desktop.divider.frame != nil)
+    }
+
+    @Test func statusResolvesTheTrackedWindowsCurrentIndicesEvenWhenSuspended() async throws {
+        let desktop = Desktop()
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split)
+        try await layout.apply(layout: "work/split")
+        let server = try server(layout: layout, split: split)
+        defer { server.stop() }
+        try await eventually { (server.port ?? 0) != 0 }
+        let port = try #require(server.port)
+
+        let active = try await request(port: port, path: "/v1/split")
+        let activeSplit = try #require(active.body["split"] as? [String: Any])
+        let activeRight = try #require(activeSplit["right"] as? [String: Any])
+        #expect(activeRight["window_id"] as? String == "20:0")
+
+        desktop.windowIndices[1] = 2
+        desktop.windowIndices[2] = 1
+        desktop.createWindow(pid: 20)
+        desktop.observation?.handle(.spaceChanged)
+        let suspended = try await request(port: port, path: "/v1/split")
+        #expect(suspended.status == 200)
+        #expect(suspended.body["state"] as? String == "suspended")
+        let suspendedSplit = try #require(suspended.body["split"] as? [String: Any])
+        #expect((suspendedSplit["left"] as? [String: Any])?["window_id"] as? String == "10:2")
+        #expect((suspendedSplit["right"] as? [String: Any])?["window_id"] as? String == "20:1")
     }
 
     @Test func invalidRequestsDoNotApplyLayoutsOrCreateSplits() async throws {

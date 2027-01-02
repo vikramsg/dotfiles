@@ -66,8 +66,9 @@ final class LayoutController {
         applyingLayout = identifier
         defer { applyingLayout = nil }
         split.deactivate()
+        let generation = split.generation
         let resolved = try await resolveWindows(for: layout.applications)
-        try await arrange(identifier: identifier, layout: layout, windows: resolved)
+        try await arrange(identifier: identifier, layout: layout, windows: resolved, generation: generation)
     }
 
     private func resolveWindows(for aliases: [String]) async throws -> [String: WindowRecord] {
@@ -115,7 +116,8 @@ final class LayoutController {
     private func arrange(
         identifier: String,
         layout: WorkflowConfiguration.Layout,
-        windows resolved: [String: WindowRecord]
+        windows resolved: [String: WindowRecord],
+        generation: Int
     ) async throws {
         guard let firstAlias = layout.applications.first, let firstWindow = resolved[firstAlias] else {
             throw AutomationError.windowNotFound("layout")
@@ -147,8 +149,14 @@ final class LayoutController {
             ratio: left.frame.width / usableWidth, gap: layout.gap ?? 0, minPaneWidth: 320
         )
         do {
-            try await execute(plan.operations, windows: resolved)
-            try split.activate(session, left: leftWindow, right: rightWindow)
+            let (placement, focus) = (plan.operations.prefix(columns.count), plan.operations.dropFirst(columns.count))
+            try await execute(placement, windows: resolved)
+            try split.verifyPlacement(session, left: leftWindow, right: rightWindow)
+            try await execute(focus, windows: resolved)
+            // Closing the split while layout work was suspended cancels only the divider.
+            if split.generation == generation {
+                try split.activate(session, left: leftWindow, right: rightWindow)
+            }
         } catch {
             try? windows.setFrame(leftWindow.frame, for: leftWindow)
             try? windows.setFrame(rightWindow.frame, for: rightWindow)
@@ -157,7 +165,7 @@ final class LayoutController {
     }
 
     private func execute(
-        _ operations: [LayoutOperation],
+        _ operations: some Sequence<LayoutOperation>,
         windows resolved: [String: WindowRecord]
     ) async throws {
         for operation in operations {

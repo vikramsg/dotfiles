@@ -129,10 +129,8 @@ final class WindowService {
         return candidates.first(where: \.main) ?? candidates.first
     }
 
-    func visibleWindow(matching window: WindowRecord) -> WindowRecord? {
-        try? windows(pid: window.pid).first {
-            $0.onScreen && !$0.minimized && CFEqual($0.element, window.element)
-        }
+    func window(matching window: WindowRecord) throws -> WindowRecord? {
+        try windows(pid: window.pid).first { CFEqual($0.element, window.element) }
     }
 
     func setFrame(_ frame: CGRect, for window: WindowRecord) throws {

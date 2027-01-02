@@ -15,7 +15,7 @@ protocol SplitDivider: AnyObject {
 extension SplitDividerPanel: SplitDivider {}
 
 protocol SplitWindows {
-    func visibleWindow(matching window: WindowRecord) -> WindowRecord?
+    func window(matching window: WindowRecord) throws -> WindowRecord?
     func frame(of element: AXUIElement) throws -> CGRect
     func setFrame(_ frame: CGRect, for window: WindowRecord) throws
 }
@@ -52,18 +52,22 @@ enum SplitEvent {
 @MainActor
 final class SplitSessionController {
     private(set) var state: SplitState = .inactive
+    private(set) var generation = 0
     private let panel: any SplitDivider
     private let windows: any SplitWindows
+    private let frontmostPID: () -> pid_t?
     private let observe: ([WindowRecord], @escaping @MainActor (SplitEvent) -> Void) throws -> AnyObject
     private var observedWindows: (left: WindowRecord, right: WindowRecord, observation: AnyObject)?
 
     init(
         windows: any SplitWindows,
         panel: any SplitDivider,
+        frontmostPID: @escaping () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier },
         observe: @escaping ([WindowRecord], @escaping @MainActor (SplitEvent) -> Void) throws -> AnyObject
     ) {
         self.panel = panel
         self.windows = windows
+        self.frontmostPID = frontmostPID
         self.observe = observe
         panel.onDragStart = { [weak self] in self?.beginDrag(at: $0) }
         panel.onDragMove = { [weak self] in self?.updateDrag(at: $0) }
@@ -80,7 +84,7 @@ final class SplitSessionController {
     }
 
     func activate(_ split: ActiveSplit, left: WindowRecord, right: WindowRecord) throws {
-        guard try framesMatch(split, left: left, right: right) else { throw SplitSessionError.geometryRejected }
+        try verifyPlacement(split, left: left, right: right)
         let observation = try observe([left, right]) { [weak self] event in self?.handle(event) }
         observedWindows = (left, right, observation)
         if bothVisible(split, left: left, right: right) {
@@ -93,9 +97,34 @@ final class SplitSessionController {
     }
 
     func deactivate() {
+        generation += 1
         state = .inactive
         panel.hide()
         observedWindows = nil
+    }
+
+    func verifyPlacement(_ split: ActiveSplit, left: WindowRecord, right: WindowRecord) throws {
+        guard try framesMatch(split, left: left, right: right) else { throw SplitSessionError.geometryRejected }
+    }
+
+    func reportedState() throws -> SplitState {
+        guard var split = state.split, let (left, right, _) = observedWindows else { return .inactive }
+        guard let currentLeft = try windows.window(matching: left) else {
+            throw AutomationError.windowNotFound(split.left.alias)
+        }
+        guard let currentRight = try windows.window(matching: right) else {
+            throw AutomationError.windowNotFound(split.right.alias)
+        }
+        split.left.windowID = currentLeft.identifier
+        split.right.windowID = currentRight.identifier
+        switch state {
+        case .inactive: return .inactive
+        case .active: return .active(split)
+        case .suspended: return .suspended(split)
+        case var .dragging(drag):
+            drag.split = split
+            return .dragging(drag)
+        }
     }
 
     func resize(ratio: Double) throws -> ActiveSplit {
@@ -127,9 +156,11 @@ final class SplitSessionController {
 
     private func updateDrag(at x: Double) {
         guard case var .dragging(drag) = state else { return }
+        guard x != drag.startPointerX || drag.split.ratio != drag.startRatio else { return }
         let ratio = SplitGeometry.clampedRatio(
             for: drag.split, pointerX: x, startPointerX: drag.startPointerX, startRatio: drag.startRatio
         )
+        guard ratio != drag.split.ratio else { return }
         do {
             drag.split = try apply(ratio: ratio, to: drag.split)
             state = .dragging(drag)
@@ -187,7 +218,12 @@ final class SplitSessionController {
         case let .applicationTerminated(pid):
             if pids.contains(pid) { deactivate() }
         case .spaceChanged:
-            suspend()
+            if let pid = frontmostPID(), pids.contains(pid), bothVisible(split, left: left, right: right) {
+                state = .active(split)
+                showDivider(for: split)
+            } else {
+                suspend()
+            }
         case .displaysChanged, .windowClosed, .windowMinimized:
             deactivate()
         case .windowGeometryChanged:
@@ -212,8 +248,11 @@ final class SplitSessionController {
     }
 
     private func bothVisible(_ split: ActiveSplit, left: WindowRecord, right: WindowRecord) -> Bool {
-        windows.visibleWindow(matching: left)?.frame.matchesSplitFrame(split.left.frame) == true
-            && windows.visibleWindow(matching: right)?.frame.matchesSplitFrame(split.right.frame) == true
+        func visible(_ window: WindowRecord, at frame: Frame) -> Bool {
+            guard let current = try? windows.window(matching: window) else { return false }
+            return current.onScreen && !current.minimized && current.frame.matchesSplitFrame(frame)
+        }
+        return visible(left, at: split.left.frame) && visible(right, at: split.right.frame)
     }
 }
 

@@ -1,7 +1,25 @@
+import Foundation
 import Testing
 @testable import MacflowCore
 
 struct SplitTests {
+    @Test func splitSerializesWithTheDocumentedJSONKeys() throws {
+        let split = makeSplit()
+        let data = try JSONEncoder().encode(split)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let left = try #require(object["left"] as? [String: Any])
+        let right = try #require(object["right"] as? [String: Any])
+
+        #expect(Set(object.keys) == ["layout_id", "screen", "left", "right", "ratio", "gap", "min_pane_width"])
+        #expect(object["layout_id"] as? String == "test")
+        #expect(object["min_pane_width"] as? Double == 320)
+        #expect(Set(left.keys) == ["alias", "pid", "window_id", "frame"])
+        #expect(Set(right.keys) == ["alias", "pid", "window_id", "frame"])
+        #expect(left["window_id"] as? String == "1:0")
+        #expect(right["window_id"] as? String == "2:0")
+        #expect(try JSONDecoder().decode(ActiveSplit.self, from: data) == split)
+    }
+
     @Test func framesTileTheUsableScreenAndTheDividerCentersOverTheGap() {
         let split = makeSplit()
         let frames = SplitGeometry.frames(for: split, ratio: 0.4)

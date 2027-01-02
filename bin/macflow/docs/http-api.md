@@ -75,9 +75,11 @@ Example response:
 
 Applying a layout returns `{"applied":true,"layout_id":"..."}`. An unknown layout name returns `404`.
 
-Split routes return `{"state":"inactive"}` when there is no split (including after `DELETE`). Otherwise they return `state` (`active`, `dragging`, or `suspended`) and a `split` object with `layoutID`, `screen`, `left`, `right`, `ratio`, `gap`, and `minPaneWidth`. The `left` and `right` objects each contain `alias`, `pid`, `windowID`, and `frame`.
+Split routes return `{"state":"inactive"}` when there is no split (including after `DELETE`). Otherwise they return `state` (`active`, `dragging`, or `suspended`) and a `split` object with `layout_id`, `screen`, `left`, `right`, `ratio`, `gap`, and `min_pane_width`. The `left` and `right` objects each contain `alias`, `pid`, `window_id`, and `frame`. Each `window_id` uses `pid:index` from the current Accessibility window list. If an index cannot be read, the split status request returns `422`.
 
 The ratio is the left pane's share of the width available to both panes. The API accepts a number from `0` to `1` inclusive and clamps the result to the minimum pane widths. An invalid ratio body returns `400`; resizing without a split or while dragging returns `422`.
+
+If you close the divider while a layout is being applied, the layout still places the windows, but the divider stays closed.
 
 ## Overlays
 

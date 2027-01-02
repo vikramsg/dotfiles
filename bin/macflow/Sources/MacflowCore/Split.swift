@@ -4,8 +4,13 @@ import Foundation
 public struct SplitParticipant: Codable, Equatable {
     public let alias: String
     public let pid: pid_t
-    public let windowID: String
+    public var windowID: String
     public var frame: Frame
+
+    private enum CodingKeys: String, CodingKey {
+        case alias, pid, frame
+        case windowID = "window_id"
+    }
 
     public init(alias: String, pid: pid_t, windowID: String, frame: Frame) {
         self.alias = alias
@@ -23,6 +28,12 @@ public struct ActiveSplit: Codable, Equatable {
     public var ratio: Double
     public let gap: Double
     public let minPaneWidth: Double
+
+    private enum CodingKeys: String, CodingKey {
+        case layoutID = "layout_id"
+        case screen, left, right, ratio, gap
+        case minPaneWidth = "min_pane_width"
+    }
 
     public init(
         layoutID: String,

@@ -14,7 +14,9 @@ macflow ui split close
 
 `status` reports the divider state. `resize` requests the left pane's share of the available width, from `0` to `1`; Macflow clamps both panes to their minimum widths. `close` removes the divider and leaves both windows in place.
 
-The divider hides when focus moves to another app, either split app is hidden, or you switch Spaces. It returns when you focus a split app while both split windows are on-screen. If either window is off-screen when you refocus a split app, reapply the layout. The split also ends if you move or resize a window independently, close or minimize a window, change the display configuration, or apply a non-split layout.
+The divider hides when focus moves to another app, either split app is hidden, or you leave the split's Space. It returns when both original windows are on-screen and you either focus a split app or return to the split's Space with a split app already frontmost. If either window is off-screen when you refocus a split app, reapply the layout.
+
+The split ends if you move or resize a window independently, close or minimize a window, change the display configuration, or apply a non-split layout.
 
 ## Image overlays
 
