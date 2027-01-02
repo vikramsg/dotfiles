@@ -22,7 +22,7 @@ the [action](../bin/macflow/docs/actions.md) and [UI](../bin/macflow/docs/ui.md)
 | Section | Responsibility |
 | --- | --- |
 | `server` | Local HTTP host and port used by the app and CLI |
-| `applications` | Application aliases and their bundle IDs |
+| `applications` | Application aliases, bundle IDs, and optional dedicated Chrome data directories |
 | `layouts` | Maximize/column participants, ratios, target screen, gap, and focus |
 | `hotkeys` | Global shortcuts that invoke configured layouts or show UI |
 | `screenshots` | Capture folder, supported images, debounce, and preview behavior |
@@ -90,6 +90,11 @@ The checked-in shortcuts are:
 | Shortcut | Action |
 | --- | --- |
 | Cmd+Shift+1 | Maximize Ghostty |
+| Cmd+Shift+2 | Put Rex on the left and isolated Chrome on the right, with focus on Rex |
+
+Chrome's `user_data_dir` in [config.json](config.json) is a dedicated profile path, separate from the profile used by regular Chrome. Macflow expands a leading `~` to your home directory.
+
+Drag the [split divider](../bin/macflow/docs/ui.md#split-divider) between Rex and Chrome to resize both windows.
 
 Cmd+Shift+3/4/5 stay macOS's native screenshot chords. Your bindings may differ; consult the
 active JSON before sending a shortcut.

@@ -2,10 +2,12 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import MacflowCore
 
 enum AutomationError: LocalizedError {
     case applicationNotFound(String)
     case applicationNotRunning(String)
+    case applicationIdentityMismatch(String)
     case accessibilityRequired
     case windowNotFound(String)
     case accessibility(AXError, String)
@@ -15,6 +17,7 @@ enum AutomationError: LocalizedError {
         switch self {
         case let .applicationNotFound(bundleID): return "Application is not installed: \(bundleID)"
         case let .applicationNotRunning(bundleID): return "Application is not running: \(bundleID)"
+        case let .applicationIdentityMismatch(bundleID): return "Could not verify the launched application instance: \(bundleID)"
         case .accessibilityRequired: return "Accessibility permission is required"
         case let .windowNotFound(identifier): return "Window not found: \(identifier)"
         case let .accessibility(error, operation): return "Accessibility operation \(operation) failed: \(error.rawValue)"
@@ -66,10 +69,10 @@ final class WindowService {
 
     func windows(bundleID: String) throws -> [WindowRecord] {
         guard PermissionService.accessibility() else { throw AutomationError.accessibilityRequired }
-        guard let app = applications.running(bundleID: bundleID) else {
+        guard let pid = applications.running(.bundle(bundleID)) else {
             throw AutomationError.applicationNotRunning(bundleID)
         }
-        return try windows(pid: app.processIdentifier)
+        return try windows(pid: pid)
     }
 
     func windows(pid: pid_t) throws -> [WindowRecord] {
@@ -79,13 +82,22 @@ final class WindowService {
         let mainWindow: AXUIElement? = try? copy(application, kAXMainWindowAttribute as CFString)
         let visibleWindows = onScreenWindows()
 
-        return elements.enumerated().compactMap { index, element in
+        let geometry = elements.enumerated().compactMap { index, element
+            -> (index: Int, element: AXUIElement, frame: CGRect, minimized: Bool)? in
             guard let frame = try? frame(of: element) else { return nil }
+            let minimized: Bool = (try? copy(element, kAXMinimizedAttribute as CFString)) ?? false
+            return (index, element, frame, minimized)
+        }
+        let nonMinimizedFrames = geometry.filter { !$0.minimized }.map(\.frame)
+        return geometry.map { index, element, frame, minimized in
             let role: String = (try? copy(element, kAXRoleAttribute as CFString)) ?? ""
             let subrole: String = (try? copy(element, kAXSubroleAttribute as CFString)) ?? ""
-            let minimized: Bool = (try? copy(element, kAXMinimizedAttribute as CFString)) ?? false
             let title: String = (try? copy(element, kAXTitleAttribute as CFString)) ?? ""
             let number: NSNumber? = try? copy(element, "AXWindowNumber" as CFString)
+            let onScreen = number.map { visibleWindows.ids.contains(CGWindowID($0.uint32Value)) }
+                ?? (!minimized && Self.hasUnambiguousVisibleFrame(
+                    frame, windowFrames: nonMinimizedFrames, visibleFrames: visibleWindows.framesByPID[pid, default: []]
+                ))
             return WindowRecord(
                 pid: pid,
                 index: index,
@@ -94,8 +106,7 @@ final class WindowService {
                 frame: frame,
                 minimized: minimized,
                 standard: role == (kAXWindowRole as String) && subrole == (kAXStandardWindowSubrole as String),
-                onScreen: number.map { visibleWindows.ids.contains(CGWindowID($0.uint32Value)) }
-                    ?? visibleWindows.framesByPID[pid, default: []].contains(where: { approximatelyEqual($0, frame) }),
+                onScreen: onScreen,
                 main: mainWindow.map { CFEqual($0, element) } ?? false
             )
         }
@@ -112,10 +123,14 @@ final class WindowService {
         return window
     }
 
-    func targetWindow(bundleID: String) -> WindowRecord? {
-        guard let windows = try? windows(bundleID: bundleID) else { return nil }
+    func targetWindow(pid: pid_t) -> WindowRecord? {
+        guard let windows = try? windows(pid: pid) else { return nil }
         let candidates = windows.filter { $0.standard && !$0.minimized && $0.onScreen }
         return candidates.first(where: \.main) ?? candidates.first
+    }
+
+    func window(matching window: WindowRecord) throws -> WindowRecord? {
+        try windows(pid: window.pid).first { CFEqual($0.element, window.element) }
     }
 
     func setFrame(_ frame: CGRect, for window: WindowRecord) throws {
@@ -125,8 +140,24 @@ final class WindowService {
         guard let position = AXValueCreate(.cgPoint, &origin),
               let dimensions = AXValueCreate(.cgSize, &size)
         else { throw AutomationError.invalidFrame }
-        try set(window.element, kAXPositionAttribute as CFString, position)
-        try set(window.element, kAXSizeAttribute as CFString, dimensions)
+        let currentSize = try self.frame(of: window.element).size
+        try Self.applyFrameChanges(
+            from: currentSize, to: frame.size,
+            setSize: { try set(window.element, kAXSizeAttribute as CFString, dimensions) },
+            setPosition: { try set(window.element, kAXPositionAttribute as CFString, position) }
+        )
+    }
+
+    static func applyFrameChanges(
+        from current: CGSize, to target: CGSize,
+        setSize: () throws -> Void, setPosition: () throws -> Void
+    ) rethrows {
+        if target.width < current.width || target.height < current.height {
+            try setSize()
+        }
+        try setPosition()
+        // The first size write can be clamped at the old origin.
+        try setSize()
     }
 
     func raise(_ window: WindowRecord) throws {
@@ -151,16 +182,16 @@ final class WindowService {
         try set(window.element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
     }
 
-    func createWindow(bundleID: String) {
-        guard let app = applications.running(bundleID: bundleID) else { return }
+    func createWindow(pid: pid_t) {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return }
         app.activate()
         let source = CGEventSource(stateID: .combinedSessionState)
         let down = CGEvent(keyboardEventSource: source, virtualKey: 45, keyDown: true)
         let up = CGEvent(keyboardEventSource: source, virtualKey: 45, keyDown: false)
         down?.flags = .maskCommand
         up?.flags = .maskCommand
-        down?.post(tap: .cghidEventTap)
-        up?.post(tap: .cghidEventTap)
+        down?.postToPid(pid)
+        up?.postToPid(pid)
     }
 
     func captureFocus() -> FocusSnapshot? {
@@ -185,7 +216,7 @@ final class WindowService {
         }
     }
 
-    private func frame(of element: AXUIElement) throws -> CGRect {
+    func frame(of element: AXUIElement) throws -> CGRect {
         let position: AXValue = try copy(element, kAXPositionAttribute as CFString)
         let size: AXValue = try copy(element, kAXSizeAttribute as CFString)
         var point = CGPoint.zero
@@ -209,7 +240,13 @@ final class WindowService {
         guard result == .success else { throw AutomationError.accessibility(result, attribute as String) }
     }
 
-    private func approximatelyEqual(_ left: CGRect, _ right: CGRect) -> Bool {
+    static func hasUnambiguousVisibleFrame(_ frame: CGRect, windowFrames: [CGRect], visibleFrames: [CGRect]) -> Bool {
+        // Without a window number, an identical frame in another Space cannot establish identity.
+        windowFrames.filter { approximatelyEqual($0, frame) }.count == 1
+            && visibleFrames.filter { approximatelyEqual($0, frame) }.count == 1
+    }
+
+    private static func approximatelyEqual(_ left: CGRect, _ right: CGRect) -> Bool {
         abs(left.minX - right.minX) < 2
             && abs(left.minY - right.minY) < 2
             && abs(left.width - right.width) < 2

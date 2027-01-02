@@ -99,10 +99,14 @@ protocol HTTPCommand: ParsableCommand {
 
 extension HTTPCommand {
     mutating func run() throws {
-        let data = try MacflowHTTPClient().send(try requestPlan())
+        print(try renderedResponse(send: MacflowHTTPClient().send))
+    }
+
+    func renderedResponse(send: (HTTPRequestPlan) throws -> Data) throws -> String {
+        let data = try send(try requestPlan())
         let object = try JSONSerialization.jsonObject(with: data)
         let formatted = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
-        print(String(decoding: formatted, as: UTF8.self))
+        return String(decoding: formatted, as: UTF8.self)
     }
 }
 
@@ -129,7 +133,7 @@ struct MacflowCommand: ParsableCommand {
         abstract: "Control the Macflow automation application.",
         subcommands: [
             App.self, Window.self, Screen.self, Input.self,
-            ScreenshotCommands.self, UI.self, NotesCommands.self, System.self,
+            ScreenshotCommands.self, Layout.self, UI.self, NotesCommands.self, System.self,
         ]
     )
 
@@ -169,11 +173,29 @@ struct MacflowCommand: ParsableCommand {
         )
     }
 
+    struct Layout: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Apply configured window layouts.",
+            subcommands: [Apply.self]
+        )
+
+        struct Apply: HTTPCommand {
+            static let configuration = CommandConfiguration(abstract: "Apply a window layout by name.")
+
+            @Argument(help: "Layout name.") var name: String
+
+            func requestPlan() throws -> HTTPRequestPlan {
+                // A cold layout can launch several apps and wait for each to produce a window.
+                HTTPRequestPlan(method: "POST", path: "/v1/layouts/\(pathSegment(name))/apply", timeout: 30)
+            }
+        }
+    }
+
     struct UI: ParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "ui",
             abstract: "Show and dismiss Macflow-owned UI.",
-            subcommands: [OverlayCommands.self, ShelfCommands.self]
+            subcommands: [OverlayCommands.self, ShelfCommands.self, SplitCommands.self]
         )
     }
 
@@ -191,6 +213,47 @@ struct MacflowCommand: ParsableCommand {
             abstract: "Show a file shelf, and inspect or close the open shelves.",
             subcommands: [Shelf.self, Shelves.self, CloseShelf.self]
         )
+    }
+
+    struct SplitCommands: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "split",
+            abstract: "Inspect, resize, or close the managed split.",
+            subcommands: [Status.self, Resize.self, Close.self]
+        )
+
+        struct Status: HTTPCommand {
+            static let configuration = CommandConfiguration(abstract: "Show the managed split state.")
+
+            func requestPlan() throws -> HTTPRequestPlan {
+                HTTPRequestPlan(method: "GET", path: "/v1/split")
+            }
+        }
+
+        struct Resize: HTTPCommand {
+            static let configuration = CommandConfiguration(abstract: "Set the managed split ratio.")
+
+            @Argument(help: "Split ratio from 0 to 1, subject to the pane size limits.")
+            var ratio: Double
+
+            func validate() throws {
+                guard (0...1).contains(ratio) else {
+                    throw ValidationError("Ratio must be between 0 and 1.")
+                }
+            }
+
+            func requestPlan() throws -> HTTPRequestPlan {
+                HTTPRequestPlan(method: "PUT", path: "/v1/split/ratio", body: ["ratio": ratio])
+            }
+        }
+
+        struct Close: HTTPCommand {
+            static let configuration = CommandConfiguration(abstract: "Close the managed split.")
+
+            func requestPlan() throws -> HTTPRequestPlan {
+                HTTPRequestPlan(method: "DELETE", path: "/v1/split")
+            }
+        }
     }
 
     struct NotesCommands: ParsableCommand {
@@ -531,7 +594,6 @@ private func encoded(_ value: String) -> String {
     value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
 }
 
-/// `value` as one path segment: note IDs such as `x-coredata://…/ICNote/p1` contain `/` and `:`.
 private func pathSegment(_ value: String) -> String {
     value.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "-._~").union(.alphanumerics)) ?? value
 }

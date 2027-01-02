@@ -41,10 +41,13 @@ example coordinates or a saved ID. Launch may activate an application; focus
 raises its window and changes the active application. Window control requires
 Accessibility. Re-list windows to verify the resulting frame.
 
-Configured layouts are still invoked through their hotkeys. If a participant
-has no usable current-Space window, Macflow launches it or sends Cmd+N and waits
-for one; it does not move an unrelated window from another Space. There is no
-`layout apply` CLI command yet.
+## Apply a configured layout
+
+Run `macflow layout apply <name>` with a key from `layouts` in [config.json](../../../macflow/config.json), or press the layout's configured hotkey.
+
+If a participant has no usable window on the current Space, Macflow launches the app or opens a new window and waits for it. Windows on other Spaces stay where they are.
+
+Use the [split divider](ui.md#split-divider) to resize the windows in a split layout.
 
 ## Capture without showing UI
 

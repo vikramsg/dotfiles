@@ -1,5 +1,16 @@
 import Foundation
 
+public enum ApplicationIdentity: Equatable {
+    case bundle(String)
+    case isolatedProfile(bundleID: String, userDataDir: String)
+
+    public var bundleID: String {
+        switch self {
+        case let .bundle(bundleID), let .isolatedProfile(bundleID, _): bundleID
+        }
+    }
+}
+
 /// A configured folder: a path, or wherever macOS saves screenshots.
 /// JSON: `"~/Pictures"` or `{"macos": "screenshot-location"}`.
 public enum FolderLocation: Codable, Equatable {
@@ -69,9 +80,18 @@ public struct WorkflowConfiguration: Codable, Equatable {
 
     public struct Application: Codable, Equatable {
         public let bundleID: String
+        public let userDataDir: String?
+
+        public var identity: ApplicationIdentity {
+            guard let userDataDir else { return .bundle(bundleID) }
+            let expanded = NSString(string: userDataDir).expandingTildeInPath
+            let path = URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL.path
+            return .isolatedProfile(bundleID: bundleID, userDataDir: path)
+        }
 
         enum CodingKeys: String, CodingKey {
             case bundleID = "bundle_id"
+            case userDataDir = "user_data_dir"
         }
     }
 
@@ -313,6 +333,11 @@ public struct WorkflowConfiguration: Codable, Equatable {
         }
         guard !appearance.theme.isEmpty else {
             throw WorkflowValidationError.invalidTheme
+        }
+        for (name, application) in applications {
+            if let path = application.userDataDir, path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw WorkflowValidationError.invalidUserDataDir(name)
+            }
         }
         for (name, layout) in layouts {
             let applicationsExist = !layout.applications.isEmpty

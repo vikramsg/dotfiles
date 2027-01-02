@@ -28,12 +28,37 @@ struct HTTPResponse {
     }
 }
 
+private struct SplitStatus: Encodable {
+    let state: String
+    let split: ActiveSplit?
+
+    init(_ value: SplitState) {
+        split = value.split
+        switch value {
+        case .inactive: state = "inactive"
+        case .active: state = "active"
+        case .dragging: state = "dragging"
+        case .suspended: state = "suspended"
+        }
+    }
+
+    func response() throws -> HTTPResponse {
+        try .ok(JSONSerialization.jsonObject(with: JSONEncoder().encode(self)))
+    }
+}
+
+private struct SplitRatioRequest: Decodable {
+    let ratio: Double
+}
+
 final class HTTPServer {
     private let configuration: WorkflowConfiguration.Server
     private let token: String
     private let applications: ApplicationService
     private let windows: WindowService
     private let screens: ScreenService
+    private let layout: LayoutController
+    private let split: SplitSessionController
     private let preview: any ScreenshotPreviewing
     private let screenshots: ScreenshotController
     private let shelves: ShelfPresenter
@@ -49,6 +74,8 @@ final class HTTPServer {
         applications: ApplicationService,
         windows: WindowService,
         screens: ScreenService,
+        layout: LayoutController,
+        split: SplitSessionController,
         preview: any ScreenshotPreviewing,
         screenshots: ScreenshotController,
         shelves: ShelfPresenter,
@@ -61,6 +88,8 @@ final class HTTPServer {
         self.applications = applications
         self.windows = windows
         self.screens = screens
+        self.layout = layout
+        self.split = split
         self.preview = preview
         self.screenshots = screenshots
         self.shelves = shelves
@@ -121,7 +150,7 @@ final class HTTPServer {
         }
     }
 
-    private func route(_ request: HTTPRequest, completion: @escaping (HTTPResponse) -> Void) {
+    @MainActor private func route(_ request: HTTPRequest, completion: @escaping (HTTPResponse) -> Void) {
         if request.method == "GET", request.path == "/v1/health" {
             completion(.ok(["ok": true, "pid": ProcessInfo.processInfo.processIdentifier]))
             return
@@ -167,12 +196,25 @@ final class HTTPServer {
                     completion(.error(400, "bundle_id is required"))
                     return
                 }
-                applications.launch(bundleID: bundleID) { result in
-                    switch result {
-                    case let .success(app): completion(.ok(["pid": app.processIdentifier, "bundle_id": bundleID]))
-                    case let .failure(error): completion(.error(422, error.localizedDescription))
+                Task {
+                    do {
+                        let pid = try await applications.launch(.bundle(bundleID))
+                        completion(.ok(["pid": pid, "bundle_id": bundleID]))
+                    } catch {
+                        completion(.error(422, error.localizedDescription))
                     }
                 }
+            case ("GET", "/v1/split"):
+                completion(try SplitStatus(split.state).response())
+            case ("PUT", "/v1/split/ratio"):
+                guard let input = try? JSONDecoder().decode(SplitRatioRequest.self, from: request.body) else {
+                    return completion(.error(400, "Ratio must be a number between 0 and 1"))
+                }
+                _ = try split.resize(ratio: input.ratio)
+                completion(try SplitStatus(split.state).response())
+            case ("DELETE", "/v1/split"):
+                split.deactivate()
+                completion(try SplitStatus(split.state).response())
             case ("POST", "/v1/overlays/image"):
                 let body = try jsonBody(request)
                 guard let path = body["path"] as? String else {
@@ -293,14 +335,37 @@ final class HTTPServer {
                     completion(.ok(["closed": true, "id": identifier]))
                 } else if request.method == "POST", request.path.hasPrefix("/v1/notes/") {
                     routeNote(request, completion: completion)
+                } else if request.method == "POST", request.path.hasPrefix("/v1/layouts/") {
+                    routeLayout(request, completion: completion)
                 } else if request.path.hasPrefix("/v1/windows/") {
                     routeWindow(request, completion: completion)
                 } else {
                     completion(.error(404, "Not found"))
                 }
             }
+        } catch SplitSessionError.invalidRatio {
+            completion(.error(400, "Ratio must be a number between 0 and 1"))
         } catch {
             completion(.error(422, error.localizedDescription))
+        }
+    }
+
+    @MainActor private func routeLayout(_ request: HTTPRequest, completion: @escaping (HTTPResponse) -> Void) {
+        let path = request.path.dropFirst("/v1/layouts/".count)
+        let segments = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard segments.count == 2, segments[1] == "apply",
+              let name = segments[0].removingPercentEncoding, !name.isEmpty else {
+            return completion(.error(404, "Not found"))
+        }
+        Task {
+            do {
+                try await layout.apply(layout: name)
+                completion(.ok(["applied": true, "layout_id": name]))
+            } catch LayoutError.unknown {
+                completion(.error(404, "Unknown layout: \(name)"))
+            } catch {
+                completion(.error(422, error.localizedDescription))
+            }
         }
     }
 
