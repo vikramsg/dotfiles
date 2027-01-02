@@ -16,7 +16,7 @@ command = [
   "-o", "ExitOnForwardFailure=yes",
   "-o", "ServerAliveInterval=15",
   "-o", "ServerAliveCountMax=3",
-  "-L", "127.0.0.1:19989:127.0.0.1:19988",
+  "-L", "127.0.0.1:19989:127.0.0.1:19989",
   "vm-us",
 ]
 

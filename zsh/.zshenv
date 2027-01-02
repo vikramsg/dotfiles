@@ -27,6 +27,11 @@ export ZIGGITY_CONFIG="$HOME/.config/ziggity/config.ini"
 # Keep OpenCode from automatically importing Claude's skills.
 export OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1
 
+if [ "$(uname -s)" = "Linux" ]; then
+    # Match the Mac tunnel port for Browse's Host-header check and leave port 19988 for the Mac's local relay.
+    export OPENCODE_BROWSER_PORT="${OPENCODE_BROWSER_PORT-19989}"
+fi
+
 export EDITOR="nvim"
 export VISUAL="nvim"
 
