@@ -57,20 +57,30 @@ final class SplitSessionController {
         fileprivate var split: ActiveSplit
         fileprivate let left: WindowRecord
         fileprivate let right: WindowRecord
+        fileprivate let focus: String
         fileprivate let restoration: SplitRestoration
         fileprivate let observation: AnyObject
+
+        fileprivate var focusWindow: WindowRecord {
+            focus == split.left.alias ? left : right
+        }
+    }
+
+    private enum Suspension {
+        case background
+        case fullScreenDetour
     }
 
     private enum Session {
         case inactive
         case active(TrackedSession)
         case dragging(TrackedSession, startPointerX: Double, startRatio: Double)
-        case suspended(TrackedSession)
+        case suspended(TrackedSession, Suspension)
 
         var tracked: TrackedSession? {
             switch self {
             case .inactive: nil
-            case let .active(tracked), let .dragging(tracked, _, _), let .suspended(tracked): tracked
+            case let .active(tracked), let .dragging(tracked, _, _), let .suspended(tracked, _): tracked
             }
         }
     }
@@ -86,7 +96,7 @@ final class SplitSessionController {
         case let .active(tracked): .active(tracked.split)
         case let .dragging(tracked, startPointerX, startRatio):
             .dragging(DraggingSplit(split: tracked.split, startPointerX: startPointerX, startRatio: startRatio))
-        case let .suspended(tracked): .suspended(tracked.split)
+        case let .suspended(tracked, _): .suspended(tracked.split)
         }
     }
 
@@ -132,7 +142,7 @@ final class SplitSessionController {
     }
 
     func prepare(
-        _ split: ActiveSplit, left: WindowRecord, right: WindowRecord, restoration: SplitRestoration
+        _ split: ActiveSplit, left: WindowRecord, right: WindowRecord, focus: String, restoration: SplitRestoration
     ) throws -> TrackedSession {
         let id = UUID()
         let observation = try observe([left, right]) { [weak self] event in
@@ -140,20 +150,19 @@ final class SplitSessionController {
             handle(event, in: tracked)
         }
         return TrackedSession(
-            id: id, split: split, left: left, right: right, restoration: restoration, observation: observation
+            id: id, split: split, left: left, right: right, focus: focus, restoration: restoration, observation: observation
         )
     }
 
-    func toggleOff(layoutID: String, focus: String) -> (window: WindowRecord, restoration: SplitRestoration)? {
-        guard case let .active(tracked) = session, tracked.split.layoutID == layoutID else { return nil }
-        saveRatio(tracked.split)
-        deactivate(.sessionOnly)
-        let window = focus == tracked.split.left.alias ? tracked.left : tracked.right
-        return (window, tracked.restoration)
+    func activeToggleTarget(layoutID: String, focus: String) -> (window: WindowRecord, restoration: SplitRestoration)? {
+        guard case let .active(tracked) = session, tracked.split.layoutID == layoutID,
+              tracked.focus == focus else { return nil }
+        return (tracked.focusWindow, tracked.restoration)
     }
 
-    func suspendedRestoration(for layoutID: String) -> SplitRestoration? {
-        guard case let .suspended(tracked) = session, tracked.split.layoutID == layoutID else { return nil }
+    func suspendedRestoration(for layoutID: String, focusWindow: WindowRecord) -> SplitRestoration? {
+        guard case let .suspended(tracked, _) = session, tracked.split.layoutID == layoutID,
+              CFEqual(tracked.focusWindow.element, focusWindow.element) else { return nil }
         return tracked.restoration
     }
 
@@ -167,12 +176,12 @@ final class SplitSessionController {
         guard let left = try? windows.window(matching: tracked.left), !left.minimized,
               let right = try? windows.window(matching: tracked.right), !right.minimized else { return }
         if hasFullScreenWindow(tracked) {
-            session = .suspended(tracked)
+            session = .suspended(tracked, .fullScreenDetour)
             return
         }
         guard left.frame.matchesSplitFrame(tracked.split.left.frame),
               right.frame.matchesSplitFrame(tracked.split.right.frame) else { return }
-        session = left.onScreen && right.onScreen ? .active(tracked) : .suspended(tracked)
+        session = left.onScreen && right.onScreen ? .active(tracked) : .suspended(tracked, .background)
     }
 
     func deactivate(_ reason: Deactivation = .close) {
@@ -195,10 +204,12 @@ final class SplitSessionController {
         case let .active(tracked):
             updated = try apply(ratio: clamped(ratio, for: tracked.split), to: tracked)
             session = .active(updated)
-        case let .suspended(tracked):
+        case .suspended(_, .fullScreenDetour):
+            throw SplitSessionError.geometryRejected
+        case let .suspended(tracked, .background):
             guard !hasFullScreenWindow(tracked) else { throw SplitSessionError.geometryRejected }
             updated = try apply(ratio: clamped(ratio, for: tracked.split), to: tracked)
-            session = .suspended(updated)
+            session = .suspended(updated, .background)
         }
         saveRatio(updated.split)
         return updated.split
@@ -231,8 +242,9 @@ final class SplitSessionController {
 
     private func endDrag(at x: Double) {
         updateDrag(at: x)
-        guard case let .dragging(tracked, _, _) = session else { return }
+        guard case let .dragging(tracked, _, startRatio) = session else { return }
         session = .active(tracked)
+        guard tracked.split.ratio != startRatio else { return }
         saveRatio(tracked.split)
     }
 
@@ -268,17 +280,16 @@ final class SplitSessionController {
         let pids = [tracked.left.pid, tracked.right.pid]
         switch event {
         case let .applicationActivated(pid) where !pids.contains(pid):
-            session = .suspended(tracked)
+            suspendInBackground(tracked)
         case .applicationActivated:
             guard case .suspended = session else { return }
-            guard canShowDivider(for: tracked) else { return }
-            session = .active(tracked)
+            updateVisibility(for: tracked)
         case let .applicationHidden(pid):
-            if pids.contains(pid) { session = .suspended(tracked) }
+            if pids.contains(pid) { suspendInBackground(tracked) }
         case let .applicationTerminated(pid):
             if pids.contains(pid) { deactivate(.sessionOnly) }
         case .spaceChanged:
-            session = canShowDivider(for: tracked) ? .active(tracked) : .suspended(tracked)
+            updateVisibility(for: tracked)
         case .displaysChanged, .windowClosed, .windowMinimized:
             deactivate(.sessionOnly)
         case .windowGeometryChanged:
@@ -288,26 +299,37 @@ final class SplitSessionController {
 
     private func updateGeometry(for tracked: TrackedSession) {
         if hasFullScreenWindow(tracked) {
-            session = .suspended(tracked)
+            session = .suspended(tracked, .fullScreenDetour)
             return
         }
         // Notifications from our own AX writes arrive after the new split is recorded.
         if (try? framesMatch(tracked.split, left: tracked.left, right: tracked.right)) == false {
+            if case .suspended(_, .fullScreenDetour) = session { return }
             return deactivate(.sessionOnly)
         }
-        guard case .suspended = session, participantIsFrontmost(tracked),
-              bothVisible(tracked.split, left: tracked.left, right: tracked.right) else { return }
+        guard case .suspended = session, isFrontmostAndVisible(tracked) else { return }
         session = .active(tracked)
     }
 
-    private func canShowDivider(for tracked: TrackedSession) -> Bool {
-        participantIsFrontmost(tracked) && !hasFullScreenWindow(tracked)
-            && bothVisible(tracked.split, left: tracked.left, right: tracked.right)
+    private func updateVisibility(for tracked: TrackedSession) {
+        if hasFullScreenWindow(tracked) {
+            session = .suspended(tracked, .fullScreenDetour)
+        } else if isFrontmostAndVisible(tracked) {
+            session = .active(tracked)
+        } else {
+            suspendInBackground(tracked)
+        }
     }
 
-    private func participantIsFrontmost(_ tracked: TrackedSession) -> Bool {
+    private func suspendInBackground(_ tracked: TrackedSession) {
+        if case .suspended(_, .fullScreenDetour) = session { return }
+        session = .suspended(tracked, .background)
+    }
+
+    private func isFrontmostAndVisible(_ tracked: TrackedSession) -> Bool {
         let pid = frontmostPID()
-        return pid == tracked.left.pid || pid == tracked.right.pid
+        return (pid == tracked.left.pid || pid == tracked.right.pid)
+            && bothVisible(tracked.split, left: tracked.left, right: tracked.right)
     }
 
     private func hasFullScreenWindow(_ tracked: TrackedSession) -> Bool {

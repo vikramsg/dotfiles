@@ -131,6 +131,33 @@ struct SplitBehaviorTests {
         #expect(desktop.divider.frame != nil)
     }
 
+    @Test func aFullScreenDetourWaitsForTheFinalDesktopGeometry() async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        let original = try #require(split.state.split)
+        let frame = try #require(desktop.frames[1])
+        let divider = try #require(desktop.divider.frame)
+        let observation = try #require(desktop.observation)
+        desktop.fullScreenWindows.insert(1)
+        desktop.frames[1] = desktop.screen.frame
+        observation.handle(.windowGeometryChanged)
+
+        desktop.fullScreenWindows.remove(1)
+        desktop.frontmostPID = 30
+        observation.handle(.applicationActivated(30))
+        observation.handle(.spaceChanged)
+        observation.handle(.windowGeometryChanged)
+        #expect(split.state == .suspended(original))
+        #expect(desktop.divider.frame == nil)
+        #expect(desktop.observation === observation)
+
+        desktop.frontmostPID = 10
+        desktop.frames[1] = frame
+        observation.handle(.windowGeometryChanged)
+        #expect(split.state == .active(original))
+        #expect(desktop.divider.frame == divider)
+    }
+
     @Test(arguments: [false, true])
     func closingChromeClearsTheSplitAndTheNextApplyUsesTheSavedRatio(duringFullScreen: Bool) async throws {
         let desktop = Desktop()
@@ -179,10 +206,11 @@ struct SplitBehaviorTests {
         #expect(desktop.divider.frame?.midX == 500)
     }
 
-    @Test func clickingTheAsymmetricDividerWithoutMovingDoesNotWriteFrames() async throws {
+    @Test func clickingWithoutMovingAndTogglingPreserveTheConfiguredAsymmetricSplit() async throws {
         let desktop = Desktop()
         let split = desktop.makeSplit()
-        try await desktop.layoutController(split: split, ratios: [1, 3]).apply(layout: "work/split")
+        let layout = try desktop.layoutController(split: split, ratios: [1, 3])
+        try await layout.apply(layout: "work/split")
         let session = try #require(split.state.split)
         #expect(session.left.frame.width < session.minPaneWidth)
         let start = try #require(desktop.divider.frame?.midX)
@@ -195,6 +223,14 @@ struct SplitBehaviorTests {
         #expect(desktop.frameWrites == frameWrites)
         #expect(split.state == .active(session))
         #expect(desktop.divider.frame?.midX == start)
+        #expect(desktop.ratioStore.ratio(for: "work/split") == nil)
+
+        try await layout.apply(layout: "work/split")
+        #expect(split.state == .inactive)
+        try await layout.apply(layout: "work/split")
+        #expect(split.state == .active(session))
+        #expect(desktop.divider.frame?.midX == start)
+        #expect(desktop.ratioStore.ratio(for: "work/split") == nil)
     }
 
     @Test(arguments: [SplitEvent.windowClosed, .windowMinimized, .displaysChanged, .applicationTerminated(20)])
