@@ -6,6 +6,9 @@
   "appearance": {
     "theme": "tokyo-night"
   },
+  "state": {
+    "path": "~/Library/Application Support/Macflow/state.json"
+  },
   "applications": {
     "ghostty": {
       "bundle_id": "com.mitchellh.ghostty"

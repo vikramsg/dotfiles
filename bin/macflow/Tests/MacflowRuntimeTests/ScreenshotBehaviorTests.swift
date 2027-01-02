@@ -62,7 +62,10 @@ private final class ScreenshotFixture {
         let applications = ApplicationService()
         let windows = WindowService(applications: applications)
         let screens = ScreenService()
-        let split = SplitSessionController(windows: windows, theme: BuiltInThemeCatalog.system)
+        let split = SplitSessionController(
+            windows: windows, theme: BuiltInThemeCatalog.system,
+            ratios: SplitRatioStore(url: directory.appendingPathComponent("state.json"))
+        )
         let layout = LayoutController(
             applications: [:], layouts: [:], applicationService: applications,
             windows: windows, screens: screens, split: split

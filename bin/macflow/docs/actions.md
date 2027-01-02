@@ -47,7 +47,9 @@ Run `macflow layout apply <name>` with a key from `layouts` in [config.json](../
 
 If a participant has no usable window on the current Space, Macflow launches the app or opens a new window and waits for it. Windows on other Spaces stay where they are.
 
-Use the [split divider](ui.md#split-divider) to resize the windows in a split layout.
+Applying a two-column layout exits native full-screen for its focus window before arranging the split. Apply the same layout again while the split is active to return that window to native full-screen if it started there, or maximize it otherwise. The other window stays open.
+
+Use the [split divider](ui.md#split-divider) to resize the windows.
 
 ## Capture without showing UI
 

@@ -1,6 +1,11 @@
 import Darwin
 import Foundation
 
+public enum SplitRestoration: Equatable {
+    case nativeFullScreen
+    case maximize
+}
+
 public struct SplitParticipant: Codable, Equatable {
     public let alias: String
     public let pid: pid_t
@@ -44,6 +49,15 @@ public struct ActiveSplit: Codable, Equatable {
         self.ratio = ratio
         self.gap = gap
         self.minPaneWidth = minPaneWidth
+    }
+
+    public func resized(to ratio: Double) -> ActiveSplit {
+        let frames = SplitGeometry.frames(for: self, ratio: ratio)
+        var resized = self
+        resized.ratio = ratio
+        resized.left.frame = frames.left
+        resized.right.frame = frames.right
+        return resized
     }
 }
 

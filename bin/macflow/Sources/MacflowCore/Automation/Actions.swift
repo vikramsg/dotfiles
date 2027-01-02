@@ -21,6 +21,7 @@ public enum WorkflowValidationError: LocalizedError, Equatable {
     case invalidShelf(String)
     case invalidNotesShelf
     case invalidTheme
+    case invalidStatePath
     case invalidScreenshotDirectory
 
     public var errorDescription: String? {
@@ -33,6 +34,7 @@ public enum WorkflowValidationError: LocalizedError, Equatable {
         case let .invalidShelf(name): return "Invalid shelf configuration: \(name)"
         case .invalidNotesShelf: return "Invalid notes_shelf configuration"
         case .invalidTheme: return "Theme name must not be empty"
+        case .invalidStatePath: return "state.path must not be blank"
         case .invalidScreenshotDirectory: return "Screenshot directory must not be empty"
         }
     }

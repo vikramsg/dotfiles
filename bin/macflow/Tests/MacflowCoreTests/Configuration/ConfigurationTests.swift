@@ -81,6 +81,34 @@ import Testing
         try decode(validConfigurationJSON).validate()
     }
 
+    @Test func omittedSplitStateUsesTheMacflowApplicationSupportDirectory() throws {
+        let configuration = try decode(validConfigurationJSON)
+        #expect(configuration.state.path == "~/Library/Application Support/Macflow/state.json")
+        #expect(configuration.state.url == FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Macflow/state.json"))
+    }
+
+    @Test func configuredSplitStatePathSurvivesEncoding() throws {
+        let path = "/Users/Shared/Split State.json"
+        let text = validConfigurationJSON.replacingOccurrences(
+            of: #""appearance":"#, with: #""state": {"path": "\#(path)"}, "appearance":"#
+        )
+        let configuration = try decode(text)
+        try configuration.validate()
+        let encoded = try JSONEncoder().encode(configuration)
+        let decoded = try JSONDecoder().decode(WorkflowConfiguration.self, from: encoded)
+        #expect(decoded.state.url.path == path)
+    }
+
+    @Test(arguments: ["", "   ", #"\t\n"#])
+    func splitStateRejectsBlankPaths(path: String) throws {
+        let text = validConfigurationJSON.replacingOccurrences(
+            of: #""appearance":"#, with: #""state": {"path": "\#(path)"}, "appearance":"#
+        )
+        let configuration = try decode(text)
+        #expect(throws: WorkflowValidationError.invalidStatePath) { try configuration.validate() }
+    }
+
     @Test func profileIdentityExpandsTheDirectoryAndKeepsItInConfiguration() throws {
         let path = "~/Library/Application Support/Macflow/browser"
         let text = validConfigurationJSON.replacingOccurrences(

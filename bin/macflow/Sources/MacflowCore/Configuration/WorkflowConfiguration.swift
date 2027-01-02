@@ -78,6 +78,18 @@ public struct WorkflowConfiguration: Codable, Equatable {
         public let port: UInt16
     }
 
+    public struct State: Codable, Equatable {
+        public let path: String
+
+        public init(path: String = "~/Library/Application Support/Macflow/state.json") {
+            self.path = path
+        }
+
+        public var url: URL {
+            URL(fileURLWithPath: NSString(string: path).expandingTildeInPath, isDirectory: false)
+        }
+    }
+
     public struct Application: Codable, Equatable {
         public let bundleID: String
         public let userDataDir: String?
@@ -291,6 +303,7 @@ public struct WorkflowConfiguration: Codable, Equatable {
 
     public let server: Server
     public let appearance: Appearance
+    public let state: State
     public let applications: [String: Application]
     public let layouts: [String: Layout]
     public let shelves: [String: Shelf]
@@ -299,7 +312,7 @@ public struct WorkflowConfiguration: Codable, Equatable {
     public let screenshots: Screenshots
 
     enum CodingKeys: String, CodingKey {
-        case server, appearance, applications, layouts, shelves, hotkeys, screenshots
+        case server, appearance, state, applications, layouts, shelves, hotkeys, screenshots
         case notesShelf = "notes_shelf"
     }
 
@@ -307,6 +320,7 @@ public struct WorkflowConfiguration: Codable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         server = try container.decode(Server.self, forKey: .server)
         appearance = try container.decodeIfPresent(Appearance.self, forKey: .appearance) ?? Appearance()
+        state = try container.decodeIfPresent(State.self, forKey: .state) ?? State()
         applications = try container.decode([String: Application].self, forKey: .applications)
         layouts = try container.decode([String: Layout].self, forKey: .layouts)
         shelves = try container.decode([String: Shelf].self, forKey: .shelves)
@@ -319,6 +333,7 @@ public struct WorkflowConfiguration: Codable, Equatable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(server, forKey: .server)
         try container.encode(appearance, forKey: .appearance)
+        try container.encode(state, forKey: .state)
         try container.encode(applications, forKey: .applications)
         try container.encode(layouts, forKey: .layouts)
         try container.encode(shelves, forKey: .shelves)
@@ -333,6 +348,9 @@ public struct WorkflowConfiguration: Codable, Equatable {
         }
         guard !appearance.theme.isEmpty else {
             throw WorkflowValidationError.invalidTheme
+        }
+        guard !state.path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw WorkflowValidationError.invalidStatePath
         }
         for (name, application) in applications {
             if let path = application.userDataDir, path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

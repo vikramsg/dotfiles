@@ -24,6 +24,7 @@ the [action](../bin/macflow/docs/actions.md) and [UI](../bin/macflow/docs/ui.md)
 | `server` | Local HTTP host and port used by the app and CLI |
 | `applications` | Application aliases, bundle IDs, and optional dedicated Chrome data directories |
 | `layouts` | Maximize/column participants, ratios, target screen, gap, and focus |
+| `state` | File used to remember each split layout's divider position |
 | `hotkeys` | Global shortcuts that invoke configured layouts or show UI |
 | `screenshots` | Capture folder, supported images, debounce, and preview behavior |
 | `shelves` | File shelf sources, size, limits, and dismissal/focus behavior |
@@ -90,11 +91,13 @@ The checked-in shortcuts are:
 | Shortcut | Action |
 | --- | --- |
 | Cmd+Shift+1 | Maximize Ghostty |
-| Cmd+Shift+2 | Put Rex on the left and isolated Chrome on the right, with focus on Rex |
+| Cmd+Shift+2 | Toggle the Rex and isolated Chrome split, with focus on Rex |
 
 Chrome's `user_data_dir` in [config.json](config.json) is a dedicated profile path, separate from the profile used by regular Chrome. Macflow expands a leading `~` to your home directory.
 
-Drag the [split divider](../bin/macflow/docs/ui.md#split-divider) between Rex and Chrome to resize both windows.
+Press `Cmd+Shift+2` while the split is active to return Rex to native full-screen if it started there, or maximize it otherwise. Chrome stays open. Drag the [split divider](../bin/macflow/docs/ui.md#split-divider) to resize both windows.
+
+`state.path` defaults to `~/Library/Application Support/Macflow/state.json`. Saved ratios take precedence over `layouts.*.ratios` for two-column layouts.
 
 Cmd+Shift+3/4/5 stay macOS's native screenshot chords. Your bindings may differ; consult the
 active JSON before sending a shortcut.
