@@ -33,6 +33,119 @@ struct LayoutBehaviorTests {
         #expect(divider.minY == (NSScreen.screens.first?.frame.maxY ?? 0) - 800)
     }
 
+    @Test(arguments: ["first", "browse"])
+    func applyingAnActiveSplitMaximizesOnlyItsFocusWindow(focus: String) async throws {
+        let desktop = Desktop()
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split, ratios: [3, 2], focus: focus)
+        try await layout.apply(layout: "work/split")
+        let focusWindow: Int32 = focus == "first" ? 1 : 2
+        let backgroundWindow: Int32 = focus == "first" ? 2 : 1
+        let backgroundFrame = desktop.frames[backgroundWindow]
+        let active = try #require(split.state.split)
+        #expect(desktop.ratioStore.ratio(for: "work/split") == nil)
+
+        try await layout.apply(layout: "work/split")
+
+        #expect(split.state == .inactive)
+        #expect(desktop.divider.frame == nil)
+        #expect(desktop.observation == nil)
+        #expect(desktop.focusedWindow == focusWindow)
+        #expect(desktop.frames[focusWindow] == desktop.screen.visibleFrame)
+        #expect(desktop.frames[backgroundWindow] == backgroundFrame)
+        #expect(desktop.windowCreations.isEmpty)
+        #expect(desktop.fullScreenRequests.isEmpty)
+        #expect(desktop.ratioStore.ratio(for: "work/split") == active.ratio)
+    }
+
+    @Test func fullScreenFocusReturnsToTheDesktopBeforeChromeIsResolvedAndRestoresOnToggleOff() async throws {
+        let desktop = Desktop()
+        desktop.fullScreenWindows.insert(1)
+        desktop.frames[1] = desktop.screen.frame
+        desktop.currentSpaceWindows = [10: 1]
+        desktop.onFullScreenExit = { _ in }
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split)
+
+        let applying = Task { try await layout.apply(layout: "work/split") }
+        defer { applying.cancel() }
+        try await eventually { desktop.fullScreenRequests.count == 1 }
+        #expect(desktop.fullScreenRequests.first?.enabled == false)
+        #expect(desktop.frameWrites == 0)
+        #expect(desktop.windowCreations.isEmpty)
+
+        desktop.fullScreenWindows.remove(1)
+        desktop.currentSpaceWindows = [10: 4] // A different window appears before the original returns.
+        desktop.frames[4] = CGRect(x: 40, y: 50, width: 400, height: 300)
+        let lookups = desktop.matchingWindowLookups
+        try await eventually { desktop.matchingWindowLookups > lookups }
+        #expect(desktop.frameWrites == 0)
+        #expect(desktop.windowCreations.isEmpty)
+
+        desktop.currentSpaceWindows = [10: 1, 20: 2, 30: 3]
+        try await applying.value
+
+        #expect(desktop.focusedWindow == 1)
+        #expect(desktop.frames[1] == CGRect(x: 0, y: 25, width: 496, height: 775))
+        #expect(desktop.divider.frame != nil)
+        #expect(desktop.windowCreations.isEmpty)
+        let chromeFrame = desktop.frames[2]
+        let frameWrites = desktop.frameWrites
+
+        try await layout.apply(layout: "work/split")
+
+        #expect(split.state == .inactive)
+        #expect(desktop.divider.frame == nil)
+        #expect(desktop.fullScreenRequests.map(\.window) == [1, 1])
+        #expect(desktop.fullScreenRequests.map(\.enabled) == [false, true])
+        #expect(desktop.fullScreenWindows == [1])
+        #expect(desktop.frameWrites == frameWrites)
+        #expect(desktop.frames[2] == chromeFrame)
+    }
+
+    @Test func reapplyingASuspendedSplitKeepsItsOriginalNativeFullScreenRestoration() async throws {
+        let desktop = Desktop()
+        desktop.fullScreenWindows.insert(1)
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split)
+        try await layout.apply(layout: "work/split")
+        desktop.observation?.handle(.applicationActivated(30))
+        try await layout.apply(layout: "work/split")
+
+        #expect(desktop.divider.frame != nil)
+        try await layout.apply(layout: "work/split")
+        #expect(split.state == .inactive)
+        #expect(desktop.fullScreenWindows == [1])
+    }
+
+    @Test func reapplyingDuringAFullScreenDetourKeepsTheOriginalMaximizeRestoration() async throws {
+        let desktop = Desktop()
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split)
+        try await layout.apply(layout: "work/split")
+        desktop.fullScreenWindows.insert(1)
+        desktop.frames[1] = desktop.screen.frame
+        desktop.observation?.handle(.windowGeometryChanged)
+        try await layout.apply(layout: "work/split")
+
+        #expect(desktop.divider.frame != nil)
+        try await layout.apply(layout: "work/split")
+        #expect(split.state == .inactive)
+        #expect(desktop.fullScreenWindows.isEmpty)
+        #expect(desktop.frames[1] == desktop.screen.visibleFrame)
+    }
+
+    @Test func aSavedRatioIsClampedOnTheCurrentScreen() async throws {
+        let desktop = Desktop()
+        try desktop.ratioStore.save(0.99, for: "work/split")
+        let split = desktop.makeSplit()
+        try await desktop.layoutController(split: split).apply(layout: "work/split")
+
+        let active = try #require(split.state.split)
+        #expect(abs(active.right.frame.width - active.minPaneWidth) < 0.001)
+        #expect(abs((desktop.frames[2]?.width ?? 0) - active.minPaneWidth) < 0.001)
+    }
+
     @Test func maximizeLeavesOtherApplicationsAlone() async throws {
         let desktop = Desktop()
         let otherFrames = [desktop.frames[2], desktop.frames[3]]
@@ -255,7 +368,7 @@ struct LayoutBehaviorTests {
 
 enum DesktopFailure: Error { case refused, observerUnavailable, windowLookupUnavailable }
 
-final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWindows {
+final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens {
     var identities: [(ApplicationIdentity, pid_t)] = [
         (.bundle("example.first"), 10),
         (.isolatedProfile(bundleID: "com.google.Chrome", userDataDir: "/tmp/browse"), 20),
@@ -281,6 +394,12 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
     var windowLookupError: DesktopFailure?
     var minimumWindowWidths: [Int32: CGFloat] = [:]
     private(set) var frameWrites = 0
+    var fullScreenWindows: Set<Int32> = []
+    var onFullScreenExit: ((Int32) -> Void)?
+    private(set) var fullScreenRequests: [(window: Int32, enabled: Bool)] = []
+    private(set) var matchingWindowLookups = 0
+    private let stateDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    var ratioStore: SplitRatioStore { SplitRatioStore(url: stateDirectory.appendingPathComponent("state.json")) }
     let screen = ScreenRecord(
         id: 1, name: "Test", frame: CGRect(x: 0, y: 0, width: 1000, height: 800),
         visibleFrame: CGRect(x: 0, y: 25, width: 1000, height: 775), main: true
@@ -290,8 +409,12 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
     @MainActor weak var observation: TestSplitObservation?
     @MainActor init() {}
 
+    deinit { try? FileManager.default.removeItem(at: stateDirectory) }
+
     @MainActor func makeSplit() -> SplitSessionController {
-        SplitSessionController(windows: self, panel: divider, frontmostPID: { [weak self] in self?.frontmostPID }) { [weak self] _, handler in
+        SplitSessionController(
+            windows: self, panel: divider, ratios: ratioStore, frontmostPID: { [weak self] in self?.frontmostPID }
+        ) { [weak self] _, handler in
             if let error = self?.observationError { throw error }
             let observation = TestSplitObservation(handle: handler)
             self?.observation = observation
@@ -299,9 +422,11 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
         }
     }
 
-    @MainActor func layoutController(split: SplitSessionController? = nil, ratios: [Double] = [1, 1]) throws -> LayoutController {
+    @MainActor func layoutController(
+        split: SplitSessionController? = nil, ratios: [Double] = [1, 1], focus: String = "first"
+    ) throws -> LayoutController {
         let columns = WorkflowConfiguration.Layout(
-            type: .columns, applications: ["first", "browse"], ratios: ratios, focus: "first", gap: 8
+            type: .columns, applications: ["first", "browse"], ratios: ratios, focus: focus, gap: 8
         )
         let alternate = WorkflowConfiguration.Layout(
             type: .columns, applications: ["first", "browse"], ratios: [3, 2], focus: "first", gap: 8
@@ -372,7 +497,7 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
 
     func setFrame(_ frame: CGRect, for window: WindowRecord) throws {
         let id = windowKey(window.element)
-        if refuseWindow == id { throw DesktopFailure.refused }
+        if refuseWindow == id || fullScreenWindows.contains(id) { throw DesktopFailure.refused }
         frameWrites += 1
         var frame = frame
         frame.size.width = max(frame.width, minimumWindowWidths[id, default: 0])
@@ -385,8 +510,26 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
     }
 
     func window(matching window: WindowRecord) throws -> WindowRecord? {
+        matchingWindowLookups += 1
         if let windowLookupError { throw windowLookupError }
         return record(pid: window.pid, id: windowKey(window.element))
+    }
+
+    func isFullScreen(_ window: WindowRecord) -> Bool {
+        fullScreenWindows.contains(windowKey(window.element))
+    }
+
+    func setFullScreen(_ enabled: Bool, for window: WindowRecord) throws {
+        let id = windowKey(window.element)
+        fullScreenRequests.append((id, enabled))
+        if enabled {
+            fullScreenWindows.insert(id)
+            frames[id] = screen.frame
+        } else if let onFullScreenExit {
+            onFullScreenExit(id)
+        } else {
+            fullScreenWindows.remove(id)
+        }
     }
 
     private func windowKey(_ element: AXUIElement) -> Int32 {

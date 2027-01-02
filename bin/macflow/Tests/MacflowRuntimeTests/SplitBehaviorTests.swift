@@ -20,6 +20,7 @@ struct SplitBehaviorTests {
         #expect(desktop.frames[1]?.width == 596)
         #expect(desktop.frames[2]?.minX == 604)
         #expect(desktop.divider.frame?.midX == start + 100)
+        #expect(desktop.ratioStore.ratio(for: "work/split") == nil)
         desktop.observation?.handle(.windowGeometryChanged)
         desktop.divider.onDragEnd?(start + 52)
 
@@ -27,6 +28,7 @@ struct SplitBehaviorTests {
         #expect(session.left.frame.width == 546)
         #expect(session.right.frame.x == 554)
         #expect(desktop.divider.frame?.midX == start + 50)
+        #expect(desktop.ratioStore.ratio(for: "work/split") == session.ratio)
     }
 
     @Test func unrelatedFocusSuspendsTheDragAndParticipantFocusRestoresTheSeam() async throws {
@@ -50,12 +52,111 @@ struct SplitBehaviorTests {
     @Test func anotherSpacesWindowCannotReplaceTheSplitParticipant() async throws {
         let desktop = Desktop()
         let split = try await activate(on: desktop)
+        let original = try #require(split.state.split)
         desktop.createWindow(pid: 20)
         desktop.observation?.handle(.spaceChanged)
         #expect(desktop.divider.frame == nil)
         desktop.observation?.handle(.applicationActivated(10))
+        #expect(split.state == .suspended(original))
+        #expect(desktop.divider.frame == nil)
+    }
+
+    @Test(arguments: [SplitEvent.windowGeometryChanged, .spaceChanged, .applicationActivated(10)])
+    func aFullScreenDetourResumesTheSameSplitWhenTheOriginalPanesReturn(event: SplitEvent) async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        let original = try #require(split.state.split)
+        let seam = try #require(desktop.divider.frame)
+        let rexFrame = try #require(desktop.frames[1])
+        let observation = try #require(desktop.observation)
+        desktop.fullScreenWindows.insert(1)
+        desktop.frames[1] = desktop.screen.frame
+        observation.handle(.windowGeometryChanged)
+
+        #expect(split.state == .suspended(original))
+        #expect(desktop.divider.frame == nil)
+        observation.handle(.spaceChanged)
+        observation.handle(.applicationActivated(10))
+        #expect(split.state == .suspended(original))
+        #expect(desktop.divider.frame == nil)
+
+        desktop.fullScreenWindows.remove(1)
+        desktop.frames[1] = rexFrame
+        observation.handle(event)
+
+        #expect(split.state == .active(original))
+        #expect(desktop.divider.frame == seam)
+        #expect(desktop.observation === observation)
+    }
+
+    @Test func aFullScreenDetourDoesNotShowTheDividerUntilThePairIsVisibleAndFrontmost() async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        let original = try #require(split.state.split)
+        desktop.fullScreenWindows.insert(2)
+        desktop.observation?.handle(.windowGeometryChanged)
+        desktop.currentSpaceWindows.removeValue(forKey: 20)
+        desktop.fullScreenWindows.remove(2)
+        desktop.observation?.handle(.windowGeometryChanged)
+        #expect(split.state == .suspended(original))
+        #expect(desktop.divider.frame == nil)
+
+        desktop.currentSpaceWindows[20] = 2
+        desktop.frontmostPID = 30
+        desktop.observation?.handle(.windowGeometryChanged)
+        #expect(split.state == .suspended(original))
+        #expect(desktop.divider.frame == nil)
+
+        desktop.frontmostPID = 20
+        desktop.observation?.handle(.applicationActivated(20))
+        #expect(split.state == .active(original))
+        #expect(desktop.divider.frame != nil)
+    }
+
+    @Test func aTemporaryGeometryReadFailureDuringFullScreenExitKeepsTheSplit() async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        let original = try #require(split.state.split)
+        desktop.fullScreenWindows.insert(1)
+        desktop.observation?.handle(.windowGeometryChanged)
+
+        desktop.fullScreenWindows.remove(1)
+        let frame = desktop.frames.removeValue(forKey: 1)
+        desktop.observation?.handle(.windowGeometryChanged)
+        #expect(split.state == .suspended(original))
+
+        desktop.frames[1] = frame
+        desktop.observation?.handle(.windowGeometryChanged)
+        #expect(split.state == .active(original))
+        #expect(desktop.divider.frame != nil)
+    }
+
+    @Test(arguments: [false, true])
+    func closingChromeClearsTheSplitAndTheNextApplyUsesTheSavedRatio(duringFullScreen: Bool) async throws {
+        let desktop = Desktop()
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split)
+        try await layout.apply(layout: "work/split")
+        let resized = try split.resize(ratio: 0.6)
+        if duringFullScreen {
+            desktop.fullScreenWindows.insert(1)
+            desktop.observation?.handle(.windowGeometryChanged)
+            #expect(split.state == .suspended(resized))
+        }
+
+        desktop.frames.removeValue(forKey: 2)
+        desktop.currentSpaceWindows.removeValue(forKey: 20)
+        desktop.observation?.handle(.windowClosed)
         #expect(split.state == .inactive)
+        #expect(desktop.divider.frame == nil)
         #expect(desktop.observation == nil)
+        desktop.fullScreenWindows.remove(1)
+
+        try await layout.apply(layout: "work/split")
+
+        #expect(desktop.windowCreations == [20])
+        #expect(split.state == .active(resized))
+        #expect(abs((desktop.divider.frame?.midX ?? 0) - 599.2) < 0.001)
     }
 
     @Test(arguments: [false, true])
@@ -125,6 +226,21 @@ struct SplitBehaviorTests {
         #expect(abs((desktop.frames[2]?.width ?? 0) - 320) < 0.001)
     }
 
+    @Test func resizingDuringAFullScreenDetourLeavesTheSplitSuspended() async throws {
+        let desktop = Desktop()
+        let split = try await activate(on: desktop)
+        let original = try #require(split.state.split)
+        desktop.fullScreenWindows.insert(1)
+        desktop.frames[1] = desktop.screen.frame
+        desktop.observation?.handle(.windowGeometryChanged)
+        let frameWrites = desktop.frameWrites
+
+        #expect(throws: SplitSessionError.self) { try split.resize(ratio: 0.6) }
+        #expect(split.state == .suspended(original))
+        #expect(desktop.frameWrites == frameWrites)
+        #expect(desktop.ratioStore.ratio(for: "work/split") == nil)
+    }
+
     @Test func failedResizeRestoresBothFramesAndKeepsTheLastUsableSeam() async throws {
         let desktop = Desktop()
         let split = try await activate(on: desktop)
@@ -137,6 +253,7 @@ struct SplitBehaviorTests {
         #expect(desktop.frames == frames)
         #expect(split.state == state)
         #expect(desktop.divider.frame == divider)
+        #expect(desktop.ratioStore.ratio(for: "work/split") == nil)
     }
 
     @Test func releasingAnActiveSessionRemovesTheObserversAndPanel() async throws {

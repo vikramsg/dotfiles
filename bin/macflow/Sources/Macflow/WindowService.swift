@@ -150,6 +150,14 @@ final class WindowService {
         try windows(pid: window.pid).first { CFEqual($0.element, window.element) }
     }
 
+    func isFullScreen(_ window: WindowRecord) -> Bool {
+        (try? copy(window.element, "AXFullScreen" as CFString)) ?? false
+    }
+
+    func setFullScreen(_ enabled: Bool, for window: WindowRecord) throws {
+        try set(window.element, "AXFullScreen" as CFString, enabled ? kCFBooleanTrue : kCFBooleanFalse)
+    }
+
     func setFrame(_ frame: CGRect, for window: WindowRecord) throws {
         guard frame.width > 0, frame.height > 0 else { throw AutomationError.invalidFrame }
         var origin = frame.origin

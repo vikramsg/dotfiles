@@ -34,7 +34,9 @@ final class AutomationRuntime {
         let applications = ApplicationService(profileBundleIDs: profileBundleIDs)
         let windows = WindowService(applications: applications)
         let screens = ScreenService()
-        let split = SplitSessionController(windows: windows, theme: theme)
+        let split = SplitSessionController(
+            windows: windows, theme: theme, ratios: SplitRatioStore(url: configuration.state.url)
+        )
         let overlay = ImageOverlayController(configuration: configuration.screenshots.preview, theme: theme)
         let automaticPreview = AutomaticPreviewController(
             directory: screenshotDirectory,
