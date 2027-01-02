@@ -14,6 +14,9 @@ struct SplitBehaviorTests {
         guard case .dragging = split.state else { Issue.record("Expected a drag"); return }
 
         desktop.divider.onDragMove?(start + 102)
+        guard case let .dragging(drag) = split.state else { Issue.record("Expected the same drag"); return }
+        #expect(drag.startPointerX == Double(start) + 2)
+        #expect(drag.startRatio == 0.5)
         #expect(desktop.frames[1]?.width == 596)
         #expect(desktop.frames[2]?.minX == 604)
         #expect(desktop.divider.frame?.midX == start + 100)

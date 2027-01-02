@@ -50,21 +50,6 @@ struct SplitTests {
         #expect(frames.right.width == 296)
     }
 
-    @Test func dragKeepsItsStartGeometryUntilItEndsOrIsSuspended() {
-        let split = makeSplit()
-        let active = SplitState.active(split)
-        let started = active.beginningDrag(at: -701)
-        guard case var .dragging(drag) = started else { Issue.record("Expected a drag"); return }
-        #expect(drag.startPointerX == -701)
-        #expect(drag.startRatio == 0.5)
-        drag.split.ratio = 0.6
-        let dragged = SplitState.dragging(drag)
-        #expect(dragged.endingDrag() == .active(drag.split))
-        #expect(dragged.suspending() == .suspended(drag.split))
-        #expect(dragged.suspending().beginningDrag(at: 0) == .suspended(drag.split))
-        #expect(SplitState.inactive.beginningDrag(at: 0) == .inactive)
-    }
-
     private func makeSplit(width: Double = 1008) -> ActiveSplit {
         let screen = Frame(x: -1200, y: -80, width: width, height: 750)
         let frames = LayoutGeometry.columns(in: screen, ratios: [1, 1], gap: 8)

@@ -100,11 +100,12 @@ struct LayoutBehaviorTests {
         let layout = try desktop.layoutController(split: split)
         try await layout.apply(layout: "work/split")
         let original = desktop.frames[2]
+        weak var previousObservation = desktop.observation
 
         let replacement = Task { try await layout.apply(layout: "alternate") }
         try await eventually { desktop.frames[2] != original && split.state == .inactive }
+        #expect(previousObservation == nil)
         split.deactivate()
-        #expect(desktop.observation == nil)
         try await replacement.value
 
         #expect(split.state == .inactive)
@@ -126,8 +127,10 @@ struct LayoutBehaviorTests {
         #expect(desktop.focusedWindow == created)
     }
 
-    @Test func stoppedApplicationIsLaunchedAndItsWindowArranged() async throws {
+    @Test(arguments: [true, false])
+    func stoppedApplicationIsLaunchedAndItsWindowArranged(launchCreatesWindow: Bool) async throws {
         let desktop = Desktop()
+        if !launchCreatesWindow { desktop.launchWithoutWindow = 10 }
         desktop.runningPIDs.remove(10)
         desktop.currentSpaceWindows.removeValue(forKey: 10)
         try await desktop.layoutController().apply(layout: "full")
@@ -163,7 +166,7 @@ struct LayoutBehaviorTests {
         #expect(split.state == .inactive)
     }
 
-    @Test func observerSetupFailureRestoresFramesAndThePreviouslyFocusedWindow() async throws {
+    @Test func observerSetupFailureRestoresFramesWithoutChangingFocus() async throws {
         let desktop = Desktop()
         desktop.observationError = .observerUnavailable
         let original = desktop.frames
@@ -171,7 +174,7 @@ struct LayoutBehaviorTests {
         let layout = try desktop.layoutController(split: split)
 
         await #expect(throws: DesktopFailure.observerUnavailable) { try await layout.apply(layout: "work/split") }
-        #expect(desktop.focusChanges == [2, 1, 3])
+        #expect(desktop.focusChanges.isEmpty)
         #expect(desktop.focusedWindow == 3)
         #expect(desktop.frames == original)
         #expect(split.state == .inactive)
@@ -223,8 +226,9 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
         (.bundle("com.google.Chrome"), 30),
     ]
     var runningPIDs: Set<pid_t> = [10, 20, 30]
+    var launchWithoutWindow: pid_t?
     var delayedLaunchPID: pid_t?
-    private(set) var pendingLaunch: (() -> Void)?
+    private(set) var pendingLaunch: CheckedContinuation<Void, Never>?
     var currentSpaceWindows: [pid_t: Int32] = [10: 1, 20: 2, 30: 3]
     var frames: [Int32: CGRect] = [
         1: CGRect(x: 40, y: 50, width: 400, height: 300),
@@ -288,25 +292,21 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
         return pid
     }
 
-    func launch(_ identity: ApplicationIdentity, completion: @escaping (Result<pid_t, Error>) -> Void) {
+    @MainActor func launch(_ identity: ApplicationIdentity) async throws -> pid_t {
         guard let pid = identities.first(where: { $0.0 == identity })?.1 else {
-            return completion(.failure(AutomationError.applicationNotFound(identity.bundleID)))
-        }
-        let finish = { [unowned self] in
-            if self.runningPIDs.insert(pid).inserted { self.createWindow(pid: pid) }
-            completion(.success(pid))
+            throw AutomationError.applicationNotFound(identity.bundleID)
         }
         if delayedLaunchPID == pid {
-            pendingLaunch = finish
-        } else {
-            finish()
+            await withCheckedContinuation { pendingLaunch = $0 }
         }
+        if runningPIDs.insert(pid).inserted, launchWithoutWindow != pid { createWindow(pid: pid) }
+        return pid
     }
 
     func finishPendingLaunch() {
         let finish = pendingLaunch
         pendingLaunch = nil
-        finish?()
+        finish?.resume()
     }
 
     func targetWindow(pid: pid_t) -> WindowRecord? {
@@ -357,14 +357,6 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
     func raise(_ window: WindowRecord) throws { try focus(window) }
     func focus(_ window: WindowRecord) throws {
         focusedWindow = windowKey(window.element)
-        focusChanges.append(focusedWindow)
-    }
-    func captureFocus() -> FocusSnapshot? {
-        FocusSnapshot(application: .current, window: AXUIElementCreateApplication(focusedWindow), frame: frames[focusedWindow])
-    }
-    func restoreFocus(_ snapshot: FocusSnapshot?) {
-        guard let window = snapshot?.window else { return }
-        focusedWindow = windowKey(window)
         focusChanges.append(focusedWindow)
     }
     func containing(_ frame: CGRect) -> ScreenRecord? { screen }

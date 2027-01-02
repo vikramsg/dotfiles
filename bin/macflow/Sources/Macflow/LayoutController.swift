@@ -3,7 +3,7 @@ import MacflowCore
 
 protocol LayoutApplications {
     func running(_ identity: ApplicationIdentity) -> pid_t?
-    func launch(_ identity: ApplicationIdentity, completion: @escaping (Result<pid_t, Error>) -> Void)
+    @MainActor func launch(_ identity: ApplicationIdentity) async throws -> pid_t
 }
 
 protocol LayoutWindows {
@@ -13,8 +13,6 @@ protocol LayoutWindows {
     func setFrame(_ frame: CGRect, for window: WindowRecord) throws
     func raise(_ window: WindowRecord) throws
     func focus(_ window: WindowRecord) throws
-    func captureFocus() -> FocusSnapshot?
-    func restoreFocus(_ snapshot: FocusSnapshot?)
 }
 
 protocol LayoutScreens {
@@ -93,26 +91,23 @@ final class LayoutController {
             pid = running
             if let window = windows.targetWindow(pid: pid) { return window }
         } else {
-            pid = try await withCheckedThrowingContinuation { continuation in
-                applicationService.launch(identity) { continuation.resume(with: $0) }
-            }
-            do {
-                return try await pollForWindow(pid: pid, attempts: 10)
-            } catch AutomationError.windowNotFound {
-                // Some applications launch without creating a window.
-            }
+            pid = try await applicationService.launch(identity)
+            if let window = try await pollForWindow(pid: pid, attempts: 10) { return window }
         }
         windows.createWindow(pid: pid)
-        return try await pollForWindow(pid: pid, attempts: 40)
+        guard let window = try await pollForWindow(pid: pid, attempts: 40) else {
+            throw AutomationError.windowNotFound("PID \(pid)")
+        }
+        return window
     }
 
-    private func pollForWindow(pid: pid_t, attempts: Int) async throws -> WindowRecord {
+    private func pollForWindow(pid: pid_t, attempts: Int) async throws -> WindowRecord? {
         for attempt in 0...attempts {
             try Task.checkCancellation()
             if let window = windows.targetWindow(pid: pid) { return window }
             if attempt < attempts { try await Task.sleep(for: .milliseconds(100)) }
         }
-        throw AutomationError.windowNotFound("PID \(pid)")
+        return nil
     }
 
     private func arrange(
@@ -133,7 +128,7 @@ final class LayoutController {
         let bounds = screen.visibleFrame.workflowFrame
         let plan = try LayoutPlanner.plan(layout: layout, screen: bounds)
         guard layout.type == .columns, layout.applications.count == 2 else {
-            split.clearSession()
+            split.deactivate()
             try await execute(plan.operations, windows: resolved)
             return
         }
@@ -153,27 +148,25 @@ final class LayoutController {
         )
         let originalLeft = try windows.frame(of: leftWindow.element)
         let originalRight = try windows.frame(of: rightWindow.element)
-        split.preserveSessionForReplacement()
-        defer { split.discardPreservedSession() }
-        var previousFocus: FocusSnapshot?
+        try Task.checkCancellation()
+        let prepared: SplitSessionController.TrackedSession?
+        // Keep the current split until the replacement's frames and observers are ready.
         do {
-            let (placement, focus) = (plan.operations.prefix(columns.count), plan.operations.dropFirst(columns.count))
-            try await execute(placement, windows: resolved)
+            try windows.setFrame(left.frame.rect, for: leftWindow)
+            try windows.setFrame(right.frame.rect, for: rightWindow)
             try split.verifyPlacement(session, left: leftWindow, right: rightWindow)
-            previousFocus = windows.captureFocus()
-            try await execute(focus, windows: resolved)
-            // Closing the split while layout work was suspended cancels only the divider.
-            if split.closeGeneration == closeGeneration {
-                try split.activate(session, left: leftWindow, right: rightWindow)
-            }
+            prepared = split.closeGeneration == closeGeneration
+                ? try split.prepare(session, left: leftWindow, right: rightWindow)
+                : nil
         } catch {
             try? windows.setFrame(originalLeft, for: leftWindow)
             try? windows.setFrame(originalRight, for: rightWindow)
-            split.restorePreservedSession()
-            if let previousFocus {
-                windows.restoreFocus(previousFocus)
-            }
             throw error
+        }
+        split.deactivate(.sessionOnly)
+        try await execute(plan.operations.dropFirst(columns.count), windows: resolved)
+        if let prepared, split.closeGeneration == closeGeneration {
+            split.activate(prepared)
         }
     }
 

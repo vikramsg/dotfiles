@@ -48,9 +48,15 @@ public struct ActiveSplit: Codable, Equatable {
 }
 
 public struct DraggingSplit: Equatable {
-    public var split: ActiveSplit
+    public let split: ActiveSplit
     public let startPointerX: Double
     public let startRatio: Double
+
+    public init(split: ActiveSplit, startPointerX: Double, startRatio: Double) {
+        self.split = split
+        self.startPointerX = startPointerX
+        self.startRatio = startRatio
+    }
 }
 
 public enum SplitState: Equatable {
@@ -65,21 +71,6 @@ public enum SplitState: Equatable {
         case let .active(split), let .suspended(split): split
         case let .dragging(drag): drag.split
         }
-    }
-
-    public func beginningDrag(at pointerX: Double) -> Self {
-        guard case let .active(split) = self else { return self }
-        return .dragging(DraggingSplit(split: split, startPointerX: pointerX, startRatio: split.ratio))
-    }
-
-    public func endingDrag() -> Self {
-        guard case let .dragging(drag) = self else { return self }
-        return .active(drag.split)
-    }
-
-    public func suspending() -> Self {
-        guard let split else { return self }
-        return .suspended(split)
     }
 }
 

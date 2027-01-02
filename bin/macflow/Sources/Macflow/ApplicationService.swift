@@ -34,16 +34,14 @@ final class ApplicationService {
         }.map(\.processIdentifier)
     }
 
-    func launch(_ identity: ApplicationIdentity, completion: @escaping (Result<pid_t, Error>) -> Void) {
+    @MainActor func launch(_ identity: ApplicationIdentity) async throws -> pid_t {
         let bundleID = identity.bundleID
         let candidates = candidates(bundleID: bundleID)
         if let running = matchingPID(identity, candidates: candidates, arguments: Self.arguments) {
-            completion(.success(running))
-            return
+            return running
         }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-            completion(.failure(AutomationError.applicationNotFound(bundleID)))
-            return
+            throw AutomationError.applicationNotFound(bundleID)
         }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
@@ -51,25 +49,24 @@ final class ApplicationService {
         case .bundle:
             configuration.createsNewApplicationInstance = !candidates.isEmpty
         case let .isolatedProfile(_, path):
-            do {
-                try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
-            } catch {
-                completion(.failure(error))
-                return
-            }
+            try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
             configuration.createsNewApplicationInstance = true
             configuration.arguments = ["--user-data-dir=\(path)"]
         }
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
-            DispatchQueue.main.async {
-                if let app, app.bundleIdentifier == bundleID,
-                   let pid = self.matchingPID(identity, candidates: [app.processIdentifier], arguments: Self.arguments) {
-                    completion(.success(pid))
-                } else {
-                    completion(.failure(error ?? AutomationError.applicationIdentityMismatch(bundleID)))
+        let app: NSRunningApplication = try await withCheckedThrowingContinuation { continuation in
+            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
+                guard let app else {
+                    continuation.resume(throwing: error ?? AutomationError.applicationIdentityMismatch(bundleID))
+                    return
                 }
+                continuation.resume(returning: app)
             }
         }
+        guard app.bundleIdentifier == bundleID,
+              let pid = matchingPID(identity, candidates: [app.processIdentifier], arguments: Self.arguments) else {
+            throw AutomationError.applicationIdentityMismatch(bundleID)
+        }
+        return pid
     }
 
     func matchingPID(

@@ -51,26 +51,56 @@ enum SplitEvent {
 
 @MainActor
 final class SplitSessionController {
-    private struct ObservedWindows {
-        let id: UUID
-        let left: WindowRecord
-        let right: WindowRecord
-        let observation: AnyObject
+    struct TrackedSession {
+        fileprivate let id: UUID
+        fileprivate var split: ActiveSplit
+        fileprivate let left: WindowRecord
+        fileprivate let right: WindowRecord
+        fileprivate let observation: AnyObject
     }
 
-    private struct PreservedSession {
-        let state: SplitState
-        let windows: ObservedWindows
+    private enum Session {
+        case inactive
+        case active(TrackedSession)
+        case dragging(TrackedSession, startPointerX: Double, startRatio: Double)
+        case suspended(TrackedSession)
+
+        var tracked: TrackedSession? {
+            switch self {
+            case .inactive: nil
+            case let .active(tracked), let .dragging(tracked, _, _), let .suspended(tracked): tracked
+            }
+        }
     }
 
-    private(set) var state: SplitState = .inactive
+    enum Deactivation {
+        case close
+        case sessionOnly
+    }
+
+    var state: SplitState {
+        switch session {
+        case .inactive: .inactive
+        case let .active(tracked): .active(tracked.split)
+        case let .dragging(tracked, startPointerX, startRatio):
+            .dragging(DraggingSplit(split: tracked.split, startPointerX: startPointerX, startRatio: startRatio))
+        case let .suspended(tracked): .suspended(tracked.split)
+        }
+    }
+
     private(set) var closeGeneration = 0
     private let panel: any SplitDivider
     private let windows: any SplitWindows
     private let frontmostPID: () -> pid_t?
     private let observe: ([WindowRecord], @escaping @MainActor (SplitEvent) -> Void) throws -> AnyObject
-    private var observedWindows: ObservedWindows?
-    private var preservedSession: PreservedSession?
+    private var session: Session = .inactive {
+        didSet {
+            switch session {
+            case let .active(tracked), let .dragging(tracked, _, _): showDivider(for: tracked.split)
+            case .inactive, .suspended: panel.hide()
+            }
+        }
+    }
 
     init(
         windows: any SplitWindows,
@@ -96,57 +126,25 @@ final class SplitSessionController {
         Task { @MainActor [panel] in panel.hide() }
     }
 
-    func activate(_ split: ActiveSplit, left: WindowRecord, right: WindowRecord) throws {
-        try verifyPlacement(split, left: left, right: right)
+    func prepare(_ split: ActiveSplit, left: WindowRecord, right: WindowRecord) throws -> TrackedSession {
         let id = UUID()
         let observation = try observe([left, right]) { [weak self] event in
-            guard let self, observedWindows?.id == id else { return }
-            handle(event)
+            guard let self, let tracked = session.tracked, tracked.id == id else { return }
+            handle(event, in: tracked)
         }
-        observedWindows = ObservedWindows(id: id, left: left, right: right, observation: observation)
-        if bothVisible(split, left: left, right: right) {
-            state = .active(split)
-            showDivider(for: split)
-        } else {
-            state = .suspended(split)
-            panel.hide()
-        }
+        return TrackedSession(id: id, split: split, left: left, right: right, observation: observation)
     }
 
-    func deactivate() {
-        closeGeneration += 1
-        discardPreservedSession()
-        clearSession()
+    func activate(_ tracked: TrackedSession) {
+        // A window can close or move while the layout waits between raise and focus.
+        guard let left = placedWindow(tracked.left, at: tracked.split.left.frame),
+              let right = placedWindow(tracked.right, at: tracked.split.right.frame) else { return }
+        session = left.onScreen && right.onScreen ? .active(tracked) : .suspended(tracked)
     }
 
-    func clearSession() {
-        state = .inactive
-        panel.hide()
-        observedWindows = nil
-    }
-
-    func preserveSessionForReplacement() {
-        preservedSession = observedWindows.map { PreservedSession(state: state.endingDrag(), windows: $0) }
-        clearSession()
-    }
-
-    func discardPreservedSession() {
-        preservedSession = nil
-    }
-
-    func restorePreservedSession() {
-        guard let previous = preservedSession, let split = previous.state.split,
-              let left = placedWindow(previous.windows.left, at: split.left.frame),
-              let right = placedWindow(previous.windows.right, at: split.right.frame) else { return }
-
-        observedWindows = previous.windows
-        if case .active = previous.state, left.onScreen, right.onScreen,
-           let pid = frontmostPID(), pid == left.pid || pid == right.pid {
-            state = .active(split)
-            showDivider(for: split)
-        } else {
-            state = .suspended(split)
-        }
+    func deactivate(_ reason: Deactivation = .close) {
+        if reason == .close { closeGeneration += 1 }
+        session = .inactive
     }
 
     func verifyPlacement(_ split: ActiveSplit, left: WindowRecord, right: WindowRecord) throws {
@@ -155,20 +153,19 @@ final class SplitSessionController {
 
     func resize(ratio: Double) throws -> ActiveSplit {
         guard (0...1).contains(ratio) else { throw SplitSessionError.invalidRatio }
-        switch state {
+        switch session {
         case .inactive:
             throw SplitSessionError.inactive
         case .dragging:
             throw SplitSessionError.dragging
-        case let .active(split):
-            let updated = try apply(ratio: clamped(ratio, for: split), to: split)
-            state = .active(updated)
-            showDivider(for: updated)
-            return updated
-        case let .suspended(split):
-            let updated = try apply(ratio: clamped(ratio, for: split), to: split)
-            state = .suspended(updated)
-            return updated
+        case let .active(tracked):
+            let updated = try apply(ratio: clamped(ratio, for: tracked.split), to: tracked)
+            session = .active(updated)
+            return updated.split
+        case let .suspended(tracked):
+            let updated = try apply(ratio: clamped(ratio, for: tracked.split), to: tracked)
+            session = .suspended(updated)
+            return updated.split
         }
     }
 
@@ -177,92 +174,81 @@ final class SplitSessionController {
     }
 
     private func beginDrag(at x: Double) {
-        state = state.beginningDrag(at: x)
+        guard case let .active(tracked) = session else { return }
+        session = .dragging(tracked, startPointerX: x, startRatio: tracked.split.ratio)
     }
 
     private func updateDrag(at x: Double) {
-        guard case var .dragging(drag) = state else { return }
-        guard x != drag.startPointerX || drag.split.ratio != drag.startRatio else { return }
+        guard case let .dragging(tracked, startPointerX, startRatio) = session else { return }
+        guard x != startPointerX || tracked.split.ratio != startRatio else { return }
         let ratio = SplitGeometry.clampedRatio(
-            for: drag.split, pointerX: x, startPointerX: drag.startPointerX, startRatio: drag.startRatio
+            for: tracked.split, pointerX: x, startPointerX: startPointerX, startRatio: startRatio
         )
-        guard ratio != drag.split.ratio else { return }
+        guard ratio != tracked.split.ratio else { return }
         do {
-            drag.split = try apply(ratio: ratio, to: drag.split)
-            state = .dragging(drag)
-            showDivider(for: drag.split)
+            let updated = try apply(ratio: ratio, to: tracked)
+            session = .dragging(updated, startPointerX: startPointerX, startRatio: startRatio)
         } catch {
             // A window can enforce a wider minimum than the split. A later pointer move can still fit.
-            if case .dragging = state { return }
-            NSLog("Macflow split drag: \(error.localizedDescription)")
+            if case .inactive = session { NSLog("Macflow split drag: \(error.localizedDescription)") }
         }
     }
 
     private func endDrag(at x: Double) {
         updateDrag(at: x)
-        state = state.endingDrag()
+        guard case let .dragging(tracked, _, _) = session else { return }
+        session = .active(tracked)
     }
 
-    private func apply(ratio: Double, to split: ActiveSplit) throws -> ActiveSplit {
-        guard let participants = observedWindows else { throw SplitSessionError.inactive }
-        let (left, right) = (participants.left, participants.right)
-        if ratio == split.ratio { return split }
+    private func apply(ratio: Double, to tracked: TrackedSession) throws -> TrackedSession {
+        let (split, left, right) = (tracked.split, tracked.left, tracked.right)
+        if ratio == split.ratio { return tracked }
 
         let frames = SplitGeometry.frames(for: split, ratio: ratio)
-        var updated = split
-        updated.ratio = ratio
-        updated.left.frame = frames.left
-        updated.right.frame = frames.right
+        var updated = tracked
+        updated.split.ratio = ratio
+        updated.split.left.frame = frames.left
+        updated.split.right.frame = frames.right
         do {
             try windows.setFrame(frames.left.rect, for: left)
             try windows.setFrame(frames.right.rect, for: right)
-            guard try framesMatch(updated, left: left, right: right) else { throw SplitSessionError.geometryRejected }
-            return updated
+            try verifyPlacement(updated.split, left: left, right: right)
         } catch {
             // AX frame writes aren't atomic. Restore both windows before keeping the old split.
             try? windows.setFrame(split.left.frame.rect, for: left)
             try? windows.setFrame(split.right.frame.rect, for: right)
-            if (try? framesMatch(split, left: left, right: right)) != true { clearSession() }
+            if (try? framesMatch(split, left: left, right: right)) != true { deactivate(.sessionOnly) }
             throw error
         }
+        return updated
     }
 
-    private func handle(_ event: SplitEvent) {
-        guard let split = state.split, let participants = observedWindows else { return }
-        let (left, right) = (participants.left, participants.right)
+    private func handle(_ event: SplitEvent, in tracked: TrackedSession) {
+        let (split, left, right) = (tracked.split, tracked.left, tracked.right)
         let pids = [split.left.pid, split.right.pid]
         switch event {
-        case let .applicationActivated(pid):
-            if pids.contains(pid) {
-                guard case .suspended = state else { return }
-                guard bothVisible(split, left: left, right: right) else { return clearSession() }
-                state = .active(split)
-                showDivider(for: split)
-            } else {
-                suspend()
-            }
+        case let .applicationActivated(pid) where !pids.contains(pid):
+            session = .suspended(tracked)
+        case .applicationActivated:
+            guard case .suspended = session else { return }
+            guard bothVisible(split, left: left, right: right) else { return deactivate(.sessionOnly) }
+            session = .active(tracked)
         case let .applicationHidden(pid):
-            if pids.contains(pid) { suspend() }
+            if pids.contains(pid) { session = .suspended(tracked) }
         case let .applicationTerminated(pid):
-            if pids.contains(pid) { clearSession() }
+            if pids.contains(pid) { deactivate(.sessionOnly) }
         case .spaceChanged:
-            if let pid = frontmostPID(), pids.contains(pid), bothVisible(split, left: left, right: right) {
-                state = .active(split)
-                showDivider(for: split)
-            } else {
-                suspend()
+            guard let pid = frontmostPID(), pids.contains(pid), bothVisible(split, left: left, right: right) else {
+                session = .suspended(tracked)
+                return
             }
+            session = .active(tracked)
         case .displaysChanged, .windowClosed, .windowMinimized:
-            clearSession()
+            deactivate(.sessionOnly)
         case .windowGeometryChanged:
             // Notifications from our own AX writes arrive after the new split is recorded.
-            if (try? framesMatch(split, left: left, right: right)) != true { clearSession() }
+            if (try? framesMatch(split, left: left, right: right)) != true { deactivate(.sessionOnly) }
         }
-    }
-
-    private func suspend() {
-        state = state.suspending()
-        panel.hide()
     }
 
     private func showDivider(for split: ActiveSplit) {

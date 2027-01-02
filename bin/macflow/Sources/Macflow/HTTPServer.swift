@@ -196,10 +196,12 @@ final class HTTPServer {
                     completion(.error(400, "bundle_id is required"))
                     return
                 }
-                applications.launch(.bundle(bundleID)) { result in
-                    switch result {
-                    case let .success(pid): completion(.ok(["pid": pid, "bundle_id": bundleID]))
-                    case let .failure(error): completion(.error(422, error.localizedDescription))
+                Task {
+                    do {
+                        let pid = try await applications.launch(.bundle(bundleID))
+                        completion(.ok(["pid": pid, "bundle_id": bundleID]))
+                    } catch {
+                        completion(.error(422, error.localizedDescription))
                     }
                 }
             case ("GET", "/v1/split"):
