@@ -71,6 +71,47 @@ struct LayoutBehaviorTests {
         #expect(desktop.observation === observation)
     }
 
+    @Test(arguments: [DesktopFailure.refused, .observerUnavailable])
+    func failedReplacementRestoresThePreviousDividerAndItsObservers(failure: DesktopFailure) async throws {
+        let desktop = Desktop()
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split)
+        try await layout.apply(layout: "work/split")
+        let original = try #require(split.state.split)
+        let frames = desktop.frames
+        let divider = try #require(desktop.divider.frame)
+        let observation = try #require(desktop.observation)
+        if failure == .refused { desktop.refuseWindow = 2 } else { desktop.observationError = failure }
+
+        await #expect(throws: failure) { try await layout.apply(layout: "alternate") }
+
+        #expect(split.state == .active(original))
+        #expect(desktop.frames == frames)
+        #expect(desktop.divider.frame == divider)
+        #expect(desktop.observation === observation)
+        observation.handle(.applicationActivated(30))
+        #expect(split.state == .suspended(original))
+        #expect(desktop.divider.frame == nil)
+    }
+
+    @Test func explicitCloseWinsWhileReplacingAWorkingSplit() async throws {
+        let desktop = Desktop()
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split)
+        try await layout.apply(layout: "work/split")
+        let original = desktop.frames[2]
+
+        let replacement = Task { try await layout.apply(layout: "alternate") }
+        try await eventually { desktop.frames[2] != original && split.state == .inactive }
+        split.deactivate()
+        #expect(desktop.observation == nil)
+        try await replacement.value
+
+        #expect(split.state == .inactive)
+        #expect(desktop.divider.frame == nil)
+        #expect(desktop.observation == nil)
+    }
+
     @Test func missingCurrentSpaceWindowIsCreatedWithoutMovingAnotherSpacesWindow() async throws {
         let desktop = Desktop()
         desktop.currentSpaceWindows.removeValue(forKey: 10)
@@ -220,6 +261,9 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
         let columns = WorkflowConfiguration.Layout(
             type: .columns, applications: ["first", "browse"], ratios: ratios, focus: "first", gap: 8
         )
+        let alternate = WorkflowConfiguration.Layout(
+            type: .columns, applications: ["first", "browse"], ratios: [3, 2], focus: "first", gap: 8
+        )
         let full = WorkflowConfiguration.Layout(type: .maximize, applications: ["first"], focus: "first")
         let unavailable = WorkflowConfiguration.Layout(type: .maximize, applications: ["missing"], focus: "missing")
         let apps = try JSONDecoder().decode(
@@ -233,7 +277,8 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
                 """.utf8)
         )
         return LayoutController(
-            applications: apps, layouts: ["work/split": columns, "full": full, "unavailable": unavailable],
+            applications: apps,
+            layouts: ["work/split": columns, "alternate": alternate, "full": full, "unavailable": unavailable],
             applicationService: self, windows: self, screens: self, split: split ?? makeSplit()
         )
     }

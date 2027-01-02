@@ -153,7 +153,8 @@ final class LayoutController {
         )
         let originalLeft = try windows.frame(of: leftWindow.element)
         let originalRight = try windows.frame(of: rightWindow.element)
-        split.clearSession()
+        split.preserveSessionForReplacement()
+        defer { split.discardPreservedSession() }
         var previousFocus: FocusSnapshot?
         do {
             let (placement, focus) = (plan.operations.prefix(columns.count), plan.operations.dropFirst(columns.count))
@@ -168,6 +169,7 @@ final class LayoutController {
         } catch {
             try? windows.setFrame(originalLeft, for: leftWindow)
             try? windows.setFrame(originalRight, for: rightWindow)
+            split.restorePreservedSession()
             if let previousFocus {
                 windows.restoreFocus(previousFocus)
             }

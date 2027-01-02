@@ -51,13 +51,26 @@ enum SplitEvent {
 
 @MainActor
 final class SplitSessionController {
+    private struct ObservedWindows {
+        let id: UUID
+        let left: WindowRecord
+        let right: WindowRecord
+        let observation: AnyObject
+    }
+
+    private struct PreservedSession {
+        let state: SplitState
+        let windows: ObservedWindows
+    }
+
     private(set) var state: SplitState = .inactive
     private(set) var closeGeneration = 0
     private let panel: any SplitDivider
     private let windows: any SplitWindows
     private let frontmostPID: () -> pid_t?
     private let observe: ([WindowRecord], @escaping @MainActor (SplitEvent) -> Void) throws -> AnyObject
-    private var observedWindows: (left: WindowRecord, right: WindowRecord, observation: AnyObject)?
+    private var observedWindows: ObservedWindows?
+    private var preservedSession: PreservedSession?
 
     init(
         windows: any SplitWindows,
@@ -85,8 +98,12 @@ final class SplitSessionController {
 
     func activate(_ split: ActiveSplit, left: WindowRecord, right: WindowRecord) throws {
         try verifyPlacement(split, left: left, right: right)
-        let observation = try observe([left, right]) { [weak self] event in self?.handle(event) }
-        observedWindows = (left, right, observation)
+        let id = UUID()
+        let observation = try observe([left, right]) { [weak self] event in
+            guard let self, observedWindows?.id == id else { return }
+            handle(event)
+        }
+        observedWindows = ObservedWindows(id: id, left: left, right: right, observation: observation)
         if bothVisible(split, left: left, right: right) {
             state = .active(split)
             showDivider(for: split)
@@ -98,6 +115,7 @@ final class SplitSessionController {
 
     func deactivate() {
         closeGeneration += 1
+        discardPreservedSession()
         clearSession()
     }
 
@@ -105,6 +123,30 @@ final class SplitSessionController {
         state = .inactive
         panel.hide()
         observedWindows = nil
+    }
+
+    func preserveSessionForReplacement() {
+        preservedSession = observedWindows.map { PreservedSession(state: state.endingDrag(), windows: $0) }
+        clearSession()
+    }
+
+    func discardPreservedSession() {
+        preservedSession = nil
+    }
+
+    func restorePreservedSession() {
+        guard let previous = preservedSession, let split = previous.state.split,
+              let left = placedWindow(previous.windows.left, at: split.left.frame),
+              let right = placedWindow(previous.windows.right, at: split.right.frame) else { return }
+
+        observedWindows = previous.windows
+        if case .active = previous.state, left.onScreen, right.onScreen,
+           let pid = frontmostPID(), pid == left.pid || pid == right.pid {
+            state = .active(split)
+            showDivider(for: split)
+        } else {
+            state = .suspended(split)
+        }
     }
 
     func verifyPlacement(_ split: ActiveSplit, left: WindowRecord, right: WindowRecord) throws {
@@ -162,7 +204,8 @@ final class SplitSessionController {
     }
 
     private func apply(ratio: Double, to split: ActiveSplit) throws -> ActiveSplit {
-        guard let (left, right, _) = observedWindows else { throw SplitSessionError.inactive }
+        guard let participants = observedWindows else { throw SplitSessionError.inactive }
+        let (left, right) = (participants.left, participants.right)
         if ratio == split.ratio { return split }
 
         let frames = SplitGeometry.frames(for: split, ratio: ratio)
@@ -185,7 +228,8 @@ final class SplitSessionController {
     }
 
     private func handle(_ event: SplitEvent) {
-        guard let split = state.split, let (left, right, _) = observedWindows else { return }
+        guard let split = state.split, let participants = observedWindows else { return }
+        let (left, right) = (participants.left, participants.right)
         let pids = [split.left.pid, split.right.pid]
         switch event {
         case let .applicationActivated(pid):
@@ -232,11 +276,14 @@ final class SplitSessionController {
     }
 
     private func bothVisible(_ split: ActiveSplit, left: WindowRecord, right: WindowRecord) -> Bool {
-        func visible(_ window: WindowRecord, at frame: Frame) -> Bool {
-            guard let current = try? windows.window(matching: window) else { return false }
-            return current.onScreen && !current.minimized && current.frame.matchesSplitFrame(frame)
-        }
-        return visible(left, at: split.left.frame) && visible(right, at: split.right.frame)
+        placedWindow(left, at: split.left.frame)?.onScreen == true
+            && placedWindow(right, at: split.right.frame)?.onScreen == true
+    }
+
+    private func placedWindow(_ window: WindowRecord, at frame: Frame) -> WindowRecord? {
+        guard let current = try? windows.window(matching: window),
+              !current.minimized, current.frame.matchesSplitFrame(frame) else { return nil }
+        return current
     }
 }
 

@@ -34,14 +34,18 @@ struct ApplicationIdentityTests {
         } == nil)
     }
 
-    @Test(arguments: ["-user-data-dir", "--user-data-dir"])
-    func bareProfileSwitchSupersedesAnEarlierValue(option: String) {
+    @Test(arguments: ["-user-data-dir", "--user-data-dir", "-user-data-dir=", "--user-data-dir="])
+    func emptyProfileSwitchSelectsTheDefaultOverAnEarlierValue(option: String) {
         let bundle = "com.google.Chrome"
-        let identity = ApplicationIdentity.isolatedProfile(bundleID: bundle, userDataDir: "/browse")
         let service = ApplicationService(profileBundleIDs: [bundle])
         let arguments = ["Chrome", "--user-data-dir=/browse", option]
-        #expect(service.matchingPID(identity, candidates: [10]) { _ in arguments } == nil)
-        #expect(service.matchingPID(.bundle(bundle), candidates: [10]) { _ in ["Chrome", option] } == nil)
+        #expect(service.matchingPID(.bundle(bundle), candidates: [10]) { _ in arguments } == 10)
+        #expect(service.matchingPID(
+            .isolatedProfile(bundleID: bundle, userDataDir: "/browse"), candidates: [10]
+        ) { _ in arguments } == nil)
+        #expect(service.matchingPID(
+            .isolatedProfile(bundleID: bundle, userDataDir: ""), candidates: [10]
+        ) { _ in arguments } == nil)
     }
 
     @Test func processArgumentParsingStopsBeforeEnvironmentAndRespectsArgumentBoundaries() {

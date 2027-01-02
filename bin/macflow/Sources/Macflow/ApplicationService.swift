@@ -81,12 +81,16 @@ final class ApplicationService {
             let option = "-user-data-dir"
             let prefix = "\(option)="
             let switches = args.dropFirst().prefix { $0 != "--" }
-            let profile = switches.reversed().lazy
+            let profilePath = switches.reversed().lazy
                 .map { $0.hasPrefix("--") ? $0.dropFirst() : $0[...] }
                 .first { $0 == option || $0.hasPrefix(prefix) }
+                .flatMap { argument -> Substring? in
+                    let path = argument.dropFirst(prefix.count)
+                    return path.isEmpty ? nil : path
+                }
             switch identity {
-            case .bundle: return profile == nil
-            case let .isolatedProfile(_, path): return profile == Substring(prefix + path)
+            case .bundle: return profilePath == nil
+            case let .isolatedProfile(_, path): return profilePath == Substring(path)
             }
         }
     }
