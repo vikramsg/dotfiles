@@ -217,7 +217,7 @@ struct SplitHTTPTests {
         #expect(desktop.divider.frame != nil)
     }
 
-    @Test func statusResolvesTheTrackedWindowsCurrentIndicesEvenWhenSuspended() async throws {
+    @Test func statusAndResizeReturnCommittedFramesWhenWindowLookupFails() async throws {
         let desktop = Desktop()
         let split = desktop.makeSplit()
         let layout = try desktop.layoutController(split: split)
@@ -227,21 +227,19 @@ struct SplitHTTPTests {
         try await eventually { (server.port ?? 0) != 0 }
         let port = try #require(server.port)
 
-        let active = try await request(port: port, path: "/v1/split")
-        let activeSplit = try #require(active.body["split"] as? [String: Any])
-        let activeRight = try #require(activeSplit["right"] as? [String: Any])
-        #expect(activeRight["window_id"] as? String == "20:0")
-
-        desktop.windowIndices[1] = 2
-        desktop.windowIndices[2] = 1
-        desktop.createWindow(pid: 20)
-        desktop.observation?.handle(.spaceChanged)
-        let suspended = try await request(port: port, path: "/v1/split")
-        #expect(suspended.status == 200)
-        #expect(suspended.body["state"] as? String == "suspended")
-        let suspendedSplit = try #require(suspended.body["split"] as? [String: Any])
-        #expect((suspendedSplit["left"] as? [String: Any])?["window_id"] as? String == "10:2")
-        #expect((suspendedSplit["right"] as? [String: Any])?["window_id"] as? String == "20:1")
+        desktop.windowLookupError = .windowLookupUnavailable
+        let resized = try await request(port: port, method: "PUT", path: "/v1/split/ratio", body: ["ratio": 0.6])
+        #expect(resized.status == 200)
+        let status = try await request(port: port, path: "/v1/split")
+        #expect(status.status == 200)
+        #expect(NSDictionary(dictionary: status.body).isEqual(to: resized.body))
+        let reported = try #require(status.body["split"] as? [String: Any])
+        #expect(reported["ratio"] as? Double == 0.6)
+        let right = try #require(reported["right"] as? [String: Any])
+        #expect(Set(right.keys) == ["alias", "pid", "frame"])
+        let rightFrame = try #require(desktop.frames[2])
+        let reportedFrame = try #require(right["frame"] as? [String: Double])
+        #expect(reportedFrame == rightFrame.dictionary)
     }
 
     @Test func invalidRequestsDoNotApplyLayoutsOrCreateSplits() async throws {

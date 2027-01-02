@@ -9,9 +9,12 @@ protocol LayoutApplications {
 protocol LayoutWindows {
     func targetWindow(pid: pid_t) -> WindowRecord?
     func createWindow(pid: pid_t)
+    func frame(of element: AXUIElement) throws -> CGRect
     func setFrame(_ frame: CGRect, for window: WindowRecord) throws
     func raise(_ window: WindowRecord) throws
     func focus(_ window: WindowRecord) throws
+    func captureFocus() -> FocusSnapshot?
+    func restoreFocus(_ snapshot: FocusSnapshot?)
 }
 
 protocol LayoutScreens {
@@ -65,10 +68,9 @@ final class LayoutController {
         if let applyingLayout { throw LayoutError.inProgress(applyingLayout) }
         applyingLayout = identifier
         defer { applyingLayout = nil }
-        split.deactivate()
-        let generation = split.generation
+        let closeGeneration = split.closeGeneration
         let resolved = try await resolveWindows(for: layout.applications)
-        try await arrange(identifier: identifier, layout: layout, windows: resolved, generation: generation)
+        try await arrange(identifier: identifier, layout: layout, windows: resolved, closeGeneration: closeGeneration)
     }
 
     private func resolveWindows(for aliases: [String]) async throws -> [String: WindowRecord] {
@@ -117,7 +119,7 @@ final class LayoutController {
         identifier: String,
         layout: WorkflowConfiguration.Layout,
         windows resolved: [String: WindowRecord],
-        generation: Int
+        closeGeneration: Int
     ) async throws {
         guard let firstAlias = layout.applications.first, let firstWindow = resolved[firstAlias] else {
             throw AutomationError.windowNotFound("layout")
@@ -131,12 +133,13 @@ final class LayoutController {
         let bounds = screen.visibleFrame.workflowFrame
         let plan = try LayoutPlanner.plan(layout: layout, screen: bounds)
         guard layout.type == .columns, layout.applications.count == 2 else {
+            split.clearSession()
             try await execute(plan.operations, windows: resolved)
             return
         }
         let columns: [(SplitParticipant, WindowRecord)] = plan.operations.compactMap { operation in
             guard case let .setFrame(alias, frame) = operation, let window = resolved[alias] else { return nil }
-            return (SplitParticipant(alias: alias, pid: window.pid, windowID: window.identifier, frame: frame), window)
+            return (SplitParticipant(alias: alias, pid: window.pid, frame: frame), window)
         }
         let (left, leftWindow) = columns[0]
         let (right, rightWindow) = columns[1]
@@ -148,18 +151,26 @@ final class LayoutController {
             layoutID: identifier, screen: bounds, left: left, right: right,
             ratio: left.frame.width / usableWidth, gap: layout.gap ?? 0, minPaneWidth: 320
         )
+        let originalLeft = try windows.frame(of: leftWindow.element)
+        let originalRight = try windows.frame(of: rightWindow.element)
+        split.clearSession()
+        var previousFocus: FocusSnapshot?
         do {
             let (placement, focus) = (plan.operations.prefix(columns.count), plan.operations.dropFirst(columns.count))
             try await execute(placement, windows: resolved)
             try split.verifyPlacement(session, left: leftWindow, right: rightWindow)
+            previousFocus = windows.captureFocus()
             try await execute(focus, windows: resolved)
             // Closing the split while layout work was suspended cancels only the divider.
-            if split.generation == generation {
+            if split.closeGeneration == closeGeneration {
                 try split.activate(session, left: leftWindow, right: rightWindow)
             }
         } catch {
-            try? windows.setFrame(leftWindow.frame, for: leftWindow)
-            try? windows.setFrame(rightWindow.frame, for: rightWindow)
+            try? windows.setFrame(originalLeft, for: leftWindow)
+            try? windows.setFrame(originalRight, for: rightWindow)
+            if let previousFocus {
+                windows.restoreFocus(previousFocus)
+            }
             throw error
         }
     }

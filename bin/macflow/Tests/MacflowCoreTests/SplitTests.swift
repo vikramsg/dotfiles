@@ -13,10 +13,8 @@ struct SplitTests {
         #expect(Set(object.keys) == ["layout_id", "screen", "left", "right", "ratio", "gap", "min_pane_width"])
         #expect(object["layout_id"] as? String == "test")
         #expect(object["min_pane_width"] as? Double == 320)
-        #expect(Set(left.keys) == ["alias", "pid", "window_id", "frame"])
-        #expect(Set(right.keys) == ["alias", "pid", "window_id", "frame"])
-        #expect(left["window_id"] as? String == "1:0")
-        #expect(right["window_id"] as? String == "2:0")
+        #expect(Set(left.keys) == ["alias", "pid", "frame"])
+        #expect(Set(right.keys) == ["alias", "pid", "frame"])
         #expect(try JSONDecoder().decode(ActiveSplit.self, from: data) == split)
     }
 
@@ -72,8 +70,8 @@ struct SplitTests {
         let frames = LayoutGeometry.columns(in: screen, ratios: [1, 1], gap: 8)
         return ActiveSplit(
             layoutID: "test", screen: screen,
-            left: SplitParticipant(alias: "left", pid: 1, windowID: "1:0", frame: frames[0]),
-            right: SplitParticipant(alias: "right", pid: 2, windowID: "2:0", frame: frames[1]),
+            left: SplitParticipant(alias: "left", pid: 1, frame: frames[0]),
+            right: SplitParticipant(alias: "right", pid: 2, frame: frames[1]),
             ratio: 0.5, gap: 8, minPaneWidth: 320
         )
     }

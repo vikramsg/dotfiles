@@ -140,14 +140,24 @@ final class WindowService {
         guard let position = AXValueCreate(.cgPoint, &origin),
               let dimensions = AXValueCreate(.cgSize, &size)
         else { throw AutomationError.invalidFrame }
-        // When shrinking a window, make room before moving it toward the display edge.
-        if frame.width < (try self.frame(of: window.element).width) {
-            try set(window.element, kAXSizeAttribute as CFString, dimensions)
-            try set(window.element, kAXPositionAttribute as CFString, position)
-        } else {
-            try set(window.element, kAXPositionAttribute as CFString, position)
-            try set(window.element, kAXSizeAttribute as CFString, dimensions)
+        let currentSize = try self.frame(of: window.element).size
+        try Self.applyFrameChanges(
+            from: currentSize, to: frame.size,
+            setSize: { try set(window.element, kAXSizeAttribute as CFString, dimensions) },
+            setPosition: { try set(window.element, kAXPositionAttribute as CFString, position) }
+        )
+    }
+
+    static func applyFrameChanges(
+        from current: CGSize, to target: CGSize,
+        setSize: () throws -> Void, setPosition: () throws -> Void
+    ) rethrows {
+        if target.width < current.width || target.height < current.height {
+            try setSize()
         }
+        try setPosition()
+        // The first size write can be clamped at the old origin.
+        try setSize()
     }
 
     func raise(_ window: WindowRecord) throws {

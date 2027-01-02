@@ -78,12 +78,15 @@ final class ApplicationService {
         if case .bundle = identity, !profileBundleIDs.contains(identity.bundleID) { return candidates.first }
         return candidates.first { pid in
             guard let args = arguments(pid) else { return false }
-            let prefix = "--user-data-dir="
+            let option = "-user-data-dir"
+            let prefix = "\(option)="
             let switches = args.dropFirst().prefix { $0 != "--" }
-            let profile = switches.last { $0 == "--user-data-dir" || $0.hasPrefix(prefix) }
+            let profile = switches.reversed().lazy
+                .map { $0.hasPrefix("--") ? $0.dropFirst() : $0[...] }
+                .first { $0 == option || $0.hasPrefix(prefix) }
             switch identity {
             case .bundle: return profile == nil
-            case let .isolatedProfile(_, path): return profile == prefix + path
+            case let .isolatedProfile(_, path): return profile == Substring(prefix + path)
             }
         }
     }

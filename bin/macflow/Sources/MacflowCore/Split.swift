@@ -4,18 +4,11 @@ import Foundation
 public struct SplitParticipant: Codable, Equatable {
     public let alias: String
     public let pid: pid_t
-    public var windowID: String
     public var frame: Frame
 
-    private enum CodingKeys: String, CodingKey {
-        case alias, pid, frame
-        case windowID = "window_id"
-    }
-
-    public init(alias: String, pid: pid_t, windowID: String, frame: Frame) {
+    public init(alias: String, pid: pid_t, frame: Frame) {
         self.alias = alias
         self.pid = pid
-        self.windowID = windowID
         self.frame = frame
     }
 }

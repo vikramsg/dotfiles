@@ -53,6 +53,24 @@ struct LayoutBehaviorTests {
         #expect(desktop.observation == nil)
     }
 
+    @Test func aReplacementThatCannotResolveItsAppKeepsTheWorkingSplit() async throws {
+        let desktop = Desktop()
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split)
+        try await layout.apply(layout: "work/split")
+        let original = split.state
+        let frames = desktop.frames
+        let divider = try #require(desktop.divider.frame)
+        let observation = try #require(desktop.observation)
+
+        await #expect(throws: AutomationError.self) { try await layout.apply(layout: "unavailable") }
+
+        #expect(split.state == original)
+        #expect(desktop.divider.frame == divider)
+        #expect(desktop.frames == frames)
+        #expect(desktop.observation === observation)
+    }
+
     @Test func missingCurrentSpaceWindowIsCreatedWithoutMovingAnotherSpacesWindow() async throws {
         let desktop = Desktop()
         desktop.currentSpaceWindows.removeValue(forKey: 10)
@@ -104,6 +122,21 @@ struct LayoutBehaviorTests {
         #expect(split.state == .inactive)
     }
 
+    @Test func observerSetupFailureRestoresFramesAndThePreviouslyFocusedWindow() async throws {
+        let desktop = Desktop()
+        desktop.observationError = .observerUnavailable
+        let original = desktop.frames
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split)
+
+        await #expect(throws: DesktopFailure.observerUnavailable) { try await layout.apply(layout: "work/split") }
+        #expect(desktop.focusChanges == [2, 1, 3])
+        #expect(desktop.focusedWindow == 3)
+        #expect(desktop.frames == original)
+        #expect(split.state == .inactive)
+        #expect(desktop.divider.frame == nil)
+    }
+
     @Test func isolatedChromeCreatesItsWindowInTheMatchedPID() async throws {
         let desktop = Desktop()
         desktop.currentSpaceWindows.removeValue(forKey: 20)
@@ -140,7 +173,7 @@ struct LayoutBehaviorTests {
     }
 }
 
-enum DesktopFailure: Error { case refused }
+enum DesktopFailure: Error { case refused, observerUnavailable, windowLookupUnavailable }
 
 final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWindows {
     private let identities: [(ApplicationIdentity, pid_t)] = [
@@ -152,7 +185,6 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
     var delayedLaunchPID: pid_t?
     private(set) var pendingLaunch: (() -> Void)?
     var currentSpaceWindows: [pid_t: Int32] = [10: 1, 20: 2, 30: 3]
-    var windowIndices: [Int32: Int] = [:]
     var frames: [Int32: CGRect] = [
         1: CGRect(x: 40, y: 50, width: 400, height: 300),
         2: CGRect(x: 60, y: 70, width: 400, height: 300),
@@ -162,6 +194,8 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
     private(set) var focusChanges: [Int32] = []
     var frontmostPID: pid_t? = 10
     var refuseWindow: Int32?
+    var observationError: DesktopFailure?
+    var windowLookupError: DesktopFailure?
     var minimumWindowWidths: [Int32: CGFloat] = [:]
     private(set) var frameWrites = 0
     let screen = ScreenRecord(
@@ -175,6 +209,7 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
 
     @MainActor func makeSplit() -> SplitSessionController {
         SplitSessionController(windows: self, panel: divider, frontmostPID: { [weak self] in self?.frontmostPID }) { [weak self] _, handler in
+            if let error = self?.observationError { throw error }
             let observation = TestSplitObservation(handle: handler)
             self?.observation = observation
             return observation
@@ -186,12 +221,19 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
             type: .columns, applications: ["first", "browse"], ratios: ratios, focus: "first", gap: 8
         )
         let full = WorkflowConfiguration.Layout(type: .maximize, applications: ["first"], focus: "first")
+        let unavailable = WorkflowConfiguration.Layout(type: .maximize, applications: ["missing"], focus: "missing")
         let apps = try JSONDecoder().decode(
             [String: WorkflowConfiguration.Application].self,
-            from: Data(#"{"first":{"bundle_id":"example.first"},"browse":{"bundle_id":"com.google.Chrome","user_data_dir":"/tmp/browse"}}"#.utf8)
+            from: Data("""
+                {
+                  "first": {"bundle_id": "example.first"},
+                  "browse": {"bundle_id": "com.google.Chrome", "user_data_dir": "/tmp/browse"},
+                  "missing": {"bundle_id": "example.missing"}
+                }
+                """.utf8)
         )
         return LayoutController(
-            applications: apps, layouts: ["work/split": columns, "full": full],
+            applications: apps, layouts: ["work/split": columns, "full": full, "unavailable": unavailable],
             applicationService: self, windows: self, screens: self, split: split ?? makeSplit()
         )
     }
@@ -230,7 +272,7 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
     private func record(pid: pid_t, id: Int32) -> WindowRecord? {
         guard let frame = frames[id] else { return nil }
         return WindowRecord(
-            pid: pid, index: windowIndices[id, default: 0], element: AXUIElementCreateApplication(id), title: "",
+            pid: pid, index: 0, element: AXUIElementCreateApplication(id), title: "",
             frame: frame, minimized: false, standard: true,
             onScreen: currentSpaceWindows[pid] == id, main: focusedWindow == id
         )
@@ -257,7 +299,8 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
     }
 
     func window(matching window: WindowRecord) throws -> WindowRecord? {
-        record(pid: window.pid, id: windowKey(window.element))
+        if let windowLookupError { throw windowLookupError }
+        return record(pid: window.pid, id: windowKey(window.element))
     }
 
     private func windowKey(_ element: AXUIElement) -> Int32 {
@@ -269,6 +312,14 @@ final class Desktop: LayoutApplications, LayoutWindows, LayoutScreens, SplitWind
     func raise(_ window: WindowRecord) throws { try focus(window) }
     func focus(_ window: WindowRecord) throws {
         focusedWindow = windowKey(window.element)
+        focusChanges.append(focusedWindow)
+    }
+    func captureFocus() -> FocusSnapshot? {
+        FocusSnapshot(application: .current, window: AXUIElementCreateApplication(focusedWindow), frame: frames[focusedWindow])
+    }
+    func restoreFocus(_ snapshot: FocusSnapshot?) {
+        guard let window = snapshot?.window else { return }
+        focusedWindow = windowKey(window)
         focusChanges.append(focusedWindow)
     }
     func containing(_ frame: CGRect) -> ScreenRecord? { screen }

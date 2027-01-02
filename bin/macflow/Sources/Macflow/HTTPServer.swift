@@ -203,13 +203,13 @@ final class HTTPServer {
                     }
                 }
             case ("GET", "/v1/split"):
-                completion(try SplitStatus(split.reportedState()).response())
+                completion(try SplitStatus(split.state).response())
             case ("PUT", "/v1/split/ratio"):
                 guard let input = try? JSONDecoder().decode(SplitRatioRequest.self, from: request.body) else {
                     return completion(.error(400, "Ratio must be a number between 0 and 1"))
                 }
                 _ = try split.resize(ratio: input.ratio)
-                completion(try SplitStatus(split.reportedState()).response())
+                completion(try SplitStatus(split.state).response())
             case ("DELETE", "/v1/split"):
                 split.deactivate()
                 completion(try SplitStatus(split.state).response())

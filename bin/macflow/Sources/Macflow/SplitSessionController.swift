@@ -52,7 +52,7 @@ enum SplitEvent {
 @MainActor
 final class SplitSessionController {
     private(set) var state: SplitState = .inactive
-    private(set) var generation = 0
+    private(set) var closeGeneration = 0
     private let panel: any SplitDivider
     private let windows: any SplitWindows
     private let frontmostPID: () -> pid_t?
@@ -97,7 +97,11 @@ final class SplitSessionController {
     }
 
     func deactivate() {
-        generation += 1
+        closeGeneration += 1
+        clearSession()
+    }
+
+    func clearSession() {
         state = .inactive
         panel.hide()
         observedWindows = nil
@@ -105,26 +109,6 @@ final class SplitSessionController {
 
     func verifyPlacement(_ split: ActiveSplit, left: WindowRecord, right: WindowRecord) throws {
         guard try framesMatch(split, left: left, right: right) else { throw SplitSessionError.geometryRejected }
-    }
-
-    func reportedState() throws -> SplitState {
-        guard var split = state.split, let (left, right, _) = observedWindows else { return .inactive }
-        guard let currentLeft = try windows.window(matching: left) else {
-            throw AutomationError.windowNotFound(split.left.alias)
-        }
-        guard let currentRight = try windows.window(matching: right) else {
-            throw AutomationError.windowNotFound(split.right.alias)
-        }
-        split.left.windowID = currentLeft.identifier
-        split.right.windowID = currentRight.identifier
-        switch state {
-        case .inactive: return .inactive
-        case .active: return .active(split)
-        case .suspended: return .suspended(split)
-        case var .dragging(drag):
-            drag.split = split
-            return .dragging(drag)
-        }
     }
 
     func resize(ratio: Double) throws -> ActiveSplit {
@@ -195,7 +179,7 @@ final class SplitSessionController {
             // AX frame writes aren't atomic. Restore both windows before keeping the old split.
             try? windows.setFrame(split.left.frame.rect, for: left)
             try? windows.setFrame(split.right.frame.rect, for: right)
-            if (try? framesMatch(split, left: left, right: right)) != true { deactivate() }
+            if (try? framesMatch(split, left: left, right: right)) != true { clearSession() }
             throw error
         }
     }
@@ -207,7 +191,7 @@ final class SplitSessionController {
         case let .applicationActivated(pid):
             if pids.contains(pid) {
                 guard case .suspended = state else { return }
-                guard bothVisible(split, left: left, right: right) else { return deactivate() }
+                guard bothVisible(split, left: left, right: right) else { return clearSession() }
                 state = .active(split)
                 showDivider(for: split)
             } else {
@@ -216,7 +200,7 @@ final class SplitSessionController {
         case let .applicationHidden(pid):
             if pids.contains(pid) { suspend() }
         case let .applicationTerminated(pid):
-            if pids.contains(pid) { deactivate() }
+            if pids.contains(pid) { clearSession() }
         case .spaceChanged:
             if let pid = frontmostPID(), pids.contains(pid), bothVisible(split, left: left, right: right) {
                 state = .active(split)
@@ -225,10 +209,10 @@ final class SplitSessionController {
                 suspend()
             }
         case .displaysChanged, .windowClosed, .windowMinimized:
-            deactivate()
+            clearSession()
         case .windowGeometryChanged:
             // Notifications from our own AX writes arrive after the new split is recorded.
-            if (try? framesMatch(split, left: left, right: right)) != true { deactivate() }
+            if (try? framesMatch(split, left: left, right: right)) != true { clearSession() }
         }
     }
 
