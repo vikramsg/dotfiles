@@ -5,6 +5,13 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct LayoutBehaviorTests {
+    @Test func windowsWithIdenticalFramesInDifferentSpacesAreNotVerifiedByFrame() {
+        let frame = CGRect(x: 20, y: 40, width: 500, height: 600)
+        #expect(WindowService.hasUnambiguousVisibleFrame(frame, windowFrames: [frame], visibleFrames: [frame]))
+        #expect(!WindowService.hasUnambiguousVisibleFrame(frame, windowFrames: [frame, frame], visibleFrames: [frame]))
+        #expect(!WindowService.hasUnambiguousVisibleFrame(frame, windowFrames: [frame], visibleFrames: []))
+    }
+
     @Test func columnsArrangeParticipantsWithoutTouchingOtherWindows() async throws {
         let desktop = Desktop()
         let untouched = desktop.frames[3]

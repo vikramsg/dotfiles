@@ -4,6 +4,12 @@ import Foundation
 import MacflowCore
 
 final class ApplicationService {
+    private let profileBundleIDs: Set<String>
+
+    init(profileBundleIDs: Set<String> = []) {
+        self.profileBundleIDs = profileBundleIDs
+    }
+
     func all() -> [[String: Any]] {
         NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular }
@@ -19,7 +25,7 @@ final class ApplicationService {
     }
 
     func running(_ identity: ApplicationIdentity) -> pid_t? {
-        Self.matchingPID(identity, candidates: candidates(bundleID: identity.bundleID), arguments: Self.arguments)
+        matchingPID(identity, candidates: candidates(bundleID: identity.bundleID), arguments: Self.arguments)
     }
 
     private func candidates(bundleID: String) -> [pid_t] {
@@ -31,7 +37,7 @@ final class ApplicationService {
     func launch(_ identity: ApplicationIdentity, completion: @escaping (Result<pid_t, Error>) -> Void) {
         let bundleID = identity.bundleID
         let candidates = candidates(bundleID: bundleID)
-        if let running = Self.matchingPID(identity, candidates: candidates, arguments: Self.arguments) {
+        if let running = matchingPID(identity, candidates: candidates, arguments: Self.arguments) {
             completion(.success(running))
             return
         }
@@ -57,7 +63,7 @@ final class ApplicationService {
         NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
             DispatchQueue.main.async {
                 if let app, app.bundleIdentifier == bundleID,
-                   let pid = Self.matchingPID(identity, candidates: [app.processIdentifier], arguments: Self.arguments) {
+                   let pid = self.matchingPID(identity, candidates: [app.processIdentifier], arguments: Self.arguments) {
                     completion(.success(pid))
                 } else {
                     completion(.failure(error ?? AutomationError.applicationIdentityMismatch(bundleID)))
@@ -66,10 +72,11 @@ final class ApplicationService {
         }
     }
 
-    static func matchingPID(
+    func matchingPID(
         _ identity: ApplicationIdentity, candidates: [pid_t], arguments: (pid_t) -> [String]?
     ) -> pid_t? {
-        candidates.first { pid in
+        if case .bundle = identity, !profileBundleIDs.contains(identity.bundleID) { return candidates.first }
+        return candidates.first { pid in
             guard let args = arguments(pid) else { return false }
             let prefix = "--user-data-dir="
             let switches = args.dropFirst().prefix { $0 != "--" }

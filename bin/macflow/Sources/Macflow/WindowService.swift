@@ -82,13 +82,22 @@ final class WindowService {
         let mainWindow: AXUIElement? = try? copy(application, kAXMainWindowAttribute as CFString)
         let visibleWindows = onScreenWindows()
 
-        return elements.enumerated().compactMap { index, element in
+        let geometry = elements.enumerated().compactMap { index, element
+            -> (index: Int, element: AXUIElement, frame: CGRect, minimized: Bool)? in
             guard let frame = try? frame(of: element) else { return nil }
+            let minimized: Bool = (try? copy(element, kAXMinimizedAttribute as CFString)) ?? false
+            return (index, element, frame, minimized)
+        }
+        let nonMinimizedFrames = geometry.filter { !$0.minimized }.map(\.frame)
+        return geometry.map { index, element, frame, minimized in
             let role: String = (try? copy(element, kAXRoleAttribute as CFString)) ?? ""
             let subrole: String = (try? copy(element, kAXSubroleAttribute as CFString)) ?? ""
-            let minimized: Bool = (try? copy(element, kAXMinimizedAttribute as CFString)) ?? false
             let title: String = (try? copy(element, kAXTitleAttribute as CFString)) ?? ""
             let number: NSNumber? = try? copy(element, "AXWindowNumber" as CFString)
+            let onScreen = number.map { visibleWindows.ids.contains(CGWindowID($0.uint32Value)) }
+                ?? (!minimized && Self.hasUnambiguousVisibleFrame(
+                    frame, windowFrames: nonMinimizedFrames, visibleFrames: visibleWindows.framesByPID[pid, default: []]
+                ))
             return WindowRecord(
                 pid: pid,
                 index: index,
@@ -97,8 +106,7 @@ final class WindowService {
                 frame: frame,
                 minimized: minimized,
                 standard: role == (kAXWindowRole as String) && subrole == (kAXStandardWindowSubrole as String),
-                onScreen: number.map { visibleWindows.ids.contains(CGWindowID($0.uint32Value)) }
-                    ?? visibleWindows.framesByPID[pid, default: []].contains(where: { approximatelyEqual($0, frame) }),
+                onScreen: onScreen,
                 main: mainWindow.map { CFEqual($0, element) } ?? false
             )
         }
@@ -224,7 +232,13 @@ final class WindowService {
         guard result == .success else { throw AutomationError.accessibility(result, attribute as String) }
     }
 
-    private func approximatelyEqual(_ left: CGRect, _ right: CGRect) -> Bool {
+    static func hasUnambiguousVisibleFrame(_ frame: CGRect, windowFrames: [CGRect], visibleFrames: [CGRect]) -> Bool {
+        // Without a window number, an identical frame in another Space cannot establish identity.
+        windowFrames.filter { approximatelyEqual($0, frame) }.count == 1
+            && visibleFrames.filter { approximatelyEqual($0, frame) }.count == 1
+    }
+
+    private static func approximatelyEqual(_ left: CGRect, _ right: CGRect) -> Bool {
         abs(left.minX - right.minX) < 2
             && abs(left.minY - right.minY) < 2
             && abs(left.width - right.width) < 2

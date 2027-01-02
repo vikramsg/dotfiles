@@ -28,7 +28,10 @@ final class AutomationRuntime {
         let screenshotDirectory = configuration.screenshots.directory
         let theme = try BuiltInThemeCatalog.resolve(configuration.appearance.theme)
         let token = try token ?? RuntimeFiles.prepare(port: configuration.server.port)
-        let applications = ApplicationService()
+        let profileBundleIDs = Set(configuration.applications.values.compactMap { application in
+            application.userDataDir == nil ? nil : application.bundleID
+        })
+        let applications = ApplicationService(profileBundleIDs: profileBundleIDs)
         let windows = WindowService(applications: applications)
         let screens = ScreenService()
         let split = SplitSessionController(windows: windows, theme: theme)

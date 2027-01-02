@@ -6,6 +6,7 @@ import Testing
 struct ApplicationIdentityTests {
     @Test func runningIdentitySelectsTheExactProfileAmongChromeProcesses() {
         let bundle = "com.google.Chrome"
+        let service = ApplicationService(profileBundleIDs: [bundle])
         let path = "/Users/Shared/Chrome Browse"
         let arguments: [pid_t: [String]] = [
             11: ["Chrome", "--user-data-dir=\(path)-other"],
@@ -13,11 +14,11 @@ struct ApplicationIdentityTests {
             13: ["Chrome", "--user-data-dir=\(path)"],
         ]
         let candidates: [pid_t] = [10, 11, 13, 12]
-        #expect(ApplicationService.matchingPID(.bundle(bundle), candidates: candidates) { arguments[$0] } == 12)
-        #expect(ApplicationService.matchingPID(
+        #expect(service.matchingPID(.bundle(bundle), candidates: candidates) { arguments[$0] } == 12)
+        #expect(service.matchingPID(
             .isolatedProfile(bundleID: bundle, userDataDir: path), candidates: candidates
         ) { arguments[$0] } == 13)
-        #expect(ApplicationService.matchingPID(.bundle(bundle), candidates: [10, 11, 13]) { arguments[$0] } == nil)
+        #expect(service.matchingPID(.bundle(bundle), candidates: [10, 11, 13]) { arguments[$0] } == nil)
     }
 
     @Test func processArgumentParsingStopsBeforeEnvironmentAndRespectsArgumentBoundaries() {
@@ -34,8 +35,13 @@ struct ApplicationIdentityTests {
 
     @Test func processArgsAfterTheOptionTerminatorDoNotIdentifyAProfile() {
         let identity = ApplicationIdentity.isolatedProfile(bundleID: "com.google.Chrome", userDataDir: "/browse")
-        #expect(ApplicationService.matchingPID(identity, candidates: [10]) { _ in
+        #expect(ApplicationService().matchingPID(identity, candidates: [10]) { _ in
             ["Chrome", "--", "--user-data-dir=/browse"]
         } == nil)
+    }
+
+    @Test func unrelatedBundleLookupDoesNotRequireReadableProcessArguments() {
+        let service = ApplicationService(profileBundleIDs: ["com.google.Chrome"])
+        #expect(service.matchingPID(.bundle("example.editor"), candidates: [10]) { _ in nil } == 10)
     }
 }
