@@ -10,22 +10,25 @@
     "path": "~/Library/Application Support/Macflow/state.json"
   },
   "applications": {
-    "ghostty": {
-      "bundle_id": "com.mitchellh.ghostty"
-    },
     "rex": {
       "bundle_id": "com.superlogical.rex"
     },
     "browse_chrome": {
       "bundle_id": "com.google.Chrome",
       "user_data_dir": "~/Library/Application Support/Macflow/chrome-browse"
+    },
+    "browse_chrome_vm": {
+      "bundle_id": "com.google.Chrome",
+      "user_data_dir": "~/Library/Application Support/Macflow/chrome-browse-vm"
     }
   },
   "layouts": {
-    "ghostty_full": {
-      "type": "maximize",
-      "applications": ["ghostty"],
-      "focus": "ghostty"
+    "rex_vm_chrome_split": {
+      "type": "columns",
+      "applications": ["rex", "browse_chrome_vm"],
+      "ratios": [0.5, 0.5],
+      "gap": 8,
+      "focus": "rex"
     },
     "rex_chrome_split": {
       "type": "columns",
@@ -71,7 +74,7 @@
       "modifiers": ["cmd", "shift"],
       "key": "1",
       "scope": "global",
-      "action": { "type": "apply_layout", "layout": "ghostty_full" }
+      "action": { "type": "apply_layout", "layout": "rex_vm_chrome_split" }
     },
     {
       "modifiers": ["cmd", "shift"],

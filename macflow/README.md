@@ -90,12 +90,12 @@ The checked-in shortcuts are:
 
 | Shortcut | Action |
 | --- | --- |
-| Cmd+Shift+1 | Maximize Ghostty |
-| Cmd+Shift+2 | Toggle the Rex and isolated Chrome split, with focus on Rex |
+| Cmd+Shift+1 | Put Rex on the left and the `vm-us` Chrome profile (`chrome-browse-vm`) on the right, with focus on Rex |
+| Cmd+Shift+2 | Put Rex on the left and the Mac Chrome profile (`chrome-browse`) on the right, with focus on Rex |
 
 Chrome's `user_data_dir` in [config.json](config.json) is a dedicated profile path, separate from the profile used by regular Chrome. Macflow expands a leading `~` to your home directory.
 
-Press `Cmd+Shift+2` while the split is active to return Rex to native full-screen if it started there, or maximize it otherwise. Chrome stays open. Drag the [split divider](../bin/macflow/docs/ui.md#split-divider) to resize both windows.
+Press the same shortcut while its split is active to return Rex to native full-screen if it started there, or maximize it otherwise. Chrome stays open. Drag the [split divider](../bin/macflow/docs/ui.md#split-divider) to resize both windows.
 
 `state.path` defaults to `~/Library/Application Support/Macflow/state.json`. Saved ratios take precedence over `layouts.*.ratios` for two-column layouts.
 
