@@ -22,18 +22,19 @@ struct SplitRatioStoreTests {
         #expect(first.ratio(for: "other") == 0.4)
     }
 
-    @Test(arguments: ["{", #"{"split_ratios":{"work/split":"0.6"}}"#])
-    func ignoresInvalidStateAndReplacesItWhenSaving(json: String) throws {
+    @Test(arguments: ["{", #"{"split_ratios":{"work/split":"0.6"}}"#, #"{"other_setting":true}"#])
+    func ignoresInvalidStateOnReadAndPreservesItOnSave(json: String) throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("state.json")
-        try Data(json.utf8).write(to: url)
+        let original = Data(json.utf8)
+        try original.write(to: url)
         let store = SplitRatioStore(url: url)
 
         #expect(store.ratio(for: "work/split") == nil)
-        try store.save(0.6, for: "work/split")
-        #expect(store.ratio(for: "work/split") == 0.6)
+        #expect(throws: DecodingError.self) { try store.save(0.6, for: "work/split") }
+        #expect(try Data(contentsOf: url) == original)
     }
 
     private func temporaryDirectory() -> URL {

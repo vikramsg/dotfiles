@@ -131,28 +131,42 @@ struct SplitBehaviorTests {
         #expect(desktop.divider.frame != nil)
     }
 
-    @Test func aFullScreenDetourWaitsForTheFinalDesktopGeometry() async throws {
+    @Test(arguments: [false, true], [false, true])
+    func aFullScreenDetourRecoversRegardlessOfGeometryAndAttributeOrdering(
+        entryAttributeFirst: Bool, exitAttributeFirst: Bool
+    ) async throws {
         let desktop = Desktop()
         let split = try await activate(on: desktop)
         let original = try #require(split.state.split)
         let frame = try #require(desktop.frames[1])
         let divider = try #require(desktop.divider.frame)
         let observation = try #require(desktop.observation)
-        desktop.fullScreenWindows.insert(1)
+        if entryAttributeFirst {
+            desktop.fullScreenWindows.insert(1)
+            observation.handle(.windowGeometryChanged)
+            #expect(split.state == .suspended(original))
+        }
         desktop.frames[1] = desktop.screen.frame
         observation.handle(.windowGeometryChanged)
+        #expect(split.state == .suspended(original))
+        #expect(desktop.divider.frame == nil)
+        if !entryAttributeFirst {
+            desktop.fullScreenWindows.insert(1)
+            observation.handle(.windowGeometryChanged)
+        }
 
-        desktop.fullScreenWindows.remove(1)
-        desktop.frontmostPID = 30
-        observation.handle(.applicationActivated(30))
-        observation.handle(.spaceChanged)
+        if exitAttributeFirst {
+            desktop.fullScreenWindows.remove(1)
+        } else {
+            desktop.frames[1] = frame
+        }
         observation.handle(.windowGeometryChanged)
         #expect(split.state == .suspended(original))
         #expect(desktop.divider.frame == nil)
         #expect(desktop.observation === observation)
 
-        desktop.frontmostPID = 10
         desktop.frames[1] = frame
+        desktop.fullScreenWindows.remove(1)
         observation.handle(.windowGeometryChanged)
         #expect(split.state == .active(original))
         #expect(desktop.divider.frame == divider)
@@ -243,13 +257,25 @@ struct SplitBehaviorTests {
         #expect(desktop.observation == nil)
     }
 
-    @Test func aManualWindowMoveRemovesTheStaleSeam() async throws {
+    @Test func aManualWindowMoveHidesTheDividerUntilTheLayoutIsReapplied() async throws {
         let desktop = Desktop()
-        let split = try await activate(on: desktop)
+        let split = desktop.makeSplit()
+        let layout = try desktop.layoutController(split: split)
+        try await layout.apply(layout: "work/split")
+        let original = try #require(split.state.split)
+        let divider = try #require(desktop.divider.frame)
+        let observation = try #require(desktop.observation)
+
         desktop.frames[1]?.origin.x += 20
-        desktop.observation?.handle(.windowGeometryChanged)
-        #expect(split.state == .inactive)
+        observation.handle(.windowGeometryChanged)
+        #expect(split.state == .suspended(original))
         #expect(desktop.divider.frame == nil)
+        #expect(desktop.observation === observation)
+
+        try await layout.apply(layout: "work/split")
+        #expect(split.state == .active(original))
+        #expect(desktop.frames[1] == original.left.frame.rect)
+        #expect(desktop.divider.frame == divider)
     }
 
     @Test func programmaticResizeWorksWhileSuspendedWithoutShowingThePanel() async throws {

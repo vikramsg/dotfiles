@@ -16,22 +16,24 @@ public struct SplitRatioStore {
     }
 
     public func ratio(for layoutID: String) -> Double? {
-        read().splitRatios[layoutID]
+        (try? read())?.splitRatios[layoutID]
     }
 
     public func save(_ ratio: Double, for layoutID: String) throws {
-        var state = read()
+        var state = try read()
         state.splitRatios[layoutID] = ratio
         let data = try JSONEncoder().encode(state)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
     }
 
-    private func read() -> State {
-        guard let data = try? Data(contentsOf: url),
-              let state = try? JSONDecoder().decode(State.self, from: data) else {
+    private func read() throws -> State {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
             return State(splitRatios: [:])
         }
-        return state
+        return try JSONDecoder().decode(State.self, from: data)
     }
 }

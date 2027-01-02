@@ -16,7 +16,7 @@ macflow ui split close
 
 The divider hides when either window enters native full-screen, focus moves to another app, either split app is hidden, or you leave the split's Space. It returns when both original windows are visible in their split positions, neither is full-screen, and a split app is frontmost. Exit native full-screen before resizing the split.
 
-The split ends if you move or resize a window independently on the Desktop, close or minimize a window, change the display configuration, or apply a non-split layout.
+Moving or resizing a window independently hides the divider. Apply the same layout to restore the split positions. Closing or minimizing a window, changing the display configuration, or applying a non-split layout ends the split.
 
 ## Image overlays
 

@@ -66,21 +66,16 @@ final class SplitSessionController {
         }
     }
 
-    private enum Suspension {
-        case background
-        case fullScreenDetour
-    }
-
     private enum Session {
         case inactive
         case active(TrackedSession)
         case dragging(TrackedSession, startPointerX: Double, startRatio: Double)
-        case suspended(TrackedSession, Suspension)
+        case suspended(TrackedSession)
 
         var tracked: TrackedSession? {
             switch self {
             case .inactive: nil
-            case let .active(tracked), let .dragging(tracked, _, _), let .suspended(tracked, _): tracked
+            case let .active(tracked), let .dragging(tracked, _, _), let .suspended(tracked): tracked
             }
         }
     }
@@ -96,7 +91,7 @@ final class SplitSessionController {
         case let .active(tracked): .active(tracked.split)
         case let .dragging(tracked, startPointerX, startRatio):
             .dragging(DraggingSplit(split: tracked.split, startPointerX: startPointerX, startRatio: startRatio))
-        case let .suspended(tracked, _): .suspended(tracked.split)
+        case let .suspended(tracked): .suspended(tracked.split)
         }
     }
 
@@ -161,7 +156,7 @@ final class SplitSessionController {
     }
 
     func suspendedRestoration(for layoutID: String, focusWindow: WindowRecord) -> SplitRestoration? {
-        guard case let .suspended(tracked, _) = session, tracked.split.layoutID == layoutID,
+        guard case let .suspended(tracked) = session, tracked.split.layoutID == layoutID,
               CFEqual(tracked.focusWindow.element, focusWindow.element) else { return nil }
         return tracked.restoration
     }
@@ -175,13 +170,10 @@ final class SplitSessionController {
         // A window can close or move while the layout waits between raise and focus.
         guard let left = try? windows.window(matching: tracked.left), !left.minimized,
               let right = try? windows.window(matching: tracked.right), !right.minimized else { return }
-        if hasFullScreenWindow(tracked) {
-            session = .suspended(tracked, .fullScreenDetour)
-            return
-        }
-        guard left.frame.matchesSplitFrame(tracked.split.left.frame),
-              right.frame.matchesSplitFrame(tracked.split.right.frame) else { return }
-        session = left.onScreen && right.onScreen ? .active(tracked) : .suspended(tracked, .background)
+        let visibleAtSplitFrames = left.onScreen && right.onScreen
+            && left.frame.matchesSplitFrame(tracked.split.left.frame)
+            && right.frame.matchesSplitFrame(tracked.split.right.frame)
+        session = visibleAtSplitFrames && !hasFullScreenWindow(tracked) ? .active(tracked) : .suspended(tracked)
     }
 
     func deactivate(_ reason: Deactivation = .close) {
@@ -204,12 +196,10 @@ final class SplitSessionController {
         case let .active(tracked):
             updated = try apply(ratio: clamped(ratio, for: tracked.split), to: tracked)
             session = .active(updated)
-        case .suspended(_, .fullScreenDetour):
-            throw SplitSessionError.geometryRejected
-        case let .suspended(tracked, .background):
+        case let .suspended(tracked):
             guard !hasFullScreenWindow(tracked) else { throw SplitSessionError.geometryRejected }
             updated = try apply(ratio: clamped(ratio, for: tracked.split), to: tracked)
-            session = .suspended(updated, .background)
+            session = .suspended(updated)
         }
         saveRatio(updated.split)
         return updated.split
@@ -236,7 +226,7 @@ final class SplitSessionController {
             session = .dragging(updated, startPointerX: startPointerX, startRatio: startRatio)
         } catch {
             // A window can enforce a wider minimum than the split. A later pointer move can still fit.
-            if case .inactive = session { NSLog("Macflow split drag: \(error.localizedDescription)") }
+            if case .suspended = session { NSLog("Macflow split drag: \(error.localizedDescription)") }
         }
     }
 
@@ -270,7 +260,7 @@ final class SplitSessionController {
             // AX frame writes aren't atomic. Restore both windows before keeping the old split.
             try? windows.setFrame(split.left.frame.rect, for: left)
             try? windows.setFrame(split.right.frame.rect, for: right)
-            if (try? framesMatch(split, left: left, right: right)) != true { deactivate(.sessionOnly) }
+            if (try? framesMatch(split, left: left, right: right)) != true { session = .suspended(tracked) }
             throw error
         }
         return updated
@@ -280,55 +270,35 @@ final class SplitSessionController {
         let pids = [tracked.left.pid, tracked.right.pid]
         switch event {
         case let .applicationActivated(pid) where !pids.contains(pid):
-            suspendInBackground(tracked)
+            session = .suspended(tracked)
         case .applicationActivated:
             guard case .suspended = session else { return }
-            updateVisibility(for: tracked)
+            updateGeometry(for: tracked)
         case let .applicationHidden(pid):
-            if pids.contains(pid) { suspendInBackground(tracked) }
+            if pids.contains(pid) { session = .suspended(tracked) }
         case let .applicationTerminated(pid):
             if pids.contains(pid) { deactivate(.sessionOnly) }
-        case .spaceChanged:
-            updateVisibility(for: tracked)
         case .displaysChanged, .windowClosed, .windowMinimized:
             deactivate(.sessionOnly)
-        case .windowGeometryChanged:
+        case .spaceChanged, .windowGeometryChanged:
             updateGeometry(for: tracked)
         }
     }
 
     private func updateGeometry(for tracked: TrackedSession) {
-        if hasFullScreenWindow(tracked) {
-            session = .suspended(tracked, .fullScreenDetour)
+        guard canShowDivider(for: tracked) else {
+            session = .suspended(tracked)
             return
         }
-        // Notifications from our own AX writes arrive after the new split is recorded.
-        if (try? framesMatch(tracked.split, left: tracked.left, right: tracked.right)) == false {
-            if case .suspended(_, .fullScreenDetour) = session { return }
-            return deactivate(.sessionOnly)
-        }
-        guard case .suspended = session, isFrontmostAndVisible(tracked) else { return }
+        // The divider's own frame writes also generate geometry notifications.
+        if case .dragging = session { return }
         session = .active(tracked)
     }
 
-    private func updateVisibility(for tracked: TrackedSession) {
-        if hasFullScreenWindow(tracked) {
-            session = .suspended(tracked, .fullScreenDetour)
-        } else if isFrontmostAndVisible(tracked) {
-            session = .active(tracked)
-        } else {
-            suspendInBackground(tracked)
-        }
-    }
-
-    private func suspendInBackground(_ tracked: TrackedSession) {
-        if case .suspended(_, .fullScreenDetour) = session { return }
-        session = .suspended(tracked, .background)
-    }
-
-    private func isFrontmostAndVisible(_ tracked: TrackedSession) -> Bool {
+    private func canShowDivider(for tracked: TrackedSession) -> Bool {
         let pid = frontmostPID()
         return (pid == tracked.left.pid || pid == tracked.right.pid)
+            && !hasFullScreenWindow(tracked)
             && bothVisible(tracked.split, left: tracked.left, right: tracked.right)
     }
 
