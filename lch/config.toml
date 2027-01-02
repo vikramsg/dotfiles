@@ -6,6 +6,20 @@ namespace = "com.vikramsg.dotfiles"
 # The command inherits launchd lifecycle and stdout/stderr directly.
 command = ["opener-tunnel", "run"]
 
+[services.lch-opencode-browse-tunnel]
+os = ["macos"]
+command = [
+  "ssh", "-N", "-T",
+  "-o", "BatchMode=yes",
+  "-o", "ControlMaster=no",
+  "-o", "ControlPath=none",
+  "-o", "ExitOnForwardFailure=yes",
+  "-o", "ServerAliveInterval=15",
+  "-o", "ServerAliveCountMax=3",
+  "-L", "127.0.0.1:19989:127.0.0.1:19988",
+  "vm-us",
+]
+
 [services.lch-xvfb]
 command = ["Xvfb", ":99", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"]
 os = ["linux"]

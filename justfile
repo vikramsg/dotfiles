@@ -200,6 +200,20 @@ opencode: npm-global-bin
     @echo "OpenCode reflect skill symlinked to ~/.config/opencode/skills/reflect"
     @echo "OpenCode socratic-tutor skill symlinked to ~/.config/opencode/skills/socratic-tutor"
 
+# Install the OpenCode browse CLI and, on macOS, its vm-us tunnel.
+opencode-browse:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Keep ~/.local/bin before /usr/bin, as in zsh/: Debian's /usr/bin/browse is an xdg-open alias.
+    curl -fsSL https://opencode.ai/browse/install | XDG_BIN_HOME="$HOME/.local/bin" OPENCODE_BROWSER_HOME= sh -s -- --no-setup
+    if [ "$(uname)" = "Darwin" ]; then
+        if [ ! -x "$HOME/.local/bin/lch" ]; then
+            echo "ERROR: Run 'just lch' before installing the browse tunnel." >&2
+            exit 1
+        fi
+        "$HOME/.local/bin/lch" install lch-opencode-browse-tunnel
+    fi
+
 # Install GitHub pull request statistics tool
 gh-stats:
     uv tool install "{{justfile_directory()}}/bin/gh_stats" --force --no-cache
@@ -429,9 +443,9 @@ git-doctor:
         echo "Git push.default and branch.autoSetupMerge are correct."; \
         echo "Git identity resolves without printing PII."
 
-# Set up all symlinks
-all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch macflow opener-tunnel-if-supported gh-stats ocost herdr-profile rex-profile bin zsh ziggity agy mux-split-go
-    @echo "All dotfiles symlinked successfully!"
+# Set up dotfiles and install tools
+all: npm-global-bin nvim herdr-core herdr-app reviewr leaf opencode ghostty rex lch opencode-browse macflow opener-tunnel-if-supported gh-stats ocost herdr-profile rex-profile bin zsh ziggity agy mux-split-go
+    @echo "All dotfiles set up successfully!"
 
 # Run repo-level Python script tests; check changed packages separately.
 python-tests:
